@@ -7,21 +7,31 @@ source "$(dirname "$0")/../deploy/lib.sh"
 
 directory=$(backup_dir)
 keep=30
-stamp=$(date -u +%Y%m%dT%H%M%SZ)
-mkdir -p "$directory"
+# To the nanosecond: two runs started within one second share no file name.
+stamp=$(date -u +%Y%m%dT%H%M%SZ.%N)
 
 # Told of every outcome, so that a failing or silent backup does not go unnoticed.
 monitor=$(env_value BACKUP_PING_URL)
+complete=no
 finish() {
   local status=$? suffix=
+  # Another signal must not cut the clean-up or the report short, nor may a failing step of them.
+  set +e
+  trap '' INT TERM HUP PIPE
   rm -f "$directory"/*"$stamp"*.partial
   remove_runs
   [ -n "$monitor" ] || return 0
-  [ "$status" = 0 ] || suffix=/fail
+  # Success is only a run that got to its end.
+  [ "$status" = 0 ] && [ "$complete" = yes ] || suffix=/fail
   curl --fail --silent --show-error --max-time 20 --retry 3 -o /dev/null "$monitor$suffix" ||
     echo "warning: the monitoring address did not answer" >&2
 }
 trap finish EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+trap 'exit 141' PIPE
+mkdir -p "$directory"
 
 use_release worker
 require_key_file
@@ -68,3 +78,6 @@ fi
 
 find "$directory" -maxdepth 1 -type f \
   \( -name 'db-*' -o -name 'journal-*' -o -name 'before-restore-*' \) -mtime +"$keep" -delete
+# The backup is complete: a signal from here on changes nothing.
+trap '' INT TERM HUP PIPE
+complete=yes

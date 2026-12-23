@@ -47,3 +47,19 @@ The rounds are used; these stay open:
 - N5 Low. Ctrl+C can leave a stopped `worker-run-*` container.
 
 Not covered: real S3, power loss, large databases, a dump newer than the release, parallel restores.
+
+# Backup and restore: acceptance after round 5
+
+Verdict: PASS at 0ecca21. N1 to N5 fixed. No data loss, no bad dump under a finished name: 115 interrupts of the backup, the safety copy and the deploy, 14 failures inside the dump pipe, 75 interrupts of a restore. Nine foreign or damaged files refused, our four kinds accepted. Regressions pass on both drivers, smoke 10 of 10.
+
+The round the owner allowed is used; these stay open:
+
+- R1 Medium, older than this round. `backup.sh:24`: there is only an EXIT trap, so a backup stopped by a signal (a reboot) usually reports success to `BACKUP_PING_URL` although no dump exists (26 of 26 TERM runs, 12 of 13 Ctrl+C). Remedy: the INT, TERM and HUP traps `restore.sh` has.
+- R2 Low. `backup.sh:17`, `restore.sh:111`: two runs started within the same second delete each other's unfinished file; both fail loudly.
+- R3 Low. `restore.sh:134`: when the database stops during the swap, the printed steps start the server but not the application.
+- R4 Low. `restore.sh:188`: a foreign dump with unusual migration columns is refused with a question about the database server.
+- `kill -9` of `restore.sh` leaves its temporary files, among them a plain copy of the deletion journal.
+- After a full disk the printed command may answer "unhealthy" first and work about 20 s later.
+- Seen once, not reproduced in 24 repeats: an orphaned `pg_restore` held the lock for 10 minutes, which delays the removal of leftovers.
+
+Not covered: real S3, power loss, large databases, a dump newer than the release, parallel restores, non-root users, an image build inside `deploy.sh`.
