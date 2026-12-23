@@ -51,7 +51,8 @@
   background: var(--inv-paper);
   color: var(--inv-ink);
   font-family: var(--inv-display);
-  font-size: 1.25rem;
+  /* A surname stays whole: the room is the sheet less its sides and edges. */
+  font-size: min(1.25rem, calc((min(75.6cqi, 324px) - 34px) / var(--partners-em, 1)));
   line-height: 1.5rem;
   text-align: center;
   text-wrap: balance;
@@ -60,7 +61,7 @@
 
 [data-long-names] .letter {
   padding: 12px 24px;
-  font-size: min(0.9375rem, 4.2cqi);
+  font-size: min(0.9375rem, 4.2cqi, calc((min(75.6cqi, 324px) - 50px) / var(--partners-em, 1)));
   line-height: 1.25;
 }
 
@@ -139,7 +140,7 @@
   max-width: min(84vw, 360px);
   max-width: min(84cqi, 360px);
   font-family: var(--inv-display);
-  font-size: 1.5rem;
+  font-size: min(1.5rem, calc(min(84cqi, 360px) / var(--partners-em, 1)));
   line-height: 1.875rem;
   text-align: center;
   text-wrap: balance;

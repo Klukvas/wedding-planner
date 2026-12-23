@@ -39,13 +39,65 @@
 }
 
 /*
- * The send bar, the form's last child, leaves the bottom edge for whoever is at the keys, so it
+ * The send bar, at the end of the form, leaves the bottom edge for whoever is at the keys, so it
  * covers nothing they reach, however tall a message is; with the focus inside it, it stays. The
  * form clears `data-keys` only once a pointer's click is over: a bar that moved under a press would
- * lose it. Choosing from a list by pointer sets nothing, so the bar stays where it is.
+ * lose it. Choosing from a list by pointer sets nothing, so the bar stays where it is. Scrolling
+ * brings it back: see use-send-bar-return.ts.
  */
-.sheet form[data-keys='1'] > :last-child:not(:has(:focus-visible)) {
+.sheet form[data-keys='1'] [data-send-bar]:not(:has(:focus-visible)) {
   position: static;
+}
+
+/*
+ * The send button before the form is ready. A quick connection shows only its usual words; after
+ * a second it says why nothing answers yet, and without script it says so at once. The three lie
+ * on one another, so nothing moves.
+ */
+.waiting {
+  display: grid;
+  white-space: normal;
+}
+
+.waiting > * {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+
+.waiting > :first-child {
+  animation: give-way 0s 1s forwards;
+}
+
+.waiting > :nth-child(2) {
+  visibility: hidden;
+  animation: take-over 0s 1s forwards;
+}
+
+.waiting > :last-child {
+  visibility: hidden;
+}
+
+@media (scripting: none) {
+  .waiting > :not(:last-child) {
+    visibility: hidden;
+    animation: none;
+  }
+
+  .waiting > :last-child {
+    visibility: visible;
+  }
+}
+
+@keyframes give-way {
+  to {
+    visibility: hidden;
+  }
+}
+
+@keyframes take-over {
+  to {
+    visibility: visible;
+  }
 }
 
 /* The couple's names in the face the card set them in. */

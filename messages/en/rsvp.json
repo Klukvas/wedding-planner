@@ -59,6 +59,8 @@
   "submit": "Send reply",
   "submitChange": "Save changes",
   "sending": "Sending…",
+  "preparing": "The form is still loading…",
+  "needsScript": "Turn on JavaScript to reply",
   "nothing": "Choose “Coming” or “Not coming” for at least one person.",
   "unanswered": "Still unanswered: {names}. You can add this later.",
   "conflict": {

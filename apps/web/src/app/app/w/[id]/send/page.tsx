@@ -5,6 +5,7 @@ import { SendScreen } from '@/components/send/send-screen';
 import { NoAccess } from '@/components/wedding/no-access';
 import { apiGet } from '@/lib/server/api';
 import { requireWedding } from '@/lib/server/session';
+import { UntilReady } from '@/components/ui/until-ready';
 
 export default async function SendPage({
   params,
@@ -25,14 +26,16 @@ export default async function SendPage({
     apiGet<ReminderBoardDto>(`${base}/reminders`),
   ]);
   return (
-    <SendScreen
-      weddingId={wedding.id}
-      timezone={wedding.timezone}
-      locales={wedding.locales}
-      canWrite={invitation.write && !wedding.archived}
-      initialTab={(await searchParams).tab === 'remind' ? 'reminder' : 'invitation'}
-      initialBoard={board}
-      initialReminders={reminders}
-    />
+    <UntilReady>
+      <SendScreen
+        weddingId={wedding.id}
+        timezone={wedding.timezone}
+        locales={wedding.locales}
+        canWrite={invitation.write && !wedding.archived}
+        initialTab={(await searchParams).tab === 'remind' ? 'reminder' : 'invitation'}
+        initialBoard={board}
+        initialReminders={reminders}
+      />
+    </UntilReady>
   );
 }

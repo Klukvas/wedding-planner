@@ -1,3 +1,7 @@
+import type { CSSProperties } from 'react';
+import { longestWordEm, words } from '@/lib/fit';
+import { METRICS } from '@/lib/fit-metrics';
+
 /** From here on a name takes several lines, and the design size would push the card apart. */
 const LONG_NAME = 24;
 const SHRINK = 0.6;
@@ -30,3 +34,24 @@ export function idealSize(
  */
 export const longInEnvelope = (first: string, second: string): true | undefined =>
   first.length + second.length > 33 || undefined;
+
+/** A ticket signs in capitals, spread by this much of the size. */
+const SPREAD = 0.08;
+
+/**
+ * The width of the couple's widest word in em of its display face, for places a stylesheet sets
+ * a name in: it shrinks them with `min(size, room / var(--partners-em))` until the word stays
+ * whole. The italic cut counts where the face has one, and capitals are measured apart.
+ */
+export function partnersStyle(partners: readonly string[], face: string): CSSProperties {
+  const caps = partners.map((name) => name.toLocaleUpperCase());
+  const letters = Math.max(1, ...caps.flatMap((name) => words(name).map((word) => word.length)));
+  const italic = `${face}:italic`;
+  return {
+    '--partners-em': Math.max(
+      longestWordEm(partners, face),
+      italic in METRICS ? longestWordEm(partners, italic) : 0,
+    ),
+    '--partners-caps-em': longestWordEm(caps, face) + SPREAD * letters,
+  } as CSSProperties;
+}

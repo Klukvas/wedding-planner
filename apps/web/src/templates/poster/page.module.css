@@ -152,8 +152,8 @@
 }
 
 .page [data-part='names'] {
-  /* A long surname stays whole on a narrow phone. */
-  font-size: min(2.25rem, 8.5cqi);
+  --signature-size: 2.25rem;
+
   font-style: italic;
   line-height: 2.5rem;
 }

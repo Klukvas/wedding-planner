@@ -2,7 +2,7 @@ import { FONT_PAIRS, FONT_WHITELIST, type FontKey } from '@wp/config/fonts';
 import type { ThemeOverrides, ThemeTokens } from '@wp/core/contracts/site';
 import type { CSSProperties, ReactNode } from 'react';
 import { isDarkPaper } from '@wp/core/site/color';
-import { isFramed, mayFade, resolveTheme, sheetColors, tintOf } from './theme';
+import { isFramed, mayFade, mayGrain, resolveTheme, sheetColors, tintOf } from './theme';
 import type { InvitationTemplate } from './types';
 
 export interface TemplateLook {
@@ -57,6 +57,8 @@ export function themeStyle({ tokens, display, text }: TemplateLook): CSSProperti
     '--inv-tint': tintOf(tokens),
     // Some words are drawn faded; a pair of colours with no room for it keeps them solid.
     '--inv-fade': mayFade(tokens, 0.78) ? undefined : 1,
+    // So does the paper grain: it is left off where the words have nothing to spare.
+    '--inv-grain': mayGrain(tokens) ? undefined : 'none',
     '--inv-display': stack(display),
     '--inv-display-weight': weight(display),
     '--inv-display-leading': script ? 1.2 : 1,

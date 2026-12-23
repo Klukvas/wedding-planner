@@ -104,7 +104,7 @@ export function DietarySection({
     );
   }
   return (
-    <fieldset className="grid min-w-0 gap-3">
+    <fieldset className="grid min-w-0 gap-3 wrap-anywhere">
       <legend className="mb-2 text-body-touch font-medium">{t('dietary.title')}</legend>
       {people.map((person) => (
         <div key={person.key} className="grid gap-1.5">

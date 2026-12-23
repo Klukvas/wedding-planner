@@ -59,6 +59,8 @@
   "submit": "Wyślij odpowiedź",
   "submitChange": "Zapisz zmiany",
   "sending": "Wysyłamy…",
+  "preparing": "Formularz jeszcze się ładuje…",
+  "needsScript": "Włącz JavaScript, aby odpowiedzieć",
   "nothing": "Zaznaczcie „Będzie” lub „Nie będzie” przynajmniej przy jednej osobie.",
   "unanswered": "Jeszcze bez odpowiedzi: {names}. Można uzupełnić później.",
   "conflict": {

@@ -6,6 +6,7 @@ import { BudgetScreen } from '@/components/budget/budget-screen';
 import { NoAccess } from '@/components/wedding/no-access';
 import { apiGet } from '@/lib/server/api';
 import { requireWedding } from '@/lib/server/session';
+import { UntilReady } from '@/components/ui/until-ready';
 
 export default async function BudgetPage({ params }: { params: Promise<{ id: string }> }) {
   if (!getFeatures().budget) notFound();
@@ -15,5 +16,9 @@ export default async function BudgetPage({ params }: { params: Promise<{ id: str
     return <NoAccess title={t('title')} description={t('noAccess')} />;
   }
   const budget = await apiGet<BudgetDto>(`/weddings/${wedding.id}/budget`);
-  return <BudgetScreen weddingId={wedding.id} timezone={wedding.timezone} initial={budget} />;
+  return (
+    <UntilReady>
+      <BudgetScreen weddingId={wedding.id} timezone={wedding.timezone} initial={budget} />
+    </UntilReady>
+  );
 }

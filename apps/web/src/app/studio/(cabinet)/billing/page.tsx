@@ -9,6 +9,7 @@ import { requireStudio } from '@/components/studio/server';
 import { PageHeader } from '@/components/ui/page-header';
 import { ClientMessages } from '@/i18n/client-messages';
 import { apiGet } from '@/lib/server/api';
+import { UntilReady } from '@/components/ui/until-ready';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('billing'))('studio.title') };
@@ -25,17 +26,19 @@ export default async function StudioBillingPage({
   return (
     <ClientMessages namespaces={['billing', 'access', 'studio']}>
       <PageHeader title={t('studio.title')} />
-      <StudioBilling
-        key={studio.id}
-        studioId={studio.id}
-        initial={initial}
-        owner={studio.role === 'owner'}
-        brandingOn={getFeatures().studioBranding}
-        checkoutId={typeof query.checkout === 'string' ? query.checkout : null}
-        supportEmail={getBrand().supportEmail}
-        timeZone="UTC"
-        from={studioSection(query.from)}
-      />
+      <UntilReady>
+        <StudioBilling
+          key={studio.id}
+          studioId={studio.id}
+          initial={initial}
+          owner={studio.role === 'owner'}
+          brandingOn={getFeatures().studioBranding}
+          checkoutId={typeof query.checkout === 'string' ? query.checkout : null}
+          supportEmail={getBrand().supportEmail}
+          timeZone="UTC"
+          from={studioSection(query.from)}
+        />
+      </UntilReady>
     </ClientMessages>
   );
 }

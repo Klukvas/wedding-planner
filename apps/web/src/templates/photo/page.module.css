@@ -101,7 +101,8 @@
 }
 
 .page [data-part='names'] {
-  font-size: 1.75rem;
+  --signature-size: 1.75rem;
+
   line-height: 2.125rem;
 }
 

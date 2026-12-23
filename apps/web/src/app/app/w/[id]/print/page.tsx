@@ -14,6 +14,7 @@ import { longDate } from '@/lib/format';
 import { ApiError, apiGet } from '@/lib/server/api';
 import { requireWedding } from '@/lib/server/session';
 import type { Locale } from '@wp/config/locales';
+import { UntilReady } from '@/components/ui/until-ready';
 
 /** A hall nobody has drawn yet is an ordinary state here. */
 async function floorOf(path: string): Promise<FloorPayloadDto | null> {
@@ -50,45 +51,47 @@ export default async function PrintPage({ params }: { params: Promise<{ id: stri
     : [];
 
   return (
-    <PrintScreen
-      weddingId={wedding.id}
-      couple={[wedding.partner1Name, wedding.partner2Name]}
-      weddingDate={wedding.date}
-      defaultLocale={wedding.defaultLocale}
-      locales={wedding.locales}
-      events={events.events.map((event, i) => ({
-        id: event.id,
-        kind: event.kind,
-        name: eventName(event, locale, (kind) => kinds(kind)),
-        date: longDate(event.date, locale),
-        floor: floors[i] ?? null,
-        timeline: plan?.events.find((e) => e.id === event.id)?.items ?? [],
-      }))}
-      seatingAccess={Boolean(seating)}
-      theme={
-        site
-          ? {
-              template: site.templateKey,
-              name: templates(site.templateKey),
-              tokens: site.tokens,
-              editHref: invitation?.write ? `/app/w/${wedding.id}/invitation` : null,
-            }
-          : null
-      }
-      tableWarnings={finder?.tableWarnings ?? []}
-      finder={
-        weddingSettings
-          ? {
-              enabled: weddingSettings.finderEnabled,
-              canChange: Boolean(settings?.write) && !wedding.archived,
-            }
-          : null
-      }
-      dietaryAllowed={Boolean(dietary)}
-      timelineAllowed={withTimeline}
-      canDelete={print.write}
-      seatingHref={seating ? `/app/w/${wedding.id}/seating` : null}
-      initialList={exports}
-    />
+    <UntilReady>
+      <PrintScreen
+        weddingId={wedding.id}
+        couple={[wedding.partner1Name, wedding.partner2Name]}
+        weddingDate={wedding.date}
+        defaultLocale={wedding.defaultLocale}
+        locales={wedding.locales}
+        events={events.events.map((event, i) => ({
+          id: event.id,
+          kind: event.kind,
+          name: eventName(event, locale, (kind) => kinds(kind)),
+          date: longDate(event.date, locale),
+          floor: floors[i] ?? null,
+          timeline: plan?.events.find((e) => e.id === event.id)?.items ?? [],
+        }))}
+        seatingAccess={Boolean(seating)}
+        theme={
+          site
+            ? {
+                template: site.templateKey,
+                name: templates(site.templateKey),
+                tokens: site.tokens,
+                editHref: invitation?.write ? `/app/w/${wedding.id}/invitation` : null,
+              }
+            : null
+        }
+        tableWarnings={finder?.tableWarnings ?? []}
+        finder={
+          weddingSettings
+            ? {
+                enabled: weddingSettings.finderEnabled,
+                canChange: Boolean(settings?.write) && !wedding.archived,
+              }
+            : null
+        }
+        dietaryAllowed={Boolean(dietary)}
+        timelineAllowed={withTimeline}
+        canDelete={print.write}
+        seatingHref={seating ? `/app/w/${wedding.id}/seating` : null}
+        initialList={exports}
+      />
+    </UntilReady>
   );
 }

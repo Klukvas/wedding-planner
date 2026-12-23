@@ -8,6 +8,7 @@ import type { GuestSiteDto, SiteEventDto } from '@wp/core/contracts/site';
 import type { CSSProperties, ReactNode } from 'react';
 import type { SectionLabels } from '@/components/site/labels';
 import { SiteSections } from '@/components/site/sections';
+import { partnersStyle } from '@/templates/names';
 import type { TemplateLook } from '@/templates/scope';
 import type { CardData, InvitationTemplate } from '@/templates/types';
 import { BrandCredit } from './brand-credit';
@@ -55,7 +56,12 @@ export function InvitationBody(props: BodyProps) {
   return (
     <div
       className={template.pageClass ? `${css.frame} ${template.pageClass}` : css.frame}
-      style={{ '--inv-monogram': `"${monogram}"` } as CSSProperties}
+      style={
+        {
+          '--inv-monogram': `"${monogram}"`,
+          ...partnersStyle(card.partners, look.display),
+        } as CSSProperties
+      }
     >
       <div className={css[template.layout]}>
         {props.language ? <div className={css.language}>{props.language}</div> : null}

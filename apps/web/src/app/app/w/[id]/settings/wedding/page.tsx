@@ -10,6 +10,7 @@ import { WeddingSettings } from '@/components/wedding/wedding-settings';
 import { ClientMessages } from '@/i18n/client-messages';
 import { apiGet } from '@/lib/server/api';
 import { requireWedding } from '@/lib/server/session';
+import { UntilReady } from '@/components/ui/until-ready';
 
 export default async function WeddingSettingsPage({ params }: { params: Promise<{ id: string }> }) {
   const wedding = await requireWedding((await params).id);
@@ -26,23 +27,27 @@ export default async function WeddingSettingsPage({ params }: { params: Promise<
   const locale = (await getLocale()) as Locale;
   return (
     <ClientMessages namespaces={['settings', 'wedding', 'privacy', 'access']}>
-      <WeddingSettings
-        // A moved date rebuilds the forms from what the server holds now.
-        key={`${settings.date}/${settings.timezone}`}
-        weddingId={wedding.id}
-        settings={settings}
-        canWrite={wedding.access.settings.write}
-        movingEvents={events
-          .filter((event) => event.date === settings.date)
-          .map((event) => eventName(event, locale, (kind) => kinds(kind)))}
-      />
-      <WeddingPrivacy
-        weddingId={wedding.id}
-        initial={privacy}
-        timeZone={wedding.timezone}
-        dietary={Boolean(wedding.access.dietary)}
-        canDelete={wedding.access.settings.delete}
-      />
+      <UntilReady>
+        <WeddingSettings
+          // A moved date rebuilds the forms from what the server holds now.
+          key={`${settings.date}/${settings.timezone}`}
+          weddingId={wedding.id}
+          settings={settings}
+          canWrite={wedding.access.settings.write}
+          movingEvents={events
+            .filter((event) => event.date === settings.date)
+            .map((event) => eventName(event, locale, (kind) => kinds(kind)))}
+        />
+      </UntilReady>
+      <UntilReady>
+        <WeddingPrivacy
+          weddingId={wedding.id}
+          initial={privacy}
+          timeZone={wedding.timezone}
+          dietary={Boolean(wedding.access.dietary)}
+          canDelete={wedding.access.settings.delete}
+        />
+      </UntilReady>
     </ClientMessages>
   );
 }

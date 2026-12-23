@@ -70,7 +70,8 @@ Weights: 500 for emphasis in UI, 600 only for panel counters. No bold serif. Let
 - Radius: `--radius-xs 3px` (checkbox, tag), `--radius-s 4px` (badge), `--radius-m 6px` (button, field, row), `--radius-l 8px` (card, floating toolbar, segmented track), `--radius-sheet 16px` (top corners), pill 18/22px for filter chips. Invitation paper has radius 0.
 - Borders: 1px. A 2px border only for the current checklist mark.
 - Elevation: `--shadow-none` by default. `--shadow-lift: 0 1px 2px rgb(34 32 28 / .06), 0 16px 40px -12px rgb(34 32 28 / .16)` for paper, dragged items, popovers, dialogs. `--shadow-sheet: 0 -8px 24px -12px rgb(34 32 28 / .18)`. Neutral only.
-- Paper grain: inline SVG `feTurbulence` noise at 11% alpha on `--color-paper` and `--color-mat`. Never on cabinet surfaces.
+- Paper grain: inline SVG `feTurbulence` noise at 11% alpha on `--color-paper` and `--color-mat`. Never on cabinet surfaces. On the invitation's Оливка and Лист stock it is left off where a palette leaves the words no contrast to spare for it (`mayGrain`).
+- Not ready: a control the server drew for a form that keeps its values in script state stays disabled until the scripts run (`components/ui/until-ready.tsx`). It keeps its look (no dimming, `cursor: progress`); nothing moves when it becomes ready.
 - Breakpoints: mobile under 900px; narrow desktop 900 to 1279 (secondary table columns and toolbar labels drop); full from 1280. Verified widths: 320, 360, 768, 1024, 1440; guest pages also 1920. No page sets a minimum width: at 320 (WCAG 1.4.10) the page never scrolls sideways; only tab rows, the template shelf and two-dimensional content do, inside their own area.
 - Cabinet frame: sidebar 232px, content padding 32/40 (20/16 mobile), bottom tab bar 64px. Editor: top bar 56, context bar 48, guest panel 264px.
 - Touch targets: 44x44px minimum under 900px. Small glyphs (checkbox, seat) get a 44px hit area through the wrapping label or hit shape.
@@ -195,7 +196,7 @@ Script faces are for names and short headings only, never below 28px, never in c
 
 ## 9. Invitation templates
 
-A template is a layout component plus a token set: `bg, paper, ink, ink-muted, accent, rule, font-display, font-text, ornament, photo slots`. Couple data is plain text. All layouts must survive names of 25+ characters: names break only at spaces and hyphens, and the display size shrinks until the longest word fits, its indent and, in a slanted face, its wider letters counted (see `apps/web/src/lib/fit.ts`). Under the card, names set large are capped by the screen's width for the same reason.
+A template is a layout component plus a token set: `bg, paper, ink, ink-muted, accent, rule, font-display, font-text, ornament, photo slots`. Couple data is plain text. All layouts must survive names of 25+ characters: names break only at spaces and hyphens, and the display size shrinks until the longest word fits, its indent and, in a slanted face, its wider letters counted (see `apps/web/src/lib/fit.ts`). Under the card, names set large are capped by the screen's width for the same reason; so are the names on the envelope, in the signature and at the head of the answer form (`partnersStyle`).
 
 | # | Name | bg / ink / accent | Fonts | Layout | Ornament |
 |---|---|---|---|---|---|
@@ -238,7 +239,8 @@ Rules for every template:
 - Every page works from 320px.
 - The answer form, the thank-you and the replied states are written on the template's paper in its ink and accent, the couple's names in its name face. Fields stay plain and in the reading face; dark papers bring their own danger and warning colours.
 - Colours that depend on the paper are computed, not written into a stylesheet (`sheetColors`, `tintOf` and `mayFade` in `packages/core/src/site/theme.ts`): text reaches 4.5:1 on the paper, on the ground around a sheet without a frame, and on the surfaces and tints it lies on, a field's edge 3:1. A tint that would break this turns away from the ink, and words are faded only where the ink has room for it.
-- The answer form's send bar is sticky for touch and mouse. Once a key is used in the form it returns to the end of the page, so it never covers what the keyboard reaches; a pointer's finished click brings it back. It does not move while it holds the focus, under a press, or because a list was used with a pointer.
+- The answer form's send bar is sticky for touch and mouse. Once a key is used in the form it returns to the end of the page, so it never covers what the keyboard reaches; a pointer's finished click brings it back. It does not move while it holds the focus, under a press, or because a list was used with a pointer. It also returns on a scroll after which it would cover nothing focused.
+- Until the answer form is ready its send button says that it is loading (after one second, so a fast connection sees no change); without JavaScript it says to turn it on.
 - A date never breaks inside. Where the column is narrow the poster's large date is set smaller.
 - A new template starts with its own colours and faces. When that removes a choice the couple had made, the editor says so and offers to bring it back. The offer stays while other templates are tried, and ends when it is used or closed or colours are chosen anew. Used or closed, it leaves the focus on the chosen template.
 

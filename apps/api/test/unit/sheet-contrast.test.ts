@@ -5,7 +5,16 @@
 import { TEMPLATE_KEYS, type TemplateKey, type ThemeTokens } from '@wp/core/contracts/site';
 import { contrast } from '@wp/core/site/color';
 import { TEMPLATE_THEMES } from '@wp/core/site/templates';
-import { isFramed, mayFade, resolveTheme, sheetColors, tintOf } from '@wp/core/site/theme';
+import {
+  GRAIN_SHARE,
+  GRAIN_TONE,
+  isFramed,
+  mayFade,
+  mayGrain,
+  resolveTheme,
+  sheetColors,
+  tintOf,
+} from '@wp/core/site/theme';
 import { describe, expect, it } from 'vitest';
 import { safeTokens } from '../../src/modules/ai/design.js';
 
@@ -86,7 +95,31 @@ function failures(tokens: ThemeTokens, key: TemplateKey): string[] {
       if (ratio < 4.5) found.push(`faded ${share} ${color} on ${ground}: ${ratio.toFixed(3)}`);
     }
   }
+  if ((key === 'olive' || key === 'letter') && mayGrain(tokens)) {
+    // The page draws noise over these grounds; the words must be readable on the grain too.
+    for (const [ground, colors] of [
+      [tokens.paper, [ink, inkMuted, accent]],
+      [tokens.bg, framed ? [paper] : [ink, inkMuted, accent]],
+    ] as const) {
+      const grained = blend(ground, GRAIN_TONE, GRAIN_SHARE);
+      for (const color of colors) {
+        const ratio = composited(grained, color, 1);
+        // The blend above is unrounded, so a hundredth may be lost to the core's rounding.
+        if (ratio < 4.49) found.push(`grain ${color} on ${grained}: ${ratio.toFixed(3)}`);
+      }
+    }
+  }
   return found;
+}
+
+/** `over` drawn on `ground` at `alpha`, as a colour. */
+function blend(ground: string, over: string, alpha: number): string {
+  const channels = (color: string) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  const under = channels(ground);
+  return `#${channels(over)
+    .map((c, i) => Math.round(under[i]! + (c - under[i]!) * alpha))
+    .map((c) => c.toString(16).padStart(2, '0'))
+    .join('')}`;
 }
 
 /** The contrast of a colour drawn at `alpha` over its ground, as a browser blends it: unrounded. */
@@ -150,6 +183,23 @@ describe('contrast of the guest pages', () => {
         expect(failures(tokens, key), `${key} ${paper}`).toEqual([]);
       }
     }
+  });
+
+  it('keeps the grain on every built-in palette of the grained templates', () => {
+    for (const key of ['olive', 'letter'] as const) {
+      for (const { id, tokens } of TEMPLATE_THEMES[key].palettes) {
+        expect(mayGrain(shown(key, tokens)), `${key} ${id}`).toBe(true);
+      }
+    }
+  });
+
+  it('leaves the grain off where the words have nothing to spare', () => {
+    const base = TEMPLATE_THEMES.olive.palettes[0].tokens;
+    // This grey is readable on the paper itself, and no longer on its grain.
+    const paper = '#ffffff';
+    const tokens = { ...base, paper, bg: paper, inkMuted: '#757575' };
+    expect(contrast(tokens.inkMuted, paper)).toBeGreaterThanOrEqual(4.5);
+    expect(mayGrain(tokens)).toBe(false);
   });
 
   it('leaves the colours of the built-in palettes where they were readable already', () => {

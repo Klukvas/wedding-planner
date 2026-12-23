@@ -5,6 +5,7 @@ import { GuestsScreen } from '@/components/guests/guests-screen';
 import { NoAccess } from '@/components/wedding/no-access';
 import { apiGet } from '@/lib/server/api';
 import { requireWedding } from '@/lib/server/session';
+import { UntilReady } from '@/components/ui/until-ready';
 
 export default async function GuestsPage({ params }: { params: Promise<{ id: string }> }) {
   const wedding = await requireWedding((await params).id);
@@ -18,21 +19,23 @@ export default async function GuestsPage({ params }: { params: Promise<{ id: str
     apiGet<EventListDto>(`/weddings/${wedding.id}/events`),
   ]);
   return (
-    <GuestsScreen
-      weddingId={wedding.id}
-      timezone={wedding.timezone}
-      defaultLocale={wedding.defaultLocale}
-      locales={wedding.locales}
-      partners={[wedding.partner1Name, wedding.partner2Name]}
-      archived={wedding.archived}
-      initialList={list}
-      initialEvents={events}
-      access={{
-        write: guests.write,
-        delete: guests.delete,
-        dietary: dietary ? { write: dietary.write } : null,
-        invitation: invitation ? { write: invitation.write } : null,
-      }}
-    />
+    <UntilReady>
+      <GuestsScreen
+        weddingId={wedding.id}
+        timezone={wedding.timezone}
+        defaultLocale={wedding.defaultLocale}
+        locales={wedding.locales}
+        partners={[wedding.partner1Name, wedding.partner2Name]}
+        archived={wedding.archived}
+        initialList={list}
+        initialEvents={events}
+        access={{
+          write: guests.write,
+          delete: guests.delete,
+          dietary: dietary ? { write: dietary.write } : null,
+          invitation: invitation ? { write: invitation.write } : null,
+        }}
+      />
+    </UntilReady>
   );
 }

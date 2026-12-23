@@ -12,6 +12,7 @@ import { NoAccess } from '@/components/wedding/no-access';
 import { ClientMessages } from '@/i18n/client-messages';
 import { apiGet } from '@/lib/server/api';
 import { requireWedding } from '@/lib/server/session';
+import { UntilReady } from '@/components/ui/until-ready';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('billing'))('title') };
@@ -40,18 +41,20 @@ export default async function BillingPage({
   return (
     <ClientMessages namespaces={['billing', 'access']}>
       <PageHeader title={t('title')} description={t('description')} />
-      <CoupleBilling
-        weddingId={id}
-        initial={billing}
-        rows={rows}
-        role={wedding.role}
-        canPay={Boolean(wedding.access.billing.write) && !wedding.archived}
-        archived={wedding.archived}
-        timeZone={wedding.timezone}
-        supportEmail={getBrand().supportEmail}
-        from={lockedSection(query.from)}
-        checkoutId={typeof query.checkout === 'string' ? query.checkout : null}
-      />
+      <UntilReady>
+        <CoupleBilling
+          weddingId={id}
+          initial={billing}
+          rows={rows}
+          role={wedding.role}
+          canPay={Boolean(wedding.access.billing.write) && !wedding.archived}
+          archived={wedding.archived}
+          timeZone={wedding.timezone}
+          supportEmail={getBrand().supportEmail}
+          from={lockedSection(query.from)}
+          checkoutId={typeof query.checkout === 'string' ? query.checkout : null}
+        />
+      </UntilReady>
     </ClientMessages>
   );
 }
