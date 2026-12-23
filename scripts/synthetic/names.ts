@@ -1,0 +1,110 @@
+export type Language = 'uk' | 'pl';
+
+/** Surnames as [male, female]. */
+export const SURNAMES: Record<Language, readonly (readonly [string, string])[]> = {
+  uk: [
+    ['Коваленко', 'Коваленко'],
+    ['Шевчук', 'Шевчук'],
+    ['Бондаренко', 'Бондаренко'],
+    ['Мельник', 'Мельник'],
+    ['Ткаченко', 'Ткаченко'],
+    ['Кравчук', 'Кравчук'],
+    ['Савицький', 'Савицька'],
+    ['Грушевський', 'Грушевська'],
+    ['Лисенко', 'Лисенко'],
+    ['Марченко', 'Марченко'],
+    ['Поліщук', 'Поліщук'],
+    ['Гончаренко', 'Гончаренко'],
+    ['Романюк', 'Романюк'],
+    ['Василенко', 'Василенко'],
+    ['Яремчук', 'Яремчук'],
+    ['Заболотний', 'Заболотна'],
+  ],
+  pl: [
+    ['Nowak', 'Nowak'],
+    ['Kowalski', 'Kowalska'],
+    ['Wiśniewski', 'Wiśniewska'],
+    ['Wójcik', 'Wójcik'],
+    ['Kamiński', 'Kamińska'],
+    ['Lewandowski', 'Lewandowska'],
+    ['Zieliński', 'Zielińska'],
+    ['Szymański', 'Szymańska'],
+    ['Dąbrowski', 'Dąbrowska'],
+    ['Kozłowski', 'Kozłowska'],
+    ['Mazur', 'Mazur'],
+    ['Krawczyk', 'Krawczyk'],
+  ],
+};
+
+export const FIRST_NAMES: Record<Language, { male: readonly string[]; female: readonly string[] }> =
+  {
+    uk: {
+      male: [
+        'Андрій',
+        'Богдан',
+        'Василь',
+        'Дмитро',
+        'Іван',
+        'Максим',
+        'Назар',
+        'Олег',
+        'Остап',
+        'Роман',
+        'Святослав',
+        'Юрій',
+        'Ярослав',
+      ],
+      female: [
+        'Анна',
+        'Вікторія',
+        'Дарина',
+        'Ірина',
+        'Катерина',
+        'Леся',
+        'Марія',
+        'Надія',
+        'Оксана',
+        'Соломія',
+        'Тетяна',
+        'Христина',
+        'Юлія',
+      ],
+    },
+    pl: {
+      male: [
+        'Adam',
+        'Bartosz',
+        'Dawid',
+        'Grzegorz',
+        'Jakub',
+        'Krzysztof',
+        'Łukasz',
+        'Marek',
+        'Michał',
+        'Paweł',
+        'Stanisław',
+        'Wojciech',
+      ],
+      female: [
+        'Agnieszka',
+        'Aleksandra',
+        'Ewa',
+        'Joanna',
+        'Katarzyna',
+        'Magdalena',
+        'Małgorzata',
+        'Natalia',
+        'Patrycja',
+        'Weronika',
+        'Zofia',
+        'Żaneta',
+      ],
+    },
+  };
+
+/** Long names that layouts, place cards and invitations must survive. */
+export const LONG_NAMES: readonly { language: Language; first: string; last: string }[] = [
+  { language: 'uk', first: 'Олександра-Вікторія', last: 'Христорождественська-Заболотна' },
+  { language: 'pl', first: 'Małgorzata-Katarzyna', last: 'Brzęczyszczykiewicz-Wiśniewska' },
+  { language: 'uk', first: 'Костянтин-Володимир', last: 'Великодворський-Ярославенко' },
+];
