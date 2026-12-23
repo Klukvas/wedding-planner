@@ -253,7 +253,8 @@ default one).
   JavaScript where there is none; `autocomplete="off"` against restored values. The same wrapper
   covers the cabinet and studio screens found with held scripts to lose or misreport input.
   Before: the screen showed "not coming" while "coming" was sent. After: the sweep finds no lost or
-  misreported field; reload and back agree in Chromium, WebKit and Firefox (form answers, settings).
+  misreported field; reload and back agree for the answer form. The claim made here that cabinet
+  settings agree after Back was wrong for WebKit: see fix round 7.
 - M1: the message wraps anywhere on the thank-you page; so do a companion's name (form, summaries)
   and household names in the hint. Checked from 320px, no sideways scroll.
 - L1: names on the envelope, the signature and the answer header are sized by the longest word.
@@ -264,3 +265,18 @@ default one).
   Latin letters and checks the moved bar.
 
 Guest scripts, gzip: invitation 172312 bytes as before, with the answer form 184090 to 184653.
+
+## Fix round 7 (acceptance after round 6: B1 to B4)
+
+- B1: WebKit restores old values by position while it parses a page loaded on Back; React does not
+  look. It ignores `autocomplete="off"` on selects and text areas (only the form's own attribute
+  covers all), so `UntilReady` sets every control back to the server's value at take-over. The
+  studio switcher got the wrapper too. The answer form keeps its `autocomplete="off"`; login,
+  sign-up, password and seat finder fields are not controlled and are left alone.
+  `e2e/back.spec.ts` (print page, wedding settings) failed without the change and passes with it.
+- B2: 15 s after the answer form is drawn and still not ready, the send bar offers a reload: a
+  plain link shown by the stylesheet. In headless WebKit a chunk that failed as a preload is not
+  requested again by any reload of that tab; other chunks are.
+- B3: names and messages wrap anywhere on the thank-you, unsent and closed pages; 320px, both
+  engines, no sideways scroll.
+- B4: the send list uses the drawn checkbox, so it does not turn pale while it waits.
