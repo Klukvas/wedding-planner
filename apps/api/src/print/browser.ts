@@ -29,7 +29,7 @@ export function browserPath(env: NodeJS.ProcessEnv = process.env): string {
  * (points) until it fits its box. It stays on one line down to wrapAt, then may wrap; with
  * "wrap" it may wrap from the start, which columns need: their overflow is not measurable.
  */
-const PREPARE = `(async () => {
+export const PREPARE = `(async () => {
   await document.fonts.ready;
   const failed = [...document.fonts].filter((f) => f.status === 'error').map((f) => f.family);
   const fits = (el) =>

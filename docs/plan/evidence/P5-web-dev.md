@@ -44,6 +44,21 @@ Web paths are under `apps/web/src`.
 - Checks: lint, typecheck, `pnpm test` (572), `pnpm test:api` for print, finder, budget, timeline,
   guest-data (75), build; axe clean on print, budget, timeline and finder at 360, 768, 1440.
 
+## Fix round 2 (P5-qa2.md)
+
+- N1: Radix re-attaches a dialog's content ref on later renders, so the form re-read its opener while
+  the confirmation was open. The opener is now read once per content element, and the watcher of a
+  vanished opener stands back when the whole dialog around it closed.
+- N2: entrance list names are 12.5 down to 11 pt; longer ones wrap to two lines in a taller row,
+  on the baseline of the table number.
+- N3: table cards use two columns from seven names and give crowded cards more room; names stay at
+  8 pt or more. A table too large for one card gets a second card with the same number.
+- N4: the preview sets first name and surname apart and shrinks long ones.
+- N5: an older file offers nothing once a later one with the same options is made or being made.
+- N6: the screens say "after midnight", as the PDF does.
+- N7: the package numbers every page in one run; its sheets give up a 6 mm strip for it.
+- N8: the demo seed unlinks weddings from the demo studio before removing it.
+
 ## Checks
 
 lint, typecheck, `pnpm test` (515), `pnpm build`, `pnpm test:api print` (20). Production build on

@@ -116,8 +116,8 @@ export class Reconciliation implements OnModuleInit {
         : null;
       const checkout = raw ? checkoutObject.safeParse(raw) : null;
       if (checkout?.success && checkout.data.status === 'completed') {
-        await this.alerts.transaction((tx, alert) =>
-          this.effects.checkoutCompleted(checkout.data, read, tx, alert),
+        await this.alerts.transaction((tx, alert, defer) =>
+          this.effects.checkoutCompleted(checkout.data, read, tx, alert, defer),
         );
       } else if (now.getTime() - payment.createdAt.getTime() > PENDING_DAYS * DAY_MS) {
         // Should it still be paid later, the webhook revives it.
@@ -138,8 +138,8 @@ export class Reconciliation implements OnModuleInit {
       if (!parsed.success) return;
       const status = SUBSCRIPTION_STATUSES.find((s) => s === parsed.data.status);
       if (!status) return;
-      await this.alerts.transaction(async (tx, alert) => {
-        await this.effects.subscriptionChanged(parsed.data, status, read, tx, alert, {
+      await this.alerts.transaction(async (tx, alert, defer) => {
+        await this.effects.subscriptionChanged(parsed.data, status, read, tx, alert, defer, {
           authoritative: true,
         });
         await tx.studioSubscription.updateMany({

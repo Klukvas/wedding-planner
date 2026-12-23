@@ -4,7 +4,7 @@ import * as Alert from '@radix-ui/react-alert-dialog';
 import * as RadixDialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { Button } from './button';
 import { IconButton } from './icon-button';
 
@@ -21,6 +21,7 @@ export interface FocusTarget {
   hasAttribute(name: string): boolean;
   setAttribute(name: string, value: string): void;
   focus(options?: { preventScroll?: boolean }): void;
+  closest?(selector: string): FocusTarget | null;
 }
 
 export interface FocusPage {
@@ -68,11 +69,13 @@ export function returnFocus(
 ): void {
   // Something else has already taken it.
   if (page.activeElement !== page.body) return;
+  // The dialog the opener sits in, when this one was opened from another.
+  const layer = opener?.closest?.('[role="dialog"], [role="alertdialog"]') ?? null;
   const toContent = () => {
-    const main = page.querySelector('main');
-    if (!main) return;
-    if (!main.hasAttribute('tabindex')) main.setAttribute('tabindex', '-1');
-    main.focus({ preventScroll: true });
+    const content = layer?.isConnected ? layer : page.querySelector('main');
+    if (!content) return;
+    if (!content.hasAttribute('tabindex')) content.setAttribute('tabindex', '-1');
+    content.focus({ preventScroll: true });
   };
   if (opener?.isConnected) opener.focus({ preventScroll: true });
   if (!opener || page.activeElement !== opener) return toContent();
@@ -80,6 +83,9 @@ export function returnFocus(
     if (page.activeElement !== opener && page.activeElement !== page.body) return stop();
     if (opener.isConnected) return;
     stop();
+    // The dialog around it closed too: its own return comes a moment later and must not find the
+    // focus already taken.
+    if (layer && !layer.isConnected) return;
     toContent();
   });
 }
@@ -90,17 +96,35 @@ function watchPage(onChange: () => void): () => void {
   return () => observer.disconnect();
 }
 
+/**
+ * Reads the opener once for each content element. Radix detaches and re-attaches the content's ref
+ * on later renders, a nested confirmation among them, and by then the newest focus outside the
+ * dialog is not what opened it.
+ */
+export function openerHolder<T extends { contains(node: T): boolean }>(history: readonly T[]) {
+  let content: T | null = null;
+  let opener: T | null = null;
+  return {
+    attach(node: T | null) {
+      if (!node || node === content) return;
+      content = node;
+      opener = openerOf(history, node);
+    },
+    current: () => opener,
+  };
+}
+
 /** Props for a dialog's content element. */
 export function useFocusReturn() {
-  const opener = useRef<HTMLElement | null>(null);
-  const ref = useCallback((node: HTMLElement | null) => {
-    if (node) opener.current = openerOf<HTMLElement>(recent, node);
-  }, []);
-  const onCloseAutoFocus = useCallback((event: Event) => {
-    event.preventDefault();
-    returnFocus(opener.current, document, watchPage);
-  }, []);
-  return { ref, onCloseAutoFocus };
+  const [holder] = useState(() => openerHolder<HTMLElement>(recent));
+  const onCloseAutoFocus = useCallback(
+    (event: Event) => {
+      event.preventDefault();
+      returnFocus(holder.current(), document, watchPage);
+    },
+    [holder],
+  );
+  return { ref: holder.attach, onCloseAutoFocus };
 }
 
 export interface DialogProps {

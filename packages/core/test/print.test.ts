@@ -119,6 +119,21 @@ describe('entrance list', () => {
     expect(pages.every((p) => p.length <= 2)).toBe(true);
   });
 
+  it('counts a taller row as what it takes of the column', () => {
+    const rows = entranceList(
+      ['Аа', 'Аб', 'Ав', 'Аг', 'Бб'].map((lastName) => ({ firstName: '', lastName, table: '1' })),
+      'uk',
+    );
+    const tall = (row: (typeof rows)[number]) =>
+      row.kind === 'guest' && row.name === 'Аб' ? 1.5 : 1;
+    const columns = paginateList(rows, 4, 2, tall).flat();
+    for (const column of columns) {
+      expect(column.reduce((sum, row) => sum + tall(row), 0)).toBeLessThanOrEqual(4);
+      expect(column.at(-1)?.kind).toBe('guest');
+    }
+    expect(columns.flat().filter((row) => row.kind === 'guest')).toHaveLength(5);
+  });
+
   it('orders tables as numbers', () => {
     expect(['10', 'A', '2', '1'].sort(compareTables)).toEqual(['1', '2', '10', 'A']);
   });

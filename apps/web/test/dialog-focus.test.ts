@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  openerHolder,
   openerOf,
   returnFocus,
   type FocusPage,
@@ -40,9 +41,11 @@ function page() {
       changed = onChange;
       return () => (changed = null);
     },
-    remove(node: ReturnType<typeof element>) {
-      node.isConnected = false;
-      if (state.active === node) state.active = body;
+    remove(...nodes: ReturnType<typeof element>[]) {
+      for (const node of nodes) {
+        node.isConnected = false;
+        if (state.active === node) state.active = body;
+      }
       changed?.();
     },
     get watching() {
@@ -97,5 +100,82 @@ describe('focus after a dialog closes', () => {
     p.remove(button);
     expect(p.doc.activeElement).toBe(elsewhere);
     expect(p.watching).toBe(false);
+  });
+});
+
+describe('a confirmation over a form', () => {
+  /** A row opens the form, its Delete button opens the confirmation. */
+  function nested() {
+    const p = page();
+    const [row, remove, field, cancel] = ['row', 'delete', 'field', 'cancel'].map((name) =>
+      Object.assign(p.element(name), { contains: () => false }),
+    ) as unknown as [Part, Part, Part, Part];
+    const content = (name: string, inside: Part[]) =>
+      Object.assign(p.element(name), {
+        contains: (node: Part) => inside.includes(node),
+      }) as unknown as Part;
+    const history: Part[] = [row];
+    const formNode = content('form', [field, remove]);
+    Object.assign(remove, { closest: () => formNode });
+    const confirmNode = content('confirm', [cancel]);
+    const form = openerHolder<Part>(history);
+    const confirm = openerHolder<Part>(history);
+    const focus = (node: Part) => {
+      node.focus();
+      history.push(node);
+    };
+    // What Radix does to the ref of a content element that renders again.
+    const rerender = () => {
+      form.attach(null);
+      form.attach(formNode);
+    };
+    form.attach(formNode);
+    focus(field);
+    focus(remove);
+    confirm.attach(confirmNode);
+    focus(cancel);
+    rerender();
+    return { p, row, remove, cancel, formNode, form, confirm, rerender };
+  }
+  type Part = ReturnType<ReturnType<typeof page>['element']> & {
+    contains(node: unknown): boolean;
+  };
+
+  it('returns to the button on cancel and to the row on close', () => {
+    const { p, row, remove, cancel, formNode, form, confirm, rerender } = nested();
+    p.remove(cancel);
+    returnFocus(confirm.current(), p.doc, p.watch);
+    expect(p.doc.activeElement).toBe(remove);
+    rerender();
+    p.remove(formNode, remove);
+    returnFocus(form.current(), p.doc, p.watch);
+    expect(p.doc.activeElement).toBe(row);
+  });
+
+  it('goes to the content when what was deleted took the opener with it', () => {
+    const { p, row, remove, cancel, formNode, form, confirm } = nested();
+    p.remove(cancel, formNode, remove, row);
+    returnFocus(confirm.current(), p.doc, p.watch);
+    returnFocus(form.current(), p.doc, p.watch);
+    expect(p.doc.activeElement).toBe(p.main);
+  });
+
+  it('stays inside the form when only its button is gone', () => {
+    const { p, remove, cancel, formNode, confirm } = nested();
+    p.remove(cancel, remove);
+    returnFocus(confirm.current(), p.doc, p.watch);
+    expect(p.doc.activeElement).toBe(formNode);
+  });
+
+  it('reads the opener again when the dialog is opened again', () => {
+    const history: { contains(node: unknown): boolean }[] = [];
+    const node = () => ({ contains: () => false });
+    const [first, second] = [node(), node()];
+    const holder = openerHolder(history);
+    history.push(first);
+    holder.attach(node());
+    history.push(second);
+    holder.attach(node());
+    expect(holder.current()).toBe(second);
   });
 });
