@@ -9,9 +9,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { CronRegistry } from '../../src/infra/cron-registry.js';
 import { reconcileStorage, sweepStoredFiles } from '../../src/infra/stored-files.js';
 import { LOGGER } from '../../src/infra/tokens.js';
+import { BudgetService } from '../../src/modules/budget/budget.service.js';
 import { ContractsService } from '../../src/modules/budget/contracts.service.js';
 import { ExportWorker } from '../../src/modules/print/export.worker.js';
 import { DeletionService } from '../../src/modules/privacy/deletion.service.js';
+import { DeletionJournal } from '../../src/modules/privacy/journal.js';
+import { Replay, StorageUnconfirmed } from '../../src/modules/privacy/replay.js';
 import { SiteMedia } from '../../src/modules/site/media.service.js';
 import { SiteService } from '../../src/modules/site/site.service.js';
 import { BrandService } from '../../src/modules/studios/brand.service.js';
@@ -285,6 +288,31 @@ describe('a storage that refuses or says nothing', () => {
     expect(await under(`weddings/${f.weddingId}/exports/`)).toEqual([]);
   }, 20_000);
 
+  type Vendor = Awaited<ReturnType<typeof vendorOf>>;
+
+  it.each<[string, (f: Fixture, vendor: Vendor) => Promise<unknown>, number]>([
+    ['removing a contract', (_f, vendor) => vendor.remove(), 0],
+    ['replacing a contract', (_f, vendor) => vendor.replace(), 1],
+    ['removing its vendor', (f, v) => t.app.get(BudgetService).removeVendor(caller(f), v.id), 0],
+  ])(
+    'does not hold up %s',
+    async (_name, act, left) => {
+      const f = await paidWedding();
+      const vendor = await vendorOf(f);
+      await vendor.replace();
+      vi.spyOn(storage, 'delete').mockImplementation(never);
+      const started = Date.now();
+      await act(f, vendor);
+      // The two seconds a removal is waited for, and the database work around them.
+      expect(Date.now() - started).toBeLessThan(5_000);
+      vi.restoreAllMocks();
+      await scan();
+      expect(await under(`weddings/${f.weddingId}/contracts/`)).toHaveLength(left);
+      expect(await orphans(t)).toEqual([]);
+    },
+    30_000,
+  );
+
   it('does not stop the other scheduled work', async () => {
     const f = await paidWedding();
     const vendor = await vendorOf(f);
@@ -409,6 +437,50 @@ describe('after a restore', () => {
     expect(await under(stray('site/x/'))).toHaveLength(1);
     expect(await storage.exists('journal/deletions.jsonl')).toBe(true);
   });
+
+  it.each(['delete', 'put'] as const)(
+    'finishes the database before saying that the storage refused to %s',
+    async (refused) => {
+      const f = await paidWedding();
+      await t.db.dietaryNote.create({
+        data: {
+          weddingId: f.weddingId,
+          guestId: f.guestId,
+          text: 'арахіс',
+          consentAt: new Date(Date.now() - DAY),
+          consentVersion: '1',
+          consentSource: 'couple',
+        },
+      });
+      await run(await job(f, true));
+      // Withdrawn after the backup: only the journal knows.
+      const entry = await t.db.deletionRequest.create({
+        data: {
+          kind: 'dietary_withdrawal',
+          weddingId: f.weddingId,
+          guestId: f.guestId,
+          executeAt: new Date(),
+          executedAt: new Date(),
+        },
+      });
+      await t.app.get(DeletionJournal).sync();
+      await t.db.deletionRequest.delete({ where: { id: entry.id } });
+      // A request made since, which the journal does not have yet.
+      if (refused === 'put') {
+        await t.db.deletionRequest.create({
+          data: { kind: 'wedding', weddingId: f.weddingId, executeAt: later(DAY) },
+        });
+      }
+      vi.spyOn(storage, refused).mockRejectedValue(new Error('refused'));
+
+      await expect(t.app.get(Replay).run()).rejects.toThrow(StorageUnconfirmed);
+
+      expect(
+        await t.db.dietaryNote.findUniqueOrThrow({ where: { guestId: f.guestId } }),
+      ).toMatchObject({ text: null });
+      expect(await t.db.deletionRequest.count({ where: { id: entry.id } })).toBe(1);
+    },
+  );
 
   it('says what it could not remove', async () => {
     const f = await paidWedding();

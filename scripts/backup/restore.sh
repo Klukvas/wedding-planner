@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Restores a dump and then replays the deletion journal, so deleted people stay deleted.
 # usage: scripts/backup/restore.sh <db-*.dump[.enc]> [journal-*.jsonl]
-#        add --yes to overwrite the live database (the application is stopped meanwhile)
-#        set RESTORE_DB=name to rehearse into a scratch database; nothing live is touched
+#        add --yes to overwrite the live database (the application is stopped for a part of it)
+#        set RESTORE_DB=name, here or in the settings file, to rehearse into a scratch database
 # The newest journal next to the dump is used by default: it holds everything older ones do.
+#
+# The dump is restored and replayed in a database of its own, which takes the live name in one
+# transaction at the very end: "wedding" is at every moment a whole database, the old or the new.
 set -euo pipefail
 umask 077
 source "$(dirname "$0")/../deploy/lib.sh"
@@ -16,75 +19,258 @@ done
 dump=${files[0]:-}
 [ -f "$dump" ] || die "usage: restore.sh <dump> [journal] [--yes]"
 journal=${files[1]:-$(find "$(dirname "$dump")" -maxdepth 1 -name 'journal-*.jsonl' | sort | tail -n 1)}
-[ -f "$journal" ] || die "no deletion journal: restoring without it would bring deleted data back"
+[ -f "$journal" ] ||
+  die "no deletion journal: restoring without it would bring deleted data back; nothing was touched"
 
-scratch=${RESTORE_DB:-}
-database=${scratch:-wedding}
+scratch=$(env_value RESTORE_DB)
 if [ -n "$scratch" ]; then
-  [[ $scratch =~ ^[a-z][a-z0-9_]{0,40}$ && $scratch != wedding && $scratch != postgres ]] ||
-    die "RESTORE_DB must be a new lower-case name"
+  [ "$confirmed" = no ] ||
+    die "RESTORE_DB is set (environment or $ENV_FILE): that is a rehearsal, --yes replaces the live database. Remove one of the two; nothing was touched"
+  [[ $scratch =~ ^[a-z][a-z0-9_]{0,40}$ &&
+    ! $scratch =~ ^(wedding|postgres|template[01]|wedding_(restore|replaced)_.*)$ ]] ||
+    die "RESTORE_DB must be a new lower-case name, not '$scratch'"
+elif grep -Eq "^([^#]*[^#A-Za-z0-9_])?RESTORE_DB[[:space:]]*[=:][[:space:]\"']*[^[:space:]\"'#]" "$ENV_FILE"; then
+  # A line that is not read as written must not pass for no rehearsal at all.
+  die "$ENV_FILE mentions RESTORE_DB in a form that is not read: write RESTORE_DB=name on a line of its own, or remove it"
 else
   [ "$confirmed" = yes ] || die "this replaces the live database: add --yes"
 fi
 
 use_release api worker web migrate
 require_key_file
+key=$(env_value BACKUP_KEY_FILE)
+if [[ $dump == *.enc ]]; then
+  [ -s "$key" ] || die "BACKUP_KEY_FILE is needed to read an encrypted dump; nothing was touched"
+fi
 
 plain() {
-  if [[ $dump == *.enc ]]; then
-    key=$(env_value BACKUP_KEY_FILE)
-    [ -s "$key" ] || die "BACKUP_KEY_FILE is needed to read an encrypted dump"
-    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$key" -in "$dump"
+  if [[ $1 == *.enc ]]; then
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$key" -in "$1"
   else
-    cat "$dump"
+    cat "$1"
   fi
 }
-psql() { compose exec -T postgres psql -U wedding -d postgres -v ON_ERROR_STOP=1 -qtA "$@"; }
-url="postgresql://wedding:$(env_value POSTGRES_PASSWORD)@postgres:5432/$database"
+psql() { compose exec -T postgres psql -U wedding -d postgres -v ON_ERROR_STOP=1 -qtA "$@" </dev/null; }
+password=$(env_value POSTGRES_PASSWORD)
+url() { printf 'postgresql://wedding:%s@postgres:5432/%s' "$password" "$1"; }
+server() { compose run --rm -T --no-deps "$@"; }
 cli=apps/api/dist/modules/privacy
 
+# Commands for a person to run, as this script would run them.
+prefix=$(printf 'IMAGE_TAG=%q ENV_FILE=%q docker compose --env-file %q -f %q' \
+  "$IMAGE_TAG" "$ENV_FILE" "$ENV_FILE" "$ROOT/docker-compose.prod.yml")
+start_command="$prefix up -d --wait --no-build"
+run_command() { printf '%s run --rm --no-deps worker node %s/%s.cli.js' "$prefix" "$cli" "$1"; }
+sql_command() { printf "%s exec -T postgres psql -U wedding -d postgres -c '%s'" "$prefix" "$1"; }
+
+# swap <new name of the live database> <the database that becomes live>
+swap() {
+  psql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+      WHERE datname IN ('wedding', '$2') AND pid <> pg_backend_pid();
+    ALTER DATABASE wedding RENAME TO \"$1\";
+    ALTER DATABASE \"$2\" RENAME TO wedding" >/dev/null
+}
+drop() { psql -c "DROP DATABASE IF EXISTS \"$1\" WITH (FORCE)"; }
+
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+suffix=$(date -u +%Y%m%d%H%M%S)_$$
+target=${scratch:-wedding_restore_$suffix}
+replaced=wedding_replaced_$suffix
+directory=$(backup_dir)
 current=
-if [ -z "$scratch" ]; then
-  compose stop web api worker
-  stamp=$(date -u +%Y%m%dT%H%M%SZ)
-  directory=$(backup_dir)
-  mkdir -p "$directory"
-  current=$(mktemp)
-  trap 'rm -f "$current" "$directory"/*"$stamp"*.partial' EXIT
-  # What the live system knows may be newer than any backup; it may also be broken.
-  compose run --rm -T --no-deps worker node $cli/journal.cli.js export >"$current" ||
-    echo "warning: the current journal could not be read" >&2
-  # It still holds everything erased since: encrypted like any dump, and pruned by backup.sh.
-  dump_database "$directory/before-restore-$stamp.dump" >/dev/null ||
-    echo "warning: the current database could not be saved" >&2
-fi
+notes=
+created=no
+stopped=no
+swapping=no
+committed=no
+finished=no
+replay_status=0
 
-psql -c "DROP DATABASE IF EXISTS \"$database\" WITH (FORCE)"
-psql -c "CREATE DATABASE \"$database\""
-plain | compose exec -T postgres pg_restore -U wedding -d "$database" --no-owner --exit-on-error
-compose run --rm -T --no-deps -e DATABASE_URL="$url" migrate
+say() { printf '%s\n' "$@" >&2; }
+# A step may have these redirected when it is interrupted.
+exec 3>&1 4>&2
 
-# A rehearsal must not touch the live files or queues.
-isolated=()
+# Whatever ended the script: put the live database and the application back, and say where
+# things stand. Never anything that was committed: the started application may already be in use.
+on_exit() {
+  local status=$? swapped
+  set +e
+  trap '' INT TERM HUP PIPE
+  exec 1>&3 2>&4
+  [ "$status" != 130 ] || say "Interrupted."
+  [ "$status" != 143 ] || say "Terminated."
+  # Nothing may cut the putting back short: a session of its own keeps a second Ctrl+C away, and a
+  # file takes the messages, as whatever read ours (tee) may have gone with the first one.
+  log=$(mktemp) || log=/dev/null
+  compose() {
+    local code
+    setsid -w docker compose --env-file "$ENV_FILE" -f "$ROOT/docker-compose.prod.yml" "$@" 2>"$log"
+    code=$?
+    cat "$log" >&2
+    return "$code"
+  }
+  rm -f "$current" "$notes" "$directory"/*"$stamp"*.partial
+  [ "$status" != 0 ] && [ "$finished" = no ] || return 0
+
+  if [ "$committed" = yes ]; then
+    say "State: the restored database is live and the application started." \
+      "Next, to finish:" "  $(run_command reconcile)"
+    [ "$replay_status" = 0 ] || say "  $(run_command replay)"
+    say "  $(sql_command "DROP DATABASE IF EXISTS \"$replaced\" WITH (FORCE)")"
+    return
+  fi
+  if [ -n "$scratch" ]; then
+    [ "$created" = no ] || drop "$target" ||
+      say "Left behind, drop it: $(sql_command "DROP DATABASE \"$target\" WITH (FORCE)")"
+    say "State: the rehearsal did not finish; the live database is as it was." \
+      "Next: remove the cause above and run restore.sh again."
+    return
+  fi
+
+  if [ "$created" = yes ]; then
+    # Asked, not remembered: an interrupted swap may or may not have been committed.
+    swapped=
+    if [ "$swapping" = yes ] &&
+      ! swapped=$(psql -c "SELECT 1 FROM pg_database WHERE datname = '$replaced'"); then
+      say "State: the database server does not answer. 'wedding' is a whole database, old or new;" \
+        "if $replaced is listed, it is the previous one. The application may be stopped." \
+        "Next: start the server, then look:" \
+        "  $prefix up -d --wait postgres" "  $(sql_command 'SELECT datname FROM pg_database')"
+      return
+    fi
+    if [ "$swapped" = 1 ]; then
+      say "Putting the previous database back."
+      compose stop web api worker
+      stopped=yes
+      if ! swap "$target" "$replaced"; then
+        say "State: 'wedding' is the restored database, the previous one is $replaced; the application is stopped." \
+          "Next, to put the previous one back:" \
+          "  $(sql_command "ALTER DATABASE wedding RENAME TO \"$target\"; ALTER DATABASE \"$replaced\" RENAME TO wedding")" \
+          "  $start_command"
+        return
+      fi
+    fi
+    drop "$target" ||
+      say "Left behind, drop it: $(sql_command "DROP DATABASE \"$target\" WITH (FORCE)")"
+  fi
+  local application="was not stopped"
+  if [ "$stopped" = yes ]; then
+    if ! compose up -d --wait --no-build </dev/null; then
+      say "State: the live database is as it was before, but the application did not start." \
+        "Next: $start_command"
+      return
+    fi
+    application="was started again"
+  fi
+  say "State: the live database is as it was before, the application $application." \
+    "Next: remove the cause above and run restore.sh again."
+  psql -c 'SELECT 1' >/dev/null ||
+    say "The database server does not answer: free its disk if that is full, then:" \
+      "  $prefix up -d --wait postgres"
+}
+trap 'on_exit; [ -z "${log:-}" ] || [ "$log" = /dev/null ] || rm -f "$log"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+trap 'exit 141' PIPE
+
+psql -c 'SELECT 1' >/dev/null ||
+  die "the database server does not answer; nothing was touched. Start it: $prefix up -d --wait postgres"
+# A full disk stops the database server, the live database with it: room for the copy first. The
+# live size, and four times the dump for one that holds more than the live database does.
+size=$(psql -c "SELECT coalesce(sum(pg_database_size(oid)), 0)::bigint FROM pg_database WHERE datname = 'wedding'")
+need=$(((size + 4 * $(wc -c <"$dump")) / 1024 + 131072))
+free=$(compose exec -T postgres df -Pk /var/lib/postgresql/data </dev/null | awk 'NR == 2 { print $4 }')
+[ -z "$free" ] || [ "$free" -ge "$need" ] ||
+  die "no room in the database volume for the copy: $((free / 1024)) MB free, $((need / 1024)) MB wanted; nothing was touched"
+left=$(psql -c "SELECT datname FROM pg_database WHERE datname ~ '^wedding_(restore|replaced)_'" || true)
+for name in $left; do
+  [[ $name != wedding_re* ]] || say "warning: an earlier restore left $name; once you do not need it:" \
+    "  $(sql_command "DROP DATABASE \"$name\" WITH (FORCE)")"
+done
+
+echo "Checking the journal and the dump; the live database is not touched."
+server -e DATABASE_URL="$(url "$target")" worker node $cli/replay.cli.js check <"$journal" ||
+  die "the deletion journal cannot be read: $journal (or the deployed release is older than this script)"
+created=yes
+[ -z "$scratch" ] || drop "$target"
+psql -c "CREATE DATABASE \"$target\"" || die "no database could be created for the copy"
+plain "$dump" | compose exec -T postgres pg_restore -U wedding -d "$target" --no-owner --exit-on-error ||
+  die "the dump cannot be restored: wrong BACKUP_KEY_FILE, a damaged file, not a dump, no space left or a stopped server"
+# Any other database would restore as well as ours does.
+[ "$(psql -d "$target" -c 'SELECT count(*) > 0 FROM "_prisma_migrations"')" = t ] ||
+  die "this is not a dump of the application"
+server -e DATABASE_URL="$(url "$target")" migrate </dev/null ||
+  die "the restored copy could not be migrated"
+
+import_and_replay="node $cli/journal.cli.js import && node $cli/replay.cli.js"
+
 if [ -n "$scratch" ]; then
-  isolated=(-e STORAGE_DRIVER=fs -e STORAGE_DIR=/tmp/replay -e REDIS_URL=redis://redis:6379/15)
-fi
-cat "$journal" ${current:+"$current"} |
-  compose run --rm -T --no-deps -e DATABASE_URL="$url" "${isolated[@]}" worker \
-    sh -c "node $cli/journal.cli.js import && node $cli/replay.cli.js"
-
-if [ -n "$scratch" ]; then
-  echo "Restored into $scratch. Drop it when done."
+  # A rehearsal must not touch the live files or queues.
+  server -e DATABASE_URL="$(url "$target")" -e STORAGE_DRIVER=fs -e STORAGE_DIR=/tmp/replay \
+    -e REDIS_URL=redis://redis:6379/15 worker sh -c "$import_and_replay" <"$journal" ||
+    die "the deletion journal could not be replayed"
+  echo "Restored into $scratch. The live database was not touched. Drop $scratch when done."
+  finished=yes
   exit 0
 fi
+
+mkdir -p "$directory"
+current=$(mktemp)
+notes=$(mktemp)
+
+echo "The dump is good. Stopping the application and saving the live database."
+stopped=yes
+compose stop web api worker </dev/null || die "the application could not be stopped"
+# What the live system knows may be newer than any backup.
+exported=yes
+server worker node $cli/journal.cli.js export </dev/null >"$current" 2>"$notes" || exported=no
+cat "$notes" >&2
+if [ "$exported" = no ] || grep -q '^Not synced' "$notes"; then
+  # Going on would bring back what was deleted since the last copy of the journal. Unless the
+  # live database has nothing to tell: then the stored journal, read by the replay, is all.
+  ! psql -d wedding -c 'SELECT 1 FROM "DeletionRequest" LIMIT 1' >/dev/null ||
+    die "the current deletion journal could not be brought up to date (is the storage answering, is there space in TMPDIR?)"
+  say "warning: the live database has no readable deletion requests; going on with the stored journal"
+  [ "$exported" = yes ] || : >"$current"
+fi
+# It still holds everything erased since: encrypted like any dump, and pruned by backup.sh.
+saved=$(dump_database "$directory/before-restore-$stamp.dump" </dev/null) ||
+  die "the live database could not be saved (space in $directory? If there is no 'wedding' database, create an empty one first)"
+plain "$saved" | compose exec -T postgres pg_restore -f /dev/null ||
+  die "the copy of the live database cannot be read back: $saved"
+
+echo "Saved $saved. Replaying the deletion journal on the restored copy."
+{
+  cat "$journal"
+  echo
+  cat "$current"
+} | server -e DATABASE_URL="$(url "$target")" worker sh -c "$import_and_replay" || replay_status=$?
+# 75: the database is done, only the storage did not confirm every removal.
+[ "$replay_status" = 0 ] || [ "$replay_status" = 75 ] ||
+  die "the deletion journal could not be replayed (exit $replay_status)"
+
+echo "Putting the restored database in place of the live one."
+swapping=yes
+swap "$replaced" "$target" || die "the restored database could not take the place of the live one"
+compose up -d --wait --no-build </dev/null || die "the application did not start on the restored database"
+committed=yes
+drop "$replaced" ||
+  say "warning: the previous database is still there, drop it:" \
+    "  $(sql_command "DROP DATABASE \"$replaced\" WITH (FORCE)")"
 
 # Exports made since the dump are in the storage but not in the restored database: no later
 # withdrawal of a diet note would find them. Never in a rehearsal, whose database is not the one
 # the storage belongs to.
-reconcile=(compose run --rm -T --no-deps -e DATABASE_URL="$url" worker node $cli/reconcile.cli.js)
 reconciled=yes
-"${reconcile[@]}" || reconciled=no
-compose up -d --wait --no-build
-[ "$reconciled" = yes ] ||
-  die "restored and started, but old exports may remain: run again, in the worker container, node $cli/reconcile.cli.js"
+server worker node $cli/reconcile.cli.js </dev/null || reconciled=no
+
+if [ "$replay_status" != 0 ] || [ "$reconciled" = no ]; then
+  finished=yes
+  say "error: restored and started, but the storage did not confirm every removal." \
+    "Next, when the storage answers again:"
+  [ "$replay_status" = 0 ] || say "  $(run_command replay)"
+  say "  $(run_command reconcile)"
+  exit 1
+fi
 echo "Restored and started. Run scripts/smoke/smoke.sh."

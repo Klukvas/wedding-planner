@@ -164,3 +164,21 @@ Round 3 (P5-api-acceptance.md, findings 1-7):
 - Erasure and deleting an export wait 2 s for the storage at most.
 - `restore.sh` on the live system removes exports the restored database does not name
   (`reconcile.cli.js`) and only lists other unnamed objects.
+
+## Restore script, extra round (P5-api-acceptance A, B, C, E)
+
+- `restore.sh` restores, migrates and replays into `wedding_restore_*`; `wedding` changes only
+  by a rename of both databases in one transaction. The safety copy must be taken and read back.
+  A failed or interrupted run puts the previous database back up to the moment the application
+  has started; after that the restored one stays and the remaining commands are printed.
+- It refuses to start without room in the database volume (live size + 4 x dump + 128 MB): a full
+  disk stops the server, the live database with it.
+- A failed or unsynced export of the current journal stops the restore while the live database
+  still has readable `DeletionRequest` rows.
+- `replay.cli.js` exits 75 when only the storage did not confirm; `check` validates a journal
+  read from stdin. The script needs a deployed release that has both.
+- Removing or replacing a contract and removing its vendor wait 2 s for the storage.
+- `RESTORE_DB` from the settings file works as from the environment and refuses `--yes`.
+- Not covered: `kill -9` leaves the application stopped and the copies behind (the next run names
+  them); two restores at once are not prevented; a journal cut exactly between lines passes.
+
