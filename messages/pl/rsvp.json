@@ -61,6 +61,8 @@
   "sending": "Wysyłamy…",
   "preparing": "Formularz jeszcze się ładuje…",
   "needsScript": "Włącz JavaScript, aby odpowiedzieć",
+  "stuck": "Formularz wciąż nie jest gotowy: coś mogło się nie załadować.",
+  "stuckReload": "Odśwież stronę",
   "nothing": "Zaznaczcie „Będzie” lub „Nie będzie” przynajmniej przy jednej osobie.",
   "unanswered": "Jeszcze bez odpowiedzi: {names}. Można uzupełnić później.",
   "conflict": {
