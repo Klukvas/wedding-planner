@@ -29,6 +29,16 @@ API
 - `@Feature(key)` hides a route behind a flag. `@SkipCsrf` only for body-signed webhooks (a test pins the list).
 - Injectables from the global module, no imports needed: tokens `CONFIG DB REDIS LOGGER REPORTER STORAGE MAIL LLM IMAGE PAYMENTS`; classes `Plans` (`forWedding`, `forStudio`, `assertFeature`, `assertWithinLimit`), `ActivityLog.record(entry, tx)`, `RateLimiter`, `Queues`, `JobRegistry`, `CronRegistry`, `Mailer`, `NotificationLease`, `Sessions`, `GuestSessions`.
 - Quotas: lock the owning row `FOR UPDATE` inside the transaction, then count (see `weddings.service.ts`).
+- Transactions: `transact(db, work)` from `infra/transaction.ts` reruns on write conflicts and deadlocks, so
+  `work` has no effects outside the transaction.
+- Lock order, everywhere: households (by id), then FloorPlan (by id), then Event. The wedding row, when a
+  transaction needs it, comes before all three. Helpers: `lockWedding`, `lockHouseholds`, `lockPlans`,
+  `lockEvent` in the same file. Floor and seating code that also touches households (seat guests of a
+  family, apply autoseat with household rules) locks the households first and the plan second; a
+  transaction holding a FloorPlan lock must not lock a household afterwards.
+- Lock first, then read what you decide on: a row read before the lock may have changed or been deleted.
+- Free-text input uses `textSchema(max, min)` or `nameSchema` from `contracts/common.ts`; text that is parsed
+  from files or pastes goes through `cleanText`.
 - Jobs: in `onModuleInit`, `jobs.register('pdf', 'name', handler)`; enqueue with `queues.add`. Personal data or secrets in payloads go through `Sealer` (see `Mailer`). Periodic work: `cron.register('name', scan(now))`, runs every 15 min.
 - One-off notifications: `lease.runOnce({key, kind, weddingId}, (idempotencyKey) => ...)`.
 - Payment effects (P6): `PaymentWebhooks.register(effect)` runs in the same transaction as the event row. Without effects, events are stored with `processedAt` empty. The fake checkout page lives at web `/app/checkout/{id}` and calls `GET/POST /api/v1/billing/fake/checkouts/{id}[/complete]`; `metadata.userId` must be the buyer.

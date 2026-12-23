@@ -1,8 +1,16 @@
 import { LIMITS } from '@wp/config/limits';
 import { z } from 'zod';
 import { IMPORT_FIELDS } from '../guests/import-table.js';
-import { IMPORT_ISSUE_CODES } from '../guests/import-types.js';
-import { emailSchema, idSchema, localeSchema, nameSchema, versionSchema } from './common.js';
+import { IMPORT_ISSUE_CODES, MAX_PLUS_ONES } from '../guests/import-types.js';
+import {
+  cleanText,
+  emailSchema,
+  idSchema,
+  localeSchema,
+  nameSchema,
+  textSchema,
+  versionSchema,
+} from './common.js';
 
 export const AGE_GROUPS = ['adult', 'infant', 'child', 'teen'] as const;
 export const GUEST_SIDES = ['partner1', 'partner2', 'both'] as const;
@@ -13,22 +21,22 @@ export const DIETARY_CONSENT_VERSION = '1';
 
 export const ageGroupSchema = z.enum(AGE_GROUPS);
 export const rsvpStatusSchema = z.enum(RSVP_STATUSES);
-export const dietaryTextSchema = z.string().trim().min(1).max(500);
+export const dietaryTextSchema = textSchema(500, 1);
 
-const tagSchema = z.string().trim().min(1).max(40);
-const lastName = z.string().trim().max(80);
+const tagSchema = textSchema(40, 1);
+const lastName = textSchema(80);
 
 export const guestFieldsSchema = z.object({
   firstName: nameSchema,
   lastName: lastName.optional(),
   ageGroup: ageGroupSchema.optional(),
   side: z.enum(GUEST_SIDES).nullable().optional(),
-  groupName: z.string().trim().max(80).nullable().optional(),
+  groupName: textSchema(80).nullable().optional(),
   tags: z.array(tagSchema).max(LIMITS.maxTagsPerGuest).optional(),
   needsTransfer: z.boolean().optional(),
   needsLodging: z.boolean().optional(),
   /** Private to the couple and their team; guests never see it. */
-  logisticsNote: z.string().trim().max(500).nullable().optional(),
+  logisticsNote: textSchema(500).nullable().optional(),
 });
 export const createGuestSchema = guestFieldsSchema;
 export const updateGuestSchema = guestFieldsSchema.partial();
@@ -37,13 +45,13 @@ const householdFields = {
   name: nameSchema.optional(),
   preferredLocale: localeSchema.nullable().optional(),
   /** National or international; stored as E.164. */
-  phone: z.string().trim().max(32).nullable().optional(),
+  phone: textSchema(32).nullable().optional(),
   email: emailSchema
     .nullable()
     .optional()
     .or(z.literal('').transform(() => null)),
-  note: z.string().trim().max(1000).nullable().optional(),
-  plusOnesAllowed: z.number().int().min(0).max(10).optional(),
+  note: textSchema(1000).nullable().optional(),
+  plusOnesAllowed: z.number().int().min(0).max(MAX_PLUS_ONES).optional(),
   eventIds: z.array(idSchema).max(50).optional(),
 };
 export const createHouseholdSchema = z.object({
@@ -67,15 +75,15 @@ const yesNo = z
   .optional();
 
 export const guestListQuerySchema = z.object({
-  search: z.string().trim().max(80).optional(),
+  search: textSchema(80).optional(),
   /** Narrows "status" and "dish" to one event; without it any event matches. */
   eventId: idSchema.optional(),
   status: z.enum(['invited', 'not_invited', 'answered', ...RSVP_STATUSES]).optional(),
   dish: idSchema.optional(),
   age: z.enum(['children', ...AGE_GROUPS]).optional(),
   side: z.enum(GUEST_SIDES).optional(),
-  group: z.string().max(80).optional(),
-  tag: z.string().max(40).optional(),
+  group: textSchema(80).optional(),
+  tag: textSchema(40).optional(),
   transfer: yesNo,
   lodging: yesNo,
   plusOne: yesNo,
@@ -227,7 +235,7 @@ export const columnMappingSchema = z.partialRecord(
 
 /** A new paste, or a new column mapping for a list sent before. Files use multipart "file". */
 export const importPreviewSchema = z.object({
-  text: z.string().max(200_000).optional(),
+  text: z.string().max(200_000).transform(cleanText).optional(),
   importId: z.uuid().optional(),
   hasHeader: z.boolean().optional(),
   mapping: columnMappingSchema.optional(),

@@ -253,6 +253,7 @@ describe('events', () => {
     const eventId = g.events.banquet;
     await ok(
       g.client.request('PUT', `${g.base}/households/${h.id}/responses`, {
+        householdVersion: h.version,
         guests: [{ guestId: h.guests[0]!.id, responses: [{ eventId, status: 'attending' }] }],
       }),
     );
@@ -261,7 +262,12 @@ describe('events', () => {
       `${g.base}/events/${eventId}`,
     );
     expect(errorCode(refused)).toBe('confirmation_required');
-    expect(refused.body.error.details).toEqual({ answers: 1, seats: 0, households: 1 });
+    expect(refused.body.error.details).toEqual({
+      answers: 1,
+      seats: 0,
+      households: 1,
+      floorPlan: false,
+    });
     await ok(g.client.request('DELETE', `${g.base}/events/${eventId}?confirm=true`), 204);
     await ok(g.client.request('DELETE', `${g.base}/events/${g.events.ceremony}`), 204);
 
@@ -299,6 +305,7 @@ describe('menu', () => {
     await ok(g.client.patch(`${menu}/${dish.id}`, { label: { uk: 'Качка з грушею' } }));
     await ok(
       g.client.request('PUT', `${g.base}/households/${h.id}/responses`, {
+        householdVersion: h.version,
         guests: [
           {
             guestId: h.guests[0]!.id,

@@ -24,12 +24,18 @@ import type { z } from 'zod';
 import type { SessionContext, WeddingContext } from '../../access/types.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { DB } from '../../infra/tokens.js';
+import {
+  lockHouseholds,
+  lockPlans,
+  lockWedding,
+  transact,
+  type Tx,
+} from '../../infra/transaction.js';
 import { userActor } from './actor.js';
 import { guestStatistics, loadHouseholds } from './household-view.js';
-import { lockHouseholds, lockPlans, lockWedding } from './locks.js';
+import { withdrawDietary } from './dietary.js';
 import { countSeated, freeSeats } from './seats.js';
 
-type Tx = Prisma.TransactionClient;
 type GuestInput = z.output<typeof createGuestSchema>;
 
 export interface Caller {
@@ -61,7 +67,7 @@ export async function assertRoomForGuests(tx: Tx, weddingId: string, add: number
   }
 }
 
-function assertHouseholdSize(size: number): void {
+export function assertHouseholdSize(size: number): void {
   if (size > LIMITS.maxHouseholdSize) {
     throw new AppError('limit_reached', 'Household is too large', {
       name: 'household',
@@ -142,7 +148,7 @@ export class GuestsService {
     const { guests, eventIds, phone, name, ...fields } = input;
     const phoneE164 = toPhone(phone, wedding.timezone);
     const id = randomUUID();
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       await lockWedding(tx, wedding.id);
       await assertRoomForGuests(tx, wedding.id, guests.length);
       const events = await eventIdsOf(tx, wedding.id, eventIds);
@@ -189,7 +195,7 @@ export class GuestsService {
     const { wedding } = caller.context;
     const { eventIds, phone, version, confirm, ...fields } = input;
     const phoneE164 = toPhone(phone, wedding.timezone);
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       const household = await this.lockOwn(tx, wedding.id, householdId);
       if (version !== undefined && version !== household.version) {
         throw new AppError('stale_version');
@@ -226,7 +232,7 @@ export class GuestsService {
 
   async deleteHousehold(caller: Caller, householdId: string, confirm: boolean): Promise<void> {
     const weddingId = caller.context.wedding.id;
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       await lockWedding(tx, weddingId);
       const household = await this.lockOwn(tx, weddingId, householdId);
       await this.softDelete(tx, caller, weddingId, {
@@ -247,8 +253,21 @@ export class GuestsService {
     const { guestIds, householdIds, confirm } = selection;
     await lockPlans(tx, weddingId);
     const seats = await countSeated(tx, guestIds);
-    if (seats > 0 && !confirm) throw needsConfirmation(seats);
+    const notes = await tx.dietaryNote.findMany({
+      where: { guestId: { in: guestIds }, text: { not: null } },
+      select: { guestId: true },
+    });
+    // Whoever may delete guests (couple, studio) may also know about dietary notes.
+    if (!confirm && (seats > 0 || notes.length > 0)) {
+      throw new AppError('confirmation_required', 'Data would be lost', {
+        seats,
+        dietaryNotes: notes.length,
+      });
+    }
     await freeSeats(tx, guestIds);
+    for (const { guestId } of notes) {
+      await withdrawDietary(tx, { weddingId, guestId, userId: caller.session.user.id });
+    }
     // One timestamp for both, so restoring a household brings back what left with it.
     const deletedAt = new Date();
     const touched = await tx.guest.findMany({
@@ -279,7 +298,7 @@ export class GuestsService {
 
   async restoreHousehold(caller: Caller, householdId: string): Promise<HouseholdDto> {
     const weddingId = caller.context.wedding.id;
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       await lockWedding(tx, weddingId);
       await lockHouseholds(tx, [householdId]);
       const household = await tx.household.findFirst({
@@ -289,6 +308,8 @@ export class GuestsService {
       const where = { householdId, deletedAt: household.deletedAt };
       const count = await tx.guest.count({ where });
       await assertRoomForGuests(tx, weddingId, count);
+      const present = await tx.guest.count({ where: { householdId, deletedAt: null } });
+      assertHouseholdSize(present + count);
       await tx.guest.updateMany({ where, data: { deletedAt: null } });
       await tx.household.update({
         where: { id: householdId },
@@ -301,7 +322,7 @@ export class GuestsService {
 
   async addGuest(caller: Caller, householdId: string, input: GuestInput): Promise<HouseholdDto> {
     const weddingId = caller.context.wedding.id;
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       await lockWedding(tx, weddingId);
       const household = await this.lockOwn(tx, weddingId, householdId);
       await assertRoomForGuests(tx, weddingId, 1);
@@ -330,8 +351,11 @@ export class GuestsService {
     input: z.output<typeof updateGuestSchema>,
   ): Promise<HouseholdDto> {
     const weddingId = caller.context.wedding.id;
-    const householdId = await this.db.$transaction(async (tx) => {
+    const householdId = await transact(this.db, async (tx) => {
       const { householdId } = await this.findGuest(tx, weddingId, guestId);
+      await lockHouseholds(tx, [householdId]);
+      // Deleted while we waited for the household.
+      await this.findGuest(tx, weddingId, guestId);
       await this.bump(tx, householdId);
       await tx.guest.update({ where: { id: guestId }, data: input });
       await this.record(tx, caller, 'guest.updated', 'guest', guestId, {
@@ -344,7 +368,7 @@ export class GuestsService {
 
   async deleteGuest(caller: Caller, guestId: string, confirm: boolean): Promise<void> {
     const weddingId = caller.context.wedding.id;
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       await lockWedding(tx, weddingId);
       const { householdId } = await this.findGuest(tx, weddingId, guestId);
       await lockHouseholds(tx, [householdId]);
@@ -365,7 +389,17 @@ export class GuestsService {
   ): Promise<{ guests: number; households: number }> {
     const householdIds = [...new Set(guests.map((g) => g.householdId))];
     await lockHouseholds(tx, householdIds);
+    const households = await tx.household.findMany({
+      where: { id: { in: householdIds } },
+      select: { id: true, mergedIntoId: true, guests: { where: { deletedAt: null } } },
+    });
+    // A merged household is gone for good; reviving it would undo the merge.
+    if (households.some((h) => h.mergedIntoId)) throw new AppError('not_found');
     await assertRoomForGuests(tx, weddingId, guests.length);
+    for (const household of households) {
+      const returning = guests.filter((g) => g.householdId === household.id).length;
+      assertHouseholdSize(household.guests.length + returning);
+    }
     await tx.guest.updateMany({
       where: { id: { in: guests.map((g) => g.id) } },
       data: { deletedAt: null },
@@ -380,7 +414,7 @@ export class GuestsService {
 
   async restoreGuest(caller: Caller, guestId: string): Promise<HouseholdDto> {
     const weddingId = caller.context.wedding.id;
-    const householdId = await this.db.$transaction(async (tx) => {
+    const householdId = await transact(this.db, async (tx) => {
       await lockWedding(tx, weddingId);
       const guest = await this.findGuest(tx, weddingId, guestId, true);
       await this.restoreGuests(tx, caller, weddingId, [guest]);
@@ -394,33 +428,32 @@ export class GuestsService {
     if (input.action === 'delete' && !can(facts, 'guests', 'delete')) {
       throw new AppError('forbidden');
     }
-    const restoring = input.action === 'restore';
-    return this.db.$transaction(
+    return transact(
+      this.db,
       async (tx) => {
         await lockWedding(tx, wedding.id);
-        const guests = await tx.guest.findMany({
+        // Households are locked before anything is decided from their members: a companion
+        // being added by the guest right now must be seen.
+        const households = await tx.household.findMany({
           where: {
             weddingId: wedding.id,
-            deletedAt: restoring ? { not: null } : null,
-            OR: [{ id: { in: input.guestIds } }, { householdId: { in: input.householdIds } }],
+            OR: [
+              { id: { in: input.householdIds } },
+              { guests: { some: { id: { in: input.guestIds } } } },
+            ],
           },
-          select: { id: true, householdId: true, tags: true },
+          select: { id: true },
         });
-        const foundGuests = new Set(guests.map((g) => g.id));
-        const foundHouseholds = new Set(guests.map((g) => g.householdId));
-        if (
-          input.guestIds.some((id) => !foundGuests.has(id)) ||
-          input.householdIds.some((id) => !foundHouseholds.has(id))
-        ) {
-          throw new AppError('not_found');
-        }
-        const guestIds = [...foundGuests];
-        const householdIds = [...foundHouseholds];
+        await lockHouseholds(
+          tx,
+          households.map((h) => h.id),
+        );
+        const { guests, householdIds } = await this.selected(tx, wedding.id, input);
+        const guestIds = guests.map((g) => g.id);
 
         if (input.action === 'restore') {
           return this.restoreGuests(tx, caller, wedding.id, guests);
         }
-        await lockHouseholds(tx, householdIds);
         if (input.action === 'delete') {
           return this.softDelete(tx, caller, wedding.id, {
             guestIds,
@@ -477,6 +510,47 @@ export class GuestsService {
       },
       { timeout: 30_000 },
     );
+  }
+
+  /**
+   * The guests a bulk action names, directly or through their household; anything unknown is
+   * a 404. Restoring a household brings back only those who left together with it.
+   */
+  private async selected(tx: Tx, weddingId: string, input: z.output<typeof bulkGuestsSchema>) {
+    const restoring = input.action === 'restore';
+    const households = restoring
+      ? await tx.household.findMany({
+          where: {
+            id: { in: input.householdIds },
+            weddingId,
+            mergedIntoId: null,
+            deletedAt: { not: null },
+          },
+          select: { id: true, deletedAt: true },
+        })
+      : [];
+    const guests = await tx.guest.findMany({
+      where: {
+        weddingId,
+        deletedAt: restoring ? { not: null } : null,
+        OR: [
+          { id: { in: input.guestIds } },
+          ...(restoring
+            ? households.map((h) => ({ householdId: h.id, deletedAt: h.deletedAt }))
+            : [{ householdId: { in: input.householdIds } }]),
+        ],
+      },
+      select: { id: true, householdId: true, tags: true },
+    });
+    const foundGuests = new Set(guests.map((g) => g.id));
+    const foundHouseholds = new Set(guests.map((g) => g.householdId));
+    if (
+      input.guestIds.some((id) => !foundGuests.has(id)) ||
+      input.householdIds.some((id) => !foundHouseholds.has(id))
+    ) {
+      throw new AppError('not_found');
+    }
+    return { guests, householdIds: [...foundHouseholds] };
   }
 
   /**

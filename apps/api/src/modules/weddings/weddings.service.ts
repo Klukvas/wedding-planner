@@ -25,9 +25,9 @@ import type { SessionContext, StudioContext, WeddingContext } from '../../access
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
 import { DB } from '../../infra/tokens.js';
+import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
 import { newEventData } from '../events/event-data.js';
 import { userActor } from '../guests/actor.js';
-import { lockWedding } from '../guests/locks.js';
 import { buildOverview } from './overview.js';
 
 type CreateInput = z.output<typeof createWeddingSchema>;
@@ -88,7 +88,7 @@ export class WeddingsService {
 
   async createForCouple(user: User, input: CreateInput): Promise<WeddingSummaryDto> {
     const { limits } = await this.plans.get('couple_free');
-    const wedding = await this.db.$transaction(async (tx) => {
+    const wedding = await transact(this.db, async (tx) => {
       // The row lock serializes parallel requests of one user around the quota.
       await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${user.id} FOR UPDATE`;
       const own = await tx.wedding.findMany({
@@ -123,7 +123,7 @@ export class WeddingsService {
     input: CreateInput,
   ): Promise<WeddingSummaryDto> {
     const plan = await this.plans.forStudio(studio.studioId);
-    const wedding = await this.db.$transaction(async (tx) => {
+    const wedding = await transact(this.db, async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM "Studio" WHERE "id" = ${studio.studioId} FOR UPDATE`;
       const linked = await tx.wedding.findMany({
         where: { studioLinks: { some: { studioId: studio.studioId, unlinkedAt: null } } },
@@ -201,7 +201,7 @@ export class WeddingsService {
     input: z.output<typeof updateWeddingSchema>,
   ): Promise<WeddingSettingsDto> {
     const { date, rsvpDeadline, ...fields } = input;
-    const updated = await this.db.$transaction(async (tx) => {
+    const updated = await transact(this.db, async (tx) => {
       await lockWedding(tx, wedding.id);
       const current = await tx.wedding.findUniqueOrThrow({ where: { id: wedding.id } });
       const locales = fields.locales ?? current.locales;
@@ -241,7 +241,7 @@ export class WeddingsService {
 
   /** Call before the date or the timezone is written. */
   private async changeDate(
-    tx: Prisma.TransactionClient,
+    tx: Tx,
     current: Wedding,
     date: string | undefined,
     timezone: string | undefined,

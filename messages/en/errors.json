@@ -18,6 +18,7 @@
   "not_enough_seats": "There are not enough free seats at this table. Choose another one.",
   "guest_not_invited": "This guest is not invited to this event. Check the invitation list.",
   "link_revoked": "This link no longer works. Ask the couple for a new one.",
+  "link_reissue_required": "This link was revoked. Create a new one before sending it.",
   "token_invalid": "The link has expired or was already used. Request a new one.",
   "deadline_passed": "The reply date has passed. Please contact the couple.",
   "payload_too_large": "The file is too large. Choose a smaller one.",

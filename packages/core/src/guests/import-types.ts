@@ -25,6 +25,9 @@ export interface ImportHousehold {
   guests: ImportGuest[];
 }
 
+/** Unnamed companions one household may bring. */
+export const MAX_PLUS_ONES = 10;
+
 export const IMPORT_ISSUE_CODES = [
   'missing_name',
   'name_too_long',
@@ -33,6 +36,7 @@ export const IMPORT_ISSUE_CODES = [
   'unknown_value',
   'value_too_long',
   'household_too_large',
+  'too_many_plus_ones',
 ] as const;
 export type ImportIssueCode = (typeof IMPORT_ISSUE_CODES)[number];
 

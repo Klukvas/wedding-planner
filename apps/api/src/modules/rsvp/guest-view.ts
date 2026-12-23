@@ -1,3 +1,4 @@
+import { LIMITS } from '@wp/config/limits';
 import type { GuestViewDto } from '@wp/core/contracts/rsvp';
 import { answersOpen } from '@wp/core/guests/rsvp-state';
 import { fromDbDate } from '@wp/core/time';
@@ -59,7 +60,13 @@ export async function guestView(db: DbClient, householdId: string): Promise<Gues
     respondedAt: household.respondedAt?.toISOString() ?? null,
     plusOnes: {
       allowed: household.plusOnesAllowed,
-      remaining: Math.max(0, household.plusOnesAllowed - used),
+      remaining: Math.max(
+        0,
+        Math.min(
+          household.plusOnesAllowed - used,
+          LIMITS.maxHouseholdSize - household.guests.length,
+        ),
+      ),
     },
     events: events.map((event) => ({
       ...eventFields(event),

@@ -32,6 +32,26 @@ export function visibleEntries(entries: FeedEntryDto[], dietary: boolean): FeedE
     .filter((entry) => entry.changes.length > 0);
 }
 
+/** Counts what the caller can see: an entry about dietary data only is not there for some. */
+async function countUnread(
+  db: DbClient,
+  weddingId: string,
+  seenAt: Date | null,
+  dietary: boolean,
+): Promise<number> {
+  const since = seenAt ? { createdAt: { gt: seenAt } } : {};
+  if (dietary) return db.responseRevision.count({ where: { weddingId, ...since } });
+  const [row] = await db.$queryRaw<{ unread: number }[]>`
+    SELECT count(*)::int AS "unread" FROM "ResponseRevision" r
+    WHERE r."weddingId" = ${weddingId}
+      AND r."createdAt" > ${seenAt ?? new Date(0)}
+      AND EXISTS (
+        SELECT 1 FROM jsonb_array_elements(r."changes") AS change
+        WHERE change->>'field' <> 'dietary'
+      )`;
+  return row!.unread;
+}
+
 export async function feedPage(
   db: DbClient,
   weddingId: string,
@@ -47,14 +67,7 @@ export async function feedPage(
     db.menuOption.findMany({ where: { weddingId } }),
   ]);
   const entries = rows.slice(0, query.limit);
-  const unread = member
-    ? await db.responseRevision.count({
-        where: {
-          weddingId,
-          ...(member.feedSeenAt ? { createdAt: { gt: member.feedSeenAt } } : {}),
-        },
-      })
-    : null;
+  const unread = member ? await countUnread(db, weddingId, member.feedSeenAt, dietary) : null;
   return {
     entries: visibleEntries(entries, dietary),
     nextBefore: rows.length > query.limit ? entries.at(-1)!.seq : null,

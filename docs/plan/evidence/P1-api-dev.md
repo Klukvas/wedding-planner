@@ -9,6 +9,8 @@ Common errors, not repeated below. Signed-in routes: `unauthenticated`, `csrf_fa
 `forbidden`, `read_only`, `not_found`, `validation_failed` (`details: [{path, message}]`).
 Guest routes: `unauthenticated` (no cookie), `link_revoked`, `csrf_failed`, `validation_failed`.
 Rate limited routes also answer `unavailable` when Redis is down.
+Free text with NUL, control characters (tab and line breaks excepted) or unpaired surrogates is
+`validation_failed` with message `invalid_characters`.
 
 ### Weddings (`contracts/wedding`)
 
@@ -30,7 +32,7 @@ City table and suggestion for the wizard: `CITIES`, `suggestForCity(city, locale
 | POST `W/events` | `CreateEventInput` | `EventDto` | `limit_reached` | settings write |
 | PATCH `W/events/:eventId` | `UpdateEventInput` | `EventDto` | | settings write |
 | PUT `W/events/order` | `{eventIds}` (all of them) | `EventListDto` | `conflict` | settings write |
-| DELETE `W/events/:eventId?confirm=true` | | 204 | `confirmation_required` (`EventDeletionImpact`) | settings write; guests delete if data would be lost |
+| DELETE `W/events/:eventId?confirm=true` | | 204 | `confirmation_required` (`EventDeletionImpact` `{answers, seats, households, floorPlan}`) | settings write; guests delete if answers or seats would be lost |
 | POST `W/events/:eventId/menu` | `MenuOptionInput` | `MenuOptionDto` | `limit_reached` | settings write |
 | PATCH `W/events/:eventId/menu/:optionId` | partial `MenuOptionInput` | `MenuOptionDto` | | settings write |
 | DELETE `W/events/:eventId/menu/:optionId?confirm=true` | | 204 | `confirmation_required` (`{answers}`) | settings write |
@@ -43,14 +45,14 @@ City table and suggestion for the wizard: `CITIES`, `suggestForCity(city, locale
 | GET `W/households/:householdId` | | `HouseholdDto` | | guests read |
 | POST `W/households` | `CreateHouseholdInput` | `HouseholdDto` | `limit_reached` | guests write |
 | PATCH `W/households/:householdId` | `UpdateHouseholdInput` | `HouseholdDto` | `stale_version`, `confirmation_required` (`{seats}`) | guests write |
-| DELETE `W/households/:householdId?confirm=true` | | 204 | `confirmation_required` | guests delete |
-| POST `W/households/:householdId/restore` | | `HouseholdDto` | `limit_reached` | guests write |
+| DELETE `W/households/:householdId?confirm=true` | | 204 | `confirmation_required` (`{seats, dietaryNotes}`) | guests delete |
+| POST `W/households/:householdId/restore` | | `HouseholdDto` | `limit_reached`, `not_found` (merged) | guests write |
 | POST `W/households/:householdId/guests` | `CreateGuestInput` | `HouseholdDto` | `limit_reached` | guests write |
 | PATCH `W/guests/:guestId` | `UpdateGuestInput` | `HouseholdDto` | | guests write |
-| DELETE `W/guests/:guestId?confirm=true` | | 204 | `confirmation_required` | guests delete |
-| POST `W/guests/:guestId/restore` | | `HouseholdDto` | `limit_reached` | guests write |
-| POST `W/guests/bulk` | `BulkGuestsInput` (`invite uninvite tags delete restore`) | `BulkResultDto` | `confirmation_required`, `limit_reached` | guests write; `delete` needs guests delete |
-| PUT `W/households/:householdId/responses` | `SetResponsesInput` (contracts/rsvp) | `HouseholdDto` | | guests write |
+| DELETE `W/guests/:guestId?confirm=true` | | 204 | `confirmation_required` (`{seats, dietaryNotes}`) | guests delete |
+| POST `W/guests/:guestId/restore` | | `HouseholdDto` | `limit_reached`, `not_found` (merged) | guests write |
+| POST `W/guests/bulk` | `BulkGuestsInput` (`invite uninvite tags delete restore`) | `BulkResultDto` | `confirmation_required` (delete: `{seats, dietaryNotes}`; uninvite: `{seats}`), `limit_reached`, `not_found` | guests write; `delete` needs guests delete |
+| PUT `W/households/:householdId/responses` | `SetResponsesInput` (contracts/rsvp, `householdVersion` required) | `HouseholdDto` | `stale_version` | guests write |
 | GET `W/dietary` | | `DietaryListDto` | | dietary read |
 | PUT `W/guests/:guestId/dietary` | `DietaryInput` | 204 | `consent_required` | dietary write |
 | DELETE `W/guests/:guestId/dietary` | | 204 | | dietary write |
@@ -63,20 +65,25 @@ City table and suggestion for the wizard: `CITIES`, `suggestForCity(city, locale
 | POST `W/guests/import/commit` | `ImportCommitInput` | `ImportResultDto` | `not_found`, `limit_reached` | guests write |
 
 The preview lives one hour. Repeating a commit answers `repeated: true` and changes nothing.
-`issues[].code` values (`IMPORT_ISSUE_CODES`) are not API error codes; the web translates them in its own
-namespace.
+`issues[].code` values (`IMPORT_ISSUE_CODES`, now with `too_many_plus_ones`: more than 10 companions,
+clipped) are not API error codes; the web translates them in its own namespace.
+
+XLSX is read by `guests/xlsx.worker.ts` in a worker thread: only workbook, relations, shared strings and
+sheets are unpacked (40 MB of real output, 15 s, 200 000 shared strings, 4 000 000 characters of cells,
+otherwise `payload_too_large`). Merges, validations and styles are ignored, so date cells arrive as serial
+numbers. The worker heap limit is only a backstop: `--max-old-space-size` in `NODE_OPTIONS` overrides it.
 
 ### Links and sending (`contracts/invites`)
 
 | Method and path | Body | Response | Errors | Access |
 |---|---|---|---|---|
-| GET `W/invite-links` | | `SendListDto` | | invitation read (`url` only with write) |
+| GET `W/invite-links` | | `SendListDto` | | invitation read (`url` needs write and guests read; contacts need guests read) |
 | POST `W/invite-links` | | `IssueAllResultDto` | | invitation write |
 | GET `W/households/:householdId/invite-link` | | `InviteLinkDto` | | invitation read |
 | POST `W/households/:householdId/invite-link` | (issue or copy) | `InviteLinkDto` | | invitation write |
 | POST `.../invite-link/reissue` | | `InviteLinkDto` | | invitation write |
 | DELETE `.../invite-link` | (revoke) | `InviteLinkDto` | | invitation write |
-| POST `W/households/:householdId/deliveries` | `MarkSentInput` | `InviteLinkDto` | | invitation write |
+| POST `W/households/:householdId/deliveries` | `MarkSentInput` | `InviteLinkDto` | `link_reissue_required` | invitation write |
 | POST `/public/guest-sessions` | `{token}` | `GuestSessionDto` + `Set-Cookie` | `token_invalid`, `link_revoked`, `rate_limited` | public |
 
 For the `/i/{token}` route handler: call with `apiRequest` (it sends Origin and the client address), copy
@@ -89,7 +96,7 @@ every `Set-Cookie` to the browser response, answer 303 to `/g/{publicId}`.
 | GET `/public/weddings/:publicId` | | `PublicWeddingDto` | `not_found`, `rate_limited` | public |
 | GET `G` | | `GuestViewDto` | | guest |
 | POST `G/opened` | `{householdPublicId}` | 204 | `household_mismatch` | guest |
-| PUT `G/rsvp` | `SubmitRsvpInput` | `GuestViewDto` | `stale_version`, `household_mismatch`, `deadline_passed`, `consent_required`, `plus_one_limit`, `rate_limited` | guest |
+| PUT `G/rsvp` | `SubmitRsvpInput` | `GuestViewDto` | `stale_version`, `household_mismatch`, `deadline_passed`, `consent_required`, `plus_one_limit`, `limit_reached` (household size), `rate_limited` | guest |
 | POST `G/dietary/withdraw` | `WithdrawDietaryInput` | `GuestViewDto` | `stale_version`, `household_mismatch`, `not_found` | guest |
 | GET `G/personal-link` | | `PersonalLinkDto` | `unavailable` | guest |
 | GET `W/feed?before&limit` | | `FeedDto` | | guests read |
@@ -116,8 +123,12 @@ retries.
 - Deleting or uninviting seated guests leaves seat tombstones and bumps the floor plan revision.
 - `GuestsService.moveGuest(tx, weddingId, guestId, householdId)` is the only way to move a guest; it has no
   route.
-- Couple-side row locks use `FOR NO KEY UPDATE`, so a guest inserting an answer cannot deadlock with them.
-  Floor plans are locked `FOR UPDATE` (D21).
+- Lock order and the retrying transaction helper: `apps/api/src/infra/transaction.ts` (see P0a-dev.md).
+- Deleting an event locks every household of the wedding and bumps the version of those that saw it.
+- Deleting guests erases their dietary notes (journalled); a restore does not bring them back.
+- Restoring a household, also in bulk, brings back only the guests who left together with it.
+- Contacts and link URLs are returned only to callers with guests access.
+- The feed's unread count skips dietary-only entries for callers without the dietary permission.
 - A phone written with `+` is accepted when its length fits, even if the numbering table does not know the
   range; the synthetic data uses such ranges.
 - Delivery rows only record that the couple sent a link; sending e-mail is not part of this package.

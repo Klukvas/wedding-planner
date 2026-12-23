@@ -1,8 +1,10 @@
+import { Worker } from 'node:worker_threads';
 import { LIMITS } from '@wp/config/limits';
+import { cleanText } from '@wp/core/contracts/common';
 import { AppError } from '@wp/core/errors';
 import { decodeText, detectDelimiter } from '@wp/core/guests/decode';
 import { parse } from 'csv-parse/sync';
-import ExcelJS from 'exceljs';
+import type { XlsxJob, XlsxResult } from './xlsx.worker.js';
 
 export interface UploadedTable {
   source: 'csv' | 'xlsx';
@@ -12,8 +14,19 @@ export interface UploadedTable {
 
 const MAX_COLUMNS = 60;
 const MAX_CELL = 2000;
-/** A spreadsheet is a zip archive; this caps what it may expand to. */
-const MAX_UNPACKED_BYTES = 40 * 1024 * 1024;
+
+export interface XlsxLimits {
+  /** Bytes a workbook may really expand to, counted while unpacking. */
+  unpackedBytes: number;
+  heapMb: number;
+  timeoutMs: number;
+}
+
+export const XLSX_LIMITS: XlsxLimits = {
+  unpackedBytes: 40 * 1024 * 1024,
+  heapMb: 256,
+  timeoutMs: 15_000,
+};
 
 const tooLarge = () =>
   new AppError('payload_too_large', 'Too many rows', { maxRows: LIMITS.importMaxRows });
@@ -23,53 +36,52 @@ function limit(rows: string[][]): string[][] {
   const trimmed = [...rows];
   while (trimmed.length > 0 && trimmed.at(-1)!.every((cell) => !cell.trim())) trimmed.pop();
   if (trimmed.length > LIMITS.importMaxRows + 1) throw tooLarge();
-  return trimmed.map((row) => row.slice(0, MAX_COLUMNS).map((cell) => cell.slice(0, MAX_CELL)));
+  return trimmed.map((row) =>
+    row.slice(0, MAX_COLUMNS).map((cell) => cleanText(cell).slice(0, MAX_CELL)),
+  );
 }
 
-/** Adds up the sizes declared in the zip central directory without unpacking anything. */
-function unpackedSize(buffer: Buffer): number {
-  let total = 0;
-  const signature = Buffer.from([0x50, 0x4b, 0x01, 0x02]);
-  for (let at = buffer.indexOf(signature); at !== -1; at = buffer.indexOf(signature, at + 4)) {
-    if (at + 28 > buffer.length) break;
-    total += buffer.readUInt32LE(at + 24);
-  }
-  return total;
-}
+// Source files run directly in tests, built ones in production.
+const workerFile = `./xlsx.worker.${import.meta.url.endsWith('.ts') ? 'ts' : 'js'}`;
 
-function cellText(value: ExcelJS.CellValue): string {
-  if (value === null || value === undefined) return '';
-  if (value instanceof Date) return value.toISOString().slice(0, 10);
-  if (typeof value !== 'object') return String(value);
-  if ('richText' in value) return value.richText.map((part) => part.text).join('');
-  if ('text' in value) return cellText(value.text as ExcelJS.CellValue);
-  if ('result' in value) return cellText(value.result as ExcelJS.CellValue);
-  return '';
-}
-
-async function readXlsx(buffer: Buffer): Promise<UploadedTable> {
-  if (unpackedSize(buffer) > MAX_UNPACKED_BYTES) throw new AppError('payload_too_large');
-  const workbook = new ExcelJS.Workbook();
-  try {
-    await workbook.xlsx.load(buffer as unknown as Parameters<typeof workbook.xlsx.load>[0]);
-  } catch {
-    throw new AppError('unsupported_file');
-  }
-  const sheet = workbook.worksheets.find((s) => s.actualRowCount > 0);
-  if (!sheet) return { source: 'xlsx', encoding: null, rows: [] };
-  if (sheet.actualRowCount > LIMITS.importMaxRows + 1) throw tooLarge();
-  const rows: string[][] = [];
-  sheet.eachRow((row, number) => {
-    if (number > LIMITS.importMaxRows * 2) throw tooLarge();
-    const cells: string[] = [];
-    for (let column = 1; column <= Math.min(row.cellCount, MAX_COLUMNS); column += 1) {
-      cells.push(cellText(row.getCell(column).value).trim());
-    }
-    // Keeps row numbers as the spreadsheet shows them.
-    while (rows.length < number - 1) rows.push([]);
-    rows.push(cells);
+function parseXlsx(buffer: Buffer, limits: XlsxLimits): Promise<XlsxResult> {
+  const file = new Uint8Array(buffer);
+  const job: XlsxJob = {
+    file,
+    maxUnpackedBytes: limits.unpackedBytes,
+    maxRows: LIMITS.importMaxRows,
+    maxColumns: MAX_COLUMNS,
+    maxCell: MAX_CELL,
+  };
+  const worker = new Worker(new URL(workerFile, import.meta.url), {
+    workerData: job,
+    transferList: [file.buffer],
+    resourceLimits: { maxOldGenerationSizeMb: limits.heapMb, maxYoungGenerationSizeMb: 16 },
   });
-  return { source: 'xlsx', encoding: null, rows: limit(rows) };
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      resolve({ error: 'payload_too_large' });
+      void worker.terminate();
+    }, limits.timeoutMs);
+    worker.once('message', resolve);
+    worker.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ERR_WORKER_OUT_OF_MEMORY') resolve({ error: 'payload_too_large' });
+      else reject(error);
+    });
+    worker.once('exit', () => {
+      clearTimeout(timer);
+      // No effect if a result has arrived already.
+      reject(new Error('Spreadsheet reader stopped without a result'));
+    });
+  });
+}
+
+async function readXlsx(buffer: Buffer, limits: XlsxLimits): Promise<UploadedTable> {
+  const result = await parseXlsx(buffer, limits);
+  if ('error' in result) {
+    throw result.error === 'payload_too_large' ? tooLarge() : new AppError(result.error);
+  }
+  return { source: 'xlsx', encoding: null, rows: limit(result.rows) };
 }
 
 function readCsv(buffer: Buffer): UploadedTable {
@@ -92,9 +104,12 @@ function readCsv(buffer: Buffer): UploadedTable {
 }
 
 /** The content decides the format, not the file name. */
-export async function readUpload(buffer: Buffer): Promise<UploadedTable> {
+export async function readUpload(
+  buffer: Buffer,
+  xlsx: XlsxLimits = XLSX_LIMITS,
+): Promise<UploadedTable> {
   const starts = (...bytes: number[]) => bytes.every((byte, i) => buffer[i] === byte);
-  if (starts(0x50, 0x4b)) return readXlsx(buffer);
+  if (starts(0x50, 0x4b)) return readXlsx(buffer, xlsx);
   // The legacy binary .xls container.
   if (starts(0xd0, 0xcf, 0x11, 0xe0)) throw new AppError('unsupported_file');
   return readCsv(buffer);

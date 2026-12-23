@@ -18,6 +18,7 @@
   "not_enough_seats": "Przy tym stole brakuje wolnych miejsc. Wybierz inny.",
   "guest_not_invited": "Ten gość nie jest zaproszony na to wydarzenie. Sprawdź listę zaproszonych.",
   "link_revoked": "Ten link już nie działa. Poproś parę o nowy.",
+  "link_reissue_required": "Ten link został unieważniony. Utwórz nowy, zanim go wyślesz.",
   "token_invalid": "Link wygasł lub został już użyty. Poproś o nowy.",
   "deadline_passed": "Termin odpowiedzi minął. Skontaktuj się z parą.",
   "payload_too_large": "Plik jest za duży. Wybierz mniejszy.",
