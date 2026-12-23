@@ -58,7 +58,7 @@ Checked by searching every table for names, addresses, phone and ids after weddi
 - Operations: failed api health and failed migration both returned to r2 by themselves (stub images). Read only: non-root users, CA as a build secret, .dockerignore, X-Forwarded-For handling, Caddy masking covers the token routes in the app.
 
 ## Runs
-My tests: /tmp/claude-0/s/069090075547/scratchpad/p6rev/test (20 pass; they print observations and assert little). Script replica: .../opsrepro.
+My tests, kept outside the repository (20 pass; they print observations and assert little).
 Existing billing, quotas and privacy suites: 41 pass; api-unit: 48 pass. They do not cover the findings above.
 Not checked: real images, real Creem, live proxy logs, public certificates, S3 upload.
 Containers, volumes and images of the replica were removed; the shared services are running.
