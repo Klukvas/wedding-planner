@@ -9,7 +9,7 @@
 | P1 интерфейс пары и гостя | qa, круг 2 | feat/initial-build | 12 исправлений внесены, unit 508 |
 | P2 ядро и сервер зала | merged | feat/initial-build | review: 13 исправлены |
 | P2 редактор | fix 1 | fix/p2-editor | live QA: FAIL (docs/plan/evidence/P2-qa.md) |
-| P3a шаблоны, сайт, ИИ | review + qa | feat/initial-build | lint, typecheck, unit 436 |
+| P3a шаблоны, сайт, ИИ | fix 1 (ждёт свободного разработчика) | fix/p3a-site | проверка: FAIL (docs/plan/evidence/P3a-qa.md) |
 | P3b сервер рассылки и уведомлений | merged | feat/initial-build | review: 14 исправлены, api 261 |
 | P3b интерфейс | qa | feat/initial-build | lint, typecheck, unit 508 |
 | P4 сервер студий | merged | feat/initial-build | review: 14 исправлены |
