@@ -1,0 +1,197 @@
+# Design system
+
+Source of truth for direction 1 "Drukarnia" (stationery house). Reference renders: `design/directions/direction-1/`, reference CSS: `design/directions/src/css/d1.css`. Direction 2 lives only in `design/directions/`; switching to it means replacing token values and the layout of a few screens.
+
+Implementation target: semantic tokens in `apps/web/src/styles/tokens.css`. Components never use raw hex values.
+
+## 1. Principles
+
+- Two registers, one family. Guest pages are printed stationery: serif, air, hairlines. The cabinet is a quiet tool: one grotesque, dense rows, tabular numerals.
+- Hierarchy comes from type size, space and 1px rules, not from cards and shadows. A container appears only when its content is a separate object (table, guest card, sheet).
+- One accent per surface. Ink is the primary action colour; moss marks success and selection; vermilion belongs to editor guides only.
+- No gradients, glass, coloured shadows, emoji, or rows of identical icon cards. No invented numbers or quotes.
+
+## 2. Colour tokens
+
+| Token | Value | Use |
+|---|---|---|
+| `--color-bg` | `#F4F0E7` | app and form background |
+| `--color-surface` | `#FCFAF5` | tables, sheets, inputs, sidebar selection |
+| `--color-surface-sunken` | `#ECE7DA` | segmented track, badges, fixtures on the plan |
+| `--color-surface-group` | `#F7F4EC` | table group rows |
+| `--color-paper` | `#FAF7EF` | invitation card stock |
+| `--color-mat` | `#E7E1D2` | background behind an invitation card |
+| `--color-canvas` | `#EEEADF` | editor canvas, dot grid `#BDB6A4` every 16px |
+| `--color-text` | `#22201C` | primary text, primary button fill |
+| `--color-text-secondary` | `#46423A` | body copy, nav items |
+| `--color-text-muted` | `#68635A` | captions, hints, placeholders |
+| `--color-text-on-ink` | `#FCFAF5` | text on ink or moss |
+| `--color-line` | `#E2DCCD` | dividers |
+| `--color-line-strong` | `#CBC3B0` | field and button borders, section rules (decorative, not the only cue) |
+| `--color-control` | `#8B8473` | checkbox, radio, empty seat outline |
+| `--color-accent` | `#47573B` | done, "yes", selection, links |
+| `--color-accent-soft` | `#E5E8D9` | selected table, selection bar, success badge |
+| `--color-accent-soft-text` | `#33422A` | text on accent-soft badge |
+| `--color-danger` | `#95321F` | "no", broken rule, destructive |
+| `--color-danger-soft` | `#F4E2DC` | error background |
+| `--color-warn` | `#74500C` | waiting, not sent |
+| `--color-warn-soft` | `#F2E7CC` | warning background |
+| `--color-guide` | `#B3471F` | snap lines, distance hints, "declined" share of a meter |
+
+Measured contrast (text on background): text on bg 14.3:1; secondary 8.8:1; muted 5.2:1 on bg, 4.8:1 on sunken; accent 6.9:1; danger 6.7:1; warn 6.4:1; control against bg 3.3:1 (meets 3:1 for non-text). `--color-guide` is for lines and marks, not for text on sunken (4.4:1).
+
+Studio brand: the studio supplies `--color-accent`. Accept it only if it reaches 4.5:1 against `--color-surface`; derive `accent-soft` by mixing 12% accent into surface.
+
+## 3. Typography
+
+Cabinet: **Golos Text** 400 / 500 / 600 (`--font-ui`). Chosen for Cyrillic drawn first-class, clear `ґ є ї`, open forms at 12px, and working `tnum`. All counts, dates, times, money and table numbers use `font-variant-numeric: tabular-nums`.
+Display in cabinet and guest form: **Cormorant Garamond** 400 / 500 (`--font-display`), only at 19px and above.
+
+| Token | Size / line | Weight | Use |
+|---|---|---|---|
+| `text-micro` | 11 / 14 | 400 | tab bar labels, tags |
+| `text-caption` | 12 / 16 | 400 | table headers, meta |
+| `text-small` | 13 / 18 | 400 | table cells, chips, secondary lines |
+| `text-body` | 14 / 20 | 400 | cabinet default |
+| `text-body-touch` | 15 / 22 | 400 | guest form, titles of list rows |
+| `text-input` | 16 / 22 | 400 | textarea and inputs on touch (prevents iOS zoom) |
+| `display-s` | 24 / 28 | 400 serif | section headings |
+| `display-m` | 26 / 30 | 500 serif | form section headings |
+| `display-l` | 40 / 44 | 400 serif | page titles |
+| `display-xl` | 56 / 60 (36 / 40 under 900px) | 400 serif | home countdown |
+| `marketing-h1` | 76 / 74 (48 / 48 mobile) | 400 serif | landing hero |
+| `marketing-h2` | 48 / 52 (36 / 40 mobile) | 400 serif | landing sections |
+
+Weights: 500 for emphasis in UI, 600 only for panel counters. No bold serif. Letter spacing 0, except small caps lines on stationery (+0.14 to +0.22em).
+
+## 4. Spacing, shape, depth, layout
+
+- Spacing (4px base): `4 8 12 16 20 24 32 40 48 56 64 88 112`. Hairline offsets of 1 to 2px are the only exception.
+- Radius: `--radius-xs 3px` (checkbox, tag), `--radius-s 4px` (badge), `--radius-m 6px` (button, field, row), `--radius-l 8px` (card, floating toolbar, segmented track), `--radius-sheet 16px` (top corners), pill 18/22px for filter chips. Invitation paper has radius 0.
+- Borders: 1px. A 2px border only for the current checklist mark.
+- Elevation: `--shadow-none` by default. `--shadow-lift: 0 1px 2px rgb(34 32 28 / .06), 0 16px 40px -12px rgb(34 32 28 / .16)` for paper, dragged items, popovers, dialogs. `--shadow-sheet: 0 -8px 24px -12px rgb(34 32 28 / .18)`. Neutral only.
+- Paper grain: inline SVG `feTurbulence` noise at 11% alpha on `--color-paper` and `--color-mat`. Never on cabinet surfaces.
+- Breakpoints: mobile under 900px; narrow desktop 900 to 1279 (secondary table columns and toolbar labels drop); full from 1280. Verified widths: 360, 768, 1024, 1440.
+- Cabinet frame: sidebar 232px, content padding 32/40 (20/16 mobile), bottom tab bar 64px. Editor: top bar 56, context bar 48, guest panel 264px.
+- Touch targets: 44x44px minimum under 900px. Small glyphs (checkbox, seat) get a 44px hit area through the wrapping label or hit shape.
+- Focus: `outline: 2px solid var(--color-accent); outline-offset: 2px` on `:focus-visible`, on every interactive element including plan objects.
+- Icons: lucide only, stroke 1.5, sizes 14 (inline status), 16 (buttons), 18 (nav, toolbar), 20 (mobile bars). Icon-only controls carry `aria-label`.
+
+## 5. Motion
+
+| Token | Spring (mass 1) | CSS fallback | Use |
+|---|---|---|---|
+| `spring-press` | stiffness 600, damping 44 | 200ms `cubic-bezier(.2,.8,.2,1)` | press, toggle, checkbox, seat drop |
+| `spring-standard` | stiffness 420, damping 39 | 260ms same curve | popover, tabs indicator, row reorder, toast |
+| `spring-sheet` | stiffness 320, damping 34 | 340ms same curve | bottom sheet, dialog, envelope opening |
+
+Animate only `transform` and `opacity`. Lists do not stagger. Under `prefers-reduced-motion` replace movement with a 120ms opacity change; the envelope opens instantly.
+
+## 6. Components
+
+Every component defines default, hover, focus-visible, active, disabled and, where it applies, loading, invalid and empty.
+
+### Button
+Anatomy: optional 16px icon, label, gap 8. Heights: `xs` 28 (desktop inline only), `sm` 32 (toolbars), `md` 40, `lg` 48; guest primary 52. Under 900px every size has a 44px hit height. Radius 6, weight 500, no wrap.
+- `primary`: ink fill, on-ink text. One per view. Hover `#38352F`, active `#141310`.
+- `secondary`: surface fill, line-strong border. Hover sunken.
+- `quiet`: no border, secondary text. Hover sunken.
+- `destructive`: danger text with line-strong border; danger fill only inside a confirmation dialog.
+- Disabled: 45% opacity, `not-allowed`, keep the reason visible next to it. Loading: label stays, 16px ring replaces the icon, width does not change, `aria-busy`.
+
+### Field
+Label above (13px, secondary), control 44px (40 desktop cabinet), surface fill, 1px line-strong, radius 6, padding 0 12. Hint below in muted. Invalid: danger border, message below that says what to do, linked with `aria-describedby`. Never placeholder-only labels, except search with a leading icon and `aria-label`.
+
+### Select
+Field with a 16px chevron on the right. Desktop: popover list, rows 32px, checkmark on the current value. Mobile: native select or bottom sheet with 48px rows. Empty value in muted text. Full keyboard support.
+
+### Checkbox and segmented control
+Checkbox: 16px (20px in guest form), radius 3, control border; checked is ink fill with 14px check. The whole label row is clickable, min 44px on touch. Consent is never pre-checked.
+Segmented: sunken track, 2px inset, radius 8; selected segment surface with 1px ring. In the RSVP form the selected answer is ink fill with a check, segments are 84x44 or larger, radio semantics. No answer means neither side is selected.
+Stepper: bordered 32px group, minus, tabular value, plus.
+
+### Tabs and filter chips
+Tabs: text with count, 44px high, 2px ink underline on current, 1px rule under the row. Arrow keys move. Under 900px tabs share the width; if they cannot fit, the row scrolls.
+Chips: pill 36px (44 touch), line-strong border; active is ink fill. Chips filter, tabs switch scope.
+
+### Badge and tag
+Badge: 12px, padding 2 8, radius 4; neutral, ok, warn. Always a word, never colour alone. Tag: outlined 11px next to a name for age group or "+1".
+Response status: icon plus word (check "Буде", cross "Не буде", clock "Чекаємо", minus "Не запрошені").
+
+### Table
+Surface with 1px border. Header 36px, muted 12px, line-strong rule. Rows 32px desktop, cells padding 0 12, numbers right-aligned. Household is a group row (36px, group fill) with checkbox, name, group and link badge; its guests follow with hairlines. Sticky header. Selection shows a bar above the table with count and actions. Sort by header button with arrow and `aria-sort`. Below 900px the table becomes guest cards. Loading: skeleton rows of the same height.
+
+### Guest card (mobile)
+Radius 8, border line, padding 4 16 8. Header 56px: household, group, link badge, 44px overflow button. Each guest: name with tags, status on the right, meal and table on a second muted line.
+
+### Sheet
+Bottom-anchored, top radius 16, grab handle 36x4, header with serif 24 title and 44px close. Heights: content, half, full. Drag down or Esc closes; focus trapped; background inert except in seating tap mode, where the plan stays visible and tappable.
+
+### Dialog
+Centred, max width 440, surface, radius 8, lift shadow, scrim `rgb(34 32 28 / .4)`. Serif 24 title, body 14, actions right-aligned (stacked on mobile, primary on top). Used for destructive or irreversible actions; the confirm label names the action ("Видалити гостя").
+
+### Toast
+Ink fill, on-ink text, radius 6, lift shadow, max 360px; bottom-right on desktop, above the tab bar on mobile. One line plus optional action ("Скасувати"). 5s, pauses on hover and focus; errors stay until closed. `role="status"`, errors `role="alert"`. Co-editing conflict: "Стіл 7 оновлено партнером".
+
+### Editor toolbar
+Top bar: back, hall name in serif, event select, save state; centre tool group (select, hand, table shapes, fixtures, label | snap, grid | undo, redo); right versions, print, autoseat. Tool button 36px (44 touch), active is sunken fill, tooltip with shortcut. Context bar below shows properties of the selection: shape, seats, size, then copy, rotate, lock, delete.
+
+### Floor plan
+Wall: 2px ink on `#FBF9F3`. Table: `#FFFEFA`, 1px `#8F8877`. Occupied seat: ink disc; free: ring in control; declined: dashed danger ring and struck name. Names 10px at 100% set radially inside round tables; hidden below 50% zoom. Table number in serif, occupancy 8px below it. Selection: accent box, 8 square handles 8px, rotation handle, dark size chip. Snap guide: dashed guide colour with distance chip. Broken rule: danger rings joined by a dashed arc, plus a text entry in the panel.
+
+### Navigation
+Sidebar item 36px, icon 18, selected is surface fill with 1px ring. Mobile tab bar: five items, icon 20 and 11px label.
+
+### Empty state
+Left-aligned inside the region it replaces: serif 24 sentence, one muted line saying what to do, one primary action, one quiet alternative. Optional small olive sprig on couple screens. Example: "Тут з'являться гості" / "Додайте родину вручну або перенесіть список із таблиці." / "Додати родину", "Імпортувати".
+
+### Meter
+3px line, accent for yes, guide colour for no, remainder in line. The numbers are always written next to it.
+
+## 7. Copy
+
+Ukrainian, Polish and English from dictionaries. Short, warm, no exclamation marks, no officialese. Errors say what to do. Use `’` for the apostrophe and non-breaking spaces between a number and its unit or month.
+
+## 8. Fonts
+
+Self-hosted woff2 only, subsets `latin`, `latin-ext`, `cyrillic`, `cyrillic-ext` from `@fontsource/*` (OFL). All families below were checked file by file for `ąćęłńóśźż ĄĆĘŁŃÓŚŹŻ ґєії ҐЄІЇ ’` in every listed style. The whitelist test in `config/fonts.ts` must repeat the check on the committed files.
+
+Cabinet: Golos Text 400, 500, 600.
+
+| # | Display | Text | Character | Styles checked |
+|---|---|---|---|---|
+| 1 | Cormorant Garamond | EB Garamond | classic serif | 400, 400i, 500 / 400, 400i |
+| 2 | Oranienbaum | Spectral | high-contrast display | 400 / 300, 300i |
+| 3 | Noto Serif Display | Onest | editorial poster | 300, 300i / 400, 500, 600 |
+| 4 | Yeseva One | Noto Serif Display | soft display | 400 / 300, 300i |
+| 5 | Marck Script | Literata | pen script | 400 / 400, 400i |
+| 6 | Great Vibes | EB Garamond | formal script | 400 / 400 |
+| 7 | Bad Script | Vollkorn | thin handwriting | 400 / 400, 400i |
+| 8 | Caveat | Piazzolla | casual hand | 500 / 400, 400i |
+| 9 | Playfair Display | Source Serif 4 | didone | 400, 400i / 400 |
+| 10 | Forum | Lora | roman capitals | 400 / 400, 400i |
+| 11 | Tenor Sans | Old Standard TT | quiet modern | 400 / 400, 400i |
+| 12 | Poiret One | Alegreya | art deco, large sizes only | 400 / 400 |
+
+Rejected because glyphs are missing: Bodoni Moda, Libre Caslon Text, Instrument Sans, Jost (no Ukrainian), Prata (no Polish).
+
+Script faces are for names and short headings only, never below 28px, never in capitals, never for dates or addresses.
+
+## 9. Invitation templates
+
+A template is a layout component plus a token set: `bg, paper, ink, ink-muted, accent, rule, font-display, font-text, ornament, photo slots`. Couple data is plain text. All layouts must survive names of 25+ characters: names break only at spaces and hyphens, and the display size shrinks until the longest word fits (see `src/lib/fit.js`).
+
+| # | Name | bg / ink / accent | Fonts | Layout | Ornament |
+|---|---|---|---|---|---|
+| 1 | Оливка | `#FAF7EF` / `#22201C` / `#47573B` | pair 1 | centred card, double hairline frame, vertical axis, programme beside (desktop) or under it | engraved olive branch, small sprig at foot |
+| 2 | Вечірній кмин | `#1D2731` / `#EDE6D4` / `#CBBF9F` | pair 2 | asymmetric: drawing bleeds off the top right, names flush left at the bottom, stacked numeric date | wild carrot umbel |
+| 3 | Афіша | `#EDEBE3` / `#142019` / `#A23A1F` | pair 3 | ruled poster grid, date cells on top, offset giant names, solid brick date block | type only |
+| 4 | Лимонна арка | `#173428` / `#EFEAD6` / `#EAD68C` | pair 4 | full-height double-line arch, ornament hangs from the crown, names centred below | citrus branch with stippled fruit |
+| 5 | Лист | `#F6F1E6` / `#2B2A33` / `#7A3E4A` | pair 5 | a written letter: single narrow column, left margin rule, date top right, greeting by name, signatures at the end | ruled margin, hand signature |
+| 6 | Квиток | `#F2E8D8` / `#26221E` / `#1F4E5F` | pair 11 | horizontal ticket (vertical on phone): main part and tear-off stub, events as a timetable | perforation line, serial-style date |
+| 7 | Монограма | `#EFEDF0` / `#27222B` / `#5B4A6B` | pair 9 | two huge initials fill the sheet as blind emboss tone `#DCD8E0`, small text blocks pinned to the four corners | initials only |
+| 8 | Світлина | `#FBFAF7` / `#1E1E1C` / `#8A4B2D` | pair 10 | photo slot takes the upper 62% edge to edge, caption band below with names overlapping the seam on a solid plate; without a photo the slot holds a flat accent field | none |
+
+Templates 1 to 4 are rendered; 5 to 8 are concepts. Scripts (pairs 6 to 8) are offered as name-face alternatives inside templates 1, 2 and 5.
+
+Drawings are generated vector line art (`src/lib/botanical.mjs`): stroke 0.9 to 1px non-scaling, hairlines 0.5px, single colour token, deterministic by seed.

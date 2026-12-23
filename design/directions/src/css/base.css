@@ -1,0 +1,24 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { min-width: 360px; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+button, input, select, textarea { font: inherit; color: inherit; background: none; border: 0; }
+button, .btn, label.choice { cursor: pointer; }
+ul, ol { list-style: none; }
+table { border-collapse: collapse; width: 100%; }
+th { text-align: left; }
+.ico { flex: none; }
+.num { font-variant-numeric: tabular-nums; }
+.m-only { display: none !important; }
+@media (max-width: 899px) {
+  .m-only { display: revert !important; }
+  .m-only.flex { display: flex !important; }
+  .d-only { display: none !important; }
+}
+.plan { display: block; width: 100%; height: 100%; font-variant-numeric: tabular-nums; }
+.botanical { display: block; overflow: visible; }
+.botanical path, .botanical ellipse { vector-effect: non-scaling-stroke; }
+.botanical .hair { stroke-width: .5; }
+/* Fitted display names always span their card; lib/fit.js scales them, so no mid-word breaks. */
+h1[data-fit] { align-self: stretch; max-width: 100%; min-width: 0; }
+body h1[data-fit] span { overflow-wrap: normal; }
