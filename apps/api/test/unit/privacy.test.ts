@@ -7,10 +7,40 @@ import { promisify } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import { failureForStorage } from '../../src/infra/queues.js';
 import { mergeJournal, parseJournal } from '../../src/modules/privacy/journal.js';
+import { checkJournal } from '../../src/modules/privacy/replay.js';
 import { retentionStep } from '../../src/modules/privacy/retention.js';
 import { zip } from '../../src/modules/privacy/zip.js';
 
 const day = (date: string) => new Date(`${date}T12:00:00Z`);
+
+describe('a journal before a restore', () => {
+  const entry = {
+    id: 'a',
+    kind: 'wedding',
+    weddingId: 'w',
+    requestedAt: '2030-01-01T00:00:00.000Z',
+    executeAt: '2030-02-01T00:00:00.000Z',
+    cancelledAt: null,
+    executedAt: null,
+  };
+  const line = (change: object = {}) => `${JSON.stringify({ ...entry, ...change })}\n`;
+
+  it('is readable when empty or whole', () => {
+    expect(checkJournal('')).toBe(0);
+    expect(checkJournal(line() + line({ id: 'b', executedAt: entry.executeAt }))).toBe(2);
+  });
+
+  it.each([
+    ['cut short', line() + line().slice(0, 30)],
+    ['not a journal', 'PGDMP\n'],
+    ['other JSON', '{}\n'],
+    ['of an unknown kind', line({ kind: 'everything' })],
+    ['with a broken time', line({ executedAt: 'soon' })],
+    ['without the time it was asked', line({ requestedAt: null })],
+  ])('is refused when %s', (_case, text) => {
+    expect(() => checkJournal(text)).toThrow();
+  });
+});
 
 describe('retention dates', () => {
   // Six months after 15 June is 15 December, the notice goes on 1 December.
