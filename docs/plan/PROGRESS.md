@@ -6,10 +6,10 @@
 |---|---|---|---|
 | P0 каркас, дизайн, оболочка | merged | feat/initial-build | verify, review: 15 замечаний исправлены |
 | P1 сервер | merged | feat/initial-build | review: 13 исправлены |
-| P1 интерфейс пары и гостя, P3b рассылка | перепроверка, круг 3 | feat/initial-build | 9 исправлений внесены |
+| P1 интерфейс пары и гостя, P3b рассылка | принят (проверка, круг 3: PASS) | feat/initial-build | живые обновления, языки, счётчики проверены |
 | P2 ядро и сервер зала | merged | feat/initial-build | review: 13 исправлены |
 | P2 редактор | fix 2 | fix/p2-editor-2 | 2 критических, 2 высоких (P2-P4-qa2.md); скорость перемерить |
-| P3a шаблоны, сайт, ИИ | перепроверка, круг 2 | feat/initial-build | 14 исправлений внесены, unit 632, api 450 |
+| P3a шаблоны, редактор сайта, ИИ | fix 2 | fix/p3a-engine, fix/p3a-design | N1 высокий, вид шаблонов (P3a-P1-qa2.md) |
 | P3b сервер рассылки и уведомлений | merged | feat/initial-build | review: 14 исправлены, api 261 |
 | P4 сервер студий | merged | feat/initial-build | review: 14 исправлены |
 | P4 интерфейс | fix 2 (вместе с редактором) | fix/p2-editor-2 | 14 из 15 приняты; D, I (P2-P4-qa2.md) |
