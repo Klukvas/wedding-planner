@@ -46,15 +46,15 @@ export function PaymentNotices({
     ? undefined
     : others.find((p) => p.status === 'refunded' || p.status === 'disputed');
   return (
-    <>
+    <div className="mb-6 grid gap-3 empty:hidden">
       {held && !held.refundDue && held.requestId !== returnedId ? (
-        <Notice tone="warn" role="status" className="mb-3">
+        <Notice tone="warn" role="status">
           {t('notice.held', { price: price(held), email: supportEmail })}
         </Notice>
       ) : null}
       {others.map((payment) =>
         payment.refundDue ? (
-          <Notice key={payment.requestId} tone="warn" role="status" className="mb-3">
+          <Notice key={payment.requestId} tone="warn" role="status">
             {t('notice.refundDue', {
               price: price(payment),
               reason: t(`reasons.${payment.refundDue}`),
@@ -63,13 +63,13 @@ export function PaymentNotices({
         ) : null,
       )}
       {lost ? (
-        <Notice tone="warn" role="status" className="mb-3">
+        <Notice tone="warn" role="status">
           {t(lost.status === 'refunded' ? 'notice.refunded' : 'notice.disputed', {
             price: price(lost),
           })}
         </Notice>
       ) : null}
-    </>
+    </div>
   );
 }
 

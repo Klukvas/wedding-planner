@@ -1,4 +1,4 @@
-import { ApiError, readReply } from '@/lib/api/error';
+import { ApiError, readReply } from '../../lib/api/error';
 
 export const fileNameFrom = (disposition: string | null, fallback: string): string =>
   /filename="([^"]+)"/.exec(disposition ?? '')?.[1] ?? fallback;

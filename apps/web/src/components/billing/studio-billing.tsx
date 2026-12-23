@@ -145,6 +145,13 @@ export function StudioBilling({
       api<{ url: string }>(`/studios/${studioId}/billing/portal`, { method: 'POST' }),
     onSuccess: ({ url }) => window.location.assign(url),
   });
+  // Back from the provider the page may come from the browser's cache, spinner and all.
+  const resetPortal = portal.reset;
+  useEffect(() => {
+    const shown = (event: PageTransitionEvent) => event.persisted && resetPortal();
+    window.addEventListener('pageshow', shown);
+    return () => window.removeEventListener('pageshow', shown);
+  }, [resetPortal]);
 
   useEffect(() => {
     if (answered) toast({ id: 'subscription', message: t(`studio.${answered}`) });
