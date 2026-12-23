@@ -3,14 +3,23 @@
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { useUnsavedChanges } from '@/lib/unsaved';
-import { giftFields, readGift, settle, type GiftError, type GiftFields } from './gift-form';
+import {
+  giftFields,
+  readGift,
+  rebased,
+  settle,
+  typedOver,
+  type GiftError,
+  type GiftFields,
+} from './gift-form';
 import { TextField } from './text-field';
 import type { PanelProps } from './types';
 import type { SiteDraft } from './use-site-draft';
 
 /** Held by the editor rather than the tab, so switching tabs forgets nothing. */
-export function useGiftForm({ view, change }: SiteDraft) {
+export function useGiftForm({ view, state, change }: SiteDraft) {
   const [edits, setEdits] = useState<Partial<GiftFields>>({});
+  const [based, setBased] = useState<Partial<GiftFields>>({});
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
   const form = { ...giftFields(view.gift), ...edits };
   const { invalid } = readGift(form, view.gift);
@@ -21,8 +30,19 @@ export function useGiftForm({ view, change }: SiteDraft) {
     field: (key: keyof GiftFields) => ({
       value: form[key],
       onValueChange: (value: string) => {
-        setEdits({ ...edits, [key]: value });
-        change({ gift: readGift({ ...form, [key]: value }, view.gift).gift });
+        const typed = { ...edits, [key]: value };
+        setEdits(typed);
+        const read = readGift({ ...form, [key]: value }, view.gift);
+        // Only the fields still being typed in have a starting point to remember.
+        const from = Object.fromEntries(
+          (Object.keys(typed) as (keyof GiftFields)[]).map((field) => [
+            field,
+            (field in edits ? based[field] : undefined) ?? giftFields(view.gift)[field],
+          ]),
+        );
+        const older = typedOver(view.gift, from);
+        change({ gift: read.gift }, older === undefined ? state : { ...state, gift: older });
+        setBased(rebased(from, read.gift, read.invalid));
       },
       // An error is told once the person has moved on, not while typing.
       onBlur: () => {

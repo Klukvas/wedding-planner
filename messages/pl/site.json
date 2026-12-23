@@ -206,6 +206,8 @@
       },
       "notSaved": "Nie zapisano: sprawdźcie pola w zakładce „Prezent”."
     },
-    "mergedConflicts": "Druga osoba też coś zmieniła. Tam, gdzie oboje zmieniliście to samo, zostało Wasze: {places}."
+    "mergedConflicts": "Druga osoba też coś zmieniła. Tam, gdzie oboje zmieniliście to samo, zostało Wasze: {places}.",
+    "faqNotSaved": "Nie zapisano: dokończcie pytanie i odpowiedź w zakładce „Teksty”.",
+    "mergedDropped": "Części Waszych zmian nie dało się połączyć ze zmianami drugiej osoby i nie zostały zapisane: {places}."
   }
 }

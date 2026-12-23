@@ -6,7 +6,8 @@ import { Input, Textarea } from '@/components/ui/input';
 
 /**
  * A field of an autosaved form. While it has the focus it shows what is being typed, so a save
- * coming back with the text trimmed never moves the cursor.
+ * coming back with the text trimmed never moves the cursor. A text somebody else changed is
+ * shown even then, so that the next letter does not put the old one back over it.
  */
 export function TextField({
   label,
@@ -35,6 +36,11 @@ export function TextField({
   onBlur?: () => void;
 }) {
   const [typed, setTyped] = useState<string | null>(null);
+  const [known, setKnown] = useState(value);
+  if (value !== known) {
+    setKnown(value);
+    if (typed !== null && typed.trim() !== value.trim()) setTyped(value);
+  }
   const shown = typed ?? value;
   const common = {
     value: shown,

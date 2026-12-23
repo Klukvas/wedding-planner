@@ -2,7 +2,8 @@
  * How unsaved edits are laid over what the server holds, and over what a partner saved meanwhile.
  *
  * The rule everywhere: a value only one side changed is taken from that side; a value both changed
- * differently keeps the editor's own and is reported, so nothing disappears without a word.
+ * differently keeps the editor's own and is reported. An own change that cannot be kept at all is
+ * reported as dropped, so nothing disappears without a word.
  * Lists are merged by what identifies their items, never replaced as a whole.
  */
 import { LOCALES } from '@wp/config/locales';
@@ -32,8 +33,11 @@ export interface DraftState {
   photoAlbumUrl: string | null;
   envelopeEnabled: boolean;
   slots: Record<string, string>;
-  gallery: { id: string; alt: string }[];
+  gallery: Picture[];
 }
+
+/** A gallery entry. It may hold more about a photo than this editor knows of; that travels along. */
+export type Picture = { id: string; alt: string };
 
 export function stateOf(dto: SiteEditorDto): DraftState {
   return {
@@ -48,7 +52,10 @@ export function stateOf(dto: SiteEditorDto): DraftState {
     slots: Object.fromEntries(
       Object.entries(dto.media.slots ?? {}).map(([slot, image]) => [slot, image.id]),
     ),
-    gallery: (dto.media.gallery ?? []).map(({ id, alt }) => ({ id, alt })),
+    // Size and addresses describe the file and are never sent back.
+    gallery: (dto.media.gallery ?? []).map(
+      ({ src: _src, width: _width, height: _height, widths: _widths, ...own }) => own,
+    ),
   };
 }
 
@@ -68,7 +75,13 @@ export function applyToState(state: DraftState, patch: Patch): DraftState {
     photoAlbumUrl: patch.photoAlbumUrl === undefined ? state.photoAlbumUrl : patch.photoAlbumUrl,
     envelopeEnabled: patch.envelopeEnabled ?? state.envelopeEnabled,
     slots,
-    gallery: patch.gallery ?? state.gallery,
+    // An entry that names a photo without saying everything about it leaves the rest as it was.
+    gallery: patch.gallery
+      ? patch.gallery.map((entry) => ({
+          ...state.gallery.find((picture) => picture.id === entry.id),
+          ...entry,
+        }))
+      : state.gallery,
   };
 }
 
@@ -81,19 +94,13 @@ export function applyPatch(server: SiteEditorDto, patch: Patch): SiteEditorDto {
   }
   const byId = new Map(server.media.gallery.map((image) => [image.id, image]));
   const gallery = patch.gallery
-    ? patch.gallery.flatMap(({ id, alt }) => {
-        const image = byId.get(id);
-        return image ? [{ ...image, alt }] : [];
+    ? patch.gallery.flatMap((entry) => {
+        const image = byId.get(entry.id);
+        return image ? [{ ...image, ...entry }] : [];
       })
     : server.media.gallery;
   const { slots: _slots, gallery: _gallery, ...fields } = next;
   return { ...server, ...fields, media: { slots, gallery } };
-}
-
-/** Patches of the same draft, the later one winning. */
-export function combine(earlier: Patch, later: Patch): Patch {
-  const slots = earlier.slots || later.slots ? { ...earlier.slots, ...later.slots } : null;
-  return { ...earlier, ...later, ...(slots ? { slots } : null) };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -136,6 +143,8 @@ interface ListRules<T> {
   similar?: (before: T, after: T) => boolean;
   /** Whether an edit keeps an item the other side removed. */
   keepEdited?: boolean;
+  /** "Theirs" is only the editor's own earlier typing, so a removal made now stands. */
+  own?: boolean;
 }
 
 /** Which item of `side` each item of `base` became, and what is new in `side`. */
@@ -160,12 +169,19 @@ function match<T>(base: readonly T[], side: readonly T[], rules: ListRules<T>) {
   return { found, keys, added: side.filter((_, j) => !taken.has(j)) };
 }
 
+interface Report {
+  /** Both changed it; the editor's own is what stays. */
+  clash: () => void;
+  /** The editor's own change could not be kept. */
+  drop: () => void;
+}
+
 function mergeList<T>(
   base: readonly T[],
   theirs: readonly T[],
   mine: readonly T[],
   rules: ListRules<T>,
-  clash: () => void,
+  { clash, drop }: Report,
 ): T[] {
   if (same(mine, base)) return [...theirs];
   if (same(theirs, base)) return [...mine];
@@ -180,10 +196,13 @@ function mergeList<T>(
       return;
     }
     const left = t ?? m;
-    if (left !== undefined && rules.keepEdited && !same(left, before)) {
-      clash();
+    if (left === undefined || same(left, before)) return;
+    if (rules.keepEdited && !(rules.own && m === undefined)) {
       result.set(`base${i}`, left);
-    }
+      // Kept against a removal of theirs, it is the own edit; against an own removal it is not.
+      if (m === undefined) drop();
+      else clash();
+    } else if (m !== undefined) drop();
   });
   const known = new Set([...result.values()].map(rules.id));
   const extra: [string, T][] = [];
@@ -218,14 +237,15 @@ function mergeContent(
   base: SiteContent,
   theirs: SiteContent,
   mine: SiteContent,
-  clash: () => void,
+  report: Report,
+  own: boolean,
 ): SiteContent {
   const out: Record<string, unknown> = {};
   for (const locale of LOCALES) {
     const { faq: before = [], ...was } = base[locale] ?? {};
     const { faq: there = [], ...now } = theirs[locale] ?? {};
-    const { faq: here = [], ...own } = mine[locale] ?? {};
-    const texts: Record<string, unknown> = merge(was, now, own, clash) ?? {};
+    const { faq: here = [], ...ours } = mine[locale] ?? {};
+    const texts: Record<string, unknown> = merge(was, now, ours, report.clash) ?? {};
     const questions = mergeList<FaqItem>(
       before,
       there,
@@ -234,10 +254,11 @@ function mergeContent(
         id: (item) => JSON.stringify([question(item), answer(item)]),
         similar: (a, b) => question(a) === question(b) || answer(a) === answer(b),
         keepEdited: true,
+        own,
       },
-      clash,
+      report,
     );
-    if (questions.length > FAQ_LIMIT) clash();
+    if (questions.length > FAQ_LIMIT) report.drop();
     const merged = questions.length ? { ...texts, faq: questions.slice(0, FAQ_LIMIT) } : texts;
     if (Object.keys(merged).length) out[locale] = merged;
   }
@@ -247,14 +268,30 @@ function mergeContent(
 export interface Rebased {
   /** What is still to be saved on top of `theirs`. */
   patch: Patch;
+  /** Where both changed the same thing and the editor's own stays. */
   conflicts: Area[];
+  /** Where a change of the editor's own could not be kept. */
+  dropped: Area[];
 }
 
-/** Carries the edits of `patch`, made on `base`, over to `theirs`. */
-export function rebaseState(base: DraftState, theirs: DraftState, patch: Patch): Rebased {
+/**
+ * Carries the edits of `patch`, made on `base`, over to `theirs`. `own` says that nobody else
+ * has written between the two: the difference is the editor's own.
+ */
+export function rebaseState(
+  base: DraftState,
+  theirs: DraftState,
+  patch: Patch,
+  own = false,
+): Rebased {
   const mine = applyToState(base, patch);
   const conflicts = new Set<Area>();
+  const dropped = new Set<Area>();
   const clash = (area: Area) => () => void conflicts.add(area);
+  const report = (area: Area): Report => ({
+    clash: clash(area),
+    drop: () => void dropped.add(area),
+  });
   const field = <K extends keyof DraftState>(key: K, area: Area) =>
     merge<DraftState[K]>(base[key], theirs[key], mine[key], clash(area));
 
@@ -263,20 +300,20 @@ export function rebaseState(base: DraftState, theirs: DraftState, patch: Patch):
     theirs.dressColors,
     mine.dressColors,
     { id: (color) => color.toLowerCase() },
-    clash('sections'),
+    report('sections'),
   );
-  if (colors.length > DRESS_COLOR_LIMIT) conflicts.add('sections');
+  if (colors.length > DRESS_COLOR_LIMIT) dropped.add('sections');
 
   const merged: DraftState = {
     templateKey: field('templateKey', 'template'),
     tokens: field('tokens', 'style') ?? {},
-    content: mergeContent(base.content, theirs.content, mine.content, clash('texts')),
+    content: mergeContent(base.content, theirs.content, mine.content, report('texts'), own),
     sections: mergeList(
       base.sections,
       theirs.sections,
       mine.sections,
       { id: (section) => section.key },
-      clash('sections'),
+      report('sections'),
     ),
     dressColors: colors.slice(0, DRESS_COLOR_LIMIT),
     gift: field('gift', 'gift') ?? null,
@@ -289,7 +326,7 @@ export function rebaseState(base: DraftState, theirs: DraftState, patch: Patch):
       theirs.gallery,
       mine.gallery,
       { id: (picture) => picture.id },
-      clash('photos'),
+      report('photos'),
     ),
   };
 
@@ -305,7 +342,7 @@ export function rebaseState(base: DraftState, theirs: DraftState, patch: Patch):
     }
     if (Object.keys(slots).length) out.slots = slots;
   }
-  return { patch: out as Patch, conflicts: [...conflicts] };
+  return { patch: out as Patch, conflicts: [...conflicts], dropped: [...dropped] };
 }
 
 export const rebase = (base: SiteEditorDto, theirs: SiteEditorDto, mine: Patch): Rebased =>
@@ -345,4 +382,38 @@ export function diff(from: DraftState, to: DraftState): Patch {
   }
   if (Object.keys(slots).length) out.slots = slots;
   return out as Patch;
+}
+
+/** A question as the editor shows it: possibly half written, with a key that keeps its field. */
+export type ShownQuestion = FaqItem & { key: number };
+
+/** Both halves are there, so the pair can be saved. */
+export const written = (item: FaqItem) => Boolean(item.question.trim() && item.answer.trim());
+
+/**
+ * The questions on screen after the saved list changed under them. Half-written ones are only
+ * here, so they stay; the rest is what is saved, each keeping its field where it can be told.
+ */
+export function followFaq(
+  shown: readonly ShownQuestion[],
+  saved: readonly FaqItem[],
+): readonly ShownQuestion[] {
+  const complete = shown.filter(written);
+  const content = ({ question, answer }: FaqItem) => ({ question, answer });
+  if (same(complete.map(content), saved.filter(written).map(content))) return shown;
+  let next = Math.max(-1, ...shown.map((item) => item.key)) + 1;
+  const free = new Set(complete);
+  const take = (fits: (item: ShownQuestion) => boolean) => {
+    const found = [...free].find(fits);
+    if (found) free.delete(found);
+    return found?.key;
+  };
+  const followed = saved.map((item) => ({
+    ...item,
+    key:
+      take((it) => same(it.question, item.question) && same(it.answer, item.answer)) ??
+      take((it) => same(it.question, item.question) || same(it.answer, item.answer)) ??
+      next++,
+  }));
+  return [...followed, ...shown.filter((item) => !written(item))];
 }
