@@ -46,7 +46,12 @@ export interface WeddingFacts {
   hasCouple: boolean;
   membership: { role: 'couple' } | { role: 'helper'; sections: readonly Section[] } | null;
   /** Set only when the actor belongs to the studio currently linked to the wedding. */
-  studio: { role: StudioRole; subscriptionActive: boolean } | null;
+  studio: {
+    role: StudioRole;
+    subscriptionActive: boolean;
+    /** A downgrade left this wedding, or this member, above the plan: the studio may only read. */
+    overLimit?: boolean;
+  } | null;
 }
 
 export type Denial = 'no_access' | 'forbidden' | 'read_only';
@@ -97,8 +102,8 @@ export function decide(facts: WeddingFacts, section: Section, action: Action): D
   }
   if (studio) {
     const base = studioDecision(studio.role, facts.hasCouple, section, action);
-    const lapsed = base.allowed && !studio.subscriptionActive && action !== 'read';
-    results.push(lapsed ? deny('read_only') : base);
+    const readOnly = !studio.subscriptionActive || studio.overLimit === true;
+    results.push(base.allowed && readOnly && action !== 'read' ? deny('read_only') : base);
   }
 
   const granted = results.some((result) => result.allowed);
@@ -133,12 +138,23 @@ export function canUnlinkStudio(facts: WeddingFacts): boolean {
   return facts.studio?.role === 'owner' && facts.hasCouple;
 }
 
+/**
+ * A studio member can plant a second account of their own as "the couple". For this long after
+ * such an account joins, the couple cannot detach the studio, so its owner has time to react.
+ */
+export const STUDIO_INVITE_UNLINK_HOLD_HOURS = 72;
+
+export const unlinkHoldEnd = (joinedAt: Date): Date =>
+  new Date(joinedAt.getTime() + STUDIO_INVITE_UNLINK_HOLD_HOURS * 3_600_000);
+
 export const STUDIO_AREAS = ['weddings', 'halls', 'brand', 'team', 'billing'] as const;
 export type StudioArea = (typeof STUDIO_AREAS)[number];
 
 export interface StudioFacts {
   role: StudioRole | null;
   subscriptionActive: boolean;
+  /** A member above the team size of a smaller plan; never the owner. */
+  overLimit?: boolean;
 }
 
 export function decideStudio(facts: StudioFacts, area: StudioArea, action: Action): Decision {
@@ -148,7 +164,8 @@ export function decideStudio(facts: StudioFacts, area: StudioArea, action: Actio
   // Billing stays writable so a lapsed studio can resubscribe, and taking access away from a
   // team member or an invitation never waits for a payment.
   const revoking = area === 'team' && action === 'delete';
-  if (!facts.subscriptionActive && action !== 'read' && area !== 'billing' && !revoking) {
+  const readOnly = !facts.subscriptionActive || facts.overLimit === true;
+  if (readOnly && action !== 'read' && area !== 'billing' && !revoking) {
     return deny('read_only');
   }
   return ALLOW;

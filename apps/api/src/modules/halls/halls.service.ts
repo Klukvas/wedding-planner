@@ -20,6 +20,7 @@ import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
 import { DB } from '../../infra/tokens.js';
 import { PlanStore } from '../floor/plan-store.js';
+import { VersionsService } from '../floor/versions.service.js';
 import { writeSeats } from '../seating/assignments.js';
 import {
   elementRows,
@@ -42,6 +43,7 @@ export class HallsService {
     private readonly plans: Plans,
     private readonly store: PlanStore,
     private readonly weddings: WeddingAccessService,
+    private readonly versions: VersionsService,
     private readonly activity: ActivityLog,
   ) {}
 
@@ -190,6 +192,8 @@ export class HallsService {
           elements.filter((e) => isTableType(e.type)).length,
           { excludePlanId: ctx.plan.id },
         );
+        // Replacing a seated hall loses work; the saved version is the way back.
+        if (seated.length > 0) await this.versions.snapshot(ctx, 'before_template', user.id);
         const revision = ctx.revision();
         await ctx.tx.floorElement.updateMany({
           where: { id: { in: [...labels.keys()] } },

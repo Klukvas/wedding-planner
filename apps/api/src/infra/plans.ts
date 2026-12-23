@@ -5,12 +5,13 @@ import {
   activeSubscription,
   effectiveWeddingPlan,
   fitsLimit,
+  withinUnlinkGrace,
   type EffectivePlan,
   type SubscriptionFacts,
 } from '@wp/core/entitlements';
 import { AppError } from '@wp/core/errors';
 import { fromDbDate, isActiveWedding, isArchived, type LocalDate } from '@wp/core/time';
-import type { Db, DbClient, Prisma, StudioSubscription } from '@wp/db';
+import type { Db, DbClient, StudioSubscription } from '@wp/db';
 import { CronRegistry } from './cron-registry.js';
 import { DB } from './tokens.js';
 
@@ -106,6 +107,7 @@ export class Plans implements OnModuleInit {
             fullProvidedAt: true,
             unlinkedAt: true,
             fullAccessAtUnlink: true,
+            dateAtUnlink: true,
             studio: { select: { subscriptions: true } },
           },
         },
@@ -126,8 +128,8 @@ export class Plans implements OnModuleInit {
       timezone: wedding.timezone,
       purchased: wedding.payments.length > 0,
       studio: link ? { subscriptionActive, coveredDuringLink: link.fullProvidedAt !== null } : null,
-      fullAccessAtUnlink: wedding.studioLinks.some(
-        (l) => l.unlinkedAt !== null && l.fullAccessAtUnlink,
+      unlinkDates: wedding.studioLinks.flatMap((l) =>
+        l.fullAccessAtUnlink && l.dateAtUnlink ? [fromDbDate(l.dateAtUnlink)] : [],
       ),
     });
     const data = await this.get(effective.key);
@@ -139,6 +141,86 @@ export class Plans implements OnModuleInit {
     const subscriptions = await client.studioSubscription.findMany({ where: { studioId } });
     const active = activeSubscription(facts(subscriptions), new Date());
     return active ? this.get(active.planKey) : null;
+  }
+
+  /**
+   * The weddings holding a place in the studio's plan: the linked active ones, oldest link
+   * first, and the unlinked ones whose couple still has the Full plan the studio provided.
+   * Without the latter, linking and unlinking would hand out Full plans without limit.
+   */
+  private async studioPlaces(studioId: string, client: DbClient) {
+    const now = new Date();
+    const links = await client.weddingStudioLink.findMany({
+      where: { studioId, OR: [{ unlinkedAt: null }, { fullAccessAtUnlink: true }] },
+      orderBy: [{ linkedAt: 'asc' }, { id: 'asc' }],
+      select: {
+        weddingId: true,
+        unlinkedAt: true,
+        dateAtUnlink: true,
+        wedding: {
+          select: {
+            date: true,
+            timezone: true,
+            payments: { where: { status: 'paid', planKey: 'couple_full' }, select: { id: true } },
+          },
+        },
+      },
+    });
+    const linked: string[] = [];
+    const current = new Set<string>();
+    const grace = new Set<string>();
+    for (const { weddingId, unlinkedAt, dateAtUnlink, wedding } of links) {
+      const date = fromDbDate(wedding.date);
+      if (unlinkedAt === null) {
+        current.add(weddingId);
+        if (isActiveWedding(date, wedding.timezone, now)) linked.push(weddingId);
+      } else if (
+        wedding.payments.length === 0 &&
+        dateAtUnlink &&
+        withinUnlinkGrace(date, fromDbDate(dateAtUnlink), wedding.timezone, now)
+      ) {
+        grace.add(weddingId);
+      }
+    }
+    return { linked, grace: [...grace].filter((id) => !current.has(id)) };
+  }
+
+  /** Places taken, for quota checks; call under the studio's lock. */
+  async studioUsage(
+    studioId: string,
+    client: DbClient = this.db,
+    excludeWeddingId?: string,
+  ): Promise<{ total: number; grace: number }> {
+    const { linked, grace } = await this.studioPlaces(studioId, client);
+    const others = (ids: string[]) => ids.filter((id) => id !== excludeWeddingId).length;
+    return { total: others(linked) + others(grace), grace: others(grace) };
+  }
+
+  /** After a downgrade the weddings linked last are read-only for the studio, not the couple. */
+  async studioOverLimit(studioId: string, client: DbClient = this.db): Promise<Set<string>> {
+    const limit = (await this.forStudio(studioId, client))?.limits.maxActiveWeddings ?? null;
+    if (limit === null) return new Set();
+    const { linked, grace } = await this.studioPlaces(studioId, client);
+    return new Set(linked.slice(Math.max(0, limit - grace.length)));
+  }
+
+  /** Whether a downgrade left this member above the team size; the newest go first. */
+  async memberOverLimit(
+    studioId: string,
+    userId: string,
+    client: DbClient = this.db,
+  ): Promise<boolean> {
+    const limit = (await this.forStudio(studioId, client))?.limits.teamSize ?? null;
+    if (limit === null) return false;
+    const members = await client.studioMember.findMany({
+      where: { studioId },
+      select: { userId: true, role: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    // The owner always works and takes the first seat.
+    const others = members.filter((m) => m.role !== 'owner').map((m) => m.userId);
+    const index = others.indexOf(userId);
+    return index >= 0 && index + 1 >= limit;
   }
 
   async assertFeature(weddingId: string, feature: keyof PlanFeatures): Promise<void> {
@@ -185,25 +267,20 @@ export class Plans implements OnModuleInit {
     }
     if (isActiveWedding(fromDbDate(current.date), current.timezone, now)) return;
 
-    const assertRoom = async (where: Prisma.WeddingWhereInput, limit: number | null) => {
+    const { limits } = await this.get('couple_free');
+    for (const userId of userIds) {
       const others = await tx.wedding.findMany({
-        where: { ...where, id: { not: weddingId } },
+        where: { members: { some: { userId, role: 'couple' } }, id: { not: weddingId } },
         select: { date: true, timezone: true },
       });
       const active = others.filter((w) => isActiveWedding(fromDbDate(w.date), w.timezone, now));
-      this.assertWithinLimit(limit, active.length, 'weddings');
-    };
-    const { limits } = await this.get('couple_free');
-    for (const userId of userIds) {
-      await assertRoom({ members: { some: { userId, role: 'couple' } } }, limits.maxActiveWeddings);
+      this.assertWithinLimit(limits.maxActiveWeddings, active.length, 'weddings');
     }
     // A lapsed studio must not stop the couple from fixing their own date.
     const studioPlan = studioId ? await this.forStudio(studioId, tx) : null;
     if (studioId && studioPlan) {
-      await assertRoom(
-        { studioLinks: { some: { studioId, unlinkedAt: null } } },
-        studioPlan.limits.maxActiveWeddings,
-      );
+      const { total } = await this.studioUsage(studioId, tx, weddingId);
+      this.assertWithinLimit(studioPlan.limits.maxActiveWeddings, total, 'weddings');
     }
   }
 

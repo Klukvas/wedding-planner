@@ -2,19 +2,23 @@ import { Controller, Delete, Get, HttpCode, Post } from '@nestjs/common';
 import { studioParamsSchema } from '@wp/core/contracts/studio';
 import {
   createStudioInviteSchema,
+  removeStudioMemberQuerySchema,
   studioInviteParamsSchema,
   studioMemberParamsSchema,
   transferOwnershipSchema,
+  type InvitedHelperDto,
   type InviteDto,
+  type RemovedStudioMemberDto,
   type StudioTeamDto,
 } from '@wp/core/contracts/team';
 import type { z } from 'zod';
 import { CurrentSession, CurrentStudio, StudioAccess } from '../../access/decorators.js';
 import type { SessionContext, StudioContext } from '../../access/types.js';
-import { ZodBody, ZodParams } from '../../common/zod.js';
+import { ZodBody, ZodParams, ZodQuery } from '../../common/zod.js';
 import { StudioTeamService } from './studio-team.service.js';
 
 type InviteParams = z.output<typeof studioInviteParamsSchema>;
+type MemberParams = z.output<typeof studioMemberParamsSchema>;
 
 @Controller('studios/:studioId/team')
 export class StudioTeamController {
@@ -63,15 +67,25 @@ export class StudioTeamController {
     return this.team.revoke(studio, user, params.inviteId);
   }
 
+  @StudioAccess('owner', 'team', 'read')
+  @Get('members/:memberId/helpers')
+  invitedHelpers(
+    @ZodParams(studioMemberParamsSchema) params: MemberParams,
+    @CurrentStudio() studio: StudioContext,
+  ): Promise<{ helpers: InvitedHelperDto[] }> {
+    return this.team.invitedHelpers(studio, params.memberId);
+  }
+
   @StudioAccess('owner', 'team', 'delete')
   @Delete('members/:memberId')
-  @HttpCode(204)
   remove(
-    @ZodParams(studioMemberParamsSchema) params: z.output<typeof studioMemberParamsSchema>,
+    @ZodParams(studioMemberParamsSchema) params: MemberParams,
     @CurrentStudio() studio: StudioContext,
     @CurrentSession() { user }: SessionContext,
-  ): Promise<void> {
-    return this.team.remove(studio, user, params.memberId);
+    @ZodQuery(removeStudioMemberQuerySchema)
+    query: z.output<typeof removeStudioMemberQuerySchema>,
+  ): Promise<RemovedStudioMemberDto> {
+    return this.team.remove(studio, user, params.memberId, query.revokeHelpers);
   }
 
   /** Any member may leave, whatever the state of the subscription. */

@@ -172,7 +172,10 @@ export class WeddingsService {
         { path: 'date', message: 'date_archived' },
       ]);
     }
-    return this.addToStudio(studio, user, (tx) => copyWedding(tx, source, user.id, input));
+    return this.addToStudio(studio, user, async (tx) => {
+      const { isVenue } = await tx.studio.findUniqueOrThrow({ where: { id: studio.studioId } });
+      return copyWedding(tx, source, user.id, input, { keepLocation: isVenue });
+    });
   }
 
   /** The one way a studio gains a new wedding: under the studio's lock and its plan limit. */
@@ -185,15 +188,8 @@ export class WeddingsService {
     const plan = await this.plans.forStudio(studioId);
     const wedding = await transact(this.db, async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM "Studio" WHERE "id" = ${studioId} FOR UPDATE`;
-      const linked = await tx.wedding.findMany({
-        where: { studioLinks: { some: { studioId, unlinkedAt: null } } },
-        select: { date: true, timezone: true },
-      });
-      this.plans.assertWithinLimit(
-        plan ? plan.limits.maxActiveWeddings : 0,
-        countActive(linked),
-        'weddings',
-      );
+      const { total } = await this.plans.studioUsage(studioId, tx);
+      this.plans.assertWithinLimit(plan ? plan.limits.maxActiveWeddings : 0, total, 'weddings');
       const created = await create(tx);
       await tx.weddingStudioLink.create({
         data: {

@@ -82,6 +82,8 @@ model TeamInvite {
   tokenHash        String         @unique
   invitedByUserId  String?
   invitedBy        User?          @relation("TeamInviteSender", fields: [invitedByUserId], references: [id], onDelete: SetNull)
+  /// Role the sender had in the studio when it sent this; null for the couple's own.
+  studioRole       StudioRole?
   createdAt        DateTime       @default(now()) @db.Timestamptz(3)
   expiresAt        DateTime       @db.Timestamptz(3)
   acceptedAt       DateTime?      @db.Timestamptz(3)

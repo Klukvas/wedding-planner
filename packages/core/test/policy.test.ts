@@ -196,3 +196,25 @@ describe('studio areas', () => {
     expect(decideStudio(facts('member', false), 'team', 'delete').allowed).toBe(false);
   });
 });
+
+describe('above the plan after a downgrade', () => {
+  const over: WeddingFacts = {
+    ...base,
+    studio: { role: 'member', subscriptionActive: true, overLimit: true },
+  };
+
+  it('leaves the studio reading only', () => {
+    expect(can(over, 'guests', 'read')).toBe(true);
+    expect(decide(over, 'guests', 'write')).toEqual({ allowed: false, reason: 'read_only' });
+    expect(can({ ...over, membership: { role: 'couple' } }, 'guests', 'write')).toBe(true);
+  });
+
+  it('stops a member above the team size from changing the studio', () => {
+    const member = { role: 'member', subscriptionActive: true, overLimit: true } as const;
+    expect(decideStudio(member, 'weddings', 'read').allowed).toBe(true);
+    expect(decideStudio(member, 'weddings', 'write')).toEqual({
+      allowed: false,
+      reason: 'read_only',
+    });
+  });
+});

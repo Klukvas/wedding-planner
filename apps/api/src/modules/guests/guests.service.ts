@@ -177,6 +177,19 @@ export class GuestsService {
     return this.household(caller, id);
   }
 
+  /**
+   * A cabinet form filled from an older state would undo what the family answered meanwhile,
+   * so it is refused and the current state goes back with the refusal.
+   */
+  private async staleVersion(tx: Tx, caller: Caller, householdId: string): Promise<AppError> {
+    const [household] = await loadHouseholds(
+      tx,
+      { id: householdId, weddingId: caller.context.wedding.id },
+      dietaryVisible(caller),
+    );
+    return new AppError('stale_version', 'The household changed meanwhile', { household });
+  }
+
   /** Locks the household and fails with 404 unless it is a current one of this wedding. */
   private async lockOwn(tx: Tx, weddingId: string, householdId: string) {
     await lockHouseholds(tx, [householdId]);
@@ -198,9 +211,7 @@ export class GuestsService {
     const phoneE164 = toPhone(phone, wedding.timezone);
     await transact(this.db, async (tx) => {
       const household = await this.lockOwn(tx, wedding.id, householdId);
-      if (version !== undefined && version !== household.version) {
-        throw new AppError('stale_version');
-      }
+      if (version !== household.version) throw await this.staleVersion(tx, caller, householdId);
       if (eventIds) {
         const wanted = await eventIdsOf(tx, wedding.id, eventIds);
         const current = household.eventInvites.map((i) => i.eventId);
@@ -349,18 +360,25 @@ export class GuestsService {
   async updateGuest(
     caller: Caller,
     guestId: string,
-    input: z.output<typeof updateGuestSchema>,
+    { householdVersion, ...fields }: z.output<typeof updateGuestSchema>,
   ): Promise<HouseholdDto> {
     const weddingId = caller.context.wedding.id;
     const householdId = await transact(this.db, async (tx) => {
       const { householdId } = await this.findGuest(tx, weddingId, guestId);
       await lockHouseholds(tx, [householdId]);
-      // Deleted while we waited for the household.
-      await this.findGuest(tx, weddingId, guestId);
+      // Deleted or moved while we waited for the household.
+      const guest = await this.findGuest(tx, weddingId, guestId);
+      const { version } = await tx.household.findUniqueOrThrow({
+        where: { id: guest.householdId },
+        select: { version: true },
+      });
+      if (guest.householdId !== householdId || version !== householdVersion) {
+        throw await this.staleVersion(tx, caller, guest.householdId);
+      }
       await this.bump(tx, householdId);
-      await tx.guest.update({ where: { id: guestId }, data: input });
+      await tx.guest.update({ where: { id: guestId }, data: fields });
       await this.record(tx, caller, 'guest.updated', 'guest', guestId, {
-        fields: Object.keys(input),
+        fields: Object.keys(fields),
       });
       return householdId;
     });

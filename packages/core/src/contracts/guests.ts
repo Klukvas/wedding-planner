@@ -39,7 +39,10 @@ export const guestFieldsSchema = z.object({
   logisticsNote: textSchema(500).nullable().optional(),
 });
 export const createGuestSchema = guestFieldsSchema;
-export const updateGuestSchema = guestFieldsSchema.partial();
+export const updateGuestSchema = guestFieldsSchema.partial().extend({
+  /** The household version the form was filled from; the family may have answered since. */
+  householdVersion: versionSchema,
+});
 
 const householdFields = {
   name: nameSchema.optional(),
@@ -61,7 +64,8 @@ export const createHouseholdSchema = z.object({
 });
 export const updateHouseholdSchema = z.object({
   ...householdFields,
-  version: versionSchema.optional(),
+  /** The version the form was filled from; the family may have answered since. */
+  version: versionSchema,
   /** Required when uninviting would free seats. */
   confirm: z.boolean().optional(),
 });

@@ -1,5 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import { eventSchema } from '@wp/core/contracts/events';
-import { guestListSchema, householdSchema, type GuestListDto } from '@wp/core/contracts/guests';
+import {
+  guestListSchema,
+  householdSchema,
+  type GuestListDto,
+  type HouseholdDto,
+} from '@wp/core/contracts/guests';
 import { overviewSchema, weddingSettingsSchema } from '@wp/core/contracts/wedding';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { GuestsService } from '../../src/modules/guests/guests.service.js';
@@ -145,7 +151,13 @@ describe('households and guests', () => {
       version: 99,
     });
     expect(errorCode(stale)).toBe('stale_version');
-    const badPhone = await f.client.patch(`${f.base}/households/${one.id}`, { phone: '12' });
+    const { version } = await ok(
+      f.client.get<{ version: number }>(`${f.base}/households/${one.id}`),
+    );
+    const badPhone = await f.client.patch(`${f.base}/households/${one.id}`, {
+      phone: '12',
+      version,
+    });
     expect(errorCode(badPhone)).toBe('validation_failed');
   });
 
@@ -410,6 +422,7 @@ describe('access', () => {
       await stranger.client.get(`${stranger.base}/households/${h.id}`),
       await stranger.client.patch(`${stranger.base}/guests/${h.guests[0]!.id}`, {
         firstName: 'x',
+        householdVersion: 0,
       }),
       await stranger.client.patch(`${stranger.base}/events/${f.events.banquet}`, {
         startTime: '10:00',
@@ -423,5 +436,54 @@ describe('access', () => {
 
     const guest = await openLink(t, await linkOf(f, h.id));
     expect((await guest.client.get(`${f.base}/guests`)).status).toBe(401);
+  });
+});
+
+describe('a cabinet form filled before the family answered', () => {
+  it('is refused with the current state instead of undoing the answer', async () => {
+    const f = await couple(t, 'stale@example.test');
+    const seen = await addHousehold(f, { name: 'Дячки', guests: [{ firstName: 'Юрко' }] });
+    const guestId = seen.guests[0]!.id;
+    const guest = await openLink(t, await linkOf(f, seen.id));
+    const view = await guest.view();
+    await ok(
+      guest.client.request('PUT', `/guest/${guest.publicId}/rsvp`, {
+        householdPublicId: view.householdPublicId,
+        householdVersion: view.householdVersion,
+        idempotencyKey: randomUUID(),
+        locale: 'uk',
+        guests: [
+          {
+            guestId,
+            needsTransfer: true,
+            responses: [{ eventId: f.events.banquet, status: 'attending' }],
+          },
+        ],
+      }),
+    );
+
+    const patchGuest = (body: object) => f.client.patch(`${f.base}/guests/${guestId}`, body);
+    const patchHousehold = (body: object) =>
+      f.client.patch(`${f.base}/households/${seen.id}`, body);
+    for (const reply of [
+      await patchGuest({ needsTransfer: false, householdVersion: seen.version }),
+      await patchHousehold({ note: 'x', version: seen.version }),
+    ]) {
+      expect([reply.status, errorCode(reply)]).toEqual([409, 'stale_version']);
+      const { household } = (reply.body as { error: { details: { household: HouseholdDto } } })
+        .error.details;
+      expect(householdSchema.parse(household).guests[0]).toMatchObject({ needsTransfer: true });
+    }
+    // The version cannot be left out.
+    for (const reply of [
+      await patchGuest({ lastName: 'Д' }),
+      await patchHousehold({ note: 'x' }),
+    ]) {
+      expect(errorCode(reply)).toBe('validation_failed');
+    }
+
+    const current = await ok(f.client.get<HouseholdDto>(`${f.base}/households/${seen.id}`));
+    await ok(patchGuest({ lastName: 'Дячко', householdVersion: current.version }));
+    await ok(patchHousehold({ note: 'x', version: current.version + 1 }));
   });
 });

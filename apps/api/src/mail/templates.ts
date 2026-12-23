@@ -193,3 +193,27 @@ export function studioInviteEmail(envelope: Envelope, data: StudioInviteData): R
     note: fill(strings.note, values),
   });
 }
+
+/** Tells the studio owner whom a team member is letting in as the couple. */
+export interface StudioCoupleNoticeData {
+  inviter: string;
+  /** "A & B" */
+  couple: string;
+  email: string;
+  url: string;
+}
+
+export function studioCoupleNoticeEmail(
+  envelope: Envelope,
+  data: StudioCoupleNoticeData,
+): RenderedEmail {
+  const strings = mailStrings(envelope.locale).studioCoupleNotice;
+  const values = { inviter: data.inviter, couple: data.couple, email: data.email };
+  return render(envelope, fill(strings.subject, values), {
+    eyebrow: strings.eyebrow,
+    heading: fill(strings.heading, values),
+    paragraphs: [fill(strings.body, values)],
+    action: { label: strings.action, url: data.url },
+    note: strings.note,
+  });
+}

@@ -256,7 +256,7 @@ describe('the studio team', () => {
     const owner = team.members.find((m) => m.role === 'owner')!;
     expect((await remove(s, `${s.base}/team/members/${owner.id}`)).status).toBe(409);
     expect((await remove(s, `${s.base}/team/me`)).status).toBe(409);
-    expect((await remove(s, `${s.base}/team/members/${row.id}`)).status).toBe(204);
+    expect((await remove(s, `${s.base}/team/members/${row.id}`)).status).toBe(200);
     expect((await member.client.get(`${s.base}/weddings`)).status).toBe(404);
     expect((await member.client.get(`/weddings/${weddingId}`)).status).toBe(404);
   });
@@ -293,7 +293,7 @@ describe('the studio team', () => {
     ]);
     const team = await ok(s.client.get<StudioTeamDto>(`${s.base}/team`));
     const row = team.members.find((m) => m.role === 'member')!;
-    expect((await remove(s, `${s.base}/team/members/${row.id}`)).status).toBe(204);
+    expect((await remove(s, `${s.base}/team/members/${row.id}`)).status).toBe(200);
   });
 });
 

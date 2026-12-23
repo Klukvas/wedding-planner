@@ -11,12 +11,13 @@ const DAY_MS = 86_400_000;
 
 const jsonOrNull = (value: Prisma.JsonValue) => value ?? Prisma.DbNull;
 
-/** Events keep their distance to the wedding day. */
+/** Events keep their distance to the wedding day. A location is kept only for a venue's own. */
 export async function copyWedding(
   tx: Tx,
   source: Wedding,
   userId: string,
   input: z.output<typeof duplicateWeddingSchema>,
+  { keepLocation }: { keepLocation: boolean },
 ): Promise<Wedding> {
   const shift = (toDbDate(input.date).getTime() - source.date.getTime()) / DAY_MS;
   const moved = (date: Date) => toDbDate(addDays(fromDbDate(date), shift));
@@ -48,15 +49,20 @@ export async function copyWedding(
     },
   });
   for (const event of events) {
-    const { id: _, createdAt: __, updatedAt: ___, menuOptions, floorPlan, ...fields } = event;
+    const { menuOptions, floorPlan, venueName, address, mapUrl, latitude, longitude } = event;
+    // Fields are listed one by one: a description often carries the other couple's names and
+    // phone numbers, and anything added to events later must not be copied by accident.
     const copy = await tx.event.create({
       data: {
-        ...fields,
         weddingId: created.id,
+        kind: event.kind,
         date: moved(event.date),
+        startTime: event.startTime,
+        endTime: event.endTime,
+        sortOrder: event.sortOrder,
         title: jsonOrNull(event.title),
         dressCode: jsonOrNull(event.dressCode),
-        description: jsonOrNull(event.description),
+        ...(keepLocation ? { venueName, address, mapUrl, latitude, longitude } : {}),
       },
     });
     if (menuOptions.length > 0) {

@@ -86,7 +86,11 @@ export class InvitesAcceptService {
       where: { ...OPEN, id: invite.id, tokenHash: invite.tokenHash, expiresAt: { gt: new Date() } },
       data: { acceptedAt: new Date(), acceptedByUserId: user.id },
     });
-    if (count === 0) throw invalid('used');
+    if (count === 0) {
+      // Taken, renewed or withdrawn since it was read: say which.
+      assertOpen(await tx.teamInvite.findUnique({ where: { id: invite.id } }));
+      throw invalid('used');
+    }
   }
 
   private async joinStudio(user: User, invite: TeamInvite): Promise<AcceptInviteDto> {
@@ -123,12 +127,24 @@ export class InvitesAcceptService {
       });
       if (member?.role === 'couple') return;
       const sections = role === 'helper' ? invite.sections : [];
-      if (role === 'couple') await this.assertCoupleRoom(tx, user, weddingId, limits);
+      let partners = 0;
+      if (role === 'couple') {
+        partners = await tx.weddingMember.count({ where: { weddingId, role: 'couple' } });
+        // The studio only brings in the first partner; anyone later is the couple's choice.
+        if (invite.studioId && partners > 0) throw invalid('revoked');
+        await this.assertCoupleRoom(tx, user, weddingId, partners, limits);
+      }
       await tx.weddingMember.upsert({
         where: { weddingId_userId: { weddingId, userId: user.id } },
         create: { weddingId, userId: user.id, role, sections },
         update: { role, sections },
       });
+      if (role === 'couple' && partners === 0) {
+        await tx.teamInvite.updateMany({
+          where: { ...OPEN, weddingId, kind: 'couple', studioId: { not: null } },
+          data: { revokedAt: new Date() },
+        });
+      }
       await this.record(tx, user, invite, { weddingId });
     });
     return { kind: invite.kind, weddingId, studioId: null };
@@ -138,9 +154,9 @@ export class InvitesAcceptService {
     tx: Tx,
     user: User,
     weddingId: string,
+    partners: number,
     limits: { maxActiveWeddings: number | null },
   ): Promise<void> {
-    const partners = await tx.weddingMember.count({ where: { weddingId, role: 'couple' } });
     if (partners >= 2) throw conflict('couple_full', 'Both partners have joined');
     const weddings = await tx.wedding.findMany({
       where: { members: { some: { userId: user.id, role: 'couple' } } },
@@ -188,6 +204,7 @@ export class InvitesAcceptService {
       await lockWedding(tx, weddingId);
       await lockStudio(tx, studioId);
       await this.claim(tx, user, invite);
+      if (await this.plans.memberOverLimit(studioId, user.id, tx)) throw new AppError('read_only');
       const linked = await tx.weddingStudioLink.count({ where: { weddingId, unlinkedAt: null } });
       if (linked > 0) throw conflict('already_linked', 'An organiser is already on board');
       const wedding = await tx.wedding.findUniqueOrThrow({ where: { id: weddingId } });
@@ -195,15 +212,9 @@ export class InvitesAcceptService {
       const date = fromDbDate(wedding.date);
       const plan = await this.plans.forStudio(studioId, tx);
       if (!plan || isArchived(date, wedding.timezone, now)) throw new AppError('read_only');
-      const weddings = await tx.wedding.findMany({
-        where: { studioLinks: { some: { studioId, unlinkedAt: null } } },
-        select: { date: true, timezone: true },
-      });
-      this.plans.assertWithinLimit(
-        plan.limits.maxActiveWeddings,
-        weddings.filter((w) => isActiveWedding(fromDbDate(w.date), w.timezone, now)).length,
-        'weddings',
-      );
+      // Excluded: this wedding may still be holding the place of an earlier link.
+      const { total } = await this.plans.studioUsage(studioId, tx, weddingId);
+      this.plans.assertWithinLimit(plan.limits.maxActiveWeddings, total, 'weddings');
       await tx.weddingStudioLink.create({
         data: { weddingId, studioId, linkedByUserId: user.id, fullProvidedAt: now },
       });
