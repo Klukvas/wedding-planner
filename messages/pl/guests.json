@@ -5,6 +5,8 @@
   "readOnlyNotice": "Listę można teraz tylko przeglądać.",
   "add": "Dodaj rodzinę",
   "undo": "Cofnij",
+  "retry": "Spróbuj ponownie",
+  "seatedHeld": "Nie usunięto: {name}. Goście mają już miejsca.",
   "restored": "Przywrócono: {name}",
   "deletedToast": "Usunięto: {name}",
   "restore": "Przywróć",
@@ -112,6 +114,8 @@
     "email": "E-mail"
   },
   "bulk": {
+    "held": "Nie usunięto: goście mają już miejsca.",
+    "reselect": "Zaznacz ponownie",
     "label": "Działania na zaznaczonych",
     "clear": "Odznacz",
     "selected": "Zaznaczono {count, plural, one {# rodzinę} few {# rodziny} many {# rodzin} other {# rodziny}}",

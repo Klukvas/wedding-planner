@@ -28,6 +28,7 @@ export interface PanelAccess {
 export function HouseholdPanel({
   weddingId,
   household,
+  deleting,
   initialMode,
   events,
   timezone,
@@ -45,6 +46,8 @@ export function HouseholdPanel({
   weddingId: string;
   /** Absent: the form of a new household. */
   household?: HouseholdDto;
+  /** A deletion of this household is under way. */
+  deleting: boolean;
   initialMode: PanelMode;
   events: readonly EventDto[];
   timezone: string;
@@ -106,13 +109,20 @@ export function HouseholdPanel({
               variant="destructive"
               icon={Trash2}
               className="mr-auto"
+              loading={deleting}
               onClick={() => onDelete(household!)}
             >
               {t('actions.delete')}
             </Button>
           ) : null}
           {/* Keys stop React reusing this button as the submit button in the middle of a click. */}
-          <Button key="edit" data-panel-edit icon={Pencil} onClick={() => setMode('edit')}>
+          <Button
+            key="edit"
+            data-panel-edit
+            icon={Pencil}
+            disabled={deleting}
+            onClick={() => setMode('edit')}
+          >
             {t('actions.edit')}
           </Button>
         </>
@@ -176,12 +186,22 @@ export function HouseholdPanel({
             access.write && (household.guests.length > 1 || access.delete) ? (
               <>
                 {household.guests.length > 1 ? (
-                  <Button size="sm" icon={Split} onClick={() => onSplit(household)}>
+                  <Button
+                    size="sm"
+                    icon={Split}
+                    disabled={deleting}
+                    onClick={() => onSplit(household)}
+                  >
                     {t('split.open')}
                   </Button>
                 ) : null}
                 {access.delete ? (
-                  <Button size="sm" icon={Combine} onClick={() => onMerge(household)}>
+                  <Button
+                    size="sm"
+                    icon={Combine}
+                    disabled={deleting}
+                    onClick={() => onMerge(household)}
+                  >
                     {t('merge.open')}
                   </Button>
                 ) : null}

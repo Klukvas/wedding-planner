@@ -127,3 +127,17 @@ the same as its not-found page, so it is the app baseline.
 - Q6: ending a session moves focus to the next "sign out", else to "sign out here".
 
 Not tried: WebKit, a real phone or printer. The Escape key closes an open toast before the panel.
+
+## Fix round 4 (P5-qa4.md, H1–H4)
+
+- H1: the reply to a delete or undo closes only the deleted household's panel and moves focus only
+  when what held it is gone (the toast list counts as gone). A confirmation that arrives after the
+  person has moved on waits in a toast instead of opening. Bulk delete keeps later ticks and
+  disables the other bulk actions while it runs.
+- H2: toast actions run once; restores and the bulk delete ignore a second click. A failed or lost
+  reply is checked against the list: what is already gone or back is not reported as an error.
+- H3: the panel button and the row menu show a pending delete; a failed undo offers a retry.
+- H4: the row menu lies above the toasts; the shared toast is unchanged.
+- Also: "restore" in the deleted list did nothing for a household that had only lost a guest (the
+  API answered 404); it now restores those guests.
+- Focus table above is unchanged for these paths, rewalked by keyboard at 360 and 1280.

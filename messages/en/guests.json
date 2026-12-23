@@ -5,6 +5,8 @@
   "readOnlyNotice": "The list can only be viewed for now.",
   "add": "Add family",
   "undo": "Undo",
+  "retry": "Try again",
+  "seatedHeld": "Not deleted: {name}. The guests already have seats.",
   "restored": "Restored: {name}",
   "deletedToast": "Deleted: {name}",
   "restore": "Restore",
@@ -112,6 +114,8 @@
     "email": "Email"
   },
   "bulk": {
+    "held": "Not deleted: the guests already have seats.",
+    "reselect": "Select again",
     "label": "Actions for selected",
     "clear": "Clear selection",
     "selected": "{count, plural, one {# family} other {# families}} selected",

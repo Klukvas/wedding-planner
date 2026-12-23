@@ -71,6 +71,21 @@ export function useStoreHousehold(weddingId: string) {
   );
 }
 
+/** The list as the server has it now, kept for the screen; null when it cannot be had. */
+export function useReadGuests(weddingId: string) {
+  const client = useQueryClient();
+  return useCallback(async () => {
+    try {
+      const list = await api<GuestListDto>(`${weddingPath(weddingId)}/guests`);
+      await client.cancelQueries({ queryKey: guestKeys.list(weddingId) });
+      client.setQueryData(guestKeys.list(weddingId), list);
+      return list;
+    } catch {
+      return null;
+    }
+  }, [client, weddingId]);
+}
+
 export function useRefreshGuests(weddingId: string) {
   const client = useQueryClient();
   return useCallback(
