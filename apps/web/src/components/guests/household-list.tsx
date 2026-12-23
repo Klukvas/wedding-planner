@@ -47,6 +47,8 @@ export interface HouseholdListProps {
   onToggleAll: () => void;
   onAction: (action: RowAction, household: HouseholdDto) => void;
   onRestore?: (household: HouseholdDto) => void;
+  /** Households with a deletion under way. */
+  removing?: ReadonlySet<string>;
 }
 
 function useDishNames(events: readonly EventDto[]) {
@@ -161,6 +163,7 @@ const HouseholdBlock = memo(function HouseholdBlock({
   canWrite,
   canDelete,
   deleted,
+  busy,
   partners,
   onToggle,
   onAction,
@@ -173,6 +176,7 @@ const HouseholdBlock = memo(function HouseholdBlock({
   dishes: ReadonlyMap<string, string>;
   selected: boolean;
   deleted: boolean;
+  busy: boolean;
 }) {
   const t = useTranslations('guests');
   const first = household.guests[0];
@@ -268,8 +272,14 @@ const HouseholdBlock = memo(function HouseholdBlock({
             <span className="md:hidden">
               <Menu
                 align="end"
+                // Above the toasts, or an error that stays on screen hides "delete".
+                className="z-70"
                 trigger={
-                  <IconButton icon={Ellipsis} label={t('actionsFor', { name: household.name })} />
+                  <IconButton
+                    icon={Ellipsis}
+                    label={t('actionsFor', { name: household.name })}
+                    loading={busy}
+                  />
                 }
               >
                 <MenuItem icon={Send} onSelect={() => onAction('send', household)}>
@@ -282,6 +292,7 @@ const HouseholdBlock = memo(function HouseholdBlock({
                   <MenuItem
                     icon={Trash2}
                     tone="danger"
+                    disabled={busy}
                     onSelect={() => onAction('delete', household)}
                   >
                     {t('actions.delete')}
@@ -459,6 +470,7 @@ export function HouseholdList(props: HouseholdListProps & { eventLabel: (e: Even
           canWrite={canWrite}
           canDelete={props.canDelete}
           deleted={deleted}
+          busy={props.removing?.has(household.id) ?? false}
           partners={props.partners}
           onToggle={props.onToggle}
           onAction={props.onAction}
