@@ -93,7 +93,8 @@ export function SeatChooser({
   const singles = groups.flatMap((g) => g.members).slice(0, RESULTS);
 
   return (
-    <div className="grid gap-3">
+    // Without a bounded column a long family line widens the panel past its own buttons.
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
       <p className="text-small text-text-muted tabular-nums">
         {t('taken', { taken: element.seatCount - free, total: element.seatCount })}
       </p>
@@ -129,7 +130,7 @@ export function SeatChooser({
             onValueChange={setQuery}
             autoFocus={autoFocus}
           />
-          <ul className="grid">
+          <ul className="grid grid-cols-[minmax(0,1fr)]">
             {!occupant &&
               families.map((family) => (
                 <li
@@ -144,6 +145,10 @@ export function SeatChooser({
                   </span>
                   <Button
                     size="sm"
+                    aria-label={t('togetherName', {
+                      count: family.members.length,
+                      name: family.name,
+                    })}
                     disabled={family.members.length > free}
                     onClick={() =>
                       put(

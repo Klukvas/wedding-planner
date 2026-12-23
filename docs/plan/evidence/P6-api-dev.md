@@ -90,3 +90,38 @@ the local build cache, `deploy.sh` returning by itself after a failed release.
 - The `migrate` image carries the build dependencies (2.6 GB); `api` is 1.1 GB because the
   Prisma CLI comes in as a peer dependency.
 - `docs/plan/evidence/creem-api.md` was not edited (not owned).
+
+## Fix round 1 (review `P6-api-review.md`)
+
+Branch `fix/p6-api`, not committed. Migration `20261224000000_billing_safety`: payment status
+`held`, `Payment.paidAmountMinor|paidCurrency|refundDue`, `Wedding.retentionNoticeTriedAt`, and
+one pending payment per wedding and per studio (older duplicates become `failed` first).
+
+| Finding | What changed |
+| --- | --- |
+| H1 | One open page per studio; another price gives 409 `checkout_open` unless `replace`. All subscriptions are listed and cancelled; a second payment is `refundDue: duplicate` and reported. |
+| H2 | `backup.sh` and `restore.sh` take `var/releases/current`, require its images, never build. |
+| H3 | A lapsed or over-limit studio owner keeps `settings/delete` (couple-less weddings). |
+| M1 | Same rule per wedding, under the lock plus a partial index; parallel clicks wait for one page; `failed` checkouts are reconciled for 30 days. |
+| M2 | The money rule in `effects.ts`; what fails it is `held`. |
+| M3 | Reconciliation may undo a final state. |
+| M4 | The 14 days run from the first attempt when mail fails; reported daily. |
+| M5 | Before-restore dumps are encrypted and pruned; a bucket needs the key; `BACKUP_PING_URL`. |
+| M6 | `CREEM_API_BASE` is required in production. |
+| M7 | Erasing a guest removes the wedding's stored exports and pending export jobs. |
+| Lows | 503 when the provider fails; contact address cleared; subscription disputes reported; export has AI texts, timeline links, invitations, studio links, no empty files; event contents emptied at 90 days and with deletion; deleted households lose contacts after 30 days; app containers get blank backup and database-password variables; purchases are rebuilt from signed metadata; bad signature is 401. |
+
+Decisions to confirm with the owner: a surplus subscription is not cancelled automatically; a
+disputed subscription charge is reported but access still follows `subscription.*` events; any
+discount holds the purchase.
+
+Script proof: a throwaway project `wp-fix6` with **stub application images** (tags `r1`, `r2`)
+and real Postgres, Redis and Caddy. After the checkout moved to `r3`, backup and restore ran the
+`r2` images and after a rollback the `r1` images; no `r3` or `latest` image appeared. The project
+and its images were removed.
+
+Not verified against Creem itself: the money rule follows the documented webhook example, and the
+`GET /checkouts` reference embeds the full `order`; how tax-inclusive orders report `amount` must be
+checked in test mode. The same reference allows `subscription` to be a bare id: a second studio
+payment recovered only by reconciliation is then reported by the subscription alert but not marked
+`refundDue`. Also not run: real application images, S3 upload.

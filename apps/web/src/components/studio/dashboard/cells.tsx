@@ -3,6 +3,8 @@
 import type { Locale } from '@wp/config/locales';
 import type { StudioWeddingRow } from '@wp/core/contracts/studio';
 import {
+  Archive,
+  ArchiveRestore,
   Copy,
   Download,
   KeyRound,
@@ -58,6 +60,8 @@ export interface RowActions {
   onInvite: (row: StudioWeddingRow) => void;
   onDuplicate?: (row: StudioWeddingRow) => void;
   onExport: (ids: readonly string[]) => void;
+  /** Absent: the studio may not change anything now. */
+  onArchive?: (row: StudioWeddingRow, archived: boolean) => void;
 }
 
 export function NextStepCell({
@@ -92,6 +96,7 @@ export function RowMenu({
   onInvite,
   onDuplicate,
   onExport,
+  onArchive,
 }: { row: StudioWeddingRow } & RowActions) {
   const t = useTranslations('studio.dashboard');
   const common = useTranslations('common');
@@ -131,6 +136,16 @@ export function RowMenu({
       <MenuItem icon={Download} onSelect={() => onExport([row.id])}>
         {t('exportOne')}
       </MenuItem>
+      {onArchive && row.status !== 'archived' ? (
+        <MenuItem icon={Archive} onSelect={() => onArchive(row, true)}>
+          {t('archiveOne')}
+        </MenuItem>
+      ) : null}
+      {onArchive && row.archivedByStudio ? (
+        <MenuItem icon={ArchiveRestore} onSelect={() => onArchive(row, false)}>
+          {t('restoreOne')}
+        </MenuItem>
+      ) : null}
     </Menu>
   );
 }

@@ -2,7 +2,12 @@
 import type { ElementDto } from '@wp/core/contracts/floor';
 import { sameSeat, type SeatOp, type SeatRef } from '@wp/core/seating';
 
+export const HALL_FIELDS = ['widthCm', 'heightCm', 'gridCm'] as const;
+export type Hall = Record<(typeof HALL_FIELDS)[number], number>;
+
 export interface Doc {
+  /** Size of the hall and the grid step. */
+  hall: Hall;
   elements: Record<string, ElementDto>;
   /** Only seated guests; anybody else is absent. */
   seats: Record<string, SeatRef>;
@@ -29,15 +34,16 @@ export type Command =
   | { kind: 'add'; element: ElementDto }
   | { kind: 'remove'; id: string }
   | { kind: 'update'; id: string; changes: ElementChanges }
-  | { kind: 'seats'; ops: SeatOp[] };
+  | { kind: 'seats'; ops: SeatOp[] }
+  | { kind: 'plan'; patch: Partial<Hall> };
 
-const same = (a: unknown, b: unknown): boolean =>
+export const sameValue = (a: unknown, b: unknown): boolean =>
   a === b || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
 
 export function changesBetween(before: ElementDto, after: ElementDto): ElementChanges {
   const changes: Record<string, unknown> = {};
   for (const key of ELEMENT_FIELDS) {
-    if (!same(before[key], after[key])) changes[key] = after[key];
+    if (!sameValue(before[key], after[key])) changes[key] = after[key];
   }
   return changes as ElementChanges;
 }
@@ -46,6 +52,11 @@ export function changesBetween(before: ElementDto, after: ElementDto): ElementCh
 export function diffDoc(before: Doc, after: Doc): Command[] {
   const commands: Command[] = [];
   const removed: Command[] = [];
+  const patch: Partial<Hall> = {};
+  for (const field of HALL_FIELDS) {
+    if (before.hall[field] !== after.hall[field]) patch[field] = after.hall[field];
+  }
+  if (Object.keys(patch).length > 0) commands.push({ kind: 'plan', patch });
   for (const [id, element] of Object.entries(after.elements)) {
     const old = before.elements[id];
     if (!old) commands.push({ kind: 'add', element });

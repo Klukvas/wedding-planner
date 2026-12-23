@@ -241,6 +241,39 @@ try {
     await other.context.close();
   });
 
+  await step('a guest dropped on nothing: the plan says why', async () => {
+    const row = await page.getByRole('button', { name: 'Посадити: Юрій Мельники' }).boundingBox();
+    await drag(
+      page,
+      { x: row.x + 40, y: row.y + row.height / 2 },
+      await screenPoint(page, 800, 850),
+    );
+    await page.getByText('Відпустіть гостя на місце чи стіл.').first().waitFor();
+  });
+
+  await step('a table moved offline that the partner moved too: told, theirs stands', async () => {
+    const other = await session(browser, desktop, { register: false });
+    await openPlan(page, url);
+    const start = await tableAt('3');
+    await first.context.setOffline(true);
+    await drag(
+      page,
+      await screenPoint(page, start.x, start.y),
+      await screenPoint(page, start.x, start.y + 200),
+    );
+    await other.call(
+      'PATCH',
+      `${base}/elements/${start.id}`,
+      { x: start.x + 100 },
+      { 'if-match': `"${start.revision}"` },
+    );
+    await first.context.setOffline(false);
+    await page.getByText('Стіл 3 оновлено партнером').first().waitFor({ timeout: 15_000 });
+    const after = await tableAt('3');
+    assert.deepEqual([after.x, after.y], [start.x + 100, start.y]);
+    await other.context.close();
+  });
+
   await step('phone: tap a chair, choose a guest in the sheet', async () => {
     const phone = await session(
       browser,
@@ -291,10 +324,13 @@ try {
     await page.getByRole('dialog', { name: 'Стіл 3, місце 9' }).waitFor();
     await page.locator('[role="dialog"] input:focus').waitFor();
     await shot(page, 'smoke-list');
+    await page.keyboard.press('Escape');
+    // Back on the chair the dialog had reached, not at the top of the page.
+    await page.locator('[aria-label="Посадити: Стіл 3, місце 9"]:focus').waitFor();
   });
 
   assert.deepEqual(
-    problems.filter((text) => !text.includes('net::ERR_FAILED')),
+    problems.filter((text) => !/net::ERR_(FAILED|INTERNET_DISCONNECTED)/.test(text)),
     [],
   );
   console.log('seating smoke passed');

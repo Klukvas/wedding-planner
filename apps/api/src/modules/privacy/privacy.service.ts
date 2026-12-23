@@ -177,8 +177,9 @@ export class PrivacyService {
 
   async eraseGuest(weddingId: string, guestId: string, user: User): Promise<void> {
     const now = new Date();
-    await transact(this.db, async (tx) => {
-      if (!(await eraseGuest(tx, weddingId, guestId))) throw new AppError('not_found');
+    const cleanup = await transact(this.db, async (tx) => {
+      const files = await eraseGuest(tx, weddingId, guestId);
+      if (!files) throw new AppError('not_found');
       await tx.deletionRequest.create({
         data: {
           kind: 'guest',
@@ -190,7 +191,12 @@ export class PrivacyService {
         },
       });
       await this.record(tx, weddingId, user, 'privacy.guest_erased', 'guest', guestId);
+      return files;
     });
+    // The person is erased; a file that cannot be removed now goes with the cleanup scan.
+    await this.deletions
+      .cleanup(cleanup)
+      .catch((error: unknown) => this.logger.error({ err: error }, 'Export removal failed'));
   }
 
   async accountExport(userId: string): Promise<Download> {

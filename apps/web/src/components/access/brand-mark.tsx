@@ -20,7 +20,7 @@ export function BrandMark({
       ) : (
         <Monogram names={[brand.name.replace(/^[^\p{L}\p{N}]+/u, '')]} shape="square" size="sm" />
       )}
-      <span className="max-w-full min-w-0 text-small font-medium break-words">{brand.name}</span>
+      <span className="max-w-full min-w-0 text-small font-medium wrap-anywhere">{brand.name}</span>
     </span>
   );
 }

@@ -176,6 +176,17 @@ describe('origins and client address', () => {
     }
   });
 
+  it('allows studio subdomains of a local stack, and of nothing else named localhost', () => {
+    const local = csrf({ WEB_ORIGIN: 'http://localhost:3000', BRAND_DOMAIN: 'localhost' });
+    expect(local.isAllowedOrigin('http://kvity.localhost:3000')).toBe(true);
+    for (const origin of ['http://kvity.localhost:4000', 'http://a.b.localhost:3000']) {
+      expect(local.isAllowedOrigin(origin), origin).toBe(false);
+    }
+    // A production address with the domain left at its default.
+    const unset = csrf({ WEB_ORIGIN: 'https://wedding.example', BRAND_DOMAIN: 'localhost' });
+    expect(unset.isAllowedOrigin('https://kvity.localhost')).toBe(false);
+  });
+
   it('trusts the forwarded address only with the internal secret', () => {
     const request = (headers: Record<string, string>) =>
       ({ headers, socket: { remoteAddress: '10.0.0.2' } }) as unknown as Request;

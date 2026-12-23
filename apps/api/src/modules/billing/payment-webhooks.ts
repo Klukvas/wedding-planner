@@ -1,14 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { Db, Prisma } from '@wp/db';
-import { DB } from '../../infra/tokens.js';
-import { transact } from '../../infra/transaction.js';
+import type { Prisma } from '@wp/db';
 import {
   PAYMENTS,
   type PaymentProvider,
   type ProviderEvent,
 } from '../../providers/payments/payments.js';
+import { BillingAlerts, type Alert } from './alerts.js';
 
-export type PaymentEffect = (event: ProviderEvent, tx: Prisma.TransactionClient) => Promise<void>;
+export type PaymentEffect = (
+  event: ProviderEvent,
+  tx: Prisma.TransactionClient,
+  alert: Alert,
+) => Promise<void>;
 
 /** Buyer details we have no use for; the merchant of record keeps them. */
 const PERSONAL = new Set(['email', 'customer_email', 'custom_fields', 'billing_address']);
@@ -36,7 +39,7 @@ export class PaymentWebhooks {
   private readonly effects: PaymentEffect[] = [];
 
   constructor(
-    @Inject(DB) private readonly db: Db,
+    private readonly alerts: BillingAlerts,
     @Inject(PAYMENTS) private readonly provider: PaymentProvider,
   ) {}
 
@@ -49,7 +52,7 @@ export class PaymentWebhooks {
     headers: Record<string, unknown>,
   ): Promise<'processed' | 'stored' | 'duplicate'> {
     const event = this.provider.parseWebhook(rawBody, headers);
-    return transact(this.db, async (tx) => {
+    return this.alerts.transaction(async (tx, alert) => {
       const inserted = await tx.webhookEvent.createMany({
         data: {
           provider: this.provider.name,
@@ -62,7 +65,7 @@ export class PaymentWebhooks {
         skipDuplicates: true,
       });
       if (inserted.count === 0) return 'duplicate';
-      for (const effect of this.effects) await effect(event, tx);
+      for (const effect of this.effects) await effect(event, tx, alert);
       return this.effects.length > 0 ? 'processed' : 'stored';
     });
   }

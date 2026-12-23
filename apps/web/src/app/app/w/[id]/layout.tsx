@@ -5,8 +5,8 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { BrandMark } from '@/components/access/brand-mark';
 import { BrandTheme } from '@/components/access/brand-theme';
+import { StudioViewOnly } from '@/components/access/studio-view-only';
 import { CabinetShell } from '@/components/shell/cabinet-shell';
-import { Notice } from '@/components/ui/inline-error';
 import { Wordmark } from '@/components/ui/wordmark';
 import { longDate } from '@/lib/format';
 import { visibleEntries, WEDDING_NAV } from '@/lib/nav';
@@ -64,11 +64,7 @@ export default async function WeddingLayout({
         }}
       >
         {credit ? <div className="mb-4 md:hidden">{credit}</div> : null}
-        {studioViewOnly ? (
-          <Notice role="status" className="mb-6">
-            {t('studioViewOnly')}
-          </Notice>
-        ) : null}
+        {studioViewOnly ? <StudioViewOnly studioId={wedding.studio?.id} /> : null}
         {children}
       </CabinetShell>
     </BrandTheme>

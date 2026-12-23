@@ -109,7 +109,8 @@
       "top": "Góry",
       "centerY": "Środka w pionie",
       "bottom": "Dołu"
-    }
+    },
+    "repeatedOne": "Numer {number} ma też inny stół"
   },
   "panel": {
     "label": "Goście",
@@ -141,7 +142,8 @@
     "clickPlace": "Wybierzcie miejsce lub stół na planie",
     "putDown": "Anuluj wybór",
     "openGuests": "Goście",
-    "openGuestsCount": "Goście · bez miejsca {count}"
+    "openGuestsCount": "Goście · bez miejsca {count}",
+    "togetherName": "Usadź razem: {name}"
   },
   "guest": {
     "age": {
@@ -167,7 +169,8 @@
     "seat": "Usadź",
     "seatName": "Usadź: {name}",
     "noMatch": "Nikogo nie znaleziono.",
-    "everyoneSeated": "Wszyscy mają już miejsca. Wyszukajcie gościa, aby go przesadzić."
+    "everyoneSeated": "Wszyscy mają już miejsca. Wyszukajcie gościa, aby go przesadzić.",
+    "togetherName": "Razem: {count}, {name}"
   },
   "rules": {
     "brokenApart": "{tables}: {members} – osobne stoły",
@@ -273,7 +276,8 @@
     "seatsConflict": "Druga osoba właśnie zmieniła te miejsca. Pokazujemy jej układ.",
     "planConflict": "Druga osoba właśnie zmieniła wymiary sali.",
     "rulesConflict": "Druga osoba właśnie zmieniła zasadę. Lista odświeżona.",
-    "removed": "Usunięto: {count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}"
+    "removed": "Usunięto: {count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",
+    "dropNowhere": "Upuść gościa na miejsce lub stół."
   },
   "shortcuts": {
     "title": "Skróty klawiszowe",
@@ -307,5 +311,16 @@
       "pan": "Przytrzymaj i przeciągnij",
       "help": "Ta pomoc"
     }
+  },
+  "marks": {
+    "out": "Za ścianą",
+    "overlap": "Nachodzi"
+  },
+  "leaving": {
+    "saving": "Zapisujemy zmiany…",
+    "title": "Zmiany jeszcze nie zostały wysłane",
+    "body": "Brak połączenia. Wyślemy je, gdy tylko wróci, o ile karta pozostanie otwarta.",
+    "go": "Wyjdź",
+    "stay": "Zostań"
   }
 }

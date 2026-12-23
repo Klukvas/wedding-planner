@@ -5,13 +5,13 @@
  * readers. An equal way to seat guests, not a fallback.
  */
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { SeatRef } from '@wp/core/seating';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/cx';
 import { Dialog } from '@/components/ui/dialog';
 import { Sheet } from '@/components/ui/sheet';
-import { fullName, occupancyOf, tablesByNumber } from '@/lib/floor/scene';
+import { fullName, occupancyOf, problemsOf, tablesByNumber } from '@/lib/floor/scene';
 import { freeSeats, isReadOnlyTable } from '@/lib/floor/seating-actions';
 import { useEditor, useElementName, useEngine, useUi } from './context';
 import { CarryBanner } from './guest-panel';
@@ -20,6 +20,7 @@ import { SeatChooser, useSeatTitle } from './seat-chooser';
 
 export function TableList() {
   const t = useTranslations('seating.list');
+  const marks = useTranslations('seating.marks');
   const { engine, ui, actions, canSeat, compact } = useEditor();
   const state = useEngine((s) => s);
   const carry = useUi((s) => s.carry);
@@ -30,21 +31,35 @@ export function TableList() {
   const title = useSeatTitle(choosing);
   const tables = tablesByNumber(state.elements);
   const occupancy = occupancyOf({ guests: state.guests, assignments: state.assignments });
+  const problems = problemsOf(state.plan, state.elements);
 
   const place = (target: { elementId: string; seatIndex?: number }) => {
     if (!carry) return;
     if (actions.seat(carry.guestIds, target)) ui.setState({ carry: null });
   };
+  const close = (open: boolean) => {
+    if (open || !choosing) return;
+    setChoosing(null);
+    focusSeat(choosing);
+  };
   const chooser = choosing ? (
     <SeatChooser
       key={`${choosing.elementId}:${choosing.seatIndex}`}
       seat={choosing}
-      onDone={() => setChoosing(null)}
+      onDone={() => close(false)}
       onMove={setChoosing}
       autoFocus={!compact}
     />
   ) : null;
-  const close = (open: boolean) => !open && setChoosing(null);
+
+  // A guest picked up in the chooser is put down on the list, which the dialog covers.
+  useEffect(
+    () =>
+      ui.subscribe((now, before) => {
+        if (now.carry && !before.carry) setChoosing(null);
+      }),
+    [ui],
+  );
 
   return (
     <section
@@ -74,6 +89,7 @@ export function TableList() {
           const readOnly = isReadOnlyTable(state, table.id);
           const name = elementName(table);
           const broken = violations.filter((v) => v.seats.some((s) => s.elementId === table.id));
+          const problem = problems.get(table.id);
           return (
             <section
               key={table.id}
@@ -103,6 +119,9 @@ export function TableList() {
               {readOnly ? (
                 <p className="px-3 py-2 text-caption text-warn">{t('readOnly')}</p>
               ) : null}
+              {problem ? (
+                <p className="px-3 py-2 text-caption text-warn">{marks(problem)}</p>
+              ) : null}
               {broken.map((violation) => (
                 <p
                   key={violation.ruleId}
@@ -126,7 +145,7 @@ export function TableList() {
                       </span>
                       <span
                         className={cx(
-                          'min-w-0 flex-1 truncate',
+                          'min-w-0 flex-1 py-1 break-words',
                           !occupant && 'text-text-muted',
                           occupant?.declined && 'text-danger line-through',
                         )}
@@ -138,6 +157,7 @@ export function TableList() {
                           <Button
                             size="xs"
                             variant="quiet"
+                            data-seat={`${table.id}:${seatIndex}`}
                             aria-label={t('changeAt', { name: fullName(occupant), place: label })}
                             onClick={() => setChoosing({ elementId: table.id, seatIndex })}
                           >
@@ -147,6 +167,7 @@ export function TableList() {
                           <Button
                             size="xs"
                             variant="quiet"
+                            data-seat={`${table.id}:${seatIndex}`}
                             aria-label={t('seatAt', { place: label })}
                             onClick={() =>
                               carry
@@ -178,4 +199,18 @@ export function TableList() {
       <span className="sr-only">{engine.state.pending > 0 ? t('saving') : ''}</span>
     </section>
   );
+}
+
+/**
+ * Back to the chair's button once the dialog is gone: it was opened without a trigger, so it
+ * has nowhere to return the focus to by itself.
+ */
+function focusSeat({ elementId, seatIndex }: SeatRef): void {
+  const wait = () => {
+    if (document.querySelector('[role="dialog"]')) return void requestAnimationFrame(wait);
+    setTimeout(() =>
+      document.querySelector<HTMLElement>(`[data-seat="${elementId}:${seatIndex}"]`)?.focus(),
+    );
+  };
+  requestAnimationFrame(wait);
 }

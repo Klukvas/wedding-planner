@@ -160,6 +160,70 @@ describe('the studio dashboard', () => {
   });
 });
 
+describe('putting weddings away', () => {
+  type Person = Pick<Studio, 'client'>;
+  const archive = (who: Person, s: Studio, ids: string[], archived = true) =>
+    who.client.post<{ changed: number }>(`${s.base}/weddings/archive`, { ids, archived });
+
+  it('moves them to the archive of the studio and back, several at once', async () => {
+    const s = await studio(t);
+    const [a, b] = [await studioWedding(s), await studioWedding(s)];
+    await studioWedding(s);
+    const member = await person(t, 'staff');
+    await join(t, s, `${s.base}/team/invites`, member);
+
+    expect(await ok(archive(member, s, [a, b]))).toEqual({ changed: 2 });
+    const away = await list(s, '?status=archived');
+    expect(away.items.map((w) => [w.id, w.status, w.archivedByStudio]).sort()).toEqual(
+      [a, b].sort().map((id) => [id, 'archived', true]),
+    );
+    expect(away.counts).toEqual({ all: 3, active: 1, archived: 2, read_only: 0 });
+    expect((await list(s)).total).toBe(1);
+    expect((await exportOf(s, `?ids=${a}`)).split('\r\n')[1]).toContain('В архіві');
+
+    expect(await ok(archive(s, s, [a], false))).toEqual({ changed: 1 });
+    expect((await list(s)).total).toBe(2);
+    // Asking again for what already holds changes nothing.
+    expect(await ok(archive(s, s, [a], false))).toEqual({ changed: 0 });
+  });
+
+  it('is only filing: the place in the plan, the limit and the access stay', async () => {
+    const s = await studio(t, 'studio_start');
+    const ids: string[] = [];
+    for (let i = 0; i < 10; i += 1) ids.push(await studioWedding(s));
+    await ok(archive(s, s, ids.slice(0, 3)));
+    expect((await ok(s.client.get<StudioDto>(s.base))).usage.activeWeddings).toBe(10);
+    expect(errorCode(await s.client.post(`${s.base}/weddings`, weddingInput))).toBe(
+      'plan_limit_reached',
+    );
+    const edited = await s.client.patch(`/weddings/${ids[0]}/settings`, { city: 'Одеса' });
+    expect(edited.status).toBe(200);
+  });
+
+  it('cannot bring back a wedding that its date has archived', async () => {
+    const s = await studio(t);
+    const [old, fresh] = [await studioWedding(s), await studioWedding(s)];
+    await ok(archive(s, s, [old, fresh]));
+    await t.db.wedding.update({ where: { id: old }, data: { date: new Date(day(-90)) } });
+    expect(await ok(archive(s, s, [old, fresh], false))).toEqual({ changed: 1 });
+    const away = await list(s, '?status=archived');
+    expect(away.items.map((w) => [w.id, w.archivedByStudio])).toEqual([[old, false]]);
+  });
+
+  it('touches only the studio’s own weddings, and only while it may work', async () => {
+    const s = await studio(t);
+    const other = await studio(t);
+    const mine = await studioWedding(s);
+    const theirs = await studioWedding(other);
+    expect(errorCode(await archive(s, s, [mine, theirs]))).toBe('not_found');
+    expect((await list(s, '?status=archived')).total).toBe(0);
+    expect(errorCode(await archive(other, s, [mine]))).toBe('not_found');
+    expect(errorCode(await archive(s, s, []))).toBe('validation_failed');
+    await lapse(t, s.studioId);
+    expect(errorCode(await archive(s, s, [mine]))).toBe('read_only');
+  });
+});
+
 describe('new weddings of a studio', () => {
   it('stops at the plan limit, also when created in parallel', async () => {
     const s = await studio(t, 'studio_start');

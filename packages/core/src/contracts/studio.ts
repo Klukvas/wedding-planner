@@ -103,6 +103,11 @@ export interface StudioBrandDto {
 }
 
 export const subdomainParamsSchema = z.object({ subdomain: textSchema(64, 1) });
+export interface SubdomainAvailabilityDto {
+  /** Free, or already this studio's own. */
+  available: boolean;
+  reason: 'subdomain_taken' | 'subdomain_format' | 'subdomain_reserved' | null;
+}
 export const logoParamsSchema = z.object({ fileId: idSchema });
 export const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 
@@ -166,6 +171,8 @@ export interface StudioWeddingRow {
   /** Days from today in the wedding timezone; negative once the day has passed. */
   daysLeft: number;
   status: StudioWeddingStatus;
+  /** Put away by hand, so it can be brought back; false once its date has archived it anyway. */
+  archivedByStudio: boolean;
   /** Read-only because a downgrade left it above the plan limit (linked last, locked first). */
   overPlanLimit: boolean;
   hasCouple: boolean;
@@ -192,6 +199,19 @@ export interface StudioDashboardDto {
   counts: Record<'all' | StudioWeddingStatus, number>;
   /** Most urgent first, at most 20, whatever the filters. */
   attention: StudioWeddingRow[];
+}
+
+/**
+ * Filing in the studio's own list, one wedding or many. It frees no place in the plan (a wedding
+ * is active by its date) and changes nobody's access.
+ */
+export const archiveWeddingsSchema = z.strictObject({
+  ids: z.array(idSchema).min(1).max(300),
+  archived: z.boolean(),
+});
+export interface ArchiveWeddingsDto {
+  /** Those whose state actually changed. */
+  changed: number;
 }
 
 // --- New weddings -----------------------------------------------------------------

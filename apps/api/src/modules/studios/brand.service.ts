@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
-import type { BrandDto, StudioBrandDto, updateBrandSchema } from '@wp/core/contracts/studio';
+import type {
+  BrandDto,
+  StudioBrandDto,
+  SubdomainAvailabilityDto,
+  updateBrandSchema,
+} from '@wp/core/contracts/studio';
 import { checkAccent } from '@wp/core/brand/color';
 import { subdomainProblem } from '@wp/core/brand/subdomain';
 import { AppError } from '@wp/core/errors';
@@ -65,10 +70,7 @@ export class BrandService {
       }
     }
     if (subdomain) {
-      const { name, domain } = this.config.brand;
-      // "localhost" and other one-label domains are not a name to imitate.
-      const label = domain.includes('.') ? domain.split('.')[0]! : '';
-      const problem = subdomainProblem(subdomain, [name, label]);
+      const problem = this.refusal(subdomain);
       if (problem) throw invalid('subdomain', problem);
     }
     try {
@@ -84,6 +86,27 @@ export class BrandService {
       }
       throw error;
     }
+  }
+
+  async availability(studioId: string, value: string): Promise<SubdomainAvailabilityDto> {
+    const subdomain = value.trim().toLowerCase();
+    const problem = this.refusal(subdomain);
+    if (problem) return { available: false, reason: problem };
+    const holder = await this.db.studio.findUnique({
+      where: { subdomain },
+      select: { id: true },
+    });
+    return holder && holder.id !== studioId
+      ? { available: false, reason: 'subdomain_taken' }
+      : { available: true, reason: null };
+  }
+
+  /** Why nobody may have this address. */
+  private refusal(subdomain: string) {
+    const { name, domain } = this.config.brand;
+    // "localhost" and other one-label domains are not a name to imitate.
+    const label = domain.includes('.') ? domain.split('.')[0]! : '';
+    return subdomainProblem(subdomain, [name, label]);
   }
 
   async setLogo(studioId: string, user: User, bytes: Buffer): Promise<StudioBrandDto> {

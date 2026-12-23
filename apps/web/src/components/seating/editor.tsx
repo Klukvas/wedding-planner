@@ -2,12 +2,15 @@
 
 import { Users, WifiOff, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import type { ElementDto } from '@wp/core/contracts/floor';
 import { isTableType, type ElementType, type Point } from '@wp/core/floor';
 import type { SeatRef } from '@wp/core/seating';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/dialog';
 import { IconButton } from '@/components/ui/icon-button';
 import { Sheet } from '@/components/ui/sheet';
 import { useToast } from '@/components/ui/toast';
@@ -44,11 +47,9 @@ import { TableList } from './table-list';
 import { SaveStatus, TopBar, useSeatedSummary, type EventChoice } from './top-bar';
 import { VersionsDialog } from './versions';
 
-const loadCanvas = () => import('./canvas/floor-canvas');
-// Fetched together with the editor, not after it has rendered.
-if (typeof window !== 'undefined') void loadCanvas();
-
-const FloorCanvas = dynamic(loadCanvas, { ssr: false });
+// Rendered on the server as an empty box, so that the page itself asks for the chunk at once
+// instead of after the editor has run.
+const FloorCanvas = dynamic(() => import('./canvas/floor-canvas'));
 
 const POLL_MS = 3000;
 const TOOL_KEYS: Record<string, Tool> = {
@@ -119,7 +120,10 @@ export function Editor(props: EditorProps) {
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<CanvasHandle>(null);
   const ghost = useRef<HTMLDivElement>(null);
-  const clipboard = useRef<string[]>([]);
+  // Copies of what was copied, so that it can be pasted after the originals are gone.
+  const clipboard = useRef<{ sources: ElementDto[]; pastes: number }>({ sources: [], pastes: 0 });
+  const router = useRouter();
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const phone = useMediaQuery('(max-width: 599px), (pointer: coarse) and (max-height: 599px)');
   const compact = useMediaQuery('(max-width: 899px)');
   const elementName = useElementName();
@@ -168,6 +172,24 @@ export function Editor(props: EditorProps) {
     // A changed string is announced again even when the words repeat.
     setAnnouncement((previous) => (previous === message ? `${message} ` : message));
   }, []);
+
+  /** Goes elsewhere once everything is saved; without a connection, only when asked twice. */
+  const leave = useCallback(
+    async (go: () => void) => {
+      if (engine.state.pending === 0) return go();
+      let stop = () => {};
+      const lost = new Promise<boolean>((resolve) => {
+        if (engine.state.offline) return resolve(false);
+        stop = engine.store.subscribe((s) => s.offline && resolve(false));
+        toast({ id: 'leaving', message: t('leaving.saving') });
+      });
+      const saved = await Promise.race([engine.settled().then(() => true), lost]);
+      stop();
+      if (saved) go();
+      else setLeaving(() => go);
+    },
+    [engine, t, toast],
+  );
 
   const limitReached = useCallback(
     () =>
@@ -220,6 +242,7 @@ export function Editor(props: EditorProps) {
       const first = engine.state.guests[guestIds[0]!];
       if (first) announce(t('notice.unseated', { name: fullName(first) }));
     };
+    const refuseDrop = () => toast({ id: 'seat', tone: 'error', message: t('notice.dropNowhere') });
     return {
       seat: seatGuests,
       unseat: unseatGuests,
@@ -259,13 +282,12 @@ export function Editor(props: EditorProps) {
           end();
           if (!moved) return onTap?.();
           const target = canvas.current?.targetAt(e.clientX, e.clientY);
+          const over = document.elementFromPoint(e.clientX, e.clientY);
           if (target) seatGuests(dragged.guestIds, target);
-          else if (
-            dragged.fromSeat &&
-            document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drop="unseated"]')
-          ) {
-            unseatGuests(dragged.guestIds);
-          }
+          // Back on the guest list: a seated guest loses the chair, anyone else is put back.
+          else if (over?.closest('aside, [data-drop="unseated"]')) {
+            if (dragged.fromSeat) unseatGuests(dragged.guestIds);
+          } else refuseDrop();
           ui.setState({ carry: null });
         };
         const escape = (e: KeyboardEvent) => {
@@ -315,7 +337,20 @@ export function Editor(props: EditorProps) {
       }
     };
   });
-  useEffect(() => engine.subscribeNotices((notice) => onNotice.current(notice)), [engine]);
+  useEffect(() => {
+    const stop = engine.subscribeNotices((notice) => onNotice.current(notice));
+    // A change refused after the editor was left still has to be told.
+    return () => void engine.settled().then(stop);
+  }, [engine]);
+
+  // Picking a guest up closes the sheet, and seating them does not bring it back.
+  useEffect(
+    () =>
+      ui.subscribe((now, before) => {
+        if (now.carry && !before.carry && now.guestsOpen) ui.setState({ guestsOpen: false });
+      }),
+    [ui],
+  );
 
   // Forget a selection or a chair that no longer exists.
   useEffect(() => {
@@ -327,14 +362,17 @@ export function Editor(props: EditorProps) {
     }
   }, [state.elements, selection, seat, ui]);
 
-  const duplicate = useCallback(
-    (ids: readonly string[]) => {
-      const sources = ids.flatMap((id) => engine.state.elements[id] ?? []);
-      const copies = copyElements(engine, sources);
+  const copy = useCallback(
+    (sources: readonly ElementDto[], offset?: number) => {
+      const copies = copyElements(engine, sources, offset);
       if (copies === null) limitReached();
       else if (copies.length > 0) ui.setState({ selection: copies });
     },
     [engine, ui, limitReached],
+  );
+  const duplicate = useCallback(
+    (ids: readonly string[]) => copy(ids.flatMap((id) => engine.state.elements[id] ?? [])),
+    [engine, copy],
   );
   const remove = useCallback(
     (ids: readonly string[]) => {
@@ -354,6 +392,8 @@ export function Editor(props: EditorProps) {
   useEffect(() => {
     keys.current = (event) => {
       if (typing(event.target) || event.defaultPrevented) return;
+      // Nothing is edited from the keyboard while the pointer holds something.
+      if (canvas.current?.busy() && event.code !== 'Escape') return;
       const mod = event.metaKey || event.ctrlKey;
       const { selection: chosen, snap, grid } = ui.getState();
       const build = canBuild && !list;
@@ -370,10 +410,13 @@ export function Editor(props: EditorProps) {
         else if (event.code === 'KeyD') {
           done();
           duplicate(chosen);
-        } else if (event.code === 'KeyC') clipboard.current = [...chosen];
-        else if (event.code === 'KeyV') {
+        } else if (event.code === 'KeyC') {
+          const sources = chosen.flatMap((id) => engine.state.elements[id] ?? []);
+          if (sources.length > 0) clipboard.current = { sources, pastes: 0 };
+        } else if (event.code === 'KeyV') {
           done();
-          duplicate(clipboard.current);
+          clipboard.current.pastes += 1;
+          copy(clipboard.current.sources, 40 * clipboard.current.pastes);
         } else if (event.code === 'KeyA') {
           done();
           ui.setState({ selection: Object.keys(engine.state.elements) });
@@ -388,7 +431,10 @@ export function Editor(props: EditorProps) {
       const onCanvas =
         event.target instanceof HTMLElement &&
         (event.target === document.body || event.target.closest('[data-testid="floor-canvas"]'));
-      if (event.key === '?') setHelp(true);
+      if (event.code === 'Space' && onCanvas) {
+        done();
+        canvas.current?.pan(true);
+      } else if (event.key === '?') setHelp(true);
       else if (event.code === 'Escape') {
         if (canvas.current?.abort()) return;
         const current = ui.getState();
@@ -418,8 +464,18 @@ export function Editor(props: EditorProps) {
   });
   useEffect(() => {
     const down = (event: KeyboardEvent) => keys.current(event);
+    const up = (event: KeyboardEvent) => {
+      if (event.code === 'Space') canvas.current?.pan(false);
+    };
+    const away = () => canvas.current?.pan(false);
     window.addEventListener('keydown', down);
-    return () => window.removeEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', away);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', away);
+    };
   }, []);
 
   const captions = useMemo(
@@ -442,6 +498,7 @@ export function Editor(props: EditorProps) {
           : `${number.format(e.w)} × ${number.format(e.h)} ${cm}`,
       distance: (value) =>
         value >= 100 ? `${number.format(value / 100)} ${meters}` : `${number.format(value)} ${cm}`,
+      problem: (kind) => t(`marks.${kind}`),
     };
   }, [locale, t]);
 
@@ -488,6 +545,10 @@ export function Editor(props: EditorProps) {
       if (actions.seat(current.carry.guestIds, { elementId })) ui.setState({ carry: null });
     },
     [ui, actions, phone],
+  );
+  const onRefusedDrop = useCallback(
+    () => toast({ id: 'seat', tone: 'error', message: t('notice.dropNowhere') }),
+    [t, toast],
   );
   const onPlace = useCallback(
     (type: ElementType, at: Point) => {
@@ -543,12 +604,6 @@ export function Editor(props: EditorProps) {
   const create = async (result: QuickStart) => {
     setCreating(true);
     try {
-      if (
-        result.widthCm !== engine.state.plan.widthCm ||
-        result.heightCm !== engine.state.plan.heightCm
-      ) {
-        engine.updatePlan({ widthCm: result.widthCm, heightCm: result.heightCm });
-      }
       addAll(engine, result);
       setBlank(true);
       requestAnimationFrame(() => canvas.current?.fit());
@@ -569,10 +624,11 @@ export function Editor(props: EditorProps) {
       >
         <TopBar
           backHref={props.backHref}
+          onBack={() => void leave(() => router.push(props.backHref))}
           title={props.title}
           events={props.events}
           eventId={props.eventId}
-          onEventChange={props.onEventChange}
+          onEventChange={(id) => void leave(() => props.onEventChange(id))}
           onVersions={engine.adapter.versions ? () => setVersionsOpen(true) : undefined}
           onAutoseat={canSeat && engine.adapter.seating ? () => void autoseat() : undefined}
           autoseatBusy={autoseatBusy}
@@ -643,6 +699,7 @@ export function Editor(props: EditorProps) {
                   onHover={onHover}
                   onChooseSeat={onChooseSeat}
                   onTapTable={onTapTable}
+                  onRefusedDrop={onRefusedDrop}
                   onPlace={onPlace}
                   onDragGuest={onDragGuest}
                   onPainted={onPainted}
@@ -707,6 +764,16 @@ export function Editor(props: EditorProps) {
           />
         ) : null}
         <ShortcutsDialog open={help} onOpenChange={setHelp} />
+        <ConfirmDialog
+          open={leaving !== null}
+          onOpenChange={(open) => !open && setLeaving(null)}
+          title={t('leaving.title')}
+          description={t('leaving.body')}
+          confirmLabel={t('leaving.go')}
+          cancelLabel={t('leaving.stay')}
+          tone="primary"
+          onConfirm={() => leaving?.()}
+        />
         {hover && !carry ? <SeatTooltip at={hover} name={hover.name} /> : null}
         <div
           ref={ghost}
@@ -728,7 +795,7 @@ export function Editor(props: EditorProps) {
   );
 }
 
-/** Every element of a quick start in one undo step. */
+/** A quick start, the hall and everything in it, is one undo step. */
 function addAll(engine: FloorEngine, result: QuickStart) {
   const before = Object.values(engine.state.elements);
   const zStart = Math.max(0, ...before.map((e) => e.zIndex)) + 1;
@@ -736,6 +803,7 @@ function addAll(engine: FloorEngine, result: QuickStart) {
     completeElement(body, isTableType(body.type) ? zStart + i : 0),
   );
   engine.change((doc) => {
+    Object.assign(doc.hall, { widthCm: result.widthCm, heightCm: result.heightCm });
     for (const element of elements) doc.elements[element.id] = element;
   });
 }

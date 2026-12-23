@@ -5,16 +5,10 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
-state=$(env_value RELEASE_DIR)
-state=${state:-$ROOT/var/releases}
+state=$(state_dir)
 tag=${1:-$(cat "$state/previous" 2>/dev/null || true)}
 [ -n "$tag" ] || die "no previous release is recorded; pass its tag"
-prefix=$(env_value IMAGE_PREFIX)
-prefix=${prefix:-wedding-planner}
-for service in api worker web; do
-  docker image inspect "$prefix-$service:$tag" >/dev/null 2>&1 ||
-    die "image $prefix-$service:$tag is not here"
-done
+require_images "$tag" api worker web
 
 current=$(cat "$state/current" 2>/dev/null || true)
 export IMAGE_TAG=$tag

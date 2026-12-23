@@ -11,8 +11,11 @@ export interface View {
 export const REFERENCE_SCALE = 0.6;
 export const MIN_SCALE = 0.08;
 export const MAX_SCALE = 3.6;
-/** Names are not drawn below half size: they would be unreadable. */
-export const NAMES_FROM = REFERENCE_SCALE * 0.5;
+/** Names are drawn this tall on the screen or not at all. */
+const MIN_NAME_PX = 9;
+/** Sizes of names in centimetres; the largest still leaves a few letters inside a round table. */
+const NAME_SIZES = [4, 5, 6, 7, 8, 9, 10, 11, 13, 16];
+export const NAMES_FROM = MIN_NAME_PX / NAME_SIZES[NAME_SIZES.length - 1]!;
 
 export const clampScale = (scale: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
 
@@ -54,6 +57,9 @@ export function fitBox(
 /** Font size of names in centimetres for a zoom, null when they are hidden. */
 export function nameFont(scale: number): number | null {
   if (scale < NAMES_FROM) return null;
-  const wanted = 10 / scale;
-  return wanted >= 14 ? 15 : wanted >= 12 ? 13 : wanted >= 10 ? 11 : 9;
+  return NAME_SIZES.find((size) => size * scale >= 10) ?? NAME_SIZES[NAME_SIZES.length - 1]!;
 }
+
+/** One screen pixel in centimetres, in steps of 15 % so that bitmaps survive small zooms. */
+export const pixelSize = (scale: number): number =>
+  1.15 ** Math.round(Math.log(1 / scale) / Math.log(1.15));

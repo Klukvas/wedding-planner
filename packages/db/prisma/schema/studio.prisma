@@ -54,6 +54,8 @@ model HallTemplate {
   gridCm    Int       @default(20)
   /// Array of elements in the FloorElement shape, without ids and revisions.
   elements  Json
+  /// Raised by every change; the editor sends the one it built on.
+  revision  Int       @default(1)
   createdAt DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt DateTime  @updatedAt @db.Timestamptz(3)
   deletedAt DateTime? @db.Timestamptz(3)

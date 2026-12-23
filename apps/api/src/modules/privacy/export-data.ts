@@ -67,11 +67,19 @@ export async function weddingData(
     vendors: await db.vendor.findMany({ where }),
     vendorPayments: await db.vendorPayment.findMany({ where }),
     timeline: await db.timelineItem.findMany({ where }),
+    timelineShares: await db.timelineShare.findMany({ where, omit: HIDDEN }),
+    aiGenerations: await db.aiGeneration.findMany({ where, omit: { inputHash: true }, ...byAge }),
+    teamInvites: await db.teamInvite.findMany({ where, omit: HIDDEN, ...byAge }),
+    studioLinks: await db.weddingStudioLink.findMany({
+      where,
+      include: { studio: { select: { name: true } } },
+    }),
     activity: await db.activityLog.findMany({ where, ...byAge }),
     payments: options.payments ? await db.payment.findMany({ where }) : [],
   };
   const files = await db.storedFile.findMany({
-    where,
+    // A removed file has no object left: it would arrive as an empty entry.
+    where: { ...where, deletedAt: null },
     select: { id: true, storageKey: true },
     orderBy: { id: 'asc' },
   });
