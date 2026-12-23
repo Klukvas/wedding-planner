@@ -1,6 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { activeSubscription } from '@wp/core/entitlements';
-import { HELPER_SECTIONS, type Section, type WeddingFacts } from '@wp/core/policy';
+import { AppError } from '@wp/core/errors';
+import {
+  decide,
+  HELPER_SECTIONS,
+  type Action,
+  type Section,
+  type WeddingFacts,
+} from '@wp/core/policy';
 import { fromDbDate, isArchived } from '@wp/core/time';
 import type { PlanKey } from '@wp/config/plans';
 import type { Db, StudioSubscription } from '@wp/db';
@@ -59,6 +66,28 @@ export class WeddingAccessService {
         : null,
     };
     return { wedding, facts, linkedStudioId: link?.studioId ?? null };
+  }
+
+  /**
+   * For studio routes that name a wedding outside the path: it must be linked to that very
+   * studio, and the caller needs the section there, archive and lapse included.
+   */
+  async forStudio(
+    studioId: string,
+    weddingId: string,
+    userId: string,
+    section: Section,
+    action: Action,
+  ): Promise<WeddingContext> {
+    const context = await this.load(weddingId, userId);
+    if (!context || context.linkedStudioId !== studioId || !context.facts.studio) {
+      throw new AppError('not_found');
+    }
+    const decision = decide(context.facts, section, action);
+    if (!decision.allowed) {
+      throw new AppError(decision.reason === 'read_only' ? 'read_only' : 'forbidden');
+    }
+    return context;
   }
 
   /** null when the caller is not a member, so foreign studios look like missing ones. */

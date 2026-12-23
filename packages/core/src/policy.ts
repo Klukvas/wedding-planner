@@ -145,8 +145,10 @@ export function decideStudio(facts: StudioFacts, area: StudioArea, action: Actio
   if (!facts.role) return deny('no_access');
   const ownerOnly = area === 'brand' || area === 'team' || area === 'billing';
   if (facts.role !== 'owner' && ownerOnly && action !== 'read') return deny('forbidden');
-  // Billing stays writable so a lapsed studio can resubscribe.
-  if (!facts.subscriptionActive && action !== 'read' && area !== 'billing') {
+  // Billing stays writable so a lapsed studio can resubscribe, and taking access away from a
+  // team member or an invitation never waits for a payment.
+  const revoking = area === 'team' && action === 'delete';
+  if (!facts.subscriptionActive && action !== 'read' && area !== 'billing' && !revoking) {
     return deny('read_only');
   }
   return ALLOW;

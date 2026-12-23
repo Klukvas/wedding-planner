@@ -164,3 +164,32 @@ export function teamInviteEmail(envelope: Envelope, data: TeamInviteData): Rende
     note: fill(strings.note, values),
   });
 }
+
+/** Invitation into a studio's team, or for a studio into a couple's wedding. */
+export interface StudioInviteData {
+  kind: 'studioMemberInvite' | 'studioLinkInvite';
+  inviter: string;
+  /** Name of the studio being joined. */
+  studio?: string;
+  /** "A & B" of the wedding the studio is asked to run. */
+  couple?: string;
+  days: number;
+  url: string;
+}
+
+export function studioInviteEmail(envelope: Envelope, data: StudioInviteData): RenderedEmail {
+  const strings = mailStrings(envelope.locale)[data.kind];
+  const values = {
+    inviter: data.inviter,
+    studio: data.studio ?? '',
+    couple: data.couple ?? '',
+    days: String(data.days),
+  };
+  return render(envelope, fill(strings.subject, values), {
+    eyebrow: strings.eyebrow,
+    heading: fill(strings.heading, values),
+    paragraphs: [fill(strings.body, values)],
+    action: { label: strings.action, url: data.url },
+    note: fill(strings.note, values),
+  });
+}

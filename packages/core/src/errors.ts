@@ -8,6 +8,7 @@ export const ERROR_STATUS = {
   forbidden: 403,
   read_only: 403,
   email_not_verified: 403,
+  invite_email_mismatch: 403,
   plan_limit_reached: 403,
   feature_unavailable: 403,
   not_found: 404,

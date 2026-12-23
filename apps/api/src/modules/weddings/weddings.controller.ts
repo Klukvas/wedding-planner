@@ -1,5 +1,10 @@
 import { Controller, Get, Patch, Post } from '@nestjs/common';
-import { studioParamsSchema } from '@wp/core/contracts/studio';
+import {
+  duplicateWeddingSchema,
+  studioParamsSchema,
+  studioWeddingExtrasSchema,
+  studioWeddingParamsSchema,
+} from '@wp/core/contracts/studio';
 import {
   createWeddingSchema,
   rescheduleWeddingSchema,
@@ -105,7 +110,19 @@ export class StudioWeddingsController {
     @CurrentStudio() studio: StudioContext,
     @CurrentSession() session: SessionContext,
     @ZodBody(createWeddingSchema) body: z.output<typeof createWeddingSchema>,
+    @ZodBody(studioWeddingExtrasSchema) extras: z.output<typeof studioWeddingExtrasSchema>,
   ): Promise<WeddingSummaryDto> {
-    return this.weddings.createForStudio(studio, session.user, body);
+    return this.weddings.createForStudio(studio, session.user, body, extras);
+  }
+
+  @StudioAccess('member', 'weddings', 'write')
+  @Post(':weddingId/duplicate')
+  duplicate(
+    @ZodParams(studioWeddingParamsSchema) params: z.output<typeof studioWeddingParamsSchema>,
+    @CurrentStudio() studio: StudioContext,
+    @CurrentSession() session: SessionContext,
+    @ZodBody(duplicateWeddingSchema) body: z.output<typeof duplicateWeddingSchema>,
+  ): Promise<WeddingSummaryDto> {
+    return this.weddings.duplicateForStudio(studio, session.user, params.weddingId, body);
   }
 }

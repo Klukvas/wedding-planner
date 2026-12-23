@@ -83,5 +83,34 @@
     "bodyHelper": "{inviter} zaprasza Cię do pomocy w przygotowaniach do ślubu",
     "action": "Przyjmij zaproszenie",
     "note": "Link jest jednorazowy, liczba dni jego ważności: {days}. Jeśli ta wiadomość jest niespodziewana, nie trzeba nic robić."
+  },
+  "studioMemberInvite": {
+    "subject": "{inviter} zaprasza Cię do zespołu {studio}",
+    "eyebrow": "Zaproszenie do zespołu",
+    "heading": "{studio}",
+    "body": "{inviter} zaprasza Cię do wspólnej pracy nad weselami",
+    "action": "Dołącz",
+    "note": "Link działa jeden raz, liczba dni ważności: {days}. Jeśli nie czekasz na tę wiadomość, nie musisz nic robić."
+  },
+  "studioLinkInvite": {
+    "subject": "{couple} zapraszają Twoją pracownię do prowadzenia ich wesela",
+    "eyebrow": "Zaproszenie dla organizatora",
+    "heading": "{couple}",
+    "body": "{inviter} zaprasza Twoją pracownię do wspólnego przygotowania tego wesela",
+    "action": "Zobacz zaproszenie",
+    "note": "Link działa jeden raz, liczba dni ważności: {days}. Jeśli nie czekasz na tę wiadomość, nie musisz nic robić."
+  },
+  "weddingExport": {
+    "couple": "Para",
+    "date": "Data",
+    "city": "Miasto",
+    "status": "Status",
+    "households": "Rodziny",
+    "answered": "Odpowiedzi, %",
+    "unseated": "Bez miejsca",
+    "notSent": "Niewysłane",
+    "active": "Aktywne",
+    "archived": "W archiwum",
+    "read_only": "Tylko podgląd"
   }
 }

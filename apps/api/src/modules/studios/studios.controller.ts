@@ -1,5 +1,10 @@
-import { Controller, Get, Post } from '@nestjs/common';
-import { createStudioSchema, studioParamsSchema, type StudioDto } from '@wp/core/contracts/studio';
+import { Controller, Get, Patch, Post } from '@nestjs/common';
+import {
+  createStudioSchema,
+  studioParamsSchema,
+  updateStudioSchema,
+  type StudioDto,
+} from '@wp/core/contracts/studio';
 import type { z } from 'zod';
 import {
   Authenticated,
@@ -31,5 +36,17 @@ export class StudiosController {
     @CurrentStudio() studio: StudioContext,
   ): Promise<StudioDto> {
     return this.studios.get(studio);
+  }
+
+  /** The profile, the venue flag included, belongs to the owner like the brand does. */
+  @StudioAccess('owner', 'brand', 'write')
+  @Patch(':studioId')
+  update(
+    @ZodParams(studioParamsSchema) _params: z.output<typeof studioParamsSchema>,
+    @CurrentStudio() studio: StudioContext,
+    @CurrentSession() { user }: SessionContext,
+    @ZodBody(updateStudioSchema) body: z.output<typeof updateStudioSchema>,
+  ): Promise<StudioDto> {
+    return this.studios.update(studio, user, body);
   }
 }

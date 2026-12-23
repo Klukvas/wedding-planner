@@ -207,6 +207,18 @@ export class Plans implements OnModuleInit {
     }
   }
 
+  async assertStudioFeature(
+    studioId: string,
+    feature: keyof PlanFeatures,
+    client: DbClient = this.db,
+  ): Promise<PlanData> {
+    const plan = await this.forStudio(studioId, client);
+    if (!plan?.features[feature]) {
+      throw new AppError('feature_unavailable', 'Not included in the plan', { feature });
+    }
+    return plan;
+  }
+
   /** Call inside a transaction that holds a lock, so parallel requests cannot overshoot. */
   assertWithinLimit(limit: number | null, used: number, name: string, add = 1): void {
     if (!fitsLimit(limit, used, add)) {

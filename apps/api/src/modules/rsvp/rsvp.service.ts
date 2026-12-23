@@ -12,12 +12,15 @@ import { fromDbDate } from '@wp/core/time';
 import type { Db, Prisma } from '@wp/db';
 import type { z } from 'zod';
 import type { GuestContext } from '../../access/types.js';
+import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
-import { DB } from '../../infra/tokens.js';
+import { Plans } from '../../infra/plans.js';
+import { CONFIG, DB } from '../../infra/tokens.js';
 import { lockHouseholds, transact, type Tx } from '../../infra/transaction.js';
 import { userActor } from '../guests/actor.js';
 import { saveDietary, withdrawDietary } from '../guests/dietary.js';
 import { assertHouseholdSize, assertRoomForGuests, type Caller } from '../guests/guests.service.js';
+import { weddingBrand } from '../studios/brand.js';
 import { applyAnswers, fullName, type Author } from './answers.js';
 import { guestView, invitedEvents } from './guest-view.js';
 
@@ -45,10 +48,17 @@ export class RsvpService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly activity: ActivityLog,
+    private readonly plans: Plans,
+    @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
-  view(guest: GuestContext): Promise<GuestViewDto> {
-    return guestView(this.db, guest.householdId);
+  async view(guest: GuestContext): Promise<GuestViewDto> {
+    const context = { db: this.db, plans: this.plans, config: this.config };
+    const [view, brand] = await Promise.all([
+      guestView(this.db, guest.householdId),
+      weddingBrand(context, guest.weddingId),
+    ]);
+    return { ...view, brand };
   }
 
   /**

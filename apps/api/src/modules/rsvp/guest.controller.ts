@@ -16,9 +16,11 @@ import type { GuestContext } from '../../access/types.js';
 import { clientIp } from '../../common/client-ip.js';
 import { ZodBody, ZodParams } from '../../common/zod.js';
 import type { AppConfig } from '../../config/env.js';
+import { Plans } from '../../infra/plans.js';
 import { RateLimiter } from '../../infra/rate-limiter.js';
 import { CONFIG, DB } from '../../infra/tokens.js';
 import { InvitesService } from '../invites/invites.service.js';
+import { weddingBrand } from '../studios/brand.js';
 import { RsvpService } from './rsvp.service.js';
 
 const HOUR = 3600;
@@ -95,6 +97,7 @@ export class PublicWeddingController {
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly limiter: RateLimiter,
+    private readonly plans: Plans,
   ) {}
 
   @Public()
@@ -115,6 +118,10 @@ export class PublicWeddingController {
       date: fromDbDate(wedding.date),
       locales: wedding.locales,
       defaultLocale: wedding.defaultLocale,
+      brand: await weddingBrand(
+        { db: this.db, plans: this.plans, config: this.config },
+        wedding.id,
+      ),
     };
   }
 }

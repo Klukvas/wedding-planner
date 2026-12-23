@@ -188,4 +188,11 @@ describe('studio areas', () => {
     expect(decideStudio(facts('owner', false), 'weddings', 'read').allowed).toBe(true);
     expect(decideStudio(facts('owner', false), 'billing', 'write').allowed).toBe(true);
   });
+
+  it('lets a lapsed owner take team access away, and nothing more', () => {
+    expect(decideStudio(facts('owner', false), 'team', 'delete').allowed).toBe(true);
+    expect(decideStudio(facts('owner', false), 'team', 'write').allowed).toBe(false);
+    expect(decideStudio(facts('owner', false), 'halls', 'delete').allowed).toBe(false);
+    expect(decideStudio(facts('member', false), 'team', 'delete').allowed).toBe(false);
+  });
 });

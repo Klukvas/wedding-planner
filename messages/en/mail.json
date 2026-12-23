@@ -83,5 +83,34 @@
     "bodyHelper": "{inviter} invites you to help prepare the wedding",
     "action": "Accept the invitation",
     "note": "The link works once, for this many days: {days}. If you did not expect this message, there is nothing to do."
+  },
+  "studioMemberInvite": {
+    "subject": "{inviter} invites you to the {studio} team",
+    "eyebrow": "Team invitation",
+    "heading": "{studio}",
+    "body": "{inviter} invites you to work on weddings together",
+    "action": "Join the team",
+    "note": "The link works once, for this many days: {days}. If you did not expect this message, there is nothing to do."
+  },
+  "studioLinkInvite": {
+    "subject": "{couple} invite your studio to run their wedding",
+    "eyebrow": "Invitation for an organiser",
+    "heading": "{couple}",
+    "body": "{inviter} invites your studio to prepare this wedding together",
+    "action": "See the invitation",
+    "note": "The link works once, for this many days: {days}. If you did not expect this message, there is nothing to do."
+  },
+  "weddingExport": {
+    "couple": "Couple",
+    "date": "Date",
+    "city": "City",
+    "status": "Status",
+    "households": "Households",
+    "answered": "Answered, %",
+    "unseated": "Unseated",
+    "notSent": "Not sent",
+    "active": "Active",
+    "archived": "Archived",
+    "read_only": "View only"
   }
 }
