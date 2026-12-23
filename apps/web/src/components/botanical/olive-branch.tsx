@@ -18,18 +18,3 @@ export function OliveBranch({ className, ...shape }: BranchShape & { className?:
     />
   );
 }
-
-/** The small sprig of empty states and card feet. */
-export function Sprig({ className }: { className?: string }) {
-  return (
-    <OliveBranch
-      width={160}
-      height={64}
-      leaves={9}
-      fruits={2}
-      seed={11}
-      scale={1.6}
-      className={cx('max-w-28 text-text-muted', className)}
-    />
-  );
-}

@@ -6,7 +6,7 @@ import type { InvitePreviewDto } from '@wp/core/contracts/team';
 import { Check } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
-import { Sprig } from '@/components/botanical/olive-branch';
+import { Sprig } from '@/components/botanical/sprig';
 import { useSignOut } from '@/components/shell/use-sign-out';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Notice } from '@/components/ui/inline-error';

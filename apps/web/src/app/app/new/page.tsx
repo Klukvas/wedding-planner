@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
-import { Sprig } from '@/components/botanical/olive-branch';
+import { Sprig } from '@/components/botanical/sprig';
 import { ButtonLink } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Wordmark } from '@/components/ui/wordmark';

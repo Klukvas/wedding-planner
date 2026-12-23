@@ -1,4 +1,4 @@
-import { Sprig } from '@/components/botanical/olive-branch';
+import { Sprig } from '@/components/botanical/sprig';
 import { EmptyState } from '@/components/ui/empty-state';
 
 /** A section the person was not given; the menu already hides it, a typed address lands here. */

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Sprig } from '@/components/botanical/olive-branch';
+import { Sprig } from '@/components/botanical/sprig';
 
 /** Not found, failure: a short sentence on the sheet, never a bare code. */
 export function StatusPage({
