@@ -1,12 +1,67 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOCALES, type Locale } from '@wp/config/locales';
+import { fillTemplate, type ShareTemplates } from '@wp/core/delivery';
 import { repoRoot } from '@wp/config/paths';
+
+export interface HouseholdStrings {
+  subject: string;
+  eyebrow: string;
+  body: string;
+  when: string;
+  deadline: string;
+  action: string;
+  note: string;
+}
 
 export interface MailStrings {
   layout: { fallbackLink: string; unsubscribe: string; ignore: string };
   verifyEmail: TemplateStrings;
   resetPassword: TemplateStrings;
+  share: ShareTemplates & { title: string };
+  householdInvite: HouseholdStrings;
+  householdReminder: HouseholdStrings;
+  digest: {
+    subject: string;
+    heading: string;
+    body: string;
+    answers: string;
+    other: string;
+    message: string;
+    more: string;
+    action: string;
+    note: string;
+  };
+  deadline: {
+    subject: string;
+    heading: string;
+    body: string;
+    unanswered: string;
+    emailed: string;
+    manual: string;
+    action: string;
+    note: string;
+  };
+  payment: {
+    subjectSoon: string;
+    subjectToday: string;
+    heading: string;
+    bodySoon: string;
+    bodyToday: string;
+    vendor: string;
+    amount: string;
+    action: string;
+    note: string;
+  };
+  teamInvite: {
+    subject: string;
+    eyebrow: string;
+    heading: string;
+    bodyCouple: string;
+    bodyHelper: string;
+    action: string;
+    note: string;
+  };
 }
 
 export interface TemplateStrings {
@@ -30,6 +85,4 @@ export function mailStrings(locale: Locale): MailStrings {
   return cache[locale];
 }
 
-export function fill(template: string, values: Record<string, string>): string {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) => values[key] ?? match);
-}
+export const fill = fillTemplate;

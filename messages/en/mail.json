@@ -17,5 +17,71 @@
     "body": "{name}, you asked to restore access. Press the button and choose a new password.",
     "action": "Set password",
     "note": "The link works for 60 minutes. If you did not ask for this, nothing will change."
+  },
+  "share": {
+    "title": "Wedding invitation",
+    "invitation": "{partner1} and {partner2} invite you to their wedding on {date}\nOpen the invitation and let them know if you can come",
+    "invitationDeadline": "{partner1} and {partner2} invite you to their wedding on {date}\nOpen the invitation and reply by {deadline}",
+    "reminder": "A reminder about the wedding of {partner1} and {partner2} on {date}\nPlease let them know if you can come",
+    "reminderDeadline": "A reminder about the wedding of {partner1} and {partner2} on {date}\nPlease reply by {deadline}"
+  },
+  "householdInvite": {
+    "subject": "{partner1} and {partner2}: wedding invitation",
+    "eyebrow": "Wedding invitation",
+    "body": "We would love you to share the day with us",
+    "when": "{date}, {city}",
+    "deadline": "Kindly reply by {deadline}",
+    "action": "Open the invitation",
+    "note": "This link is personal to your household. Please do not forward it, so nobody answers in your place."
+  },
+  "householdReminder": {
+    "subject": "{partner1} and {partner2} are waiting for your reply",
+    "eyebrow": "A gentle reminder",
+    "body": "We have not received your reply to the invitation yet",
+    "when": "{date}, {city}",
+    "deadline": "You can reply until the end of {deadline}",
+    "action": "Reply",
+    "note": "This link is personal to your household. Please do not forward it, so nobody answers in your place."
+  },
+  "digest": {
+    "subject": "New replies from guests: {count}",
+    "heading": "New replies from guests",
+    "body": "Households that replied or changed a reply: {count}",
+    "answers": "{name}: coming {yes}, not coming {no}",
+    "other": "{name}: something changed",
+    "message": "{name}: left you a message",
+    "more": "More households: {count}",
+    "action": "See the replies",
+    "note": "You can receive these less often or turn them off in notification settings."
+  },
+  "deadline": {
+    "subject": "Guest replies are due by {deadline}",
+    "heading": "The reply date is close",
+    "body": "{couple}: guests can reply until the end of {deadline}",
+    "unanswered": "Households without a reply: {count}",
+    "emailed": "Reminded by e-mail: {count}",
+    "manual": "For you to remind personally: {count}",
+    "action": "Open the list",
+    "note": "Every household on the list has a ready message for your messenger."
+  },
+  "payment": {
+    "subjectSoon": "Payment due {date}: {vendor}",
+    "subjectToday": "Payment due today: {vendor}",
+    "heading": "Payment reminder",
+    "bodySoon": "This payment is due on {date}",
+    "bodyToday": "This payment is due today, {date}",
+    "vendor": "Vendor: {vendor}",
+    "amount": "Amount: {amount}",
+    "action": "Open the budget",
+    "note": "Mark the payment as paid and the reminders stop."
+  },
+  "teamInvite": {
+    "subject": "{inviter} invites you to plan a wedding together",
+    "eyebrow": "Invitation to help",
+    "heading": "{couple}",
+    "bodyCouple": "{inviter} invites you to run this wedding together as the couple",
+    "bodyHelper": "{inviter} invites you to help prepare the wedding",
+    "action": "Accept the invitation",
+    "note": "The link works once, for this many days: {days}. If you did not expect this message, there is nothing to do."
   }
 }

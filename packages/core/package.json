@@ -12,6 +12,10 @@
       "types": "./dist/seating/index.d.ts",
       "default": "./dist/seating/index.js"
     },
+    "./delivery": {
+      "types": "./dist/delivery/index.d.ts",
+      "default": "./dist/delivery/index.js"
+    },
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"

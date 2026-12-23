@@ -68,11 +68,12 @@ describe('every route', () => {
     expect(wrong.map((r) => r.name)).toEqual([]);
   });
 
-  it('skips the origin check only for signed webhooks', () => {
+  it('skips the origin check only where a signature authorizes the call', () => {
     expect(
       routes()
         .filter((r) => r.skipCsrf)
-        .map((r) => r.name),
-    ).toEqual(['POST billing/webhooks/:provider']);
+        .map((r) => r.name)
+        .sort(),
+    ).toEqual(['POST billing/webhooks/:provider', 'POST public/unsubscribe/:token']);
   });
 });
