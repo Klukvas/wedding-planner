@@ -29,7 +29,6 @@
   "addCategory": "Add a category",
   "editCategory": "Edit category: {name}",
   "editItem": "Edit: {name}",
-  "categoryEmpty": "No costs yet.",
   "itemsEmptyTitle": "Start with the first cost",
   "itemsEmptyBody": "Note what you plan to spend on the venue, photos or the dress; the totals add themselves up.",
   "noCategories": "No categories yet.",
@@ -59,7 +58,8 @@
     "badAmount": "Enter an amount in figures, e.g. 12 500.",
     "badWebsite": "The address must start with https://.",
     "badEmail": "Check the email address.",
-    "add": "Add"
+    "add": "Add",
+    "tooLarge": "No more than {max}."
   },
   "status": {
     "planned": "Planned",
@@ -84,7 +84,11 @@
     "vendorTitle": "Delete this vendor?",
     "vendorBody": "“{name}” will go together with the payments and the contract. Budget costs stay.",
     "paymentTitle": "Delete this payment?",
-    "paymentBody": "The payment of {amount} will be removed."
+    "paymentBody": "The payment of {amount} will be removed.",
+    "itemConfirm": "Delete item",
+    "categoryConfirm": "Delete category",
+    "vendorConfirm": "Delete vendor",
+    "paymentConfirm": "Delete payment"
   },
   "vendors": {
     "add": "Add a vendor",
@@ -121,5 +125,6 @@
     "markPaid": "Mark as paid",
     "markPaidName": "Mark as paid: {vendor}, {amount}",
     "edit": "Edit payment: {vendor}, {amount}"
-  }
+  },
+  "emptyCategories": "Categories without items"
 }

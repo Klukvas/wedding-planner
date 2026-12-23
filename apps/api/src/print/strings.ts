@@ -12,6 +12,7 @@ export interface PrintStrings {
   seatNumbersBeside: string;
   seatNumbersBelow: string;
   unnamedTable: string;
+  emptyTable: string;
   sheet: string;
   metres: string;
   guestsByTable: string;
@@ -56,6 +57,9 @@ export interface PrintStrings {
     dish: string;
     allergy: string;
     yes: string;
+    pending: string;
+    guests: string;
+    expected: string;
   };
 }
 

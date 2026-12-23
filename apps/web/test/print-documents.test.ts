@@ -9,7 +9,7 @@ import {
   type PrintOptions,
 } from '../../api/src/print/compose.js';
 import { printStrings } from '../../api/src/print/strings.js';
-import { strokedBoxes } from '../../api/test/integration/pdf-reader.js';
+import { pdfFacts, strokedBoxes } from '../../api/test/integration/pdf-reader.js';
 import { buildHall, HALL } from '../../../scripts/synthetic/hall.js';
 
 const context = {
@@ -98,6 +98,86 @@ describe('tables with a repeated or missing number', () => {
   });
 });
 
+/** A full table, one where nobody has answered yet, and a guest without a seat. */
+function mixedAnswers(): PrintData {
+  const data = hallData();
+  const event = data.events[0]!;
+  const [first] = event.guests;
+  const extra = (id: string, status: 'attending' | 'pending') => ({
+    ...first!,
+    id,
+    status,
+    dishId: status === 'pending' ? null : 'd',
+    dietary: null,
+  });
+  event.guests.push(extra('p1', 'pending'), extra('p2', 'pending'), extra('loose', 'attending'));
+  const quiet = event.hall!.elements.find((e) => e.tableLabel === '4')!;
+  const busy = event.hall!.seats[0]!.elementId;
+  event.hall!.seats.push(
+    { guestId: 'p1', elementId: quiet.id, seatIndex: 0 },
+    { guestId: 'p2', elementId: busy, seatIndex: 1 },
+  );
+  return data;
+}
+
+describe('kitchen totals against the seated count', () => {
+  const seatedCount = mixedAnswers().events[0]!.hall!.seats.length;
+
+  it('lists every table with guests, those who have not answered in their own column', () => {
+    const document = html('kitchen_summary', mixedAnswers());
+    const table = document.slice(document.indexOf(context.strings.byTable));
+    const cells = (row: string) =>
+      [...row.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ''));
+    const rows = table
+      .split(/<tr[^>]*>/)
+      .map(cells)
+      .filter((r) => r.length > 0);
+    expect(table).toContain(context.strings.pending);
+    // Last three columns: confirmed, not yet answered, total.
+    const tail = rows.map((r) => [r[0], ...r.slice(-3).map((c) => (c === '·' ? 0 : Number(c)))]);
+    expect(tail).toContainEqual([`${context.strings.table} 4`, 0, 1, 1]);
+    expect(tail).toContainEqual([`${context.strings.table} 1`, 1, 1, 2]);
+    expect(tail.at(-1)).toEqual([context.strings.total, 4, 2, 6]);
+    const seated = tail.slice(0, -1).filter(([name]) => name !== context.strings.noTable);
+    expect(seated.reduce((sum, r) => sum + (r[3] as number), 0)).toBe(seatedCount);
+  });
+
+  it('gives the CSV the same column, per table and in total', () => {
+    const csv = kitchenCsv(mixedAnswers(), { ...options, dietary: false }, context)!;
+    const [header, ...rows] = csv
+      .replace('\uFEFF', '')
+      .trim()
+      .split(/\r?\n/)
+      .map((line) => line.split(','));
+    expect(header!.at(-1)).toBe(context.strings.csv.pending);
+    const people = rows.filter((r) => r[2] === context.strings.csv.guests);
+    const total = people.find((r) => r[1] === context.strings.total)!;
+    expect(total.slice(-2)).toEqual(['4', '2']);
+    const perTable = people.filter((r) => r !== total);
+    expect(perTable.reduce((sum, r) => sum + Number(r.at(-2)) + Number(r.at(-1)), 0)).toBe(6);
+    expect(perTable.find((r) => r[1] === '4')!.slice(-2)).toEqual(['0', '1']);
+  });
+});
+
+/** Three events with a short plan each. */
+const day = (): PrintData => ({
+  qr: null,
+  events: [],
+  timeline: ['Церемонія', 'Банкет', 'Вечірка'].map((subtitle) => ({
+    subtitle,
+    zone: 'GMT+3',
+    items: ['10:00', '11:00', '12:00'].map((startTime) => ({
+      startTime,
+      dayOffset: 0,
+      durationMin: 30,
+      title: 'Пункт',
+      description: null,
+      responsible: 'Ірина',
+      location: null,
+    })),
+  })),
+});
+
 function chromium(): boolean {
   try {
     browserPath();
@@ -110,6 +190,11 @@ function chromium(): boolean {
 describe.skipIf(!chromium())('scale of the plan in the package', () => {
   const browser = new PdfBrowser();
   afterAll(() => browser.close());
+
+  it('does not give each event of the day plan a page of its own', async () => {
+    const { pdf } = await browser.render(composeHtml('timeline', day(), options, context)!);
+    expect(pdfFacts(pdf).pages).toHaveLength(1);
+  }, 60_000);
 
   it.each([
     ['event title', 'Б'.repeat(80), 'Судак'],

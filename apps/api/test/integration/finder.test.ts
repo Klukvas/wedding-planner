@@ -81,7 +81,7 @@ describe('find your table', () => {
     expect(event!.plan.tables).toHaveLength(1);
     expect(event!.plan.tables[0]!.shapes.map((s) => s.kind)).not.toContain('chair');
     const raw = JSON.stringify(reply.body);
-    for (const hidden of ['Щербак', 'Мельник', 'Wójcik', 'stage', 'Сцена']) {
+    for (const hidden of ['Щербак', 'Мельник', 'Wójcik', 'Сцена']) {
       expect(raw).not.toContain(hidden);
     }
   });
@@ -229,6 +229,30 @@ describe('find your table', () => {
     expect((await guest('Shcherbak')).body.matches).toHaveLength(1);
     await t.redis.flushdb();
   }, 60_000);
+
+  it('draws what a guest walks by, without the words written on the plan', async () => {
+    await addElement(scene, { type: 'bar', seatCount: 0, tableLabel: null, x: 300, y: 900 });
+    await addElement(scene, {
+      type: 'label',
+      seatCount: 0,
+      tableLabel: null,
+      text: 'Вхід',
+      x: 100,
+      y: 500,
+    });
+    await addElement(scene, {
+      type: 'label',
+      seatCount: 0,
+      tableLabel: null,
+      text: 'Тут сидить свекруха',
+      x: 500,
+      y: 500,
+    });
+    const { plan } = (await search('Щербак', '203.0.113.77')).body.events[0]!;
+    expect(plan.fixtures.map((f) => f.type).sort()).toEqual(['bar', 'entrance', 'stage']);
+    expect(plan.fixtures.find((f) => f.type === 'entrance')).toMatchObject({ x: 100, y: 500 });
+    expect(JSON.stringify(plan)).not.toMatch(/свекруха|Вхід/);
+  });
 
   it('warns in the settings about table numbers that repeat or are missing', async () => {
     const settings = `/weddings/${scene.weddingId}/finder`;

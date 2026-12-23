@@ -111,3 +111,11 @@ export function reorder(
   }
   return changes;
 }
+
+/** Earlier than this, a time before the start reads as the night after, not the morning of. */
+const NIGHT_ENDS = '06:00';
+
+/** The day a new item most likely belongs to, given when its event begins. */
+export function defaultDayOffset(startTime: string, eventStart: string): number {
+  return startTime && startTime < NIGHT_ENDS && startTime < eventStart ? 1 : 0;
+}

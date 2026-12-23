@@ -26,7 +26,7 @@ const CSS = `
 .kitchen td{border-bottom:0.2mm solid var(--rule);padding:1.6mm 1.5mm;vertical-align:top;overflow-wrap:anywhere}
 .kitchen th.n,.kitchen td.n{text-align:center}
 .kitchen td.zero{color:var(--rule)}
-.kitchen tfoot td{font-weight:600;border-top:0.3mm solid var(--ink);border-bottom:none}
+.kitchen tr.sum td{font-weight:600;border-top:0.3mm solid var(--ink);border-bottom:none}
 .tag{font-size:7.5pt;border:0.2mm solid var(--rule);border-radius:1mm;padding:0 1.2mm;margin-left:2mm;white-space:nowrap}
 .allergy{display:grid;grid-template-columns:24mm 1fr;border-bottom:0.2mm solid var(--rule);padding:2mm 0;break-inside:avoid;font-size:10pt}
 .allergy b{font-weight:600}
@@ -57,19 +57,19 @@ function dishTables(summary: KitchenSummary, context: DocumentContext): string {
 
   // Numbered columns keep the matrix narrow however long the dish names are.
   const head = summary.dishes.map((_, i) => `<th class="n">${i + 1}</th>`).join('');
-  // A table nobody confirmed yet has nothing to cook for.
+  const tail = (confirmed: number, pending: number) =>
+    `${cell(confirmed)}${cell(pending)}<td class="n num"><b>${confirmed + pending}</b></td>`;
   const rows = summary.tables
-    .filter((t) => t.guests > 0)
     .map(
       (t) =>
-        `<tr><td>${esc(tableName(t, context))}</td>${summary.dishes.map((d) => cell(t.dishes[d.id] ?? 0)).join('')}${cell(t.noDish)}${cell(t.children)}<td class="n num"><b>${t.guests}</b></td></tr>`,
+        `<tr><td>${esc(tableName(t, context))}</td>${summary.dishes.map((d) => cell(t.dishes[d.id] ?? 0)).join('')}${cell(t.noDish)}${cell(t.children)}${tail(t.guests, t.pending)}</tr>`,
     )
     .join('');
-  const sum = `<tr><td>${esc(strings.total)}</td>${summary.dishes.map((d) => cell(d.count)).join('')}${cell(summary.noDish)}${cell(summary.attending - summary.ages.adult)}<td class="n num">${summary.attending}</td></tr>`;
+  const sum = `<tr class="sum"><td>${esc(strings.total)}</td>${summary.dishes.map((d) => cell(d.count)).join('')}${cell(summary.noDish)}${cell(summary.attending - summary.ages.adult)}${tail(summary.attending, summary.pending)}</tr>`;
   const legend = summary.dishes.map((d, i) => `${i + 1}. ${esc(d.label)}`).join(' · ');
   return `${totals}<h2>${esc(strings.byTable)}</h2>
 <p class="muted" style="font-size:8pt;margin-bottom:2mm">${legend}${legend ? ' · ' : ''}— ${esc(strings.noDish)}</p>
-<table><thead><tr><th>${esc(strings.table)}</th>${head}<th class="n">—</th><th class="n">0–17</th><th class="n">${esc(strings.guests)}</th></tr></thead>
+<table><thead><tr><th>${esc(strings.table)}</th>${head}<th class="n">—</th><th class="n">0–17</th><th class="n">${esc(strings.attending)}</th><th class="n">${esc(strings.pending)}</th><th class="n">${esc(strings.total)}</th></tr></thead>
 <tbody>${rows}${sum}</tbody></table>`;
 }
 

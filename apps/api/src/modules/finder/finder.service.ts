@@ -7,6 +7,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { LIMITS } from '@wp/config/limits';
 import type {
   FinderEventDto,
+  FinderFixtureDto,
   FinderInfoDto,
   FinderResultDto,
   FinderSettingsDto,
@@ -15,8 +16,9 @@ import type {
 import type { LocalizedText } from '@wp/core/contracts/events';
 import type { ThemeOverrides } from '@wp/core/contracts/site';
 import { AppError } from '@wp/core/errors';
-import { findPeople, finderState, tableLabelProblems } from '@wp/core/finder';
-import { describeElement, isTableType } from '@wp/core/floor';
+import { findPeople, finderState, isEntranceCaption, tableLabelProblems } from '@wp/core/finder';
+import { describeElement, isTableType, toPlan } from '@wp/core/floor';
+import { tableLabelRoom } from '@wp/core/print';
 import { fromDbDate } from '@wp/core/time';
 import type { Db, Event, Wedding } from '@wp/db';
 import type { AppConfig } from '../../config/env.js';
@@ -169,24 +171,39 @@ export class FinderService {
       where: { eventId: event.id },
       include: { elements: { where: { deletedAt: null }, orderBy: { id: 'asc' } } },
     });
-    const tables: FinderTableDto[] = plan.elements
-      .filter((e) => isTableType(e.type))
-      .map((e) => ({
-        id: e.id,
-        label: e.tableLabel,
-        x: e.x,
-        y: e.y,
-        rotation: e.rotation,
-        shapes: describeElement({ ...e, shapeParams: e.shapeParams as object }).shapes.filter(
-          (shape) => shape.kind === 'circle' || shape.kind === 'path',
-        ),
-      }));
+    const tables: FinderTableDto[] = [];
+    const fixtures: FinderFixtureDto[] = [];
+    for (const row of plan.elements) {
+      const element = { ...row, shapeParams: row.shapeParams as object };
+      const { shapes } = describeElement(element);
+      const outline = shapes.filter((shape) => shape.kind === 'circle' || shape.kind === 'path');
+      const { id, type, x, y, rotation, w, h } = element;
+      if (isTableType(type)) {
+        const label = shapes.find((s) => s.kind === 'text' && s.role === 'table-label');
+        tables.push({
+          id,
+          label: element.tableLabel,
+          x,
+          y,
+          rotation,
+          shapes: outline,
+          labelAt: toPlan(element, label?.kind === 'text' ? label : { x: 0, y: 0 }),
+          labelRoom: tableLabelRoom(element),
+        });
+      } else if (type === 'label') {
+        if (isEntranceCaption(element.text)) {
+          fixtures.push({ type: 'entrance', x, y, rotation, w, h, shapes: [] });
+        }
+      } else {
+        fixtures.push({ type, x, y, rotation, w, h, shapes: outline });
+      }
+    }
     return {
       id: event.id,
       kind: event.kind,
       title: event.title as LocalizedText | null,
       date: fromDbDate(event.date),
-      plan: { widthCm: plan.widthCm, heightCm: plan.heightCm, tables },
+      plan: { widthCm: plan.widthCm, heightCm: plan.heightCm, tables, fixtures },
     };
   }
 }

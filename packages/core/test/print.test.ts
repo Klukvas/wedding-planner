@@ -6,6 +6,8 @@ import {
   compareTables,
   entranceList,
   kitchenSummary,
+  fitTableLabel,
+  printTextWidth,
   paginateList,
   paperMm,
   planLayout,
@@ -155,11 +157,54 @@ describe('kitchen summary', () => {
     expect(JSON.stringify(summary)).not.toContain('Друг');
   });
 
+  it('counts, table by table, those who have not answered', () => {
+    const summary = kitchenSummary(
+      [...guests, guest({ status: 'pending', table: '12' }), guest({ status: 'pending' })],
+      menu,
+      { withNames: false },
+    );
+    expect(summary.tables.map((t) => [t.table, t.guests, t.pending])).toEqual([
+      ['2', 2, 1],
+      ['10', 1, 0],
+      ['12', 0, 1],
+      [null, 0, 1],
+    ]);
+    const seated = summary.tables.reduce((sum, t) => sum + t.guests + t.pending, 0);
+    expect(seated).toBe(summary.attending + summary.pending);
+  });
+
   it('names people only when asked', () => {
     const summary = kitchenSummary(guests, menu, { withNames: true });
     expect(summary.tables[0]!.allergies[0]!.people).toEqual([
       { name: 'Гість', seat: 1 },
       { name: 'Друг', seat: 2 },
     ]);
+  });
+});
+
+describe('table label inside its table', () => {
+  const fit = (text: string, width: number, height: number) =>
+    fitTableLabel(text, { width, height }, { max: 56, min: 21 });
+  const inside = (text: string, width: number, height: number) => {
+    const { lines, fontSize } = fit(text, width, height);
+    for (const line of lines) expect(printTextWidth(line, fontSize)).toBeLessThanOrEqual(width);
+    expect(lines.length * fontSize).toBeLessThanOrEqual(height);
+    return { lines, fontSize };
+  };
+
+  it('keeps a number as large as the table allows', () => {
+    expect(fit('7', 180, 180)).toEqual({ lines: ['7'], fontSize: 56 });
+  });
+
+  it('shrinks and then breaks a long label instead of letting it over the chairs', () => {
+    expect(inside('Друзі 12', 150, 150).lines).toEqual(['Друзі 12']);
+    expect(inside('Молоді 1', 90, 90).lines).toEqual(['Молоді', '1']);
+    inside('WWWWWWWW', 150, 150);
+  });
+
+  it('shortens what cannot be read at any size in the room there is', () => {
+    const { lines, fontSize } = inside('Родичі12', 60, 40);
+    expect(fontSize).toBeGreaterThanOrEqual(21);
+    expect(lines.join('')).toMatch(/…$/);
   });
 });

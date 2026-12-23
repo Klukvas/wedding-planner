@@ -19,7 +19,7 @@ import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
 import { Queues } from '../../infra/queues.js';
 import { CONFIG, DB } from '../../infra/tokens.js';
-import { lockWedding, transact } from '../../infra/transaction.js';
+import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
 import { VersionsService } from '../floor/versions.service.js';
 import { userActor } from '../guests/actor.js';
@@ -73,6 +73,14 @@ type Changed = Record<keyof typeof SOURCES, Date | null>;
 const sourceOf = (kind: string): keyof typeof SOURCES =>
   kind === 'timeline' ? 'timeline' : 'hall';
 
+/** Whether a queued export would come out as the one asked for now. */
+function sameDocument(row: ExportJob, params: ExportParams): boolean {
+  const other = row.params as unknown as ExportParams;
+  return (['locale', 'paper', 'names', 'dietary', 'allergyNames', 'versionId'] as const).every(
+    (key) => other[key] === params[key],
+  );
+}
+
 @Injectable()
 export class PrintService {
   constructor(
@@ -100,20 +108,28 @@ export class PrintService {
     return !row.containsSensitive || can(caller.context.facts, 'dietary', 'read');
   }
 
+  private async latestChange(
+    db: Db | Tx,
+    weddingId: string,
+    source: keyof typeof SOURCES,
+  ): Promise<Date | null> {
+    const entry = await db.activityLog.findFirst({
+      where: {
+        weddingId,
+        action: { notIn: UNPRINTED },
+        OR: SOURCES[source].map((prefix) => ({ action: { startsWith: prefix } })),
+      },
+      orderBy: { createdAt: 'desc' },
+      select: { createdAt: true },
+    });
+    return entry?.createdAt ?? null;
+  }
+
   private async changed(weddingId: string, rows: readonly ExportJob[]): Promise<Changed> {
-    const latest = async (source: keyof typeof SOURCES) => {
-      if (!rows.some((r) => r.status === 'done' && sourceOf(r.kind) === source)) return null;
-      const entry = await this.db.activityLog.findFirst({
-        where: {
-          weddingId,
-          action: { notIn: UNPRINTED },
-          OR: SOURCES[source].map((prefix) => ({ action: { startsWith: prefix } })),
-        },
-        orderBy: { createdAt: 'desc' },
-        select: { createdAt: true },
-      });
-      return entry?.createdAt ?? null;
-    };
+    const latest = async (source: keyof typeof SOURCES) =>
+      rows.some((r) => r.status === 'done' && sourceOf(r.kind) === source)
+        ? this.latestChange(this.db, weddingId, source)
+        : null;
     const [timeline, hall] = await Promise.all([latest('timeline'), latest('hall')]);
     return { timeline, hall };
   }
@@ -136,6 +152,9 @@ export class PrintService {
       progress: row.status === 'done' ? 100 : (params.progress ?? 0),
       errorCode: row.errorCode,
       locale: params.locale,
+      paper: params.paper ?? 'a3',
+      names: params.names ?? false,
+      allergyNames: params.allergyNames ?? false,
       containsSensitive: row.containsSensitive,
       createdAt: row.createdAt.toISOString(),
       finishedAt: row.finishedAt?.toISOString() ?? null,
@@ -228,8 +247,25 @@ export class PrintService {
       }
     }
 
-    const row = await transact(this.db, async (tx) => {
+    const { row, made } = await transact(this.db, async (tx) => {
       await lockWedding(tx, wedding.id);
+      // A double click or a repeated submit asks for the file that is already being made.
+      const waiting = await tx.exportJob.findMany({
+        where: {
+          weddingId: wedding.id,
+          requestedByUserId: caller.session.user.id,
+          kind,
+          eventId,
+          containsSensitive: input.dietary,
+          status: { in: ['queued', 'running'] },
+        },
+        include: { file: true },
+      });
+      const same = waiting.find((other) => sameDocument(other, params));
+      if (same) {
+        const change = await this.latestChange(tx, wedding.id, sourceOf(kind));
+        if (!change || change <= same.createdAt) return { row: same, made: false };
+      }
       const pending = await tx.exportJob.count({
         where: { weddingId: wedding.id, status: { in: ['queued', 'running'] } },
       });
@@ -258,9 +294,9 @@ export class PrintService {
         },
         tx,
       );
-      return created;
+      return { row: created, made: true };
     });
-    await this.queues.add('pdf', EXPORT_JOB, { exportId: row.id }, { jobId: row.id });
+    if (made) await this.queues.add('pdf', EXPORT_JOB, { exportId: row.id }, { jobId: row.id });
     return this.dto(caller, row, { timeline: null, hall: null });
   }
 

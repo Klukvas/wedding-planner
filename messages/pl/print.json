@@ -32,7 +32,7 @@
   "scale": "Skala 1:{scale}, {pages, plural, one {# arkusz} few {# arkusze} many {# arkuszy} other {# arkusza}}",
   "scaleHint": "Skala dobiera się do sali i papieru.",
   "names": "Imiona gości",
-  "namesPlanHint": "Przy miejscach na planie; gdzie ciasno — numery miejsc i lista",
+  "namesPlanHint": "Przy miejscach, jeśli wszystkie się mieszczą; w przeciwnym razie numery miejsc i lista stołów",
   "namesCardsHint": "Lista gości na karcie stołu",
   "dietary": "Alergie i diety",
   "dietaryHint": "Taki plik jest przechowywany tylko przez dobę.",
@@ -63,7 +63,8 @@
     "running": "W przygotowaniu",
     "done": "Gotowe",
     "failed": "Nie udało się",
-    "expired": "Usunięty"
+    "expired": "Usunięty",
+    "outdated": "Nieaktualny"
   },
   "progress": "Przygotowanie: {name}",
   "download": "Pobierz",
@@ -76,7 +77,8 @@
   "failure": {
     "nothing_to_print": "Nie ma jeszcze czego drukować: posadźcie gości przy stołach i spróbujcie ponownie.",
     "unavailable": "Usługa druku teraz nie odpowiada. Spróbujcie za chwilę.",
-    "internal_error": "Coś poszło nie tak po naszej stronie. Spróbujcie ponownie."
+    "internal_error": "Coś poszło nie tak po naszej stronie. Spróbujcie ponownie.",
+    "plan_too_large": "Plan sali jest zbyt duży do druku. Zmniejszcie salę lub usuńcie część stołów."
   },
   "retry": "Utwórz ponownie",
   "retryName": "Utwórz ponownie: {name}",
@@ -139,14 +141,27 @@
       "seat": "Miejsce",
       "dish": "Danie",
       "allergy": "Alergia lub dieta",
-      "yes": "tak"
+      "yes": "tak",
+      "pending": "Jeszcze bez odpowiedzi",
+      "guests": "Goście",
+      "expected": "Przy stole"
     },
     "seatNumbersBeside": "Cyfry przy krzesłach to numery miejsc, nazwiska są na liście obok",
     "seatNumbersBelow": "Cyfry przy krzesłach to numery miejsc, nazwiska są na liście według stołów",
-    "unnamedTable": "Stół bez numeru"
+    "unnamedTable": "Stół bez numeru",
+    "emptyTable": "Nikt tu nie siedzi"
   },
   "labels": {
     "duplicate": "Kilka stołów ma ten sam numer: {labels}. Goście nie będą wiedzieli, który jest ich.",
     "unlabelled": "Stoły bez numeru: {count}. Nie dostaną karty stołu, a w innych dokumentach nie będzie ich numeru."
+  },
+  "qrOpen": "Otwórz stronę wyszukiwania",
+  "outdatedHint": "Dane zmieniły się po utworzeniu pliku.",
+  "remake": "Utwórz nowy",
+  "remakeName": "Utwórz nowy: {name}",
+  "option": {
+    "names": "z imionami gości",
+    "noNames": "bez imion",
+    "allergyNames": "imiona przy alergiach"
   }
 }
