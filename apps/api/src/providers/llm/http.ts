@@ -1,5 +1,6 @@
-import { z } from 'zod';
+import type { z } from 'zod';
 import type { LlmProvider, LlmRequest, LlmResult } from './llm.js';
+import { sentSchema } from './schema.js';
 
 export interface HttpLlmOptions {
   /** "messages": POST {base}/v1/messages; "chat_completions": POST {base}/v1/chat/completions. */
@@ -35,7 +36,7 @@ export class HttpLlm implements LlmProvider {
   ) {}
 
   async generate<S extends z.ZodType>(request: LlmRequest<S>): Promise<LlmResult<z.output<S>>> {
-    const jsonSchema = z.toJSONSchema(request.schema);
+    const jsonSchema = sentSchema(request.schema);
     const messages = this.options.format === 'messages';
     const maxTokens = request.maxTokens ?? 16_000;
     const body = messages

@@ -29,7 +29,8 @@ export function LetterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
         <p className={css.salutation}>
           {data.salutation}
           <br />
-          {data.addressees},
+          {data.addressees}
+          {data.greetingEnd}
         </p>
         <p className={css.body}>{data.intro}</p>
         {data.venue || data.firstEvent ? (

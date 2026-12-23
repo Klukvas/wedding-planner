@@ -1,1 +1,96 @@
-{}
+{
+  "title": "Data and privacy",
+  "export": {
+    "title": "A copy of your data",
+    "wedding": "One archive with guests, replies, diet notes, the site, the hall and the files.",
+    "account": "Your profile, your memberships and the data of the weddings you run as a couple.",
+    "button": "Download the archive",
+    "preparing": "Preparing the file…",
+    "received": "Received {size}",
+    "done": "Saved: {name}",
+    "sensitive": "The file holds diet and allergy notes. Keep it somewhere safe and delete it within a day."
+  },
+  "guest": {
+    "title": "One guest’s data",
+    "body": "For a guest who asks for a copy of their data or to have it erased.",
+    "search": "Find a guest by name",
+    "hint": "Type a first or last name.",
+    "none": "Nobody found. Check the spelling.",
+    "more": "Not shown: {count}. Type more of the name.",
+    "export": "Download data",
+    "erase": "Erase data",
+    "exportFor": "Download data: {name}",
+    "eraseFor": "Erase data: {name}",
+    "eraseTitle": "Erase the data of {name}?",
+    "eraseBody": "The name, replies, diet note and seat are removed for good, and so are the PDFs made for this wedding. If the guest asked for a copy, download it first.",
+    "eraseConfirm": "Erase guest’s data",
+    "erased": "The guest’s data is erased."
+  },
+  "consents": {
+    "title": "Consents",
+    "body": "Who has a diet or allergy note stored, and on what ground.",
+    "empty": "No diet or allergy notes are stored.",
+    "guest": "Consent given by the guest on {date}",
+    "couple": "Added by the couple, who confirmed the consent, on {date}",
+    "withdraw": "A note is removed from the guest’s card in the guest list.",
+    "open": "Open the guest list"
+  },
+  "retention": {
+    "title": "How long we keep it",
+    "upcoming": "Guests’ contacts and diet notes are removed on {date}, {months, plural, one {# month} other {# months}} after the wedding. Names and replies stay.",
+    "noticed": "Guests’ contacts and diet notes are removed around {date}. Download a copy first if you need one.",
+    "purged": "Guests’ contacts and diet notes were removed on {date}."
+  },
+  "wedding": {
+    "title": "Delete the wedding",
+    "body": "The wedding is deleted {days, plural, one {# day} other {# days}} after you ask: guests, replies, site, hall, budget and files. Until then you can change your mind.",
+    "button": "Delete wedding",
+    "dialogTitle": "Delete the wedding?",
+    "dialogBody": "In {days, plural, one {# day} other {# days}} everything goes, for you, your partner, helpers and guests. Enter your password to confirm.",
+    "confirm": "Delete the wedding",
+    "scheduled": "The wedding will be deleted on {date}. Until then everything works as usual.",
+    "keep": "Keep the wedding",
+    "kept": "The deletion is cancelled.",
+    "forbidden": "Only the couple can delete this wedding."
+  },
+  "account": {
+    "title": "Delete the account",
+    "body": "Your profile and memberships are deleted {days, plural, one {# day} other {# days}} after you ask. Weddings you share with a partner stay with them.",
+    "button": "Delete account",
+    "dialogTitle": "Delete your account?",
+    "dialogBody": "In {days, plural, one {# day} other {# days}} you will no longer be able to sign in. Enter your password to confirm.",
+    "confirm": "Delete my account",
+    "scheduled": "Your account will be deleted on {date}.",
+    "keep": "Keep my account",
+    "kept": "The deletion is cancelled.",
+    "blockedTitle": "Before the account can be deleted",
+    "blockers": {
+      "subscription": "Cancel the subscription of this studio: {name}.",
+      "studio_owner": "Hand this studio over to a colleague: {name}.",
+      "sole_owner": "You are the only owner of the wedding {name}. Invite your partner or delete the wedding."
+    },
+    "open": {
+      "subscription": "Open billing",
+      "studio_owner": "Open the team",
+      "sole_owner": "Open its settings"
+    },
+    "unnamed": "without a name"
+  },
+  "password": {
+    "label": "Password",
+    "missing": "Enter your password.",
+    "wrong": "The password does not match. Check it and try again."
+  },
+  "banner": {
+    "wedding": "This wedding will be deleted on {date}.",
+    "account": "Your account will be deleted on {date}.",
+    "retention": "Guests’ contacts and diet notes are removed around {date}.",
+    "manage": "Manage",
+    "download": "Download a copy"
+  },
+  "studio": {
+    "title": "Data and deletion",
+    "body": "Your studio’s weddings can be exported from the dashboard. A studio is deleted together with its owner’s account when nobody else is in the team; cancel the subscription first.",
+    "link": "Account settings"
+  }
+}

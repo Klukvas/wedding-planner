@@ -8,6 +8,8 @@ import type { ErrorReporter } from '../../providers/sentry.js';
 
 /** Messages carry ids only. */
 export type Alert = (message: string) => void;
+/** Work for after the commit, such as a call to the provider; a failure raises `onFailure`. */
+export type Defer = (work: () => Promise<unknown>, onFailure: string) => void;
 
 @Injectable()
 export class BillingAlerts {
@@ -22,14 +24,28 @@ export class BillingAlerts {
     this.reporter.capture(new Error(message));
   };
 
-  /** Reports only what was committed, and once however often the transaction ran. */
-  async transaction<T>(work: (tx: Tx, alert: Alert) => Promise<T>): Promise<T> {
+  /** Reports and defers only what was committed, once however often the transaction ran. */
+  async transaction<T>(work: (tx: Tx, alert: Alert, defer: Defer) => Promise<T>): Promise<T> {
     let raised: string[] = [];
+    let deferred: Parameters<Defer>[] = [];
     const result = await transact(this.db, (tx) => {
       raised = [];
-      return work(tx, (message) => raised.push(message));
+      deferred = [];
+      return work(
+        tx,
+        (message) => raised.push(message),
+        (...job) => deferred.push(job),
+      );
     });
     raised.forEach(this.raise);
+    for (const [job, onFailure] of deferred) {
+      try {
+        await job();
+      } catch (error) {
+        this.logger.error({ err: error }, onFailure);
+        this.raise(onFailure);
+      }
+    }
     return result;
   }
 }

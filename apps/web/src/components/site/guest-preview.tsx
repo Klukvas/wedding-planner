@@ -31,7 +31,8 @@ export async function GuestPreview({
 }) {
   const [t, st] = await Promise.all([invitationTranslator(locale), siteTranslator(locale)]);
   const template = getTemplate(view.templateKey);
-  const look = templateLook(template, view.tokens);
+  const site = previewSite(view);
+  const look = templateLook(template, site.tokens);
   const { wedding } = view;
 
   return (
@@ -57,7 +58,7 @@ export async function GuestPreview({
             wedding={wedding}
             pageUrl=""
             events={view.events}
-            site={previewSite(view)}
+            site={site}
             household={
               view.sampleGuests.length ? nameList(view.sampleGuests, locale) : t('card.guests')
             }

@@ -200,6 +200,19 @@ describe('putting weddings away', () => {
     expect(edited.status).toBe(200);
   });
 
+  it('counts and logs a change once when asked for it in parallel', async () => {
+    const s = await studio(t);
+    const ids = [await studioWedding(s), await studioWedding(s)];
+    for (const archived of [true, false]) {
+      const replies = await Promise.all([1, 2, 3, 4].map(() => ok(archive(s, s, ids, archived))));
+      expect(replies.map((r) => r.changed).sort()).toEqual([0, 0, 0, 2]);
+    }
+    const logged = await t.db.activityLog.count({
+      where: { studioId: s.studioId, action: { startsWith: 'studio.weddings_' } },
+    });
+    expect(logged).toBe(2);
+  });
+
   it('cannot bring back a wedding that its date has archived', async () => {
     const s = await studio(t);
     const [old, fresh] = [await studioWedding(s), await studioWedding(s)];

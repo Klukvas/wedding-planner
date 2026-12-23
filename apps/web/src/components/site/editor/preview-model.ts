@@ -1,12 +1,13 @@
 import type { Locale } from '@wp/config/locales';
 import type { GuestSiteDto, SiteEditorDto } from '@wp/core/contracts/site';
+import { brandedSite } from '@wp/core/site/brand';
 import { cardModel } from '@/components/invitation/card-model';
 import type { Translate } from '@/components/invitation/translator';
 import type { CardData } from '@/templates/types';
 
 /** The guest's view of the editor state, with every section as if already published. */
 export function previewSite(view: SiteEditorDto): GuestSiteDto {
-  return {
+  const site: GuestSiteDto = {
     templateKey: view.templateKey,
     tokens: view.tokens,
     content: view.content,
@@ -18,8 +19,8 @@ export function previewSite(view: SiteEditorDto): GuestSiteDto {
     gift: view.gift,
     envelope: view.envelopeEnabled,
     watermark: view.watermark,
-    brand: view.brand,
   };
+  return brandedSite(site, view.brand ?? null);
 }
 
 export function previewCard(view: SiteEditorDto, locale: Locale, t: Translate): CardData {

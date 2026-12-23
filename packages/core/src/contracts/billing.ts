@@ -15,8 +15,9 @@ export const pricingQuerySchema = z.object({
 });
 
 /**
- * One payment page is open per wedding and per studio. While it is, another price is refused
- * with `checkout_open`; `replace` gives the open page up and opens the new one.
+ * One payment page is open per wedding and per studio. While it is, another plan or currency is
+ * refused with `checkout_open`; `replace` gives the open page up and opens a new one, also for
+ * the same choice. A page whose price has changed since is replaced without asking.
  */
 const replace = z.boolean().optional();
 
@@ -164,6 +165,11 @@ export interface WeddingBillingDto {
   purchasable: boolean;
   unavailableReason: 'already_purchased' | 'covered_by_studio' | null;
   payments: PaymentDto[];
+  /**
+   * Money already taken that grants nothing yet: say so before offering to pay again. Null for
+   * whoever does not see payments.
+   */
+  heldPayment: PaymentDto | null;
 }
 
 export interface SubscriptionDto {
@@ -188,4 +194,6 @@ export interface StudioBillingDto {
   usage: { activeWeddings: number; members: number };
   portalAvailable: boolean;
   payments: PaymentDto[];
+  /** As in the wedding's billing; only the owner gets it. */
+  heldPayment: PaymentDto | null;
 }

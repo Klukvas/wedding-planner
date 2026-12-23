@@ -143,7 +143,16 @@
       "studio_required": "Aby przyjąć, najpierw utwórz studio.",
       "owner": "Najpierw przekaż studio innej osobie.",
       "last_couple": "Jedyny właściciel nie może opuścić wesela.",
-      "no_couple": "Dopóki para nie dołączy, wesele pozostaje przy studiu."
+      "no_couple": "Dopóki para nie dołączy, wesele pozostaje przy studiu.",
+      "already_purchased": "Pełny plan jest już opłacony. Odśwież stronę.",
+      "covered_by_studio": "Pełny plan zapewnia już Wasz organizator.",
+      "already_subscribed": "Studio ma już subskrypcję. Odśwież stronę.",
+      "checkout_open": "Otwarta jest inna strona płatności. Dokończ tam albo ją zastąp.",
+      "same_plan": "To Twój obecny plan.",
+      "multiple_subscriptions": "Najpierw anuluj zbędną subskrypcję.",
+      "subscription": "Najpierw anuluj subskrypcję studia.",
+      "studio_owner": "Najpierw przekaż studio komuś innemu.",
+      "sole_owner": "Najpierw zaproś partnera albo usuń ślub."
     },
     "limit_reached": {
       "couple": "Oboje z pary są już zaproszeni.",

@@ -75,6 +75,8 @@ export async function landingPreview(locale: Locale): Promise<ImageResponse> {
             textAlign: 'center',
             fontSize: 88,
             lineHeight: 1.02,
+            // Keeps the last line from being a single word.
+            textWrap: 'balance',
           }}
         >
           {t('title')}

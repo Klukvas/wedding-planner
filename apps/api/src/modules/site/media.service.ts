@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { SiteImage } from '@wp/core/contracts/site';
 import { AppError } from '@wp/core/errors';
 import { IMAGE_FORMATS, SITE_FILE_LIMIT, widthsFor, type ImageFormat } from '@wp/core/site/media';
 import type { Db, FilePurpose, StoredFile } from '@wp/db';
 import sharp from 'sharp';
-import { DB } from '../../infra/tokens.js';
+import type { Logger } from '../../common/logger.js';
+import { CronRegistry } from '../../infra/cron-registry.js';
+import { DB, LOGGER } from '../../infra/tokens.js';
 import { lockWedding, transact } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
 
@@ -13,6 +15,8 @@ import { STORAGE, type StorageProvider } from '../../providers/storage/storage.j
 const MAX_INPUT_PIXELS = 60_000_000;
 const MAX_EDGE = { width: 1600, height: 2400 };
 const ACCEPTED = new Set(['jpeg', 'png', 'webp']);
+/** How long a removed photo stays readable: a partner's open tab may still be showing it. */
+const RETIRED_HOURS = 24;
 
 export const PICTURE_PURPOSES: FilePurpose[] = ['site_photo', 'ai_image'];
 
@@ -63,11 +67,40 @@ export async function encodePicture(input: Buffer) {
 }
 
 @Injectable()
-export class SiteMedia {
+export class SiteMedia implements OnModuleInit {
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(STORAGE) private readonly storage: StorageProvider,
+    @Inject(LOGGER) private readonly logger: Logger,
+    private readonly cron: CronRegistry,
   ) {}
+
+  onModuleInit(): void {
+    this.cron.register('retired-pictures', (now) => this.purge(now));
+  }
+
+  /** Takes a photo out of use; its files go later. */
+  async retire(file: StoredFile, now = new Date()): Promise<void> {
+    await this.db.storedFile.update({ where: { id: file.id }, data: { deletedAt: now } });
+  }
+
+  private async purge(now: Date): Promise<void> {
+    const files = await this.db.storedFile.findMany({
+      where: {
+        purpose: 'site_photo',
+        deletedAt: { lte: new Date(now.getTime() - RETIRED_HOURS * 3_600_000) },
+      },
+      take: 500,
+    });
+    for (const file of files) {
+      // One file the storage refuses must not keep the others past their time.
+      try {
+        await this.remove(file);
+      } catch (error) {
+        this.logger.error({ err: error, fileId: file.id }, 'Removed photo was not deleted');
+      }
+    }
+  }
 
   async store(
     weddingId: string,
@@ -114,8 +147,8 @@ export class SiteMedia {
 
   async remove(file: StoredFile): Promise<void> {
     if (!file.weddingId) return;
-    await this.db.storedFile.deleteMany({ where: { id: file.id } });
     await this.storage.deletePrefix(folder(file.weddingId, file.id));
+    await this.db.storedFile.deleteMany({ where: { id: file.id } });
   }
 
   describe(file: StoredFile, base: string, alt = ''): SiteImage {

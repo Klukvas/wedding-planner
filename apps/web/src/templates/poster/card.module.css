@@ -110,8 +110,13 @@
 }
 
 @container (min-width: 460px) {
+  /* The whole poster has to fit beside the programme on a 900px high screen. */
+  .photo img {
+    height: clamp(160px, calc(var(--screen-h, 100svh) * 0.2), 220px);
+  }
+
   .big {
-    font-size: 11rem;
+    font-size: min(11rem, calc(var(--screen-h, 100svh) * 0.17));
   }
 
   .say {

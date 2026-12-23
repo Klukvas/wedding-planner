@@ -201,10 +201,22 @@ export const siteMediaSchema = z.strictObject({
 export type SiteMediaDto = z.infer<typeof siteMediaSchema>;
 
 /** Branding of the organiser's studio; filled by whoever resolves it, absent otherwise. */
+/** A link guests are sent to: nothing that signs in, nothing that points inside a network. */
+export const albumUrlSchema = httpsUrlSchema.refine((value) => {
+  const url = URL.parse(value);
+  if (!url || url.username || url.password) return false;
+  const host = url.hostname.replace(/\.$/, '');
+  const address = host.startsWith('[') || /^\d+(\.\d+){3}$/.test(host);
+  return !address && host.includes('.') && !/\.(localhost|local|internal)$/.test(host);
+});
+
 export const siteBrandSchema = z.strictObject({
   name: z.string(),
   logoUrl: z.string().optional(),
   website: z.string().optional(),
+  /** The studio's accent, used where the couple chose none. */
+  accentColor: z.string().optional(),
+  poweredBy: z.boolean().optional(),
 });
 export type SiteBrand = z.infer<typeof siteBrandSchema>;
 
@@ -236,7 +248,7 @@ export const siteUpdateSchema = z.strictObject({
   sections: z.array(sectionSettingSchema).max(SECTION_KEYS.length).optional(),
   dressColors: dressColorsSchema.optional(),
   gift: giftSchema.nullable().optional(),
-  photoAlbumUrl: httpsUrlSchema.nullable().optional(),
+  photoAlbumUrl: albumUrlSchema.nullable().optional(),
   envelopeEnabled: z.boolean().optional(),
   /** File ids; null empties a slot. Slots not named are kept. */
   slots: z.partialRecord(z.enum(MEDIA_SLOTS), idSchema.nullable()).optional(),

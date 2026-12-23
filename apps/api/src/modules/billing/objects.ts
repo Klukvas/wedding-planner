@@ -2,6 +2,7 @@
  * The parts of the provider's objects that we act on. Everything is optional and unknown fields
  * are ignored: the provider may add or nest things, and a strict schema would drop payments.
  */
+import { PLAN_KEYS } from '@wp/config/plans';
 import { z } from 'zod';
 
 const text = z.string().min(1).max(200);
@@ -21,6 +22,14 @@ const instant = z
   .nullable()
   .optional()
   .catch(undefined);
+/** What the checkout asked for, as we wrote it into the metadata. */
+const ordered = z.object({
+  planKey: z.enum(PLAN_KEYS),
+  interval: z.enum(['once', 'month', 'year']),
+  currency: z.enum(['UAH', 'PLN', 'EUR', 'USD']),
+  amountMinor: z.coerce.number().int().positive(),
+});
+
 const metadata = z
   .record(z.string(), z.unknown())
   .optional()
@@ -30,6 +39,7 @@ const metadata = z
     studioId: typeof value?.studioId === 'string' ? value.studioId : undefined,
     weddingId: typeof value?.weddingId === 'string' ? value.weddingId : undefined,
     userId: typeof value?.userId === 'string' ? value.userId : undefined,
+    order: ordered.safeParse(value).data,
   }));
 
 export const subscriptionObject = z.looseObject({
@@ -54,6 +64,7 @@ const order = z
       amount_due: undefined,
       amount_paid: undefined,
       discount_amount: undefined,
+      tax_amount: undefined,
     })),
     z.looseObject({
       id: text.optional().catch(undefined),
@@ -62,6 +73,7 @@ const order = z
       amount_due: amount,
       amount_paid: amount,
       discount_amount: amount,
+      tax_amount: amount,
     }),
   ])
   .optional()

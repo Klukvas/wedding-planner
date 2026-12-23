@@ -2,7 +2,9 @@ import 'server-only';
 import { isLocale, type Locale } from '@wp/config/locales';
 import { guestSiteSchema, type GuestSiteDto } from '@wp/core/contracts/site';
 import type { GuestViewDto, PublicWeddingDto } from '@wp/core/contracts/rsvp';
+import type { BrandDto } from '@wp/core/contracts/studio';
 import { LOCALE_COOKIE } from '@wp/core/http';
+import { brandedSite, siteBrand } from '@wp/core/site/brand';
 import { isArchived } from '@wp/core/time';
 import { cookies, headers } from 'next/headers';
 import { notFound } from 'next/navigation';
@@ -33,20 +35,26 @@ export const loadGuest = cache(async (publicId: string): Promise<GuestLoad> => {
   }
 });
 
-export const loadPublicWedding = cache(async (publicId: string): Promise<PublicWeddingDto> => {
-  if (!PUBLIC_ID.test(publicId)) notFound();
-  try {
-    return await apiGet<PublicWeddingDto>(`/public/weddings/${publicId}`);
-  } catch (error) {
-    if (error instanceof ApiError && error.code === 'not_found') notFound();
-    throw error;
-  }
-});
+export const findPublicWedding = cache(
+  async (publicId: string): Promise<PublicWeddingDto | null> => {
+    if (!PUBLIC_ID.test(publicId)) return null;
+    try {
+      return await apiGet<PublicWeddingDto>(`/public/weddings/${publicId}`);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'not_found') return null;
+      throw error;
+    }
+  },
+);
+
+export async function loadPublicWedding(publicId: string): Promise<PublicWeddingDto> {
+  return (await findPublicWedding(publicId)) ?? notFound();
+}
 
 /** Template, theme and site of the wedding; a payload that does not parse means defaults. */
-export function siteOf(source: object): GuestSiteDto | null {
+export function siteOf(source: { brand: BrandDto }): GuestSiteDto | null {
   const parsed = guestSiteSchema.safeParse((source as { site?: unknown }).site);
-  return parsed.success ? parsed.data : null;
+  return parsed.success ? brandedSite(parsed.data, siteBrand(source.brand)) : null;
 }
 
 /**

@@ -75,7 +75,8 @@ export function DevicePreview({
 
   const { t, st } = useMemo(() => translators(messages, locale), [messages, locale]);
   const template = getTemplate(view.templateKey);
-  const look = templateLook(template, view.tokens);
+  const site = previewSite(view);
+  const look = templateLook(template, site.tokens);
   const card = previewCard(view, locale, t);
   const scale = Math.min(1, room.width / size.width, room.height / size.height) || 0;
   const { wedding } = view;
@@ -95,6 +96,7 @@ export function DevicePreview({
         <div
           ref={screen}
           role="region"
+          data-preview-screen
           aria-label={label}
           tabIndex={0}
           className="overflow-x-hidden overflow-y-auto overscroll-contain"
@@ -146,7 +148,7 @@ export function DevicePreview({
                 wedding={wedding}
                 pageUrl=""
                 events={view.events}
-                site={previewSite(view)}
+                site={site}
                 household={
                   view.sampleGuests.length ? nameList(view.sampleGuests, locale) : t('card.guests')
                 }

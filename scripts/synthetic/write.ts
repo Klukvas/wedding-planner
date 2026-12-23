@@ -23,7 +23,7 @@ const REPLIED_AT = new Date('2027-03-04T18:30:00Z');
 
 const text = (uk: string, pl: string, en: string) => ({ uk, pl, en });
 
-interface WeddingSpec {
+export interface WeddingSpec {
   id: string;
   partners: [string, string];
   date: string;
@@ -80,7 +80,7 @@ export async function removeSynthetic(db: Db): Promise<void> {
   });
 }
 
-async function writeWedding(
+export async function writeWedding(
   db: Prisma.TransactionClient,
   spec: WeddingSpec,
   keyring: Keyring,
