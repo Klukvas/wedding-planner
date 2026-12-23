@@ -1,0 +1,46 @@
+import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
+import { NestFactory } from '@nestjs/core';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { pinoHttp } from 'pino-http';
+import { AppModule } from './app.module.js';
+import { ErrorFilter } from './common/error.filter.js';
+import { createLogger, NestPinoLogger, serializeRequest, type Logger } from './common/logger.js';
+import { securityHeaders } from './common/security-headers.js';
+import type { AppConfig } from './config/env.js';
+import { REPORTER } from './infra/tokens.js';
+import type { ErrorReporter } from './providers/sentry.js';
+
+export async function createApp(
+  config: AppConfig,
+  logger: Logger = createLogger(config.logLevel),
+): Promise<NestExpressApplication> {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config, logger), {
+    logger: new NestPinoLogger(logger),
+    rawBody: true,
+    abortOnError: false,
+  });
+  configureApp(app, config, logger);
+  return app;
+}
+
+/** Shared with the tests, so they exercise the same middleware as production. */
+export function configureApp(app: NestExpressApplication, config: AppConfig, logger: Logger): void {
+  app.disable('x-powered-by');
+  app.use(
+    pinoHttp({
+      logger,
+      genReqId: () => randomUUID(),
+      serializers: {
+        req: serializeRequest,
+        res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
+      },
+      autoLogging: { ignore: (req) => req.url === '/api/v1/health' },
+    }),
+  );
+  app.use(securityHeaders(config.cookieSecure));
+  app.useBodyParser('json', { limit: '1mb' });
+  app.setGlobalPrefix('api/v1');
+  app.useGlobalFilters(new ErrorFilter(logger, app.get<ErrorReporter>(REPORTER)));
+  app.enableShutdownHooks();
+}

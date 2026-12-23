@@ -1,0 +1,67 @@
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import type { Locale } from '@wp/config/locales';
+import type { AppConfig } from '../config/env.js';
+import { JobRegistry } from '../infra/job-registry.js';
+import { Queues } from '../infra/queues.js';
+import { Sealer } from '../infra/sealer.js';
+import { CONFIG } from '../infra/tokens.js';
+import { MAIL, type MailMessage, type MailProvider } from '../providers/mail/mail.js';
+import { renderEmail } from './layout.js';
+import { fill, mailStrings } from './messages.js';
+
+export type SimpleTemplate = 'verifyEmail' | 'resetPassword';
+
+const JOB = 'send';
+
+@Injectable()
+export class Mailer implements OnModuleInit {
+  private readonly sealer: Sealer;
+
+  constructor(
+    @Inject(CONFIG) private readonly config: AppConfig,
+    @Inject(MAIL) private readonly provider: MailProvider,
+    private readonly queues: Queues,
+    private readonly registry: JobRegistry,
+  ) {
+    this.sealer = new Sealer(config.appSecret);
+  }
+
+  onModuleInit(): void {
+    this.registry.register('mail', JOB, async (data) => {
+      const message = this.sealer.open<MailMessage>((data as { sealed: string }).sealed);
+      return this.provider.send(message);
+    });
+  }
+
+  /** The payload is encrypted because it usually carries a secret link. */
+  async enqueue(message: MailMessage): Promise<void> {
+    await this.queues.add('mail', JOB, { sealed: this.sealer.seal(message) });
+  }
+
+  /** For callers that must know the message left, such as scheduled scans under a lease. */
+  async sendNow(message: MailMessage): Promise<string> {
+    return (await this.provider.send(message)).id;
+  }
+
+  async sendTemplate(
+    template: SimpleTemplate,
+    to: string,
+    locale: Locale,
+    values: Record<string, string> & { url: string },
+  ): Promise<void> {
+    const strings = mailStrings(locale)[template];
+    const brandName = this.config.brand.name;
+    const all = { brand: brandName, ...values };
+    const subject = fill(strings.subject, all);
+    const { html, text } = renderEmail({
+      locale,
+      brandName,
+      subject,
+      heading: fill(strings.heading, all),
+      paragraphs: [fill(strings.body, all)],
+      action: { label: fill(strings.action, all), url: values.url },
+      note: fill(strings.note, all),
+    });
+    await this.enqueue({ to, subject, html, text });
+  }
+}

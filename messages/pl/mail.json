@@ -1,0 +1,21 @@
+{
+  "layout": {
+    "fallbackLink": "Jeśli przycisk nie działa, otwórz ten link:",
+    "unsubscribe": "Wypisz się",
+    "ignore": "Jeśli to nie Ty, zignoruj tę wiadomość."
+  },
+  "verifyEmail": {
+    "subject": "Potwierdź e-mail w {brand}",
+    "heading": "Został jeden krok",
+    "body": "{name}, potwierdź adres, aby zapraszać pomocników i nie stracić dostępu.",
+    "action": "Potwierdź e-mail",
+    "note": "Link działa 48 godzin. Jeśli to nie Ty zakładasz konto, zignoruj tę wiadomość."
+  },
+  "resetPassword": {
+    "subject": "Nowe hasło w {brand}",
+    "heading": "Ustaw nowe hasło",
+    "body": "{name}, proszono o przywrócenie dostępu. Kliknij przycisk i ustaw nowe hasło.",
+    "action": "Ustaw hasło",
+    "note": "Link działa 60 minut. Jeśli to nie Twoja prośba, nic się nie zmieni."
+  }
+}

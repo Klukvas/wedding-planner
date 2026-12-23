@@ -1,0 +1,264 @@
+import { getBrand, type Brand } from '@wp/config/brand';
+import { getFeatures, type Features } from '@wp/config/features';
+import { fromRoot } from '@wp/config/paths';
+import * as runtime from '@wp/config/runtime';
+import { parseKeyring, type Keyring } from '@wp/core/tokens';
+import { z } from 'zod';
+
+const blank = (value: unknown) => (value === '' ? undefined : value);
+const optional = z.preprocess(blank, z.string().optional());
+const withDefault = (fallback: string) => z.preprocess(blank, z.string().default(fallback));
+const choice = <const T extends [string, ...string[]]>(values: T, fallback: T[number]) =>
+  z.preprocess(blank, z.enum(values).default(fallback as never));
+const flag = z.preprocess(blank, z.enum(['true', 'false', '1', '0']).optional());
+
+const schema = z.object({
+  NODE_ENV: choice(['development', 'test', 'production'], 'development'),
+  LOG_LEVEL: choice(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'], 'info'),
+  APP_SECRET: optional,
+  INVITE_TOKEN_SECRET: optional,
+  INTERNAL_API_SECRET: optional,
+  WEB_ORIGIN: optional,
+  EXTRA_ORIGINS: optional,
+  COOKIE_SECURE: flag,
+  ALLOW_FAKE_PROVIDERS: flag,
+  DATABASE_URL: optional,
+  REDIS_URL: optional,
+
+  STORAGE_DRIVER: choice(['fs', 's3'], 'fs'),
+  STORAGE_DIR: withDefault('var/storage'),
+  S3_ENDPOINT: optional,
+  S3_REGION: withDefault('us-east-1'),
+  S3_BUCKET: withDefault('wedding'),
+  S3_ACCESS_KEY_ID: optional,
+  S3_SECRET_ACCESS_KEY: optional,
+  S3_FORCE_PATH_STYLE: flag,
+
+  MAIL_DRIVER: choice(['file', 'smtp', 'resend'], 'file'),
+  MAIL_DIR: withDefault('var/mail'),
+  SMTP_URL: optional,
+  RESEND_API_KEY: optional,
+
+  LLM_DRIVER: choice(['fake', 'http'], 'fake'),
+  LLM_API_FORMAT: choice(['messages', 'chat_completions'], 'messages'),
+  LLM_BASE_URL: optional,
+  LLM_API_KEY: optional,
+  LLM_MODEL: optional,
+  LLM_EXTRA_HEADERS: optional,
+  LLM_EXTRA_BODY: optional,
+
+  IMAGE_DRIVER: choice(['fake', 'fal'], 'fake'),
+  FAL_KEY: optional,
+  FAL_MODEL: withDefault('fal-ai/flux/schnell'),
+
+  PAYMENTS_DRIVER: choice(['fake', 'creem'], 'fake'),
+  FAKE_PAYMENTS_SECRET: optional,
+  CREEM_API_KEY: optional,
+  CREEM_WEBHOOK_SECRET: optional,
+  CREEM_API_BASE: withDefault('https://test-api.creem.io/v1'),
+
+  SENTRY_DSN: optional,
+});
+
+export type RawEnv = z.infer<typeof schema>;
+
+export interface AppConfig {
+  env: RawEnv['NODE_ENV'];
+  isProduction: boolean;
+  logLevel: RawEnv['LOG_LEVEL'];
+  brand: Brand;
+  features: Features;
+  webOrigin: string;
+  extraOrigins: string[];
+  apiPort: number;
+  cookieSecure: boolean;
+  appSecret: string;
+  inviteKeyring: Keyring;
+  internalApiSecret: string;
+  databaseUrl: string;
+  redisUrl: string;
+  storage:
+    | { driver: 'fs'; dir: string }
+    | {
+        driver: 's3';
+        endpoint?: string;
+        region: string;
+        bucket: string;
+        accessKeyId: string;
+        secretAccessKey: string;
+        forcePathStyle: boolean;
+      };
+  mail:
+    | { driver: 'file'; dir: string }
+    | { driver: 'smtp'; url: string }
+    | { driver: 'resend'; apiKey: string };
+  llm:
+    | { driver: 'fake' }
+    | {
+        driver: 'http';
+        format: 'messages' | 'chat_completions';
+        baseUrl: string;
+        apiKey: string;
+        model: string;
+        extraHeaders: Record<string, string>;
+        extraBody: Record<string, unknown>;
+      };
+  image: { driver: 'fake' } | { driver: 'fal'; apiKey: string; model: string };
+  payments:
+    | { driver: 'fake'; webhookSecret: string }
+    | { driver: 'creem'; apiKey: string; webhookSecret: string; apiBase: string };
+  sentryDsn?: string;
+}
+
+/** Fixed values for local development and tests only; production refuses to start on them. */
+const DEV_SECRETS = {
+  APP_SECRET: 'dev-only-app-secret-not-for-production',
+  INVITE_TOKEN_SECRET: 'dev-only-invite-secret-not-for-production',
+  INTERNAL_API_SECRET: runtime.DEV_INTERNAL_API_SECRET,
+};
+
+export class ConfigError extends Error {
+  constructor(readonly problems: string[]) {
+    super(`Invalid configuration:\n- ${problems.join('\n- ')}`);
+    this.name = 'ConfigError';
+  }
+}
+
+export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
+  const parsed = schema.safeParse(source);
+  if (!parsed.success) {
+    throw new ConfigError(parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`));
+  }
+  const env = parsed.data;
+  const production = env.NODE_ENV === 'production';
+  const problems: string[] = [];
+  const need = (name: keyof RawEnv, reason: string): string => {
+    const value = env[name];
+    if (typeof value === 'string' && value) return value;
+    problems.push(`${name} is required ${reason}`);
+    return '';
+  };
+  const secret = (name: keyof typeof DEV_SECRETS): string => {
+    const value = env[name];
+    if (!production) return value ?? DEV_SECRETS[name];
+    if (!value) problems.push(`${name} is required in production`);
+    else if (value.length < 32) problems.push(`${name} must be at least 32 characters`);
+    return value ?? '';
+  };
+  const json = (name: 'LLM_EXTRA_HEADERS' | 'LLM_EXTRA_BODY'): Record<string, never> => {
+    if (!env[name]) return {};
+    try {
+      return JSON.parse(env[name]) as Record<string, never>;
+    } catch {
+      problems.push(`${name} must be a JSON object`);
+      return {};
+    }
+  };
+
+  const appSecret = secret('APP_SECRET');
+  const inviteSecret = secret('INVITE_TOKEN_SECRET');
+  const internalApiSecret = secret('INTERNAL_API_SECRET');
+  if (production) {
+    for (const name of ['WEB_ORIGIN', 'DATABASE_URL', 'REDIS_URL'] as const) {
+      need(name, 'in production');
+    }
+    const fakesAllowed = env.ALLOW_FAKE_PROVIDERS === 'true' || env.ALLOW_FAKE_PROVIDERS === '1';
+    if (!fakesAllowed) {
+      // The local implementations would hand out paid plans and silently swallow mail.
+      if (env.PAYMENTS_DRIVER === 'fake') problems.push('PAYMENTS_DRIVER=fake in production');
+      if (env.MAIL_DRIVER === 'file') problems.push('MAIL_DRIVER=file in production');
+    }
+    // Anyone who knows the signing secret can grant themselves a paid plan.
+    if (env.PAYMENTS_DRIVER === 'fake' && (env.FAKE_PAYMENTS_SECRET?.length ?? 0) < 32) {
+      problems.push('FAKE_PAYMENTS_SECRET must be at least 32 characters in production');
+    }
+  }
+
+  let inviteKeyring: Keyring = { currentVersion: 1, keys: new Map() };
+  try {
+    if (inviteSecret) inviteKeyring = parseKeyring(inviteSecret);
+  } catch (error) {
+    problems.push(`INVITE_TOKEN_SECRET: ${(error as Error).message}`);
+  }
+
+  const storage: AppConfig['storage'] =
+    env.STORAGE_DRIVER === 's3'
+      ? {
+          driver: 's3',
+          endpoint: env.S3_ENDPOINT,
+          region: env.S3_REGION,
+          bucket: env.S3_BUCKET,
+          accessKeyId: need('S3_ACCESS_KEY_ID', 'with STORAGE_DRIVER=s3'),
+          secretAccessKey: need('S3_SECRET_ACCESS_KEY', 'with STORAGE_DRIVER=s3'),
+          forcePathStyle: env.S3_FORCE_PATH_STYLE !== 'false',
+        }
+      : { driver: 'fs', dir: fromRoot(env.STORAGE_DIR) };
+
+  const mail: AppConfig['mail'] =
+    env.MAIL_DRIVER === 'smtp'
+      ? { driver: 'smtp', url: need('SMTP_URL', 'with MAIL_DRIVER=smtp') }
+      : env.MAIL_DRIVER === 'resend'
+        ? { driver: 'resend', apiKey: need('RESEND_API_KEY', 'with MAIL_DRIVER=resend') }
+        : { driver: 'file', dir: fromRoot(env.MAIL_DIR) };
+
+  const llm: AppConfig['llm'] =
+    env.LLM_DRIVER === 'http'
+      ? {
+          driver: 'http',
+          format: env.LLM_API_FORMAT,
+          baseUrl: need('LLM_BASE_URL', 'with LLM_DRIVER=http'),
+          apiKey: need('LLM_API_KEY', 'with LLM_DRIVER=http'),
+          model: need('LLM_MODEL', 'with LLM_DRIVER=http'),
+          extraHeaders: json('LLM_EXTRA_HEADERS'),
+          extraBody: json('LLM_EXTRA_BODY'),
+        }
+      : { driver: 'fake' };
+
+  const image: AppConfig['image'] =
+    env.IMAGE_DRIVER === 'fal'
+      ? { driver: 'fal', apiKey: need('FAL_KEY', 'with IMAGE_DRIVER=fal'), model: env.FAL_MODEL }
+      : { driver: 'fake' };
+
+  const payments: AppConfig['payments'] =
+    env.PAYMENTS_DRIVER === 'creem'
+      ? {
+          driver: 'creem',
+          apiKey: need('CREEM_API_KEY', 'with PAYMENTS_DRIVER=creem'),
+          webhookSecret: need('CREEM_WEBHOOK_SECRET', 'with PAYMENTS_DRIVER=creem'),
+          apiBase: env.CREEM_API_BASE,
+        }
+      : {
+          driver: 'fake',
+          webhookSecret: env.FAKE_PAYMENTS_SECRET ?? 'dev-only-fake-payments-secret',
+        };
+
+  if (problems.length > 0) throw new ConfigError(problems);
+
+  return {
+    env: env.NODE_ENV,
+    isProduction: production,
+    logLevel: env.LOG_LEVEL,
+    brand: getBrand(source),
+    features: getFeatures(source),
+    webOrigin: new URL(runtime.webOrigin(source)).origin,
+    extraOrigins: (env.EXTRA_ORIGINS ?? '')
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean),
+    apiPort: runtime.apiPort(source),
+    cookieSecure: env.COOKIE_SECURE
+      ? env.COOKIE_SECURE === 'true' || env.COOKIE_SECURE === '1'
+      : production,
+    appSecret,
+    inviteKeyring,
+    internalApiSecret,
+    databaseUrl: runtime.databaseUrl(source),
+    redisUrl: runtime.redisUrl(source),
+    storage,
+    mail,
+    llm,
+    image,
+    payments,
+    sentryDsn: env.SENTRY_DSN,
+  };
+}

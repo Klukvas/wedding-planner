@@ -1,0 +1,57 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { LIMITS } from '@wp/config/limits';
+import { hashToken, randomSecret } from '@wp/core/tokens';
+import type { Db } from '@wp/db';
+import { DB } from '../infra/tokens.js';
+import type { SessionContext } from './types.js';
+
+const DAY_MS = 86_400_000;
+
+export interface ResolvedSession extends SessionContext {
+  /** Set when the sliding expiry moved and the cookie should be sent again. */
+  refreshedExpiry?: Date;
+}
+
+@Injectable()
+export class Sessions {
+  constructor(@Inject(DB) private readonly db: Db) {}
+
+  private expiry(): Date {
+    return new Date(Date.now() + LIMITS.sessionDays * DAY_MS);
+  }
+
+  async create(userId: string, userAgent?: string) {
+    const token = randomSecret();
+    const session = await this.db.session.create({
+      data: {
+        userId,
+        tokenHash: hashToken(token),
+        userAgent: userAgent?.slice(0, 200),
+        expiresAt: this.expiry(),
+      },
+    });
+    return { token, sessionId: session.id, expiresAt: session.expiresAt };
+  }
+
+  async resolve(token: string): Promise<ResolvedSession | null> {
+    const session = await this.db.session.findUnique({
+      where: { tokenHash: hashToken(token) },
+      include: { user: true },
+    });
+    if (!session || session.expiresAt.getTime() <= Date.now()) return null;
+    const resolved: ResolvedSession = { sessionId: session.id, user: session.user };
+    // Writing once a day is enough for a 30 day sliding window.
+    if (Date.now() - session.lastSeenAt.getTime() > DAY_MS) {
+      resolved.refreshedExpiry = this.expiry();
+      await this.db.session.updateMany({
+        where: { id: session.id },
+        data: { lastSeenAt: new Date(), expiresAt: resolved.refreshedExpiry },
+      });
+    }
+    return resolved;
+  }
+
+  async destroy(sessionId: string): Promise<void> {
+    await this.db.session.deleteMany({ where: { id: sessionId } });
+  }
+}

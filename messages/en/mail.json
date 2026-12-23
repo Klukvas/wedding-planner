@@ -1,0 +1,21 @@
+{
+  "layout": {
+    "fallbackLink": "If the button does not work, open this link:",
+    "unsubscribe": "Unsubscribe",
+    "ignore": "If this was not you, ignore this message."
+  },
+  "verifyEmail": {
+    "subject": "Confirm your e-mail for {brand}",
+    "heading": "One more step",
+    "body": "{name}, confirm your address so you can invite helpers and keep your access.",
+    "action": "Confirm e-mail",
+    "note": "The link works for 48 hours. If you did not sign up, ignore this message."
+  },
+  "resetPassword": {
+    "subject": "A new password for {brand}",
+    "heading": "Set a new password",
+    "body": "{name}, you asked to restore access. Press the button and choose a new password.",
+    "action": "Set password",
+    "note": "The link works for 60 minutes. If you did not ask for this, nothing will change."
+  }
+}
