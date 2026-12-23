@@ -126,7 +126,12 @@
     "lastPartner": "Jako jedyny właściciel nie możesz wyjść. Najpierw zaproś partnera."
   },
   "archived": "Wesele jest w archiwum: nie można już zapraszać ani zmieniać dostępu, ale można go odebrać.",
-  "studioViewOnly": "Dla studia to wesele jest teraz tylko do podglądu. Para edytuje jak zwykle, a powód widać w panelu studia.",
+  "studioViewOnly": {
+    "lapsed": "Studio widzi to wesele tylko do podglądu: subskrypcja studia jest nieaktywna. Para edytuje jak zwykle.",
+    "seat": "Widzisz to wesele tylko do podglądu: w zespole studia jest więcej osób, niż pozwala plan. Właściciel może zmienić plan lub zespół.",
+    "limit": "Studio widzi to wesele tylko do podglądu: przekracza ono limit aktywnych wesel w planie. Para edytuje jak zwykle.",
+    "other": "Dla studia to wesele jest teraz tylko do podglądu. Para edytuje jak zwykle, a powód widać w panelu studia."
+  },
   "brand": {
     "poweredBy": "Obsługiwane przez {product}"
   },

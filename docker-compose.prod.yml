@@ -20,6 +20,15 @@ x-server: &server
     API_HOST: 0.0.0.0
     STORAGE_DIR: /data/storage
     MAIL_DIR: /data/mail
+    # The settings file also holds what only the scripts and the database need.
+    POSTGRES_PASSWORD: ''
+    BACKUP_KEY_FILE: ''
+    BACKUP_PING_URL: ''
+    BACKUP_S3_BUCKET: ''
+    BACKUP_S3_ENDPOINT: ''
+    BACKUP_S3_REGION: ''
+    BACKUP_S3_ACCESS_KEY_ID: ''
+    BACKUP_S3_SECRET_ACCESS_KEY: ''
   volumes:
     - storage:/data/storage
     - mail:/data/mail

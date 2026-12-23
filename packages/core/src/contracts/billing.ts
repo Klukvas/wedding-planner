@@ -14,9 +14,19 @@ export const pricingQuerySchema = z.object({
   locale: localeSchema.optional(),
 });
 
-export const coupleCheckoutSchema = z.strictObject({ currency: currencySchema.optional() });
+/**
+ * One payment page is open per wedding and per studio. While it is, another price is refused
+ * with `checkout_open`; `replace` gives the open page up and opens the new one.
+ */
+const replace = z.boolean().optional();
+
+export const coupleCheckoutSchema = z.strictObject({
+  currency: currencySchema.optional(),
+  replace,
+});
 
 export const studioCheckoutSchema = z.strictObject({
+  replace,
   planKey: z.enum(STUDIO_PLAN_KEYS),
   interval: z.enum(['month', 'year']).default('month'),
   currency: currencySchema.optional(),
@@ -69,7 +79,33 @@ export const requestIdParamsSchema = z.object({ requestId: idSchema });
 
 export type Currency = z.infer<typeof currencySchema>;
 export type PriceIntervalDto = 'once' | 'month' | 'year';
-export type PaymentStatusDto = 'pending' | 'paid' | 'failed' | 'refunded' | 'disputed';
+/** `held`: the money arrived but grants nothing until the operator has looked at it. */
+export type PaymentStatusDto = 'pending' | 'paid' | 'failed' | 'refunded' | 'disputed' | 'held';
+
+/** Why a payment waits for the operator, usually for a refund. */
+export type RefundReason =
+  /** The wedding or studio already had what was bought. */
+  | 'duplicate'
+  | 'underpaid'
+  | 'currency'
+  /** The provider did not say what was charged. */
+  | 'unverified'
+  | 'product'
+  /** The wedding or studio no longer exists. */
+  | 'orphaned';
+
+/** `details` of the 409 that answers a checkout while another price's page is open. */
+export interface CheckoutOpenDetails {
+  reason: 'checkout_open';
+  requestId: string;
+  planKey: string;
+  interval: PriceIntervalDto;
+  currency: Currency;
+  /** The open page, to continue there; null while it is still being created. */
+  url: string | null;
+  /** When it stops counting and any price can be chosen again. */
+  expiresAt: string;
+}
 
 export interface PriceDto {
   currency: Currency;
@@ -115,6 +151,9 @@ export interface PaymentDto {
   createdAt: string;
   paidAt: string | null;
   refundedAt: string | null;
+  /** What the provider charged, taxes included; null until it says so. */
+  paid: { amountMinor: number; currency: string } | null;
+  refundDue: RefundReason | null;
 }
 
 export interface WeddingBillingDto {
@@ -139,7 +178,10 @@ export interface SubscriptionDto {
 }
 
 export interface StudioBillingDto {
+  /** The one that counts now. */
   subscription: SubscriptionDto | null;
+  /** Every subscription still charged or still running; `cancel` ends all of them. */
+  subscriptions: SubscriptionDto[];
   plans: PlanOfferDto[];
   currency: Currency;
   annualBilling: boolean;

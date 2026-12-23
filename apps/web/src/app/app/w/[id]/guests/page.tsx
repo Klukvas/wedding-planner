@@ -22,6 +22,7 @@ export default async function GuestsPage({ params }: { params: Promise<{ id: str
       weddingId={wedding.id}
       timezone={wedding.timezone}
       defaultLocale={wedding.defaultLocale}
+      locales={wedding.locales}
       partners={[wedding.partner1Name, wedding.partner2Name]}
       archived={wedding.archived}
       initialList={list}

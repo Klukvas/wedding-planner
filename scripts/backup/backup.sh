@@ -5,33 +5,39 @@ set -euo pipefail
 umask 077
 source "$(dirname "$0")/../deploy/lib.sh"
 
-directory=$(env_value BACKUP_DIR)
-directory=${directory:-$ROOT/var/backups}
+directory=$(backup_dir)
 keep=30
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$directory"
 
-dump="$directory/db-$stamp.dump"
-compose exec -T postgres pg_dump -U wedding -Fc wedding >"$dump.partial"
-# A dump that cannot be listed cannot be restored either.
-compose exec -T postgres pg_restore --list <"$dump.partial" >/dev/null
-mv "$dump.partial" "$dump"
+# Told of every outcome, so that a failing or silent backup does not go unnoticed.
+monitor=$(env_value BACKUP_PING_URL)
+finish() {
+  local status=$? suffix=
+  rm -f "$directory"/*"$stamp"*.partial
+  [ -n "$monitor" ] || return 0
+  [ "$status" = 0 ] || suffix=/fail
+  curl --fail --silent --show-error --max-time 20 --retry 3 -o /dev/null "$monitor$suffix" ||
+    echo "warning: the monitoring address did not answer" >&2
+}
+trap finish EXIT
+
+use_release worker
+require_key_file
+bucket=$(env_value BACKUP_S3_BUCKET)
+if [ -n "$bucket" ] && [ -z "$(env_value BACKUP_KEY_FILE)" ]; then
+  die "BACKUP_KEY_FILE is required with BACKUP_S3_BUCKET: no plain dump leaves this server"
+fi
+
+dump=$(dump_database "$directory/db-$stamp.dump")
 
 journal="$directory/journal-$stamp.jsonl"
 compose run --rm -T --no-deps worker node apps/api/dist/modules/privacy/journal.cli.js export \
-  >"$journal"
-
-key=$(env_value BACKUP_KEY_FILE)
-if [ -n "$key" ]; then
-  [ -s "$key" ] || die "BACKUP_KEY_FILE is empty or missing"
-  openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$key" -in "$dump" \
-    -out "$dump.enc"
-  rm "$dump"
-  dump="$dump.enc"
-fi
+  >"$journal.partial"
+# restore.sh takes the newest journal: a half-written one must never be it.
+mv "$journal.partial" "$journal"
 echo "Written $dump and $journal"
 
-bucket=$(env_value BACKUP_S3_BUCKET)
 if [ -n "$bucket" ]; then
   AWS_ACCESS_KEY_ID=$(env_value BACKUP_S3_ACCESS_KEY_ID)
   AWS_SECRET_ACCESS_KEY=$(env_value BACKUP_S3_SECRET_ACCESS_KEY)
@@ -58,5 +64,5 @@ if [ -n "$bucket" ]; then
   echo "Uploaded to s3://$bucket/"
 fi
 
-find "$directory" -maxdepth 1 -type f \( -name 'db-*' -o -name 'journal-*' \) \
-  -mtime +"$keep" -delete
+find "$directory" -maxdepth 1 -type f \
+  \( -name 'db-*' -o -name 'journal-*' -o -name 'before-restore-*' \) -mtime +"$keep" -delete

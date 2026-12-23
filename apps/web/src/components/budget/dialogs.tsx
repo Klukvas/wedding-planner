@@ -6,7 +6,9 @@ import type {
   PaymentDto,
   VendorDto,
 } from '@wp/core/contracts/budget';
-import { parseAmount, type Currency } from '@wp/core/money';
+import { LIMITS } from '@wp/config/limits';
+import { readAmount } from '@wp/core/budget';
+import type { Currency } from '@wp/core/money';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -68,6 +70,24 @@ function useForm<T extends Record<string, string>>(initial: T) {
 
 const text = (value: string) => value.trim() || null;
 
+/** An amount field: null when left empty, else the amount or what to say under the field. */
+function useAmount(currency: Currency) {
+  const t = useTranslations('budget');
+  const money = useMoney(currency);
+  return (input: string): { minor: number | null; problem?: string } => {
+    if (!input.trim()) return { minor: null };
+    const read = readAmount(input);
+    if ('minor' in read) return read;
+    return {
+      minor: null,
+      problem:
+        read.error === 'too_large'
+          ? t('form.tooLarge', { max: money(LIMITS.maxAmountMinor) })
+          : t('form.badAmount'),
+    };
+  };
+}
+
 export function CategoryDialog({
   weddingId,
   onClose,
@@ -98,7 +118,7 @@ export function CategoryDialog({
       remove={
         category
           ? {
-              label: t('dialog.category'),
+              label: t('delete.categoryConfirm'),
               title: t('delete.categoryTitle'),
               description: t('delete.categoryBody', {
                 name: category.name,
@@ -142,9 +162,9 @@ export function ItemDialog({
     note: item?.note ?? '',
   });
   const v = form.values;
-  const planned = v.planned.trim() ? parseAmount(v.planned) : 0;
-  const actual = v.actual.trim() ? parseAmount(v.actual) : null;
-  const badActual = v.actual.trim() !== '' && actual === null;
+  const amountOf = useAmount(currency);
+  const planned = amountOf(v.planned);
+  const actual = amountOf(v.actual);
   return (
     <FormDialog
       title={t(item ? 'dialog.item' : 'dialog.newItem')}
@@ -155,15 +175,15 @@ export function ItemDialog({
       onClose={onClose}
       onSubmit={() => {
         form.setTried(true);
-        if (!v.title.trim() || planned === null || badActual) return;
+        if (!v.title.trim() || planned.problem || actual.problem) return;
         save.send({
           path: item ? `items/${item.id}` : 'items',
           method: item ? 'PATCH' : 'POST',
           body: {
             categoryId: v.categoryId,
             title: v.title.trim(),
-            plannedMinor: planned,
-            actualMinor: actual,
+            plannedMinor: planned.minor ?? 0,
+            actualMinor: actual.minor,
             vendorId: v.vendorId === NONE ? null : v.vendorId,
             note: text(v.note),
           },
@@ -172,7 +192,7 @@ export function ItemDialog({
       remove={
         item
           ? {
-              label: t('dialog.item'),
+              label: t('delete.itemConfirm'),
               title: t('delete.itemTitle'),
               description: t('delete.itemBody', { name: item.title }),
               onConfirm: () => save.sendAsync({ path: `items/${item.id}`, method: 'DELETE' }),
@@ -201,7 +221,7 @@ export function ItemDialog({
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Field
           label={t('form.planned', { currency })}
-          error={form.tried && planned === null ? t('form.badAmount') : undefined}
+          error={form.tried ? planned.problem : undefined}
         >
           <Input
             inputMode="decimal"
@@ -212,7 +232,7 @@ export function ItemDialog({
         <Field
           label={t('form.actual', { currency })}
           hint={t('form.actualHint')}
-          error={form.tried && badActual ? t('form.badAmount') : undefined}
+          error={form.tried ? actual.problem : undefined}
         >
           <Input
             inputMode="decimal"
@@ -263,8 +283,7 @@ export function VendorDialog({
     note: vendor?.note ?? '',
   });
   const v = form.values;
-  const total = v.total.trim() ? parseAmount(v.total) : null;
-  const badTotal = v.total.trim() !== '' && total === null;
+  const total = useAmount(currency)(v.total);
   const badEmail = v.email.trim() !== '' && !EMAIL.test(v.email.trim());
   const badWebsite = v.website.trim() !== '' && !/^https:\/\/\S+\.\S+/.test(v.website.trim());
   const short = [
@@ -281,7 +300,7 @@ export function VendorDialog({
       onClose={onClose}
       onSubmit={() => {
         form.setTried(true);
-        if (!v.name.trim() || badTotal || badEmail || badWebsite) return;
+        if (!v.name.trim() || total.problem || badEmail || badWebsite) return;
         save.send({
           path: vendor ? `vendors/${vendor.id}` : 'vendors',
           method: vendor ? 'PATCH' : 'POST',
@@ -292,7 +311,7 @@ export function VendorDialog({
             phone: text(v.phone),
             email: text(v.email),
             website: text(v.website),
-            totalMinor: total,
+            totalMinor: total.minor,
             note: text(v.note),
           },
         });
@@ -300,7 +319,7 @@ export function VendorDialog({
       remove={
         vendor
           ? {
-              label: t('dialog.vendor'),
+              label: t('delete.vendorConfirm'),
               title: t('delete.vendorTitle'),
               description: t('delete.vendorBody', { name: vendor.name }),
               onConfirm: () => save.sendAsync({ path: `vendors/${vendor.id}`, method: 'DELETE' }),
@@ -365,7 +384,7 @@ export function VendorDialog({
       <Field
         label={t('form.total', { currency })}
         optional
-        error={form.tried && badTotal ? t('form.badAmount') : undefined}
+        error={form.tried ? total.problem : undefined}
       >
         <Input
           inputMode="decimal"
@@ -404,8 +423,8 @@ export function PaymentDialog({
     note: payment?.note ?? '',
   });
   const v = form.values;
-  const amount = parseAmount(v.amount);
-  const badAmount = amount === null || amount === 0;
+  const amount = useAmount(currency)(v.amount);
+  const problem = amount.problem ?? (amount.minor ? undefined : t('form.badAmount'));
   return (
     <FormDialog
       title={t(payment ? 'dialog.payment' : 'dialog.newPayment')}
@@ -416,9 +435,9 @@ export function PaymentDialog({
       onClose={onClose}
       onSubmit={() => {
         form.setTried(true);
-        if (badAmount || !v.dueDate) return;
+        if (problem || !v.dueDate) return;
         const body = {
-          amountMinor: amount,
+          amountMinor: amount.minor,
           dueDate: v.dueDate,
           status: v.status,
           // Left empty, the server records today.
@@ -434,7 +453,7 @@ export function PaymentDialog({
       remove={
         payment
           ? {
-              label: t('dialog.payment'),
+              label: t('delete.paymentConfirm'),
               title: t('delete.paymentTitle'),
               description: t('delete.paymentBody', { amount: money(payment.amountMinor) }),
               onConfirm: () => save.sendAsync({ path: `payments/${payment.id}`, method: 'DELETE' }),
@@ -453,7 +472,7 @@ export function PaymentDialog({
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Field
           label={t('form.amount', { currency })}
-          error={form.tried && badAmount ? t('form.badAmount') : undefined}
+          error={form.tried ? problem : undefined}
           required
         >
           <Input

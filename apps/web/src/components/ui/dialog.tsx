@@ -4,7 +4,7 @@ import * as Alert from '@radix-ui/react-alert-dialog';
 import * as RadixDialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState, type ReactNode } from 'react';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { Button } from './button';
 import { IconButton } from './icon-button';
 
@@ -15,6 +15,93 @@ const title = 'font-display text-display-s';
 const description = 'mt-2 text-body text-text-secondary';
 // Stacked on phones with the primary action on top.
 const footer = 'mt-6 flex flex-col-reverse gap-2 md:flex-row md:justify-end';
+
+export interface FocusTarget {
+  readonly isConnected: boolean;
+  hasAttribute(name: string): boolean;
+  setAttribute(name: string, value: string): void;
+  focus(options?: { preventScroll?: boolean }): void;
+}
+
+export interface FocusPage {
+  readonly body: unknown;
+  readonly activeElement: unknown;
+  querySelector(selector: string): FocusTarget | null;
+}
+
+/** What had focus lately, newest last. A dialog opened by state alone has no trigger to go by. */
+const recent: HTMLElement[] = [];
+
+function remember(node: Element | null | undefined) {
+  if (!(node instanceof HTMLElement) || node === document.body) return;
+  // Menu rows and focus guards are gone by the time a dialog opened from them closes.
+  if (node.closest('[role="menu"], [role="listbox"], [data-radix-focus-guard]')) return;
+  recent.push(node);
+  if (recent.length > 20) recent.shift();
+}
+
+if (typeof document !== 'undefined') {
+  document.addEventListener('focusin', (event) => remember(event.target as Element), true);
+  // Not every browser focuses a button that was clicked.
+  document.addEventListener(
+    'pointerdown',
+    (event) => remember((event.target as Element).closest?.('button, a[href], [tabindex]')),
+    true,
+  );
+}
+
+export function openerOf<T>(
+  history: readonly T[],
+  dialog: { contains(node: T): boolean },
+): T | null {
+  return history.findLast((node) => !dialog.contains(node)) ?? null;
+}
+
+/**
+ * Back to whatever opened the dialog; when that is gone, or goes a moment later as a deleted row
+ * does, to the page content instead of the top of the document.
+ */
+export function returnFocus(
+  opener: FocusTarget | null,
+  page: FocusPage,
+  watch: (onChange: () => void) => () => void,
+): void {
+  // Something else has already taken it.
+  if (page.activeElement !== page.body) return;
+  const toContent = () => {
+    const main = page.querySelector('main');
+    if (!main) return;
+    if (!main.hasAttribute('tabindex')) main.setAttribute('tabindex', '-1');
+    main.focus({ preventScroll: true });
+  };
+  if (opener?.isConnected) opener.focus({ preventScroll: true });
+  if (!opener || page.activeElement !== opener) return toContent();
+  const stop = watch(() => {
+    if (page.activeElement !== opener && page.activeElement !== page.body) return stop();
+    if (opener.isConnected) return;
+    stop();
+    toContent();
+  });
+}
+
+function watchPage(onChange: () => void): () => void {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.body, { childList: true, subtree: true });
+  return () => observer.disconnect();
+}
+
+/** Props for a dialog's content element. */
+export function useFocusReturn() {
+  const opener = useRef<HTMLElement | null>(null);
+  const ref = useCallback((node: HTMLElement | null) => {
+    if (node) opener.current = openerOf<HTMLElement>(recent, node);
+  }, []);
+  const onCloseAutoFocus = useCallback((event: Event) => {
+    event.preventDefault();
+    returnFocus(opener.current, document, watchPage);
+  }, []);
+  return { ref, onCloseAutoFocus };
+}
 
 export interface DialogProps {
   open?: boolean;
@@ -29,12 +116,14 @@ export interface DialogProps {
 
 export function Dialog(props: DialogProps) {
   const t = useTranslations('common');
+  const focusReturn = useFocusReturn();
   return (
     <RadixDialog.Root open={props.open} onOpenChange={props.onOpenChange}>
       {props.trigger ? <RadixDialog.Trigger asChild>{props.trigger}</RadixDialog.Trigger> : null}
       <RadixDialog.Portal>
         <RadixDialog.Overlay className={scrimClass} />
         <RadixDialog.Content
+          {...focusReturn}
           className={content}
           {...(props.description ? {} : { 'aria-describedby': undefined })}
         >
@@ -85,6 +174,7 @@ export function ConfirmDialog({
   const t = useTranslations('common');
   const [inner, setInner] = useState(false);
   const [busy, setBusy] = useState(false);
+  const focusReturn = useFocusReturn();
   const shown = open ?? inner;
   const setShown = (next: boolean) => {
     if (busy) return;
@@ -108,7 +198,7 @@ export function ConfirmDialog({
       {trigger ? <Alert.Trigger asChild>{trigger}</Alert.Trigger> : null}
       <Alert.Portal>
         <Alert.Overlay className={scrimClass} />
-        <Alert.Content className={content}>
+        <Alert.Content {...focusReturn} className={content}>
           <Alert.Title className={title}>{heading}</Alert.Title>
           <Alert.Description className={description}>{body}</Alert.Description>
           <div className={footer}>

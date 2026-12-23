@@ -3,7 +3,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { checkAccent, HEX_COLOR } from '@wp/core/brand/color';
 import { subdomainProblem } from '@wp/core/brand/subdomain';
-import { LOGO_MAX_BYTES, type BrandDto, type StudioBrandDto } from '@wp/core/contracts/studio';
+import {
+  LOGO_MAX_BYTES,
+  type StudioBrandDto,
+  type SubdomainAvailabilityDto,
+} from '@wp/core/contracts/studio';
 import { Upload } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -22,6 +26,7 @@ import { ApiError } from '@/lib/api/error';
 import { useUnsavedChanges } from '@/lib/unsaved';
 import { AccentField } from './accent-field';
 import { BrandPreview } from './preview';
+import { previewBrand } from './preview-brand';
 
 const TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
@@ -65,22 +70,27 @@ export function BrandScreen({
     hex !== (brand.accentColor ?? '') || name !== (brand.subdomain ?? '') || file !== null;
   useUnsavedChanges(editable && dirty);
 
-  // There is no availability endpoint: a subdomain already showing a brand is certainly taken,
-  // anything else is confirmed by saving.
   const [asked, setAsked] = useState(name);
   useEffect(() => {
     const timer = setTimeout(() => setAsked(name), 350);
     return () => clearTimeout(timer);
   }, [name]);
   const lookup = useQuery({
-    queryKey: ['subdomain', asked],
+    queryKey: ['studio', studioId, 'subdomain', asked],
     queryFn: ({ signal }) =>
-      api<BrandDto>(`/public/brand/${encodeURIComponent(asked)}`, { signal }),
+      api<SubdomainAvailabilityDto>(`${path}/availability?subdomain=${encodeURIComponent(asked)}`, {
+        signal,
+      }),
+    // Somebody else may take it between two looks.
+    staleTime: 0,
     enabled: editable && asked !== '' && asked !== brand.subdomain && !subdomainProblem(asked),
     retry: false,
   });
   const settled = asked === name && name !== '' && !nameProblem && name !== brand.subdomain;
-  const isTaken = taken === name || (settled && lookup.data?.source === 'studio');
+  const answer = settled ? lookup.data : undefined;
+  const isTaken = taken === name || answer?.reason === 'subdomain_taken';
+  // Names only the server reserves, such as the product's own domain.
+  const refused = answer?.reason && answer.reason !== 'subdomain_taken' ? answer.reason : null;
 
   useEffect(() => () => void (file && URL.revokeObjectURL(file.url)), [file]);
 
@@ -225,10 +235,16 @@ export function BrandScreen({
             <Section title={t('subdomain')} description={t('subdomainHint')}>
               <Field
                 label={t('subdomainLabel')}
-                error={nameProblem ? t(nameProblem) : isTaken ? t('subdomainTaken') : null}
+                error={
+                  nameProblem || refused
+                    ? t((nameProblem ?? refused)!)
+                    : isTaken
+                      ? t('subdomainTaken')
+                      : null
+                }
                 hint={
-                  settled && !isTaken && lookup.isSuccess
-                    ? t('subdomainFree')
+                  answer?.available && !isTaken
+                    ? t('subdomainFree', { address: `${name}.${brand.domain}` })
                     : name
                       ? t('address', { address: `${name}.${brand.domain}` })
                       : null
@@ -254,7 +270,7 @@ export function BrandScreen({
                 type="submit"
                 variant="primary"
                 loading={busy === 'look'}
-                disabled={!editable || !accentOk || Boolean(nameProblem) || isTaken}
+                disabled={!editable || !accentOk || Boolean(nameProblem ?? refused) || isTaken}
               >
                 {t('save')}
               </Button>
@@ -266,13 +282,11 @@ export function BrandScreen({
           <h2 className="mb-3 font-display text-display-s">{t('preview')}</h2>
           <BrandPreview
             product={product}
-            brand={{
+            brand={previewBrand(brand, {
               name: studioName,
               logoUrl: logo,
               accentColor: accentOk ? hex || null : brand.accentColor,
-              // Only the top plan may drop the credit; the server says which applies.
-              poweredBy: brand.available ? brand.effective.poweredBy : true,
-            }}
+            })}
           />
         </div>
       </div>

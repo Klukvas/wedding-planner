@@ -2,6 +2,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Locale } from '@wp/config/locales';
 import type {
+  ArchiveWeddingsDto,
+  archiveWeddingsSchema,
   AttentionReason,
   dashboardQuerySchema,
   exportQuerySchema,
@@ -10,6 +12,7 @@ import type {
 } from '@wp/core/contracts/studio';
 import { fromDbDate, isArchived, toDbDate, todayIn } from '@wp/core/time';
 import { Prisma, type Db, type User } from '@wp/db';
+import { AppError } from '@wp/core/errors';
 import type { z } from 'zod';
 import type { StudioContext } from '../../access/types.js';
 import { ActivityLog } from '../../infra/activity-log.js';
@@ -163,6 +166,57 @@ export class DashboardService {
     ]);
   }
 
+  async setArchived(
+    studio: StudioContext,
+    user: User,
+    { ids, archived }: z.output<typeof archiveWeddingsSchema>,
+  ): Promise<ArchiveWeddingsDto> {
+    const { studioId } = studio;
+    const wanted = [...new Set(ids)];
+    return this.db.$transaction(async (tx) => {
+      const links = await tx.weddingStudioLink.findMany({
+        where: { studioId, unlinkedAt: null, weddingId: { in: wanted } },
+        select: {
+          id: true,
+          weddingId: true,
+          archivedAt: true,
+          wedding: { select: { date: true, timezone: true } },
+        },
+      });
+      // All or nothing: one foreign id means the caller does not know what it is filing.
+      if (new Set(links.map((l) => l.weddingId)).size !== wanted.length) {
+        throw new AppError('not_found');
+      }
+      const now = new Date();
+      // A wedding its date has archived cannot be brought back, whatever was done by hand.
+      const changing = links
+        .filter(({ archivedAt, wedding }) => {
+          if (archived) return archivedAt === null;
+          return (
+            archivedAt !== null && !isArchived(fromDbDate(wedding.date), wedding.timezone, now)
+          );
+        })
+        .map((l) => l.id);
+      if (changing.length === 0) return { changed: 0 };
+      await tx.weddingStudioLink.updateMany({
+        where: { id: { in: changing } },
+        data: { archivedAt: archived ? new Date() : null },
+      });
+      await this.activity.record(
+        {
+          studioId,
+          actor: { type: 'user', userId: user.id, label: user.name },
+          action: archived ? 'studio.weddings_archived' : 'studio.weddings_restored',
+          entityType: 'studio',
+          entityId: studioId,
+          meta: { weddings: changing.length },
+        },
+        tx,
+      );
+      return { changed: changing.length };
+    });
+  }
+
   private async rows(studio: StudioContext): Promise<Row[]> {
     const { studioId, subscriptionActive, overLimit } = studio;
     const now = new Date();
@@ -178,6 +232,7 @@ export class DashboardService {
         timezone: true,
         rsvpDeadline: true,
         createdAt: true,
+        studioLinks: { where: { studioId, unlinkedAt: null }, select: { archivedAt: true } },
         members: { where: { role: 'couple' }, select: { id: true } },
         teamInvites: {
           where: { kind: 'couple', acceptedAt: null, revokedAt: null, expiresAt: { gt: now } },
@@ -228,6 +283,8 @@ export class DashboardService {
       const counted = householdsOf.get(wedding.id);
       const total = counted?.households ?? 0;
       const responded = counted?.responded ?? 0;
+      const past = isArchived(date, wedding.timezone, now);
+      const putAway = wedding.studioLinks.some((link) => link.archivedAt !== null);
       const row = {
         id: wedding.id,
         publicId: wedding.publicId,
@@ -236,11 +293,13 @@ export class DashboardService {
         date,
         city: wedding.city,
         daysLeft: daysBetween(today, date),
-        status: isArchived(date, wedding.timezone, now)
-          ? ('archived' as const)
-          : subscriptionActive && !overLimit && !overPlan.has(wedding.id)
-            ? ('active' as const)
-            : ('read_only' as const),
+        archivedByStudio: putAway && !past,
+        status:
+          past || putAway
+            ? ('archived' as const)
+            : subscriptionActive && !overLimit && !overPlan.has(wedding.id)
+              ? ('active' as const)
+              : ('read_only' as const),
         overPlanLimit: overPlan.has(wedding.id),
         hasCouple: wedding.members.length > 0,
         coupleInvitePending: wedding.teamInvites.length > 0,

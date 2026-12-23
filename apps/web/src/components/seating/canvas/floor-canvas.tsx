@@ -2,12 +2,12 @@
 
 import type { ElementDto, PlanDto, VersionPreviewDto } from '@wp/core/contracts/floor';
 import type { RuleDto, SeatAssignmentDto } from '@wp/core/contracts/seating';
-import { seatsOf, type Box, type ElementType, type Point } from '@wp/core/floor';
+import { CHAIR_SIZE_CM, seatsOf, type Box, type ElementType, type Point } from '@wp/core/floor';
 import type { SeatRef } from '@wp/core/seating';
 import type { Context } from 'konva/lib/Context';
 import type { Layer as KonvaLayer } from 'konva/lib/Layer';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { Layer, Shape, Stage } from 'react-konva';
+import { Layer, Shape, Stage } from 'react-konva/lib/ReactKonvaCore';
 import { guestAt, type Target } from '@/lib/floor/seating-actions';
 import type { EngineState, FloorEngine } from '@/lib/floor/engine';
 import { Painter, type Labels } from '@/lib/floor/painter';
@@ -24,7 +24,8 @@ import {
   zoomAt,
   type View,
 } from '@/lib/floor/view';
-import { Gestures, type SeatHit } from './gestures';
+import { Gestures, TOUCH_SEAT_PX, type SeatHit } from './gestures';
+import { Lifted } from './lifted';
 
 export interface CanvasHandle {
   fit: () => void;
@@ -34,6 +35,10 @@ export interface CanvasHandle {
   reveal: (elementId: string, bottom?: number) => void;
   /** On a plan too small to hit a chair, moves close to one table. */
   approach: (elementId: string) => void;
+  /** True while something on the plan is being dragged. */
+  busy: () => boolean;
+  /** Dragging pans while the space bar is held. */
+  pan: (held: boolean) => void;
   /** Plan point in the middle of what is visible. */
   center: () => Point;
   targetAt: (clientX: number, clientY: number) => Target | null;
@@ -57,6 +62,8 @@ export interface FloorCanvasProps {
   onHover: (hit: SeatHit | null) => void;
   onChooseSeat: (seat: SeatRef) => void;
   onTapTable: (elementId: string) => void;
+  /** A guest in the hand was put down where nobody can sit. */
+  onRefusedDrop: () => void;
   onPlace: (type: ElementType, at: Point) => void;
   onDragGuest: (hit: SeatHit, event: PointerEvent) => void;
   /** The plan is on the canvas for the first time. */
@@ -104,6 +111,16 @@ export function shownPlan(
   };
 }
 
+/** The layers reach beyond the screen so that a short pan needs no repaint. */
+const marginOf = (size: { width: number; height: number }) =>
+  Math.round(Math.min(200, Math.min(size.width, size.height) / 4));
+
+/** Takes the upper canvas off the screen while it has nothing to show. */
+function showTop(layer: KonvaLayer | null, painter: Painter) {
+  const canvas = layer?.getNativeCanvasElement();
+  if (canvas) canvas.style.display = painter.topBlank ? 'none' : '';
+}
+
 /** Height kept clear under a fitted plan for the legend and the zoom buttons. */
 const CONTROLS_PX = 48;
 
@@ -115,6 +132,8 @@ export default function FloorCanvas(props: FloorCanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const base = useRef<KonvaLayer>(null);
   const top = useRef<KonvaLayer>(null);
+  const mover = useRef<HTMLDivElement>(null);
+  const lifted = useRef<HTMLDivElement>(null);
   const painter = useRef<Painter | null>(null);
   const gestures = useRef<Gestures | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
@@ -142,11 +161,43 @@ export default function FloorCanvas(props: FloorCanvasProps) {
     const element = container.current!;
     const theme = readTheme(element);
     const sprites = new SpriteCache(theme);
-    const paint = new Painter(theme, sprites, {
+    const labels: Labels = {
       size: (e) => latest.current.labels.size(e),
       distance: (cm) => latest.current.labels.distance(cm),
-    });
+      problem: (kind) => latest.current.labels.problem(kind),
+    };
+    const paint = new Painter(theme, sprites, labels);
     painter.current = paint;
+
+    /** Both layers at the view of now, in the same frame. */
+    const repaint = () => {
+      paint.drawn = paint.view;
+      if (mover.current) mover.current.style.transform = '';
+      base.current?.draw();
+      showTop(top.current, paint);
+      top.current?.draw();
+    };
+    /** Moves the painted layers to the view of now; repaints only when they no longer cover it. */
+    const follow = () => {
+      const { view, drawn, margin, size: screen, scene } = paint;
+      const layers = mover.current;
+      if (!layers || !scene) return;
+      const k = view.scale / drawn.scale;
+      const left = view.x - k * (drawn.x + margin);
+      const top = view.y - k * (drawn.y + margin);
+      const box = contentBox(scene.plan, indexById(scene.elements));
+      const from = toScreenPoint(view, { x: box.minX, y: box.minY });
+      const to = toScreenPoint(view, { x: box.maxX, y: box.maxY });
+      // What of the hall is on screen must lie within the moved layers.
+      const covered =
+        Math.max(0, from.x) >= left &&
+        Math.max(0, from.y) >= top &&
+        Math.min(screen.width, to.x) <= left + k * (screen.width + 2 * margin) &&
+        Math.min(screen.height, to.y) <= top + k * (screen.height + 2 * margin);
+      // Stretched much further, the picture would be a blur.
+      if (!covered || k > 2.5) return repaint();
+      layers.style.transform = `translate(${left + margin}px, ${top + margin}px) scale(${k})`;
+    };
 
     const update = () => {
       const state = engine.state;
@@ -170,15 +221,25 @@ export default function FloorCanvas(props: FloorCanvasProps) {
         editable: latest.current.canBuild(),
       };
       paint.marks.seat = marks.seat;
+      sprites.prune(new Set(paint.scene.elements.map((e) => e.id)));
       base.current?.batchDraw();
+      showTop(top.current, paint);
       top.current?.batchDraw();
+      gestures.current?.planChanged();
     };
 
-    gestures.current = new Gestures(element, paint, engine, ui, {
+    const held = new Lifted(lifted.current!, paint, () => labels);
+    gestures.current = new Gestures(element, paint, engine, ui, held, {
       canBuild: () => latest.current.canBuild(),
       canSeat: () => latest.current.canSeat(),
-      paintBase: () => base.current?.batchDraw(),
-      paintTop: () => top.current?.batchDraw(),
+      repaint,
+      paintTop: () => {
+        showTop(top.current, paint);
+        top.current?.batchDraw();
+      },
+      follow,
+      approach: (elementId) => approach.current(elementId),
+      refused: () => latest.current.onRefusedDrop(),
       viewSettled: (view) => {
         // For browser tests: a canvas has no nodes to find a table by.
         element.dataset.view = `${view.scale},${view.x},${view.y}`;
@@ -244,6 +305,7 @@ export default function FloorCanvas(props: FloorCanvasProps) {
     const paint = painter.current;
     if (!paint || !ready || size.width === 0 || size.height === 0) return;
     paint.size = size;
+    paint.margin = marginOf(size);
     paint.dpr = base.current?.getCanvas().getPixelRatio() ?? window.devicePixelRatio;
     const before = previous.current;
     previous.current = size;
@@ -264,6 +326,19 @@ export default function FloorCanvas(props: FloorCanvasProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size, ready]);
 
+  const approach = useRef((elementId: string) => {
+    const paint = painter.current;
+    const element = paint?.scene?.elements.find((e) => e.id === elementId);
+    if (!paint || !element || paint.view.scale * CHAIR_SIZE_CM >= TOUCH_SEAT_PX) return;
+    const scale = REFERENCE_SCALE * 1.1;
+    gestures.current?.setView({
+      scale,
+      x: paint.size.width / 2 - element.x * scale,
+      y: paint.size.height / 2 - element.y * scale,
+    });
+  });
+
+  const marked = useRef('undefined:undefined');
   useImperativeHandle(ref, () => {
     const paint = () => painter.current!;
     const set = (view: View) => gestures.current?.setView(view);
@@ -294,17 +369,11 @@ export default function FloorCanvas(props: FloorCanvasProps) {
           y: height / 2 - element.y * view.scale,
         });
       },
-      approach: (elementId) => {
-        const element = paint().scene?.elements.find((e) => e.id === elementId);
-        const { view, size: screen } = paint();
-        // A chair under 24 px is no target for a finger.
-        if (!element || view.scale * 40 >= 24) return;
-        const scale = REFERENCE_SCALE * 1.1;
-        set({
-          scale,
-          x: screen.width / 2 - element.x * scale,
-          y: screen.height / 2 - element.y * scale,
-        });
+      approach: (elementId) => approach.current(elementId),
+      busy: () => gestures.current?.busy ?? false,
+      pan: (held) => {
+        if (gestures.current) gestures.current.spaceHeld = held;
+        if (container.current) container.current.style.cursor = held ? 'grab' : '';
       },
       center: () => toPlanPoint(paint().view, middle()),
       targetAt: (clientX, clientY) => {
@@ -317,12 +386,16 @@ export default function FloorCanvas(props: FloorCanvasProps) {
         return { elementId: found.id, seatIndex: seat?.seatIndex };
       },
       markDrop: (target) => {
+        const drawn = `${target?.elementId}:${target?.seatIndex}`;
+        if (drawn === marked.current) return;
+        marked.current = drawn;
         paint().marks.dropSeat =
           target?.seatIndex !== undefined
             ? { elementId: target.elementId, seatIndex: target.seatIndex }
             : null;
         paint().marks.dropTable =
           target && target.seatIndex === undefined ? target.elementId : null;
+        showTop(top.current, paint());
         top.current?.batchDraw();
       },
       seatOnScreen: (seat) => {
@@ -349,15 +422,27 @@ export default function FloorCanvas(props: FloorCanvasProps) {
       className="absolute inset-0 touch-none overflow-hidden outline-offset-[-2px] select-none"
     >
       {size.width > 0 ? (
-        <Stage width={size.width} height={size.height} listening={false}>
-          <Layer ref={base} listening={false}>
-            <Shape sceneFunc={draw.base} listening={false} perfectDrawEnabled={false} />
-          </Layer>
-          <Layer ref={top} listening={false}>
-            <Shape sceneFunc={draw.top} listening={false} perfectDrawEnabled={false} />
-          </Layer>
-        </Stage>
+        <div
+          ref={mover}
+          className="absolute origin-top-left will-change-transform"
+          // Positions that follow the measured size, so they cannot be classes.
+          style={{ left: -marginOf(size), top: -marginOf(size) }}
+        >
+          <Stage
+            width={size.width + 2 * marginOf(size)}
+            height={size.height + 2 * marginOf(size)}
+            listening={false}
+          >
+            <Layer ref={base} listening={false}>
+              <Shape sceneFunc={draw.base} listening={false} perfectDrawEnabled={false} />
+            </Layer>
+            <Layer ref={top} listening={false}>
+              <Shape sceneFunc={draw.top} listening={false} perfectDrawEnabled={false} />
+            </Layer>
+          </Stage>
+        </div>
       ) : null}
+      <div ref={lifted} aria-hidden="true" className="pointer-events-none absolute inset-0" />
     </div>
   );
 }

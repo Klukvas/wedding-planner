@@ -237,13 +237,23 @@ const HouseholdBlock = memo(function HouseholdBlock({
               </button>
             )}
             {group ? <span className="text-caption text-text-muted">{group}</span> : null}
+            {/* Beside the name it would squeeze it into a column of letters on a phone. */}
+            {deleted ? null : (
+              <span className="self-start md:hidden">
+                <StageBadge household={household} />
+              </span>
+            )}
           </span>
         </span>
         <span role="cell" className="flex shrink-0 items-center gap-2">
           {household.message ? (
             <MessageCircle size={14} aria-label={t('hasMessage')} className="text-text-muted" />
           ) : null}
-          {deleted ? null : <StageBadge household={household} />}
+          {deleted ? null : (
+            <span className="max-md:hidden">
+              <StageBadge household={household} />
+            </span>
+          )}
           {deleted && canWrite && onRestore ? (
             <button
               type="button"

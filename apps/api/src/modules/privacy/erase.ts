@@ -15,6 +15,11 @@ export interface StorageCleanup {
 
 export const nothing = (): StorageCleanup => ({ keys: [], prefixes: [] });
 
+/** Provider events carry the ids we sent along; their contents go with what they name. */
+const forgetEvents = (tx: Tx, id: string) => tx.$executeRaw`
+  UPDATE "WebhookEvent" SET "payload" = '{}'::jsonb
+  WHERE position(${id} in "payload"::text) > 0`;
+
 export async function eraseWedding(tx: Tx, weddingId: string): Promise<StorageCleanup> {
   await lockWedding(tx, weddingId);
   const files = await tx.storedFile.findMany({
@@ -22,6 +27,7 @@ export async function eraseWedding(tx: Tx, weddingId: string): Promise<StorageCl
     select: { storageKey: true },
   });
   await tx.wedding.deleteMany({ where: { id: weddingId } });
+  await forgetEvents(tx, weddingId);
   return { keys: files.map((f) => f.storageKey), prefixes: [`weddings/${weddingId}`] };
 }
 
@@ -53,11 +59,34 @@ const unname = (tx: Tx, weddingId: string, label: string) =>
     data: { actorLabel: null },
   });
 
-/** Removes one person entirely; a household left empty goes with them. */
-export async function eraseGuest(tx: Tx, weddingId: string, guestId: string): Promise<boolean> {
+/**
+ * Printed documents name guests; they can be made again. A file is expired before it is removed,
+ * so the cleanup scan finishes what a dying process left. A job still rendering finds its row
+ * gone and throws its file away.
+ */
+async function dropExports(tx: Tx, weddingId: string): Promise<StorageCleanup> {
+  const where = { weddingId, purpose: 'export' as const, deletedAt: null };
+  const files = await tx.storedFile.findMany({ where, select: { storageKey: true } });
+  await tx.storedFile.updateMany({ where, data: { expiresAt: new Date() } });
+  await tx.exportJob.deleteMany({
+    where: {
+      weddingId,
+      OR: [{ fileId: { not: null } }, { status: { in: ['queued', 'running'] } }],
+    },
+  });
+  return { keys: files.map((f) => f.storageKey), prefixes: [] };
+}
+
+/** Removes one person entirely; a household left empty goes with them. null: nobody to remove. */
+export async function eraseGuest(
+  tx: Tx,
+  weddingId: string,
+  guestId: string,
+): Promise<StorageCleanup | null> {
   await lockWedding(tx, weddingId);
   const found = await tx.guest.findFirst({ where: { id: guestId, weddingId } });
-  if (!found) return false;
+  if (!found) return null;
+  const exports = await dropExports(tx, weddingId);
   await lockHouseholds(tx, [found.householdId]);
   const household = await tx.household.findUniqueOrThrow({
     where: { id: found.householdId },
@@ -73,7 +102,7 @@ export async function eraseGuest(tx: Tx, weddingId: string, guestId: string): Pr
   if (others.length === 0) {
     await tx.household.delete({ where: { id: household.id } });
     await unname(tx, weddingId, household.name);
-    return true;
+    return exports;
   }
   await scrubHistory(tx, household.id, guestId);
   if (named) {
@@ -84,7 +113,7 @@ export async function eraseGuest(tx: Tx, weddingId: string, guestId: string): Pr
     });
     await unname(tx, weddingId, household.name);
   }
-  return true;
+  return exports;
 }
 
 export async function withdrawNote(tx: Tx, guestId: string, at: Date): Promise<void> {
@@ -153,6 +182,12 @@ export async function eraseUser(tx: Tx, userId: string): Promise<void> {
   const user = await tx.user.findUnique({ where: { id: userId } });
   if (!user) return;
   await tx.teamInvite.deleteMany({ where: { email: user.email } });
+  // A studio starts with its founder's address as the contact, and may outlive the account.
+  await tx.studio.updateMany({
+    where: { contactEmail: { equals: user.email, mode: 'insensitive' } },
+    data: { contactEmail: null },
+  });
+  await forgetEvents(tx, userId);
   await tx.activityLog.updateMany({ where: { actorUserId: userId }, data: { actorLabel: null } });
   await tx.user.delete({ where: { id: userId } });
 }

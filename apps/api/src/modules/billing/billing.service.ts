@@ -1,38 +1,47 @@
 /** Price lists, checkouts and the management of a subscription. State changes only by webhook. */
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable } from '@nestjs/common';
 import { PLAN_KEYS, type PlanKey, type PriceCurrency } from '@wp/config/plans';
 import {
   STUDIO_PLAN_KEYS,
   type CheckoutDto,
+  type CheckoutOpenDetails,
   type PaymentDto,
   type PlanOfferDto,
   type PriceDto,
   type PricingDto,
+  type RefundReason,
   type StudioBillingDto,
   type SubscriptionDto,
   type WeddingBillingDto,
 } from '@wp/core/contracts/billing';
 import type { Locale } from '@wp/config/locales';
-import { defaultPriceCurrency, isSubscriptionActive } from '@wp/core/entitlements';
+import { defaultPriceCurrency } from '@wp/core/entitlements';
 import { AppError } from '@wp/core/errors';
 import type { Db, Payment, PlanPrice, StudioSubscription, User } from '@wp/db';
 import type { Redis } from 'ioredis';
 import type { StudioContext, WeddingContext } from '../../access/types.js';
+import type { Logger } from '../../common/logger.js';
 import type { AppConfig } from '../../config/env.js';
 import { Plans } from '../../infra/plans.js';
 import { RateLimiter } from '../../infra/rate-limiter.js';
-import { CONFIG, DB, REDIS } from '../../infra/tokens.js';
+import { CONFIG, DB, LOGGER, REDIS, REPORTER } from '../../infra/tokens.js';
 import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
 import { fakeProductId } from '../../providers/payments/fake.js';
 import { PAYMENTS, type PaymentProvider } from '../../providers/payments/payments.js';
-import { lockStudioRow } from './effects.js';
+import type { ErrorReporter } from '../../providers/sentry.js';
+import { CANCELLABLE, isBilled, lockStudioRow, subscriptionIsActive } from './effects.js';
 
-/** A second click within this time opens the same payment page instead of a second one. */
+/**
+ * How long an open payment page counts: a second click gets the same one, another price is
+ * refused. After that a new page replaces it, so an abandoned one blocks nobody.
+ */
 const REUSE_SECONDS = 1800;
+/** A page that is not there after this long will not come: the provider call times out sooner. */
+const CREATE_SECONDS = 25;
+const POLL_MS = 100;
 const PAYMENTS_SHOWN = 20;
-/** A subscription in one of these states is being billed, whether or not it grants access. */
-const BILLING = new Set(['past_due', 'unpaid', 'paused']);
 
 const conflict = (reason: string, message: string) => new AppError('conflict', message, { reason });
 
@@ -46,6 +55,17 @@ const paymentDto = (payment: Payment): PaymentDto => ({
   createdAt: payment.createdAt.toISOString(),
   paidAt: payment.paidAt?.toISOString() ?? null,
   refundedAt: payment.refundedAt?.toISOString() ?? null,
+  paid:
+    payment.paidAmountMinor === null
+      ? null
+      : {
+          amountMinor: payment.paidAmountMinor,
+          currency: payment.paidCurrency ?? payment.currency,
+        },
+  refundDue:
+    payment.status === 'paid' || payment.status === 'held'
+      ? (payment.refundDue as RefundReason | null)
+      : null,
 });
 
 const priceDto = ({ currency, interval, amountMinor }: PlanPrice): PriceDto => ({
@@ -53,9 +73,6 @@ const priceDto = ({ currency, interval, amountMinor }: PlanPrice): PriceDto => (
   interval,
   amountMinor,
 });
-
-const isActive = (sub: StudioSubscription, now = new Date()) =>
-  isSubscriptionActive({ ...sub, planKey: sub.planKey as PlanKey }, now);
 
 interface Purchase {
   price: PlanPrice;
@@ -75,7 +92,25 @@ export class BillingService {
     @Inject(PAYMENTS) private readonly provider: PaymentProvider,
     private readonly plans: Plans,
     private readonly limiter: RateLimiter,
+    @Inject(LOGGER) private readonly logger: Logger,
+    @Inject(REPORTER) private readonly reporter: ErrorReporter,
   ) {}
+
+  /** A failing provider is not our error page: the caller is told to try again. */
+  private providerDown(error: unknown): unknown {
+    if (error instanceof AppError) return error;
+    this.logger.error({ err: error }, 'The payment provider failed');
+    this.reporter.capture(error);
+    return new AppError('unavailable', 'The payment provider does not answer');
+  }
+
+  private async atProvider<T>(call: () => Promise<T>): Promise<T> {
+    try {
+      return await call();
+    } catch (error) {
+      throw this.providerDown(error);
+    }
+  }
 
   private productOf(price: PlanPrice): string | null {
     if (price.providerProductId) return price.providerProductId;
@@ -170,7 +205,7 @@ export class BillingService {
   async coupleCheckout(
     context: WeddingContext,
     user: User,
-    wanted: PriceCurrency | undefined,
+    { currency: wanted, replace = false }: { currency?: PriceCurrency; replace?: boolean },
   ): Promise<CheckoutDto> {
     await this.limitCheckouts(user.id);
     const { wedding } = context;
@@ -193,6 +228,7 @@ export class BillingService {
         weddingId: wedding.id,
         successPath: `/app/w/${wedding.id}/billing`,
       },
+      replace,
       async (tx) => {
         await lockWedding(tx, wedding.id);
         const plan = await this.plans.forWedding(wedding.id, tx);
@@ -206,23 +242,45 @@ export class BillingService {
     );
   }
 
-  /** Records the purchase first, so its webhook can never arrive before it. */
-  private async open(purchase: Purchase, check: (tx: Tx) => Promise<void>): Promise<CheckoutDto> {
+  /** One open payment page per wedding and per studio, however many ask at once. */
+  private async open(
+    purchase: Purchase,
+    replace: boolean,
+    check: (tx: Tx) => Promise<void>,
+  ): Promise<CheckoutDto> {
+    // Twice: the page another request was creating may never arrive.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const claim = await this.claim(purchase, replace, check);
+      if (claim.kind === 'create') return this.createPage(purchase, claim.requestId);
+      if (claim.kind === 'other') throw await this.stillOpen(claim.open);
+      const url = await this.pageOf(claim.requestId);
+      if (url) return { requestId: claim.requestId, url };
+      await this.giveUp(claim.requestId);
+    }
+    throw new AppError('unavailable', 'The payment page could not be opened');
+  }
+
+  /**
+   * Under the owner's lock: takes the open purchase, or records a new one. It is recorded before
+   * the provider is asked, so its webhook can never arrive before it.
+   */
+  private claim(purchase: Purchase, replace: boolean, check: (tx: Tx) => Promise<void>) {
     const { price, productId, buyer, weddingId, studioId } = purchase;
     const owner = weddingId ? { weddingId } : { studioId };
-    const where = {
-      ...owner,
-      userId: buyer.id,
-      provider: this.provider.name,
-      providerProductId: productId,
-      status: 'pending' as const,
-      createdAt: { gt: new Date(Date.now() - REUSE_SECONDS * 1000) },
-    };
-    const requestId = randomUUID();
-    const earlier = await transact(this.db, async (tx) => {
+    return transact(this.db, async (tx) => {
       await check(tx);
-      const open = await tx.payment.findFirst({ where, orderBy: { createdAt: 'desc' } });
-      if (open) return open;
+      const open = await tx.payment.findFirst({ where: { ...owner, status: 'pending' } });
+      if (open) {
+        const age = Date.now() - open.createdAt.getTime();
+        const stale =
+          age >= REUSE_SECONDS * 1000 || (!open.providerCheckoutId && age >= CREATE_SECONDS * 1000);
+        const same = open.providerProductId === productId && open.provider === this.provider.name;
+        if (!stale && same) return { kind: 'reuse' as const, requestId: open.requestId };
+        if (!stale && !replace) return { kind: 'other' as const, open };
+        // Its page may still be paid; the webhook then records that payment too.
+        await tx.payment.update({ where: { id: open.id }, data: { status: 'failed' } });
+      }
+      const requestId = randomUUID();
       await tx.payment.create({
         data: {
           ...owner,
@@ -236,48 +294,80 @@ export class BillingService {
           requestId,
         },
       });
-      return null;
+      return { kind: 'create' as const, requestId };
     });
-    if (earlier) {
-      const url = await this.redis.get(`billing:url:${earlier.requestId}`);
-      if (url) return { requestId: earlier.requestId, url };
-      // The first request has not got its page yet, or it was lost.
-      await this.db.payment.updateMany({
-        where: { id: earlier.id, status: 'pending' },
-        data: { status: 'failed' },
-      });
-      return this.open(purchase, check);
-    }
+  }
 
+  private urlKey(requestId: string): string {
+    return `billing:url:${requestId}`;
+  }
+
+  private async stillOpen(open: Payment): Promise<AppError> {
+    const details: CheckoutOpenDetails = {
+      reason: 'checkout_open',
+      requestId: open.requestId,
+      planKey: open.planKey,
+      interval: open.interval,
+      currency: open.currency,
+      url: await this.redis.get(this.urlKey(open.requestId)),
+      expiresAt: new Date(open.createdAt.getTime() + REUSE_SECONDS * 1000).toISOString(),
+    };
+    return new AppError('conflict', 'Another payment page is open', details);
+  }
+
+  /** The address of the open page, waiting while the request that opens it is still at it. */
+  private async pageOf(requestId: string): Promise<string | null> {
+    const until = Date.now() + CREATE_SECONDS * 1000;
+    for (;;) {
+      const url = await this.redis.get(this.urlKey(requestId));
+      if (url) return url;
+      const row = await this.db.payment.findUnique({ where: { requestId } });
+      if (row?.status !== 'pending' || row.providerCheckoutId || Date.now() > until) {
+        // The address may have arrived between the two reads.
+        return this.redis.get(this.urlKey(requestId));
+      }
+      await sleep(POLL_MS);
+    }
+  }
+
+  private async giveUp(requestId: string): Promise<void> {
+    await this.db.payment.updateMany({
+      where: { requestId, status: 'pending' },
+      data: { status: 'failed' },
+    });
+  }
+
+  private async createPage(purchase: Purchase, requestId: string): Promise<CheckoutDto> {
+    const { price, productId, buyer, weddingId, studioId } = purchase;
     const success = new URL(purchase.successPath, this.config.webOrigin);
     success.searchParams.set('checkout', requestId);
     try {
-      const session = await this.provider.createCheckout({
-        requestId,
-        planKey: price.planKey as PlanKey,
-        productId,
-        amountMinor: price.amountMinor,
-        currency: price.currency,
-        interval: price.interval,
-        successUrl: success.toString(),
-        customerEmail: buyer.email,
-        metadata: {
+      const session = await this.atProvider(() =>
+        this.provider.createCheckout({
           requestId,
-          userId: buyer.id,
-          ...(weddingId ? { weddingId } : { studioId: studioId! }),
-        },
-      });
+          planKey: price.planKey as PlanKey,
+          productId,
+          amountMinor: price.amountMinor,
+          currency: price.currency,
+          interval: price.interval,
+          successUrl: success.toString(),
+          customerEmail: buyer.email,
+          metadata: {
+            requestId,
+            userId: buyer.id,
+            ...(weddingId ? { weddingId } : { studioId: studioId! }),
+          },
+        }),
+      );
+      // The address first: a waiting request takes the checkout id as "the page is there".
+      await this.redis.set(this.urlKey(requestId), session.url, 'EX', REUSE_SECONDS);
       await this.db.payment.update({
         where: { requestId },
         data: { providerCheckoutId: session.checkoutId },
       });
-      await this.redis.set(`billing:url:${requestId}`, session.url, 'EX', REUSE_SECONDS);
       return { requestId, url: session.url };
     } catch (error) {
-      await this.db.payment.updateMany({
-        where: { requestId, status: 'pending' },
-        data: { status: 'failed' },
-      });
+      await this.giveUp(requestId);
       throw error;
     }
   }
@@ -305,10 +395,14 @@ export class BillingService {
         : [],
     ]);
     const now = new Date();
-    const shown = subscriptions.find((s) => isActive(s, now)) ?? subscriptions[0];
+    const running = subscriptions.filter(
+      (s) => CANCELLABLE.has(s.status) || subscriptionIsActive(s, now),
+    );
+    const shown = running.find((s) => subscriptionIsActive(s, now)) ?? subscriptions[0];
     const studioPrices = prices.filter((p) => p.planKey.startsWith('studio_'));
     return {
       subscription: shown ? this.subscriptionDto(shown, now) : null,
+      subscriptions: running.map((s) => this.subscriptionDto(s, now)),
       plans: await this.offers(STUDIO_PLAN_KEYS, studioPrices),
       currency: defaultPriceCurrency([...new Set(studioPrices.map((p) => p.currency))], { locale }),
       annualBilling: this.config.features.annualBilling,
@@ -324,7 +418,7 @@ export class BillingService {
       interval: sub.interval,
       currency: sub.currency,
       status: sub.status,
-      active: isActive(sub, now),
+      active: subscriptionIsActive(sub, now),
       currentPeriodEnd: sub.currentPeriodEnd?.toISOString() ?? null,
       canceledAt: sub.canceledAt?.toISOString() ?? null,
     };
@@ -350,7 +444,12 @@ export class BillingService {
   async studioCheckout(
     { studioId }: StudioContext,
     user: User,
-    input: { planKey: string; interval: 'month' | 'year'; currency?: PriceCurrency },
+    input: {
+      planKey: string;
+      interval: 'month' | 'year';
+      currency?: PriceCurrency;
+      replace?: boolean;
+    },
   ): Promise<CheckoutDto> {
     await this.limitCheckouts(user.id);
     if (input.interval === 'year' && !this.config.features.annualBilling) {
@@ -367,31 +466,24 @@ export class BillingService {
         studioId,
         successPath: `/studio/billing?studio=${studioId}`,
       },
+      input.replace ?? false,
       async (tx) => {
         await lockStudioRow(tx, studioId);
         const now = new Date();
         const subscriptions = await tx.studioSubscription.findMany({ where: { studioId } });
         // One that is running out with its period may be replaced by a new one.
-        const billed = subscriptions.some(
-          (s) => s.status !== 'scheduled_cancel' && (BILLING.has(s.status) || isActive(s, now)),
-        );
-        if (billed) {
+        if (subscriptions.some((s) => isBilled(s, now))) {
           throw conflict('already_subscribed', 'The studio already has a subscription');
         }
       },
     );
   }
 
-  private async current(
-    studioId: string,
-    statuses: readonly string[],
-  ): Promise<StudioSubscription> {
+  private async running(studioId: string): Promise<StudioSubscription[]> {
     const subscriptions = await this.subscriptions(studioId);
-    const found = subscriptions.find(
-      (s) => s.provider === this.provider.name && statuses.includes(s.status),
+    return subscriptions.filter(
+      (s) => s.provider === this.provider.name && CANCELLABLE.has(s.status),
     );
-    if (!found) throw new AppError('not_found', 'No running subscription');
-    return found;
   }
 
   async changePlan(
@@ -400,7 +492,13 @@ export class BillingService {
     input: { planKey: string; interval: 'month' | 'year' },
   ): Promise<void> {
     await this.limitCheckouts(user.id);
-    const sub = await this.current(studioId, ['active', 'trialing']);
+    const running = await this.running(studioId);
+    const [sub] = running.filter((s) => s.status === 'active' || s.status === 'trialing');
+    if (!sub) throw new AppError('not_found', 'No running subscription');
+    // Which one to move would be a guess.
+    if (running.length > 1) {
+      throw conflict('multiple_subscriptions', 'Cancel the surplus subscription first');
+    }
     if (sub.planKey === input.planKey && sub.interval === input.interval) {
       throw conflict('same_plan', 'This is the current plan');
     }
@@ -413,19 +511,21 @@ export class BillingService {
     if (price.currency !== sub.currency) {
       throw new AppError('not_configured', 'The plan is not sold in this currency');
     }
-    await this.provider.changeSubscription(sub.providerSubscriptionId, this.productOf(price)!);
+    await this.atProvider(() =>
+      this.provider.changeSubscription(sub.providerSubscriptionId, this.productOf(price)!),
+    );
   }
 
+  /** Ends every subscription that is charged, not only the one the cabinet leads with. */
   async cancel({ studioId }: StudioContext, user: User): Promise<void> {
     await this.limitCheckouts(user.id);
-    const sub = await this.current(studioId, [
-      'active',
-      'trialing',
-      'past_due',
-      'unpaid',
-      'paused',
-    ]);
-    await this.provider.cancelSubscription(sub.providerSubscriptionId);
+    const running = await this.running(studioId);
+    if (running.length === 0) throw new AppError('not_found', 'No running subscription');
+    const results = await Promise.allSettled(
+      running.map((s) => this.provider.cancelSubscription(s.providerSubscriptionId)),
+    );
+    const failed = results.find((r) => r.status === 'rejected');
+    if (failed) throw this.providerDown(failed.reason);
   }
 
   async portal({ studioId }: StudioContext, user: User): Promise<{ url: string }> {
@@ -434,12 +534,23 @@ export class BillingService {
       (s) => s.provider === this.provider.name && s.providerCustomerId,
     );
     if (!sub?.providerCustomerId) throw new AppError('not_found', 'No customer at the provider');
-    return { url: await this.provider.customerPortalUrl(sub.providerCustomerId) };
+    const customer = sub.providerCustomerId;
+    return { url: await this.atProvider(() => this.provider.customerPortalUrl(customer)) };
   }
 
   /** Whether the buyer of a purchase is this person; the development controls ask. */
   async ownsPurchase(requestId: string, userId: string): Promise<boolean> {
     return (await this.db.payment.count({ where: { requestId, userId } })) > 0;
+  }
+
+  /** Whether someone other than the buyer may pay on the open page: whoever could open it. */
+  async mayPay(requestId: string, userId: string): Promise<boolean> {
+    const couple = { members: { some: { userId, role: 'couple' as const } } };
+    const owner = { members: { some: { userId, role: 'owner' as const } } };
+    const found = await this.db.payment.count({
+      where: { requestId, OR: [{ wedding: couple }, { studio: owner }] },
+    });
+    return found > 0;
   }
 
   /** Studio subdomains get their certificate on first use; only for names that exist. */

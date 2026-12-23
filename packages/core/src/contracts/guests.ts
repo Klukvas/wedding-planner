@@ -392,6 +392,8 @@ export const importPreviewResultSchema = z.strictObject({
   duplicates: z.array(
     z.strictObject({ row: z.number(), name: z.string(), kind: z.enum(['existing', 'file']) }),
   ),
+  /** Languages named in the list that the wedding does not offer yet. */
+  disabledLocales: z.array(z.strictObject({ locale: localeSchema, households: z.number() })),
   summary: z.strictObject({
     households: z.number(),
     guests: z.number(),

@@ -1,5 +1,6 @@
 import { getFeatures } from '@wp/config/features';
 import type { Locale } from '@wp/config/locales';
+import type { EventListDto } from '@wp/core/contracts/events';
 import type { ExportListDto } from '@wp/core/contracts/print';
 import type { TimelineDto, TimelineShareDto } from '@wp/core/contracts/timeline';
 import { notFound } from 'next/navigation';
@@ -20,8 +21,9 @@ export default async function TimelinePage({ params }: { params: Promise<{ id: s
   }
   const base = `/weddings/${wedding.id}`;
   const locale = (await getLocale()) as Locale;
-  const [timeline, shares, exports, kinds] = await Promise.all([
+  const [timeline, schedule, shares, exports, kinds] = await Promise.all([
     apiGet<TimelineDto>(`${base}/timeline`),
+    apiGet<EventListDto>(`${base}/events`),
     apiGet<TimelineShareDto[]>(`${base}/timeline/shares`),
     wedding.access.print ? apiGet<ExportListDto>(`${base}/exports`) : null,
     getTranslations('events.kind'),
@@ -37,6 +39,7 @@ export default async function TimelinePage({ params }: { params: Promise<{ id: s
           (kind) => kinds(kind),
         ),
         date: longDate(event.date, locale),
+        startTime: schedule.events.find((e) => e.id === event.id)?.startTime ?? '',
       }))}
       initial={timeline}
       initialShares={shares}

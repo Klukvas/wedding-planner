@@ -38,3 +38,16 @@ export function filterFeed<T extends FeedEntryDto>(
     return changes.length > 0 ? [{ ...entry, changes }] : [];
   });
 }
+
+/**
+ * What to mark as new: the unread entries the page opened with, and whatever arrived since.
+ * `entries` are newest first; `head` is the newest one at opening.
+ */
+export function freshEntries(
+  entries: readonly { seq: number }[],
+  opened: { unread: number; head: number },
+): Set<number> {
+  const since = entries.filter((e) => e.seq > opened.head);
+  const before = entries.filter((e) => e.seq <= opened.head).slice(0, opened.unread);
+  return new Set([...since, ...before].map((e) => e.seq));
+}

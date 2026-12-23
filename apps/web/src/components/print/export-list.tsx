@@ -19,13 +19,17 @@ const TONES: Record<string, BadgeTone> = {
   expired: 'neutral',
 };
 
-const FAILURES = ['nothing_to_print', 'unavailable'] as const;
+const FAILURES = ['nothing_to_print', 'plan_too_large', 'unavailable'] as const;
+const LANGUAGE_NAMES: Record<Locale, string> = { uk: 'Українська', pl: 'Polski', en: 'English' };
+const WITH_PAPER = ['floor_plan', 'print_package'];
+const WITH_NAMES = ['floor_plan', 'print_package', 'table_cards'];
 
 export function ExportList({
   exports,
   eventNames,
   canDelete,
   locked,
+  dietaryAllowed,
   onRetry,
   onRemove,
 }: {
@@ -34,7 +38,9 @@ export function ExportList({
   canDelete: boolean;
   /** PDF is not part of the plan: nothing to create again. */
   locked: boolean;
-  onRetry: (item: ExportDto) => void;
+  /** A file with allergy notes can only be made again by someone who may read them. */
+  dietaryAllowed: boolean;
+  onRetry: (item: ExportDto, clicks: number) => void;
   onRemove: (item: ExportDto) => Promise<unknown>;
 }) {
   const t = useTranslations('print');
@@ -53,6 +59,13 @@ export function ExportList({
       ? t('sizeKb', { size: Math.max(1, Math.round(bytes / 1024)) })
       : t('sizeMb', { size: (bytes / 1024 / 1024).toFixed(1) });
 
+  const options = (item: ExportDto) => [
+    LANGUAGE_NAMES[item.locale],
+    WITH_PAPER.includes(item.kind) ? item.paper.toUpperCase() : null,
+    WITH_NAMES.includes(item.kind) ? t(item.names ? 'option.names' : 'option.noNames') : null,
+    item.allergyNames ? t('option.allergyNames') : null,
+  ];
+
   return (
     <>
       <ul className="divide-y divide-line border-y border-line">
@@ -60,6 +73,11 @@ export function ExportList({
           const name = nameOf(item);
           const state = item.expired ? 'expired' : item.status;
           const busy = state === 'queued' || state === 'running';
+          const outdated = state === 'done' && item.outdated;
+          const again =
+            (state === 'failed' || state === 'expired' || outdated) &&
+            (!locked || item.kind === 'kitchen_csv') &&
+            (!item.containsSensitive || dietaryAllowed);
           const failure = FAILURES.find((code) => code === item.errorCode) ?? 'internal_error';
           return (
             <li key={item.id} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-3">
@@ -69,14 +87,16 @@ export function ExportList({
                 <p className="text-caption text-text-muted" suppressHydrationWarning>
                   {[
                     moment(item.createdAt),
-                    item.locale.toUpperCase(),
+                    ...options(item),
                     item.sizeBytes ? size(item.sizeBytes) : null,
                   ]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
                 <p className="mt-1 flex flex-wrap items-center gap-2 text-caption">
-                  <Badge tone={TONES[state]}>{t(`status.${state}`)}</Badge>
+                  <Badge tone={outdated ? 'warn' : TONES[state]}>
+                    {outdated ? t('status.outdated') : t(`status.${state}`)}
+                  </Badge>
                   {item.containsSensitive ? <Badge tone="warn">{t('sensitive')}</Badge> : null}
                   {state === 'done' && item.expiresAt ? (
                     <span className="text-text-muted" suppressHydrationWarning>
@@ -98,6 +118,9 @@ export function ExportList({
                 {state === 'failed' ? (
                   <p className="mt-1 text-small text-danger">{t(`failure.${failure}`)}</p>
                 ) : null}
+                {outdated ? (
+                  <p className="mt-1 text-small text-text-secondary">{t('outdatedHint')}</p>
+                ) : null}
                 {state === 'expired' ? (
                   <p className="mt-1 text-small text-text-muted">{t('expiredHint')}</p>
                 ) : null}
@@ -107,22 +130,25 @@ export function ExportList({
                   <a
                     href={item.downloadUrl}
                     download={item.fileName ?? true}
-                    className={buttonClass({ variant: 'primary', size: 'sm' })}
+                    className={buttonClass({
+                      variant: outdated ? 'secondary' : 'primary',
+                      size: 'sm',
+                    })}
                     aria-label={t('downloadName', { name })}
                   >
                     <Download size={16} aria-hidden="true" />
                     {t('download')}
                   </a>
                 ) : null}
-                {(state === 'failed' || state === 'expired') &&
-                (!locked || item.kind === 'kitchen_csv') ? (
+                {again ? (
                   <Button
                     size="sm"
+                    variant={outdated ? 'primary' : 'secondary'}
                     icon={RotateCcw}
-                    onClick={() => onRetry(item)}
-                    aria-label={t('retryName', { name })}
+                    onClick={(e) => onRetry(item, e.detail)}
+                    aria-label={t(outdated ? 'remakeName' : 'retryName', { name })}
                   >
-                    {t('retry')}
+                    {t(outdated ? 'remake' : 'retry')}
                   </Button>
                 ) : null}
                 {canDelete && !busy ? (

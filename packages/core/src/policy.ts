@@ -103,7 +103,9 @@ export function decide(facts: WeddingFacts, section: Section, action: Action): D
   if (studio) {
     const base = studioDecision(studio.role, facts.hasCouple, section, action);
     const readOnly = !studio.subscriptionActive || studio.overLimit === true;
-    results.push(base.allowed && readOnly && action !== 'read' ? deny('read_only') : base);
+    // Reading and deleting never wait for a payment: the owner may always erase the data.
+    const open = action === 'read' || (section === 'settings' && action === 'delete');
+    results.push(base.allowed && readOnly && !open ? deny('read_only') : base);
   }
 
   const granted = results.some((result) => result.allowed);

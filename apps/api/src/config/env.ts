@@ -56,7 +56,7 @@ const schema = z.object({
   FAKE_PAYMENTS_SECRET: optional,
   CREEM_API_KEY: optional,
   CREEM_WEBHOOK_SECRET: optional,
-  CREEM_API_BASE: withDefault('https://test-api.creem.io/v1'),
+  CREEM_API_BASE: optional,
 
   SENTRY_DSN: optional,
 });
@@ -250,7 +250,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
           driver: 'creem',
           apiKey: need('CREEM_API_KEY', 'with PAYMENTS_DRIVER=creem'),
           webhookSecret: need('CREEM_WEBHOOK_SECRET', 'with PAYMENTS_DRIVER=creem'),
-          apiBase: env.CREEM_API_BASE,
+          // Outside production the test mode is the safe guess; in production it would take
+          // test cards for real plans, so there the address has to be said.
+          apiBase: production
+            ? need('CREEM_API_BASE', 'with PAYMENTS_DRIVER=creem')
+            : (env.CREEM_API_BASE ?? 'https://test-api.creem.io/v1'),
         }
       : {
           driver: 'fake',

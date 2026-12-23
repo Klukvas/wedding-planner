@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { LOCALES, type Locale } from '@wp/config/locales';
+import type { Locale } from '@wp/config/locales';
 import type { EventDto } from '@wp/core/contracts/events';
 import type {
   HouseholdDto,
@@ -25,7 +25,7 @@ import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
 import { LOCALE_NAMES } from '@/lib/locales';
 import { useErrorText } from '@/lib/query/use-error-text';
-import { guestName } from './model';
+import { guestName, languageChoices } from './model';
 import { useRefreshGuests, weddingPath } from './queries';
 import { useEventLabel } from './toolbar';
 
@@ -33,11 +33,13 @@ import { useEventLabel } from './toolbar';
 export function SplitDialog({
   weddingId,
   household,
+  locales,
   onClose,
   onDone,
 }: {
   weddingId: string;
   household: HouseholdDto;
+  locales: readonly Locale[];
   onClose: () => void;
   onDone: (result: SplitResultDto) => void;
 }) {
@@ -152,7 +154,10 @@ export function SplitDialog({
                 onValueChange={(value) => setLocale(value as Locale | 'same')}
                 options={[
                   { value: 'same', label: t('sameLanguage') },
-                  ...LOCALES.map((value) => ({ value, label: LOCALE_NAMES[value].name })),
+                  ...languageChoices(locales).map((value) => ({
+                    value,
+                    label: LOCALE_NAMES[value].name,
+                  })),
                 ]}
               />
             </Field>

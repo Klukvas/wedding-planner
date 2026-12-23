@@ -79,7 +79,7 @@
     "noMatchTitle": "Nic nie znaleziono",
     "noneTitle": "Na razie pusto",
     "noMatchBody": "Spróbuj innego imienia lub miasta albo usuń filtry.",
-    "noneBody": "Wesela trafiają do archiwum 30 dni po uroczystości.",
+    "noneBody": "Tu trafiają wesela, od których daty minęło ponad 30 dni, i te przeniesione ręcznie.",
     "reset": "Usuń filtry",
     "pages": "Strony listy",
     "pageOf": "Strona {page} z {pages}",
@@ -87,7 +87,18 @@
     "next": "Następna",
     "duplicated": "Kopia utworzona",
     "overLimit": "Ponad limitem planu {count, plural, one {# wesele} few {# wesela} many {# wesel} other {# wesela}}: studio ma tylko podgląd, pary edytują jak zwykle. Większy plan przywróci zmiany.",
-    "emptySeat": "Teraz nie możesz tworzyć wesel. Napisz do właściciela studia."
+    "emptySeat": "Teraz nie możesz tworzyć wesel. Napisz do właściciela studia.",
+    "archiveOne": "Do archiwum",
+    "restoreOne": "Przywróć z archiwum",
+    "archiveSelected": "Do archiwum",
+    "restoreSelected": "Przywróć z archiwum",
+    "putAway": "Przeniesiono do archiwum: {count, plural, one {# wesele} few {# wesela} many {# wesel} other {# wesela}}. Dostępy i miejsca w planie bez zmian.",
+    "restored": "Przywrócono z archiwum: {count, plural, one {# wesele} few {# wesela} many {# wesel} other {# wesela}}",
+    "restoredSome": "Przywrócono: {count}. W archiwum z powodu daty zostaje: {left}.",
+    "undo": "Cofnij",
+    "removedTitle": "Nie należysz już do tego studia",
+    "removedBody": "Właściciel usunął Cię z zespołu albo dostęp się zmienił. Pozostałe panele działają.",
+    "removedAction": "Przejdź dalej"
   },
   "stage": {
     "overLimit": "Ponad limit",
@@ -151,7 +162,8 @@
     "createdBody": "{couple}. Zaproś parę teraz, by pracować razem od pierwszego dnia.",
     "open": "Otwórz wesele",
     "back": "Do listy wesel",
-    "later": "Zaproszę później"
+    "later": "Zaproszę później",
+    "datePast": "Od tej daty minęło ponad 30 dni. Sprawdź rok."
   },
   "attention": {
     "title": "Wymaga uwagi",
@@ -204,7 +216,8 @@
     "actionsFor": "Działania dla szablonu „{name}”",
     "editor": {
       "phoneHint": "Salę wygodniej układać na tablecie lub komputerze. Tutaj można ją obejrzeć.",
-      "canvasHelp": "Listę stołów otwiera się na górnym pasku. Znak zapytania pokazuje wszystkie skróty."
+      "canvasHelp": "Listę stołów otwiera się na górnym pasku. Znak zapytania pokazuje wszystkie skróty.",
+      "conflict": "Sala „{name}” została zmieniona gdzie indziej. Pokazujemy nową wersję, Twoja ostatnia zmiana nie została zapisana."
     },
     "rename": "Zmień nazwę",
     "renameTitle": "Nowa nazwa",
@@ -215,7 +228,8 @@
     "delete": "Usuń",
     "deleteTitle": "Usunąć „{name}”?",
     "deleteBody": "Szablon zniknie z listy. Sale wesel, w których go użyto, nie zmienią się.",
-    "deleteConfirm": "Usuń szablon"
+    "deleteConfirm": "Usuń szablon",
+    "stale": "Ten szablon został przed chwilą zmieniony gdzie indziej. Lista jest odświeżona, spróbuj jeszcze raz."
   },
   "picker": {
     "wedding": "Wesele",
@@ -258,7 +272,7 @@
     "subdomainHint": "Tutaj pary logują się do panelu z waszą marką. Linki dla gości się nie zmieniają.",
     "subdomainLabel": "Subdomena",
     "address": "Adres: {address}",
-    "subdomainFree": "Wygląda na wolną. Sprawdzimy przy zapisie.",
+    "subdomainFree": "Wolna. Adres: {address}",
     "subdomainTaken": "Ten adres jest zajęty. Wybierz inny.",
     "subdomain_format": "Od 3 do 32 liter łacińskich, cyfr lub myślników.",
     "subdomain_reserved": "Ten adres jest zarezerwowany. Wybierz inny.",
@@ -278,7 +292,8 @@
     "link": "Lista gości",
     "date": "12 czerwca",
     "reply": "Odpowiedz",
-    "poweredBy": "Obsługiwane przez {product}"
+    "poweredBy": "Obsługiwane przez {product}",
+    "neutral": "W tym planie pary i goście widzą neutralny wygląd, bez logo i nazwy studia."
   },
   "team": {
     "title": "Zespół",

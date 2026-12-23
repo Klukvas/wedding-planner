@@ -6,12 +6,15 @@ import type { PrintKind } from '@wp/core/contracts/print';
 import type { FloorPayloadDto } from '@wp/core/contracts/floor';
 import { describeElement, toPlan } from '@wp/core/floor';
 import {
+  fitTableLabel,
   PAPER_MM,
-  PLAN_NAMES_UP_TO,
+  PLAN_MIN_TEXT_PT,
   placePlanLabels,
   planBox,
   planLabelSizes,
   planLayout,
+  planTextCm,
+  tableLabelRoom,
   type PaperSize,
   type PrintTheme,
 } from '@wp/core/print';
@@ -84,10 +87,10 @@ function PlanSketch({ floor, props }: { floor: FloorPayloadDto; props: PreviewPr
   const seats = new Map(
     tables.map((t) => [t.id, new Map(t.people.map((p) => [p.seat, p] as const))]),
   );
-  const placed =
-    names && layout.scale <= PLAN_NAMES_UP_TO
-      ? placePlanLabels(size.elements, seats, { hall: size, ...planLabelSizes(layout.scale) })
-      : { labels: [], numbered: new Set<string>() };
+  const placed = names
+    ? placePlanLabels(size.elements, seats, { hall: size, ...planLabelSizes(layout.scale) })
+    : null;
+  const numbers = placed?.mode === 'numbers' && seats.size > 0;
   const line = (mm: number) => (mm * layout.scale) / 10;
   return (
     <Sheet ratio={layout.page.width / layout.page.height} theme={theme}>
@@ -97,7 +100,7 @@ function PlanSketch({ floor, props }: { floor: FloorPayloadDto; props: PreviewPr
           style={{ borderColor: theme.ink }}
         >
           <span
-            className="min-w-0 truncate text-[3.4cqw]"
+            className="min-w-0 text-[3.4cqw] break-words"
             style={{ fontFamily: fontFamily(theme.display) }}
           >
             {couple.join(' & ')}
@@ -144,30 +147,50 @@ function PlanSketch({ floor, props }: { floor: FloorPayloadDto; props: PreviewPr
                   )}
                 </g>
                 {shapes.map((shape, i) => {
+                  if (shape.kind === 'chair' && numbers) {
+                    const at = toPlan(element, { x: shape.cx, y: shape.cy });
+                    return (
+                      <text
+                        key={i}
+                        x={at.x}
+                        y={at.y}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fontSize={planTextCm(PLAN_MIN_TEXT_PT, layout.scale)}
+                      >
+                        {shape.index + 1}
+                      </text>
+                    );
+                  }
                   if (shape.kind !== 'text') return null;
                   const at = toPlan(element, shape);
-                  const room = Math.min(element.w, element.h);
-                  return (
+                  const { lines, fontSize } =
+                    shape.role === 'table-label'
+                      ? fitTableLabel(shape.text, tableLabelRoom(element), {
+                          max: line(5.6),
+                          min: planTextCm(PLAN_MIN_TEXT_PT, layout.scale),
+                        })
+                      : {
+                          lines: [shape.text],
+                          fontSize: Math.min(line(3), Math.min(element.w, element.h) * 0.5),
+                        };
+                  return lines.map((text, row) => (
                     <text
-                      key={i}
+                      key={`${i}:${row}`}
                       x={at.x}
-                      y={at.y}
+                      y={at.y + (row - (lines.length - 1) / 2) * fontSize}
                       textAnchor="middle"
                       dominantBaseline="central"
-                      fontSize={
-                        shape.role === 'table-label'
-                          ? Math.min(line(5.6), room * 0.62)
-                          : Math.min(line(3), room * 0.5)
-                      }
+                      fontSize={fontSize}
                     >
-                      {shape.text}
+                      {text}
                     </text>
-                  );
+                  ));
                 })}
               </g>
             );
           })}
-          {placed.labels.map((label) => (
+          {placed?.labels.map((label) => (
             <text
               key={`${label.elementId}:${label.seatIndex}`}
               x={label.x}
@@ -208,15 +231,18 @@ function TableCardSketch({ table, props }: { table: SeatedTable; props: PreviewP
         >
           <span className="text-[3.6cqw] tracking-[0.3em] uppercase">{t('document.table')}</span>
           <span
-            className="text-[17cqw] leading-none"
+            className={`leading-none ${names ? 'text-[13cqw]' : 'text-[17cqw]'}`}
             style={{ fontFamily: fontFamily(theme.display), color: theme.accent }}
           >
             {table.label}
           </span>
           {names ? (
-            <ul className="mt-[5cqw] min-h-0 w-full flex-1 overflow-hidden text-[4.4cqw] leading-snug">
+            // A full table goes in two columns, as on the printed card, so no name is cut off.
+            <ul
+              className={`mt-[4cqw] min-h-0 w-full flex-1 overflow-hidden leading-snug ${table.people.length > 10 ? 'columns-2 gap-[3cqw] text-[3.2cqw]' : 'text-[3.6cqw]'}`}
+            >
               {table.people.map((p) => (
-                <li key={p.guestId} className="truncate">
+                <li key={p.guestId} className="break-inside-avoid break-words">
                   {fullName(p)}
                 </li>
               ))}
@@ -225,14 +251,14 @@ function TableCardSketch({ table, props }: { table: SeatedTable; props: PreviewP
             <span className="flex-1" />
           )}
           <span
-            className="mt-[4cqw] max-w-full truncate text-[5.4cqw]"
+            className="mt-[4cqw] max-w-full text-[5.4cqw] leading-tight break-words"
             style={{ fontFamily: fontFamily(theme.display) }}
           >
             {couple.join(' & ')}
           </span>
           {qr ? (
             <span
-              className="mt-[3cqw] flex size-[18cqw] items-center justify-center border-2 border-dashed text-[4cqw]"
+              className="mt-[3cqw] flex size-[15cqw] shrink-0 items-center justify-center border-2 border-dashed text-[4cqw]"
               style={{ borderColor: theme.ink }}
             >
               {t('qrMark')}
@@ -307,7 +333,7 @@ function Rows({
               className="flex justify-between gap-[3cqw] border-b py-[1.6cqw]"
               style={{ borderColor: theme.rule }}
             >
-              <span className="min-w-0 truncate">{row.left}</span>
+              <span className="min-w-0 break-words">{row.left}</span>
               <span className="shrink-0 tabular-nums">{row.right}</span>
             </li>
           ))}
@@ -357,6 +383,11 @@ export function Preview(props: PreviewProps) {
       { key: 'teens', left: t('document.teens'), right: of('teen') },
       { key: 'children', left: t('document.children'), right: of('child') },
       { key: 'infants', left: t('document.infants'), right: of('infant') },
+      {
+        key: 'pending',
+        left: t('document.pending'),
+        right: floor.guests.filter((g) => g.rsvp === 'pending').length,
+      },
       ...tables.map((table) => ({
         key: table.id,
         left: table.label ? `${t('document.table')} ${table.label}` : t('document.unnamedTable'),

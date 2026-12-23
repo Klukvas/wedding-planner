@@ -21,13 +21,15 @@ model Wedding {
   finderDaysBefore Int     @default(1)
   finderDaysAfter  Int     @default(2)
 
-  onboardedAt       DateTime? @db.Timestamptz(3)
-  retentionNoticeAt DateTime? @db.Timestamptz(3)
-  purgedAt          DateTime? @db.Timestamptz(3)
-  createdByUserId   String?
-  createdBy         User?     @relation("WeddingCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
-  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt         DateTime  @updatedAt @db.Timestamptz(3)
+  onboardedAt            DateTime? @db.Timestamptz(3)
+  retentionNoticeAt      DateTime? @db.Timestamptz(3)
+  /// First attempt to deliver it; the data goes 14 days later even if mail keeps failing.
+  retentionNoticeTriedAt DateTime? @db.Timestamptz(3)
+  purgedAt               DateTime? @db.Timestamptz(3)
+  createdByUserId        String?
+  createdBy              User?     @relation("WeddingCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
 
   members        WeddingMember[]
   studioLinks    WeddingStudioLink[]
@@ -106,6 +108,8 @@ model WeddingStudioLink {
   /// First time an active subscription was seen during the link: the couple had Full through it.
   fullProvidedAt     DateTime? @db.Timestamptz(3)
   fullAccessAtUnlink Boolean   @default(false)
+  /// The studio put the wedding away in its own list; dates, access and limits are untouched.
+  archivedAt         DateTime? @db.Timestamptz(3)
 
   @@index([weddingId])
   @@index([studioId, unlinkedAt])

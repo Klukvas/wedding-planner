@@ -1,6 +1,7 @@
 /**
- * Once a day the provider is asked what it knows, and lost webhooks are made up for: completed
- * checkouts, subscription states, refunds and disputes. Both providers are read the same way.
+ * Once a day the provider is asked what it knows, and lost or wrong webhooks are made up for:
+ * completed checkouts, subscription states, refunds and disputes. For the state of a
+ * subscription the answer outranks what events said. Both providers are read the same way.
  */
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { SUBSCRIPTION_STATUSES } from '@wp/core/entitlements';
@@ -9,8 +10,8 @@ import type { Logger } from '../../common/logger.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
 import { NotificationLease } from '../../infra/notification-lease.js';
 import { DB, LOGGER } from '../../infra/tokens.js';
-import { transact } from '../../infra/transaction.js';
 import { PAYMENTS, type PaymentProvider } from '../../providers/payments/payments.js';
+import { BillingAlerts } from './alerts.js';
 import { PaymentEffects } from './effects.js';
 import {
   checkoutObject,
@@ -21,6 +22,10 @@ import {
 
 /** A checkout nobody finished for this long is given up. */
 const PENDING_DAYS = 7;
+/** A replaced or abandoned page is asked about this long: its provider page may still be open. */
+const RECHECK_DAYS = 30;
+/** Event contents are only for looking into problems; the ids in them are not kept longer. */
+const PAYLOAD_DAYS = 90;
 const TRANSACTIONS_READ = 1000;
 const DAY_MS = 86_400_000;
 
@@ -31,6 +36,7 @@ export class Reconciliation implements OnModuleInit {
     @Inject(PAYMENTS) private readonly provider: PaymentProvider,
     @Inject(LOGGER) private readonly logger: Logger,
     private readonly effects: PaymentEffects,
+    private readonly alerts: BillingAlerts,
     private readonly lease: NotificationLease,
     private readonly cron: CronRegistry,
   ) {}
@@ -47,6 +53,7 @@ export class Reconciliation implements OnModuleInit {
   }
 
   async run(now: Date): Promise<void> {
+    await this.forgetPayloads(now);
     await this.checkouts(now);
     await this.subscriptions();
     await this.reversals();
@@ -63,19 +70,36 @@ export class Reconciliation implements OnModuleInit {
     }
   }
 
+  private async forgetPayloads(now: Date): Promise<void> {
+    const before = new Date(now.getTime() - PAYLOAD_DAYS * DAY_MS);
+    await this.db.$executeRaw`
+      UPDATE "WebhookEvent" SET "payload" = '{}'::jsonb
+      WHERE "receivedAt" < ${before} AND "payload" <> '{}'::jsonb`;
+  }
+
   private async checkouts(now: Date): Promise<void> {
-    const pending = await this.db.payment.findMany({
-      where: { provider: this.provider.name, status: 'pending' },
+    const recent = new Date(now.getTime() - RECHECK_DAYS * DAY_MS);
+    const open = await this.db.payment.findMany({
+      where: {
+        provider: this.provider.name,
+        OR: [
+          { status: 'pending' },
+          { status: 'failed', providerCheckoutId: { not: null }, createdAt: { gt: recent } },
+          { status: 'held', refundDue: 'unverified', createdAt: { gt: recent } },
+        ],
+      },
       select: { id: true, providerCheckoutId: true, createdAt: true },
     });
-    await this.each(pending, async (payment) => {
+    await this.each(open, async (payment) => {
       const read = new Date();
       const raw = payment.providerCheckoutId
         ? await this.provider.getCheckout(payment.providerCheckoutId)
         : null;
       const checkout = raw ? checkoutObject.safeParse(raw) : null;
       if (checkout?.success && checkout.data.status === 'completed') {
-        await transact(this.db, (tx) => this.effects.checkoutCompleted(checkout.data, read, tx));
+        await this.alerts.transaction((tx, alert) =>
+          this.effects.checkoutCompleted(checkout.data, read, tx, alert),
+        );
       } else if (now.getTime() - payment.createdAt.getTime() > PENDING_DAYS * DAY_MS) {
         // Should it still be paid later, the webhook revives it.
         await this.db.payment.updateMany({
@@ -95,8 +119,10 @@ export class Reconciliation implements OnModuleInit {
       if (!parsed.success) return;
       const status = SUBSCRIPTION_STATUSES.find((s) => s === parsed.data.status);
       if (!status) return;
-      await transact(this.db, async (tx) => {
-        await this.effects.subscriptionChanged(parsed.data, status, read, tx);
+      await this.alerts.transaction(async (tx, alert) => {
+        await this.effects.subscriptionChanged(parsed.data, status, read, tx, alert, {
+          authoritative: true,
+        });
         await tx.studioSubscription.updateMany({
           where: { provider: this.provider.name, providerSubscriptionId: parsed.data.id },
           data: { reconciledAt: read },
@@ -122,12 +148,14 @@ export class Reconciliation implements OnModuleInit {
         where: {
           provider: this.provider.name,
           providerPaymentId: order,
-          status: kind === 'refund' ? { not: 'refunded' } : 'paid',
+          status: kind === 'refund' ? { not: 'refunded' } : { in: ['paid', 'held'] },
         },
       });
       if (!applies) return;
       const reversal = reversalObject.parse({ transaction: parsed.data, order });
-      await transact(this.db, (tx) => this.effects.reversed(reversal, kind, tx));
+      await this.alerts.transaction((tx, alert) =>
+        this.effects.reversed(reversal, kind, tx, alert),
+      );
     });
   }
 }

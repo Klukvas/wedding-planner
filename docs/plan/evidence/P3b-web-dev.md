@@ -42,7 +42,27 @@ on the device, cabinet drafts in the tab, both for 24 hours. Tests: `test/cabine
   The site endpoint is not in this branch yet (404 tolerated), so editing it was not exercised.
 - The sticky invitation card from QA lives in `components/invitation/` (not owned).
 - `/g/<unknown>` has no page title (`app/g` not owned).
-- `seating.json` and `mail.json` still name the dinner differently from the guest page.
 - navigator.share, messenger deep links and the Viber fallback were not tried on a real phone.
-- Remaining small targets: shell skip link and identity link (existing), segmented controls 40px
-  inside a 44px track.
+
+## Fix round 2 (P1-P3b-qa2.md, all but finding 4)
+
+- Live updates: `lib/query/live.ts` reads `feed?limit=5` every 3 s while the tab is visible (the
+  pace PLAN.md sets for floor co-editing; it names none for the feed) and once on return. Home,
+  guests, send, all changes and seating refresh from it. Open forms keep their input.
+  Changes that write no feed entry (a letter opened or sent) show on return to the tab.
+- Household language: enabled languages only, in forms and API. Import counts the families with
+  a language that is off and offers to enable it; the language is kept either way.
+- Send board bar and chips count all families. Reminder count follows the letters as they leave.
+- Event names come from `events.json` for export files, print and seating. API e-mail subjects
+  and bodies name no events.
+- Split renames an automatically named household; history shows split and merge.
+- Plus-one age sits under the names. Sheets return focus as dialogs do. Segmented controls and
+  the stepper are 44px on touch. Long city, long surname, unread badge and, on phones, the
+  household status no longer break the layout.
+
+Checks: lint, typecheck, 584 unit tests, 445 API tests, build; Chromium at 360, 768 and 1440
+with slot 4 demo data, axe clean. Guest answers in a second browser showed on the open screens
+within 9 s; no feed requests while hidden.
+
+Not covered: the seating zoom field at 768 is 26x42 (editor code). A custom event title written
+in one language still differs between export or print and the guest page.

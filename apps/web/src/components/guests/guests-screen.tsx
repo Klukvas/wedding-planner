@@ -17,6 +17,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/error';
+import { useLiveFeed } from '@/lib/query/live';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { BulkBar } from './bulk-bar';
 import { EventSummary } from './event-summary';
@@ -41,6 +42,7 @@ export interface GuestsScreenProps {
   weddingId: string;
   timezone: string;
   defaultLocale: Locale;
+  locales: readonly Locale[];
   partners: readonly [string, string];
   access: PanelAccess;
   archived: boolean;
@@ -72,6 +74,8 @@ export function GuestsScreen(props: GuestsScreenProps) {
   const events = useEvents(weddingId, props.initialEvents).data.events;
   const store = useStoreHousehold(weddingId);
   const refresh = useRefreshGuests(weddingId);
+  // Only the queries are read again: an open form keeps what was typed into it.
+  useLiveFeed(weddingId, () => void refresh());
 
   const [filters, setFilters] = useState<Filters>(() => {
     const quick = params.get('filter');
@@ -425,6 +429,7 @@ export function GuestsScreen(props: GuestsScreenProps) {
           events={events}
           timezone={props.timezone}
           defaultLocale={props.defaultLocale}
+          locales={props.locales}
           partners={partners}
           groups={list.groups}
           access={access}
@@ -439,6 +444,7 @@ export function GuestsScreen(props: GuestsScreenProps) {
       {regroup?.kind === 'split' ? (
         <SplitDialog
           weddingId={weddingId}
+          locales={props.locales}
           household={regroup.household}
           onClose={() => setRegroup(null)}
           onDone={({ original }) => {

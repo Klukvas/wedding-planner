@@ -4,6 +4,7 @@ import type { EventDto } from '@wp/core/contracts/events';
 import type { FloorPayloadDto } from '@wp/core/contracts/floor';
 import { notFound } from 'next/navigation';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { eventName } from '@/components/events/event-text';
 import { SeatingPage } from '@/components/seating/seating-page';
 import { Notice } from '@/components/ui/inline-error';
 import { ApiError, apiGet } from '@/lib/server/api';
@@ -32,6 +33,7 @@ export default async function Page({
   const base = `/weddings/${encodeURIComponent(wedding.id)}/events`;
   const { events } = await apiGet<{ events: EventDto[] }>(base);
   const t = await getTranslations('seating');
+  const kinds = await getTranslations('events.kind');
   const locale = (await getLocale()) as Locale;
   if (events.length === 0) return <Notice>{t('noEvents')}</Notice>;
 
@@ -48,11 +50,12 @@ export default async function Page({
       eventId={event.id}
       events={events.map((e) => ({
         id: e.id,
-        name: e.title?.[locale] || t(`eventKinds.${e.kind}`),
+        name: eventName(e, locale, (kind) => kinds(kind)),
       }))}
       initial={floor}
       canCreate={access.write && !wedding.archived}
       versions={getFeatures().planVersions}
+      live={Boolean(wedding.access.guests)}
     />
   );
 }
