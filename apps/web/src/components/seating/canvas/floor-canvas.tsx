@@ -6,14 +6,14 @@ import { CHAIR_SIZE_CM, seatsOf, type Box, type ElementType, type Point } from '
 import type { SeatRef } from '@wp/core/seating';
 import type { Context } from 'konva/lib/Context';
 import type { Layer as KonvaLayer } from 'konva/lib/Layer';
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { Layer, Shape, Stage } from 'react-konva/lib/ReactKonvaCore';
 import { guestAt, type Target } from '@/lib/floor/seating-actions';
 import type { EngineState, FloorEngine } from '@/lib/floor/engine';
 import { Painter, type Labels } from '@/lib/floor/painter';
 import { drawOrder, occupancyOf, problemsOf, violationsOf, contentBox } from '@/lib/floor/scene';
 import { SpriteCache } from '@/lib/floor/sprites';
-import { loadCanvasFonts, readTheme } from '@/lib/floor/theme';
+import { readTheme } from '@/lib/floor/theme';
 import { resetTextMeasure } from '@/lib/floor/draw';
 import type { UiState, UiStore } from '@/lib/floor/ui-store';
 import {
@@ -24,6 +24,7 @@ import {
   zoomAt,
   type View,
 } from '@/lib/floor/view';
+import { withCanvasFonts } from './fonts';
 import { Gestures, TOUCH_SEAT_PX, type SeatHit } from './gestures';
 import { Lifted } from './lifted';
 
@@ -262,7 +263,7 @@ export default function FloorCanvas(props: FloorCanvasProps) {
     const offUi = ui.subscribe(update);
     update();
     let alive = true;
-    void loadCanvasFonts(theme).then(() => {
+    withCanvasFonts(theme, () => {
       if (!alive) return;
       resetTextMeasure();
       sprites.clear();
@@ -276,12 +277,17 @@ export default function FloorCanvas(props: FloorCanvasProps) {
     };
   }, [engine, ui]);
 
-  useEffect(() => {
+  // Measured before the first paint, so that the canvas does not wait a frame for its size.
+  useLayoutEffect(() => {
     const element = container.current!;
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
       const box = element.getBoundingClientRect();
-      setSize({ width: Math.round(box.width), height: Math.round(box.height) });
-    });
+      const width = Math.round(box.width);
+      const height = Math.round(box.height);
+      setSize((old) => (old.width === width && old.height === height ? old : { width, height }));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
   }, []);

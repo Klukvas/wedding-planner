@@ -4,8 +4,17 @@ import { Users, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useStore } from 'zustand';
+import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { ElementDto } from '@wp/core/contracts/floor';
 import { isTableType, type ElementType, type Point } from '@wp/core/floor';
 import type { SeatRef } from '@wp/core/seating';
@@ -31,7 +40,7 @@ import { classify } from '@/lib/floor/failure';
 import type { QuickStart } from '@/lib/floor/quick-start';
 import { fullName } from '@/lib/floor/scene';
 import { placeGuests, seatsNow, unseat, type Target } from '@/lib/floor/seating-actions';
-import { createUiStore, type Tool } from '@/lib/floor/ui-store';
+import { createUiStore, type Tool, type UiStore } from '@/lib/floor/ui-store';
 import { REFERENCE_SCALE, type View } from '@/lib/floor/view';
 import { useErrorText } from '@/lib/query/use-error-text';
 import type { CanvasHandle, FloorCanvasProps } from './canvas/floor-canvas';
@@ -41,6 +50,7 @@ import { EditorContext, useElementName, type EditorActions } from './context';
 import { CarryBanner, GuestPanel } from './guest-panel';
 import { LinkBanner } from './link-banner';
 import { Legend, PreviewBar, ProposalBar, SeatTooltip, ZoomControls } from './overlays';
+import { requestCanvasFonts } from './canvas/fonts';
 import { PlanPreview } from './canvas/plan-preview';
 import { QuickStartCard } from './quick-start';
 import { SeatChooser, useSeatTitle } from './seat-chooser';
@@ -52,6 +62,8 @@ import { VersionsDialog } from './versions';
 // Rendered on the server as an empty box, so that the page itself asks for the chunk at once
 // instead of after the editor has run.
 const FloorCanvas = dynamic(() => import('./canvas/floor-canvas'));
+
+requestCanvasFonts();
 
 const POLL_MS = 3000;
 const TOOL_KEYS: Record<string, Tool> = {
@@ -112,6 +124,28 @@ const typing = (target: EventTarget | null) =>
   (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]') !== null ||
     target.closest('[role="menu"], [role="listbox"]') !== null);
 
+/** Forgets a selection or a chair that no longer exists. */
+function ForgetMissing({ engine, ui }: { engine: FloorEngine; ui: UiStore }) {
+  // On its own, so that selecting something does not render the whole editor again.
+  const elements = useStore(engine.store, (s) => s.elements);
+  const selection = useStore(ui, (s) => s.selection);
+  const seat = useStore(ui, (s) => s.seat);
+  useEffect(() => {
+    const present = selection.filter((id) => elements[id]);
+    if (present.length !== selection.length) ui.setState({ selection: present });
+    if (seat) {
+      const element = elements[seat.elementId];
+      if (!element || seat.seatIndex >= element.seatCount) ui.setState({ seat: null });
+    }
+  }, [elements, selection, seat, ui]);
+  return null;
+}
+
+/** The server's drawing of the plan, taken away once the canvas has its own. */
+function UntilPainted({ painted, children }: { painted: StoreApi<boolean>; children: ReactNode }) {
+  return useStore(painted) ? null : children;
+}
+
 /** A ticked box takes no text, so undo belongs to the plan there. */
 const ticking = (target: EventTarget | null) =>
   target instanceof HTMLInputElement &&
@@ -137,16 +171,16 @@ export function Editor(props: EditorProps) {
   const elementName = useElementName();
 
   const state = useStore(engine.store);
-  const selection = useStore(ui, (s) => s.selection);
   const list = useStore(ui, (s) => s.list);
-  const seat = useStore(ui, (s) => s.seat);
   const carry = useStore(ui, (s) => s.carry);
   const proposal = useStore(ui, (s) => s.proposal);
   const preview = useStore(ui, (s) => s.preview);
   const guestsOpen = useStore(ui, (s) => s.guestsOpen);
   const tool = useStore(ui, (s) => s.tool);
 
-  const [scale, setScale] = useState(REFERENCE_SCALE);
+  // Stores, so that the first view and the first paint do not render the whole editor again.
+  const [zoom] = useState(() => createStore(() => REFERENCE_SCALE));
+  const [painted] = useState(() => createStore(() => false));
   const [hover, setHover] = useState<{ x: number; y: number; name: string } | null>(null);
   const [help, setHelp] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
@@ -155,14 +189,13 @@ export function Editor(props: EditorProps) {
   const [phoneHint, setPhoneHint] = useState(true);
   const [announcement, setAnnouncement] = useState('');
   const [creating, setCreating] = useState(false);
-  const [painted, setPainted] = useState(false);
 
   const looking = preview !== null || proposal !== null;
   const canBuild = state.canWrite && !phone && !looking;
   const canSeat = state.canWrite && !looking && Boolean(engine.adapter.seating);
   const hasElements = Object.keys(state.elements).length > 0;
   const hasPlan = hasElements || blank || !canBuild;
-  const onPainted = useCallback(() => setPainted(true), []);
+  const onPainted = useCallback(() => painted.setState(true, true), [painted]);
   const taken = useMemo(
     () =>
       new Set(
@@ -419,16 +452,6 @@ export function Editor(props: EditorProps) {
     [ui],
   );
 
-  // Forget a selection or a chair that no longer exists.
-  useEffect(() => {
-    const present = selection.filter((id) => state.elements[id]);
-    if (present.length !== selection.length) ui.setState({ selection: present });
-    if (seat) {
-      const element = state.elements[seat.elementId];
-      if (!element || seat.seatIndex >= element.seatCount) ui.setState({ seat: null });
-    }
-  }, [state.elements, selection, seat, ui]);
-
   const copy = useCallback(
     (sources: readonly ElementDto[], offset?: number) => {
       const copies = copyElements(engine, sources, offset);
@@ -586,10 +609,13 @@ export function Editor(props: EditorProps) {
     },
     [engine, t],
   );
-  const onViewChange = useCallback((view: View) => {
-    setScale(view.scale);
-    setHover(null);
-  }, []);
+  const onViewChange = useCallback(
+    (view: View) => {
+      zoom.setState(view.scale, true);
+      setHover(null);
+    },
+    [zoom],
+  );
   const onChooseSeat = useCallback(
     (chosen: SeatRef) => {
       const current = ui.getState();
@@ -778,14 +804,14 @@ export function Editor(props: EditorProps) {
                   onDragGuest={onDragGuest}
                   onPainted={onPainted}
                 />
-                {painted ? null : (
+                <UntilPainted painted={painted}>
                   <PlanPreview plan={state.plan} elements={state.elements} taken={taken} />
-                )}
+                </UntilPainted>
                 <p id="floor-help" className="sr-only">
                   {props.hints?.canvas ?? t('canvasHelp')}
                 </p>
                 {hasPlan ? <Legend /> : null}
-                {hasPlan && !looking && !phone ? <ZoomControls scale={scale} /> : null}
+                {hasPlan && !looking && !phone ? <ZoomControls zoom={zoom} /> : null}
                 <ProposalBar />
                 <PreviewBar onRestore={() => void restore()} />
                 {hasPlan && !hasElements && canBuild ? (
@@ -850,6 +876,7 @@ export function Editor(props: EditorProps) {
             if (leaving) leaveLater(leaving);
           }}
         />
+        <ForgetMissing engine={engine} ui={ui} />
         {hover && !carry ? <SeatTooltip at={hover} name={hover.name} /> : null}
         <div
           ref={ghost}
