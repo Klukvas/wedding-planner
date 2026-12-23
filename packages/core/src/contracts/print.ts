@@ -70,6 +70,10 @@ export const exportSchema = z.strictObject({
   progress: z.number(),
   errorCode: z.string().nullable(),
   locale: localeSchema,
+  /** The options it was asked with, to tell files apart and to make one again. */
+  paper: z.enum(['a4', 'a3']),
+  names: z.boolean(),
+  allergyNames: z.boolean(),
   containsSensitive: z.boolean(),
   createdAt: z.string(),
   finishedAt: z.string().nullable(),

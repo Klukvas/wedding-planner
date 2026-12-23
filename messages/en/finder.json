@@ -25,5 +25,11 @@
   "busyTitle": "Too many requests",
   "busyBody": "Wait a minute and try again.",
   "language": "Language",
-  "poweredBy": "Powered by {name}"
+  "poweredBy": "Powered by {name}",
+  "map": {
+    "stage": "Stage",
+    "dance_floor": "Dance floor",
+    "bar": "Bar",
+    "entrance": "Entrance"
+  }
 }

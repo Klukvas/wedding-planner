@@ -35,7 +35,10 @@ export interface KitchenTable {
   /** Both null for guests without a seat. */
   tableId: string | null;
   table: string | null;
+  /** Confirmed, so they are cooked for. */
   guests: number;
+  /** Seated but not yet answered: with `guests`, everyone expected at the table. */
+  pending: number;
   children: number;
   dishes: Record<string, number>;
   noDish: number;
@@ -91,6 +94,7 @@ export function kitchenSummary(
         tableId,
         table: guest.table,
         guests: 0,
+        pending: 0,
         children: 0,
         dishes: {},
         noDish: 0,
@@ -104,6 +108,7 @@ export function kitchenSummary(
     }
     if (guest.status === 'pending') {
       summary.pending += 1;
+      table.pending += 1;
       continue;
     }
     summary.attending += 1;

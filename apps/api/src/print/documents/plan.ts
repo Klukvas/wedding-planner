@@ -1,6 +1,7 @@
 /**
- * The hall plan at a true scale, with a scale bar and, on request, the names: written at the
- * tables where they fit, otherwise as seat numbers with a legend.
+ * The hall plan at a true scale, with a scale bar and, on request, the guests: their names at
+ * the seats when every one fits, otherwise a number at every seat and a legend of all tables,
+ * beside the drawing or on its own pages.
  */
 import {
   describeElement,
@@ -12,14 +13,17 @@ import {
 } from '@wp/core/floor';
 import {
   compareTables,
+  fitTableLabel,
   paperMm,
-  PLAN_NAMES_UP_TO,
+  PLAN_MIN_TEXT_PT,
   placePlanLabels,
   planBox,
   planLabelSizes,
   planLayout,
+  planTextCm,
   printTextWidth,
   scaleBarCm,
+  tableLabelRoom,
   type PaperSize,
   type PlanLabels,
   type PlanLayout,
@@ -47,12 +51,12 @@ export interface PlanOptions {
 }
 
 /** The legend beside the plan, in millimetres. */
-const LEGEND_COLUMN = 45;
-const LEGEND_GAP = 4;
-const LEGEND_LINE = 3;
+const LEGEND_COLUMN = 46;
+const LEGEND_GAP = 5;
+const LEGEND_LINE = 3.1;
 const LEGEND_TEXT = 2.4;
-/** A table's heading and the space under its list, in lines. */
-const LEGEND_HEADING = 2;
+/** A table's heading with its rule, and the air under its list. */
+const LEGEND_HEADING = 8.4;
 
 const FIXTURE_FILL: Partial<Record<Primitive['kind'] | string, string>> = {
   stage: '#efeee9',
@@ -64,21 +68,24 @@ const FIXTURE_FILL: Partial<Record<Primitive['kind'] | string, string>> = {
 const fullName = (p: PersonName) => `${p.firstName} ${p.lastName ?? ''}`.trim();
 
 /** Line widths and text sizes are given on paper, so they are turned into plan centimetres. */
-function drawing(data: PlanData, scale: PlanScale, placed: PlanLabels): string {
+function drawing(data: PlanData, scale: PlanScale, placed: PlanLabels | null): string {
   const cm = (mm: number) => Math.round(((mm * scale) / 10) * 100) / 100;
   const round = (value: number) => Math.round(value * 100) / 100;
+  const pt = (points: number) => round(planTextCm(points, scale));
+  // Chairs at 1:200 are two millimetres wide: the number takes the smallest size there.
+  const seatText = pt(scale === 200 ? PLAN_MIN_TEXT_PT : PLAN_MIN_TEXT_PT + 1);
+  const numbers = placed?.mode === 'numbers';
   const elements = [...data.elements].sort((a, b) => a.zIndex - b.zIndex);
   const bodies: string[] = [];
   const texts: string[] = [];
-  const labels = placed.labels.map((label) => {
+  const labels = (placed?.labels ?? []).map((label) => {
     const [x, y] = [round(label.x), round(label.y)];
-    return `<text x="${x}" y="${y}" font-size="${label.fontSize}" text-anchor="${label.align}" dominant-baseline="central" transform="rotate(${label.rotation} ${x} ${y})" class="plan-name">${esc(label.text)}</text>`;
+    return `<text x="${x}" y="${y}" font-size="${round(label.fontSize)}" text-anchor="${label.align}" dominant-baseline="central" transform="rotate(${label.rotation} ${x} ${y})" class="plan-name">${esc(label.text)}</text>`;
   });
 
   for (const element of elements) {
     const described = describeElement(element);
     const seated = data.seats.get(element.id);
-    const numbered = placed.numbered.has(element.id);
     const shapes = described.shapes.map((shape) => {
       switch (shape.kind) {
         case 'circle':
@@ -92,13 +99,15 @@ function drawing(data: PlanData, scale: PlanScale, placed: PlanLabels): string {
           }/>`;
         case 'chair': {
           const taken = seated?.has(shape.index) ?? false;
-          if (taken && numbered) {
+          if (numbers) {
             const at = toPlan(element, { x: shape.cx, y: shape.cy });
             texts.push(
-              `<text x="${round(at.x)}" y="${round(at.y)}" font-size="${cm(2.1)}" text-anchor="middle" dominant-baseline="central" class="plan-seat">${shape.index + 1}</text>`,
+              `<text x="${round(at.x)}" y="${round(at.y)}" font-size="${seatText}" text-anchor="middle" dominant-baseline="central" class="plan-seat${taken ? '' : ' free'}">${shape.index + 1}</text>`,
             );
           }
-          return `<circle cx="${shape.cx}" cy="${shape.cy}" r="${shape.r - cm(0.1)}" fill="${taken && !numbered ? 'var(--rule)' : '#fff'}" stroke="${taken && numbered ? 'var(--ink)' : 'var(--muted)'}" stroke-width="${cm(0.18)}"/>`;
+          // At 1:200 a chair is smaller than its number: the number stands for the chair.
+          if (numbers && scale === 200) return '';
+          return `<circle cx="${shape.cx}" cy="${shape.cy}" r="${shape.r - cm(0.1)}" fill="${taken && !numbers ? 'var(--rule)' : '#fff'}" stroke="${taken && numbers ? 'var(--ink)' : 'var(--muted)'}" stroke-width="${cm(0.18)}"/>`;
         }
         default:
           return '';
@@ -112,11 +121,23 @@ function drawing(data: PlanData, scale: PlanScale, placed: PlanLabels): string {
       if (shape.kind !== 'text') continue;
       const at = toPlan(element, { x: shape.x, y: shape.y });
       const table = shape.role === 'table-label';
-      // The number may not be taller than the table it stands on.
-      const room = Math.min(element.w, element.h);
-      const size = table ? Math.min(cm(5.6), room * 0.62) : Math.min(cm(3), room * 0.5);
+      if (table) {
+        const { lines, fontSize } = fitTableLabel(shape.text, tableLabelRoom(element), {
+          max: cm(5.6),
+          min: pt(PLAN_MIN_TEXT_PT),
+        });
+        lines.forEach((line, i) => {
+          const y = round(at.y + (i - (lines.length - 1) / 2) * fontSize);
+          texts.push(
+            `<text x="${round(at.x)}" y="${y}" font-size="${round(fontSize)}" text-anchor="middle" dominant-baseline="central" class="plan-number">${esc(line)}</text>`,
+          );
+        });
+        continue;
+      }
+      // A caption may not be taller than what it stands on.
+      const size = Math.min(cm(3), Math.min(element.w, element.h) * 0.5);
       texts.push(
-        `<text x="${at.x}" y="${at.y}" font-size="${size}" text-anchor="middle" dominant-baseline="central" class="${table ? 'plan-number' : 'plan-caption'}">${esc(shape.text)}</text>`,
+        `<text x="${at.x}" y="${at.y}" font-size="${size}" text-anchor="middle" dominant-baseline="central" class="plan-caption">${esc(shape.text)}</text>`,
       );
     }
   }
@@ -131,23 +152,46 @@ interface TableList {
   people: { seat: number; name: string }[];
 }
 
-function tableLists(data: PlanData): TableList[] {
+/** Tables in the order of their numbers; `all` keeps those nobody sits at. */
+function tableLists(data: PlanData, all: boolean): TableList[] {
   return data.elements
-    .filter((e) => isTableType(e.type) && data.seats.has(e.id))
+    .filter((e) => isTableType(e.type) && (all || data.seats.has(e.id)))
     .sort((a, b) => compareTables(a.tableLabel ?? '', b.tableLabel ?? ''))
     .map((table) => ({
       id: table.id,
       label: table.tableLabel ?? '',
-      people: [...data.seats.get(table.id)!]
+      people: [...(data.seats.get(table.id) ?? [])]
         .sort(([a], [b]) => a - b)
         .map(([index, person]) => ({ seat: index + 1, name: fullName(person) })),
     }));
 }
 
-const tableBlock = (table: TableList, context: DocumentContext, count: boolean) =>
-  `<h3 class="display"><span>${esc(table.label ? `${context.strings.table} ${table.label}` : context.strings.unnamedTable)}</span>${count ? `<small class="num">${table.people.length}</small>` : ''}</h3><ol>${table.people
+const tableBlock = (table: TableList, context: DocumentContext, count: boolean) => {
+  const title = table.label
+    ? `${context.strings.table} ${table.label}`
+    : context.strings.unnamedTable;
+  const people = table.people
     .map((p) => `<li><b class="num">${p.seat}</b><span>${esc(p.name)}</span></li>`)
-    .join('')}</ol>`;
+    .join('');
+  return `<h3 class="display"><span>${esc(title)}</span>${count && people ? `<small class="num">${table.people.length}</small>` : ''}</h3>${people ? `<ol>${people}</ol>` : `<p class="table-empty">${esc(context.strings.emptyTable)}</p>`}`;
+};
+
+/** How many lines a name takes in a legend column, breaking between words as the page does. */
+function legendLines(name: string): number {
+  const room = LEGEND_COLUMN - 6;
+  let lines = 1;
+  let used = 0;
+  for (const word of name.split(' ')) {
+    const width = printTextWidth(word, LEGEND_TEXT);
+    const next = used ? used + printTextWidth(' ', LEGEND_TEXT) + width : width;
+    if (next <= room) used = next;
+    else {
+      lines += (used ? 1 : 0) + Math.floor(width / room);
+      used = width % room;
+    }
+  }
+  return lines;
+}
 
 /**
  * Columns of the legend that fit next to the drawing, or null when they do not all fit. Whole
@@ -155,19 +199,16 @@ const tableBlock = (table: TableList, context: DocumentContext, count: boolean) 
  */
 function legendColumns(tables: readonly TableList[], spare: number, height: number) {
   const fitting = Math.min(3, Math.floor(spare / (LEGEND_COLUMN + LEGEND_GAP)));
-  const lines = Math.floor(height / LEGEND_LINE);
   const columns: TableList[][] = [[]];
   let used = 0;
   for (const table of tables) {
-    const own = table.people.reduce(
-      (sum, p) => sum + Math.ceil(printTextWidth(p.name, LEGEND_TEXT) / (LEGEND_COLUMN - 5)),
-      LEGEND_HEADING,
-    );
-    if (used + own > lines) {
+    const lines = table.people.reduce((sum, p) => sum + legendLines(p.name), 0);
+    const own = LEGEND_HEADING + Math.max(1, lines) * LEGEND_LINE;
+    if (used + own > height) {
       columns.push([]);
       used = 0;
     }
-    if (own > lines || columns.length > fitting) return null;
+    if (own > height || columns.length > fitting) return null;
     columns.at(-1)!.push(table);
     used += own;
   }
@@ -213,20 +254,23 @@ const CSS = `
 .plan-number{fill:var(--ink);font-family:'Golos Text';font-weight:500}
 .plan-caption{fill:var(--muted);font-family:'Golos Text'}
 .plan-name{fill:var(--ink);font-family:'Golos Text'}
-.plan-seat{fill:var(--ink);font-family:'Golos Text';font-weight:500;font-variant-numeric:tabular-nums}
-.plan-legend{right:10mm;top:30mm;display:flex;gap:4mm;justify-content:flex-end}
-.legend-column{width:45mm}
-.legend-column h3,.roster-table h3{font-weight:400;border-bottom:0.25mm solid var(--rule)}
-.legend-column h3{font-size:10pt;line-height:4mm;height:4.5mm;margin-bottom:0.3mm}
-.legend-column ol{margin-bottom:1.2mm}
-.legend-column li{list-style:none;display:flex;gap:1mm;font-size:2.4mm;line-height:3mm;overflow-wrap:anywhere}
-.legend-column li b{flex:none;width:4mm;text-align:right;font-weight:600}
+.plan-seat{fill:var(--ink);font-family:'Golos Text';font-weight:600;font-variant-numeric:tabular-nums}
+.plan-seat.free{fill:var(--muted);font-weight:400}
+.plan-legend{right:10mm;top:30mm;display:flex;gap:5mm;justify-content:flex-end}
+.legend-column{width:46mm}
+.legend-column h3,.roster-table h3{font-weight:400}
+.legend-column h3{font-size:11pt;line-height:4.6mm;height:5.4mm;border-bottom:0.25mm solid var(--ink);margin-bottom:1mm;white-space:nowrap}
+.legend-column ol,.legend-column .table-empty{margin-bottom:2mm}
+.legend-column li{list-style:none;display:flex;gap:2mm;font-size:2.4mm;line-height:3.1mm;overflow-wrap:anywhere}
+.legend-column li b{flex:none;width:4mm;white-space:nowrap;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.table-empty{font-size:2.4mm;line-height:3.1mm;color:var(--muted)}
 .roster{columns:3;column-gap:7mm}
 .roster-table{break-inside:avoid;margin-bottom:4.5mm}
-.roster-table h3{font-size:14pt;margin-bottom:1.5mm;display:flex;justify-content:space-between;align-items:baseline}
+.roster-table h3{font-size:14pt;margin-bottom:1.5mm;border-bottom:0.25mm solid var(--ink);display:flex;justify-content:space-between;align-items:baseline}
 .roster-table h3 small{font-family:'Golos Text';font-size:8pt;color:var(--muted)}
 .roster-table li{list-style:none;display:flex;gap:2mm;font-size:9pt;line-height:1.45;overflow-wrap:anywhere}
-.roster-table li b{flex:none;width:4mm;text-align:right;font-weight:500;color:var(--muted)}`;
+.roster-table li b{flex:none;width:5mm;white-space:nowrap;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.roster-table .table-empty{font-size:9pt}`;
 
 function sheet(
   data: PlanData,
@@ -273,7 +317,7 @@ function sheet(
 </section>`;
 }
 
-/** The list of names by table that accompanies a plan with names. */
+/** The list of names by table: the companion of a plan with names, or its legend. */
 function roster(tables: TableList[], context: DocumentContext, subtitle: string): string {
   if (tables.length === 0) return '';
   const blocks = tables.map(
@@ -291,32 +335,29 @@ export function planDocument(
 ): DocumentPart {
   const box = planBox(data);
   const layout = planLayout(box, options.paper);
-  const placed: PlanLabels =
-    options.names && layout.scale <= PLAN_NAMES_UP_TO
-      ? placePlanLabels(data.elements, data.seats, {
-          hall: data,
-          ...planLabelSizes(layout.scale),
-        })
-      : { labels: [], numbered: new Set() };
+  const placed = options.names
+    ? placePlanLabels(data.elements, data.seats, { hall: data, ...planLabelSizes(layout.scale) })
+    : null;
   const content = drawing(data, layout.scale, placed);
-  const tables = options.names ? tableLists(data) : [];
-  const numbered = tables.filter((t) => placed.numbered.has(t.id));
+  const numbers = placed?.mode === 'numbers' && data.seats.size > 0;
+  const tables = options.names ? tableLists(data, numbers) : [];
   const legend =
-    numbered.length > 0 && layout.tiles.length === 1
+    numbers && layout.tiles.length === 1
       ? legendColumns(
-          numbered,
+          tables,
           layout.area.width - paperMm(box.width, layout.scale),
           layout.area.height,
         )
       : null;
-  const note =
-    numbered.length === 0
-      ? null
-      : legend
-        ? context.strings.seatNumbersBeside
-        : context.strings.seatNumbersBelow;
+  const note = numbers
+    ? legend
+      ? context.strings.seatNumbersBeside
+      : context.strings.seatNumbersBelow
+    : null;
   const sheets = layout.tiles.map((tile) =>
     sheet(data, layout, tile, options, context, content, { legend, note }),
   );
-  return { css: CSS, html: sheets.join('') + roster(tables, context, options.subtitle) };
+  // Beside the drawing the legend is complete, and a second copy would only be more paper.
+  const pages = legend ? '' : roster(tables, context, options.subtitle);
+  return { css: CSS, html: sheets.join('') + pages };
 }

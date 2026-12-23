@@ -243,22 +243,30 @@ export function kitchenCsv(
   const { csv, noDish } = context.strings;
   const names = options.dietary && options.allergyNames;
   const header = [csv.event, csv.table, csv.category, csv.item, csv.childMenu, csv.count];
-  const rows: string[][] = [names ? [...header, csv.guest, csv.seat] : header];
+  if (names) header.push(csv.guest, csv.seat);
+  // Last, so that spreadsheets built on the earlier columns keep reading the right ones.
+  header.push(csv.pending);
+  const rows: string[][] = [header];
   for (const event of data.events) {
     const summary = eventSummary(event, options);
+    const line = (
+      label: string,
+      category: string,
+      item: string,
+      { child = false, count = 0, who = ['', ''], pending = '' } = {},
+    ) => {
+      const cells = [event.subtitle, label, category, item, child ? csv.yes : '', String(count)];
+      rows.push([...cells, ...(names ? who : []), pending]);
+    };
+    /** Who is expected: confirmed in the count, the rest in their own column. */
+    const people = (label: string, confirmed: number, pending: number) =>
+      line(label, csv.guests, csv.expected, { count: confirmed, pending: String(pending) });
     for (const table of summary.tables) {
       const { noTable, unnamedTable } = context.strings;
       const label = table.table ?? (table.tableId === null ? noTable : unnamedTable);
-      const row = (
-        category: string,
-        item: string,
-        child: boolean,
-        count: number,
-        who?: string[],
-      ) => {
-        const cells = [event.subtitle, label, category, item, child ? csv.yes : '', String(count)];
-        rows.push(names ? [...cells, ...(who ?? ['', ''])] : cells);
-      };
+      const row = (category: string, item: string, child: boolean, count: number, who?: string[]) =>
+        line(label, category, item, { child, count, who });
+      people(label, table.guests, table.pending);
       for (const dish of summary.dishes) {
         const count = table.dishes[dish.id];
         if (count) row(csv.dish, dish.label, dish.isChildMenu, count);
@@ -274,6 +282,7 @@ export function kitchenCsv(
         }
       }
     }
+    people(context.strings.total, summary.attending, summary.pending);
   }
   // The byte order mark keeps Cyrillic and Polish letters readable in spreadsheet programs.
   return `\uFEFF${rows.map(csvLine).join('')}`;
