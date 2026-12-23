@@ -15,6 +15,7 @@
     "typecheck": "pnpm build:packages && pnpm -r run typecheck && tsc -p tsconfig.scripts.json",
     "test": "pnpm build:packages && vitest run --project config --project core --project api-unit --project web",
     "test:api": "pnpm build:packages && vitest run --project api",
+    "e2e": "node scripts/e2e.mjs",
     "db:migrate": "pnpm build:packages && pnpm --filter @wp/db run migrate",
     "db:seed": "pnpm build:packages && pnpm --filter @wp/db run seed",
     "seed:demo": "pnpm build:packages && tsx scripts/generate-synthetic.ts",
