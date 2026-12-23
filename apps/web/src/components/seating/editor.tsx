@@ -1,6 +1,6 @@
 'use client';
 
-import { Users, WifiOff, X } from 'lucide-react';
+import { Users, X } from 'lucide-react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { IconButton } from '@/components/ui/icon-button';
 import { Sheet } from '@/components/ui/sheet';
-import { useToast } from '@/components/ui/toast';
+import { useToast, useToastsAtTop } from '@/components/ui/toast';
 import { useMediaQuery } from '@/components/ui/use-media-query';
 import { ApiError } from '@/lib/api/error';
 import {
@@ -27,6 +27,7 @@ import {
   toggleLock,
 } from '@/lib/floor/element-actions';
 import type { FloorEngine, Notice } from '@/lib/floor/engine';
+import { classify } from '@/lib/floor/failure';
 import type { QuickStart } from '@/lib/floor/quick-start';
 import { fullName } from '@/lib/floor/scene';
 import { placeGuests, seatsNow, unseat, type Target } from '@/lib/floor/seating-actions';
@@ -38,6 +39,7 @@ import type { SeatHit } from './canvas/gestures';
 import { ContextBar } from './context-bar';
 import { EditorContext, useElementName, type EditorActions } from './context';
 import { CarryBanner, GuestPanel } from './guest-panel';
+import { LinkBanner } from './link-banner';
 import { Legend, PreviewBar, ProposalBar, SeatTooltip, ZoomControls } from './overlays';
 import { PlanPreview } from './canvas/plan-preview';
 import { QuickStartCard } from './quick-start';
@@ -172,6 +174,8 @@ export function Editor(props: EditorProps) {
   );
 
   useCoverPage(root);
+  // Their own buttons are at the bottom of the plan, where a toast would cover them.
+  useToastsAtTop(looking);
 
   const announce = useCallback((message: string) => {
     // A changed string is announced again even when the words repeat.
@@ -186,16 +190,14 @@ export function Editor(props: EditorProps) {
   const leave = useCallback(
     async (go: () => void) => {
       stayPut.current();
-      if (engine.state.pending === 0) return go();
-      let stop = () => {};
-      const lost = new Promise<boolean>((resolve) => {
-        if (engine.state.offline) return resolve(false);
-        stop = engine.store.subscribe((s) => s.offline && resolve(false));
-        toast({ id: 'leaving', message: t('leaving.saving') });
-      });
-      const saved = await Promise.race([engine.settled().then(() => true), lost]);
-      stop();
-      if (saved) go();
+      if (engine.state.pending === 0) {
+        // Without a connection the browser would show its own error page instead of ours.
+        if (!navigator.onLine) toast({ id: 'leaving', message: t('leaving.offline') });
+        else go();
+        return;
+      }
+      if (engine.state.link === 'ok') toast({ id: 'leaving', message: t('leaving.saving') });
+      if (await engine.whenSaved()) go();
       else setLeaving(() => go);
     },
     [engine, t, toast],
@@ -362,7 +364,8 @@ export function Editor(props: EditorProps) {
         const refused = notice.intent !== undefined && notice.intent === removal.current;
         toast({ id: refused ? 'removed' : `conflict:${notice.element.id}`, message });
       } else if (notice.kind === 'replay_conflict') {
-        toast({ id: 'replay-conflict', message: t('notice.replayConflict') });
+        const message = notice.partial ? t('notice.replayPartial') : t('notice.replayConflict');
+        toast({ id: 'replay-conflict', message });
       } else if (notice.kind === 'seats_conflict') {
         toast({ id: 'seats-conflict', message: t('notice.seatsConflict') });
       } else if (notice.kind === 'plan_conflict') {
@@ -371,8 +374,19 @@ export function Editor(props: EditorProps) {
         toast({ id: 'rules-conflict', message: t('notice.rulesConflict') });
       } else if (notice.kind === 'error') {
         const { error } = notice;
-        if (error instanceof ApiError && error.code === 'plan_limit_reached') limitReached();
-        else toast({ id: 'save-error', tone: 'error', message: errorText(error) });
+        if (error instanceof ApiError && error.code === 'plan_limit_reached') return limitReached();
+        const failure = classify(error);
+        // The general sentences for these speak of form fields, and there are none here.
+        const rejected =
+          error instanceof ApiError &&
+          (error.code === 'validation_failed' || error.code === 'bad_request');
+        const message =
+          failure.kind === 'no_access' && !failure.readOnly
+            ? t('notice.noAccess')
+            : rejected
+              ? t('notice.rejected')
+              : t('notice.dropped', { reason: errorText(error) });
+        toast({ id: 'save-error', tone: 'error', message });
       }
     };
   });
@@ -626,19 +640,25 @@ export function Editor(props: EditorProps) {
     [engine, actions],
   );
 
-  // Both wait for the queue to empty first, which without a connection would look frozen.
-  const offlineError = () =>
-    void toast({ tone: 'error', message: errorText(new ApiError('network', 0)) });
+  /** Both need everything saved, and waiting for a server that is away would look frozen. */
+  const savedFirst = async () => {
+    if (engine.state.link === 'ok' && (await engine.whenSaved())) return true;
+    const message =
+      engine.state.link === 'offline'
+        ? errorText(new ApiError('network', 0))
+        : t('leaving.unsaved');
+    toast({ tone: 'error', message });
+    return false;
+  };
 
   const autoseat = async () => {
     if (!engine.state.limits.autoseat) {
       toast({ id: 'upsell', message: t('autoseat.upsell'), action: upgrade });
       return;
     }
-    if (engine.state.offline) return offlineError();
     setAutoseatBusy(true);
     try {
-      await engine.settled();
+      if (!(await savedFirst())) return;
       const result = await engine.adapter.seating!.autoseat(false);
       ui.setState({ proposal: result, selection: [], seat: null, carry: null, list: false });
     } catch (error) {
@@ -651,9 +671,8 @@ export function Editor(props: EditorProps) {
   const restore = async () => {
     const version = ui.getState().preview;
     if (!version) return;
-    if (engine.state.offline) return offlineError();
     try {
-      await engine.settled();
+      if (!(await savedFirst())) return;
       await engine.adapter.versions!.restore(version.id);
       ui.setState({ preview: null });
       await engine.reload();
@@ -705,16 +724,8 @@ export function Editor(props: EditorProps) {
           />
         ) : null}
 
-        {state.offline ? (
-          <p
-            role="status"
-            className="flex items-center gap-2 bg-warn-soft px-4 py-2 text-small text-warn"
-          >
-            <WifiOff size={16} aria-hidden="true" />
-            {t('offline')}
-          </p>
-        ) : null}
-        {!state.canWrite ? (
+        <LinkBanner link={state.link} />
+        {!state.canWrite && state.link !== 'no_access' ? (
           <p className="bg-surface-group px-4 py-2 text-small text-text-secondary">
             {t('readOnly')}
           </p>

@@ -9,6 +9,8 @@ import {
   AlignStartHorizontal,
   AlignStartVertical,
   AlignVerticalDistributeCenter,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Lock,
   LockOpen,
@@ -17,7 +19,15 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import type { ComponentProps } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from 'react';
 import type { ElementDto } from '@wp/core/contracts/floor';
 import { defaultSeats, isTableType, maxSeats, TABLE_TYPES, type Alignment } from '@wp/core/floor';
 import { buttonClass } from '@/components/ui/button';
@@ -239,7 +249,8 @@ function SelectionActions({
   const { engine, ui } = useEditor();
   const lockLabel = locked ? t('unlock') : t('lock');
   return (
-    <div className="ml-auto flex shrink-0 items-center gap-0.5 pl-2">
+    // Outside the scrolling row: what acts on the selection is never off the screen.
+    <div className="flex shrink-0 items-center gap-0.5 border-l border-line px-2 [&>button]:pointer-coarse:size-11">
       <Tooltip content={t('duplicate')} shortcut="⌘D">
         <IconButton icon={Copy} label={t('duplicate')} onClick={onDuplicate} />
       </Tooltip>
@@ -326,6 +337,51 @@ function HallControls() {
   );
 }
 
+/** A row that can be wider than the screen, with a button that shows there is more and goes there. */
+function ScrollRow({ children }: { children: ReactNode }) {
+  const t = useTranslations('seating.bar');
+  const row = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState<'ahead' | 'behind' | null>(null);
+  const measure = useCallback(() => {
+    const element = row.current;
+    if (!element) return;
+    const hidden = element.scrollWidth - element.clientWidth;
+    setMore(hidden <= 1 ? null : element.scrollLeft < hidden - 1 ? 'ahead' : 'behind');
+  }, []);
+  // The content changes with the selection and with what a co-editor does.
+  useLayoutEffect(measure);
+  useEffect(() => {
+    const observer = new ResizeObserver(measure);
+    observer.observe(row.current!);
+    return () => observer.disconnect();
+  }, [measure]);
+  const go = () => {
+    const element = row.current!;
+    const left = more === 'ahead' ? element.scrollLeft + element.clientWidth * 0.8 : 0;
+    element.scrollTo({ left });
+  };
+  return (
+    <>
+      <div
+        ref={row}
+        data-testid="context-properties"
+        onScroll={measure}
+        className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto px-3 [scrollbar-width:thin]"
+      >
+        {children}
+      </div>
+      {more ? (
+        <IconButton
+          icon={more === 'ahead' ? ChevronRight : ChevronLeft}
+          label={more === 'ahead' ? t('more') : t('back')}
+          className="self-center border border-line-strong bg-surface pointer-coarse:size-11"
+          onClick={go}
+        />
+      ) : null}
+    </>
+  );
+}
+
 export function ContextBar({
   onDuplicate,
   onDelete,
@@ -350,75 +406,83 @@ export function ContextBar({
 
   return (
     <div
-      className="flex h-12 shrink-0 items-center gap-3 overflow-x-auto border-b border-line bg-surface-group px-3 text-small [scrollbar-width:thin] max-md:h-14 pointer-coarse:h-14"
+      className="flex h-12 shrink-0 border-b border-line bg-surface-group text-small max-md:h-14 pointer-coarse:h-14"
       data-testid="context-bar"
     >
-      {looking ? null : !canBuild ? (
-        <p className="truncate text-text-muted">{t('viewOnlyHall')}</p>
-      ) : !first ? (
-        <HallControls />
-      ) : (
-        <>
-          {chosen.length === 1 ? (
-            <>
-              <NameInput key={first.id} element={first} />
-              {repeated ? (
-                <p className="shrink-0 whitespace-nowrap text-warn">
-                  {t('bar.repeatedOne', { number: first.tableLabel! })}
-                </p>
-              ) : null}
-              {readOnly ? (
-                <p className="truncate text-warn">{t('limit.readOnlyTable')}</p>
-              ) : locked ? (
-                <p className="truncate text-text-muted">{t('bar.locked')}</p>
-              ) : (
-                <ShapeControls key={`shape-${first.id}`} element={first} />
-              )}
-            </>
-          ) : (
-            <>
-              <span className="shrink-0 font-medium tabular-nums">
-                {t('bar.selected', { count: chosen.length })}
-              </span>
-              <Menu
-                trigger={
-                  <button type="button" className={buttonClass({ size: 'sm' })}>
-                    {t('bar.arrange')}
-                  </button>
-                }
-              >
-                <MenuLabel>{t('bar.align')}</MenuLabel>
-                {ALIGNMENTS.map(({ mode, icon }) => (
-                  <MenuItem key={mode} icon={icon} onSelect={() => align(engine, selection, mode)}>
-                    {t(`bar.alignments.${mode}`)}
+      <ScrollRow key={selection.join()}>
+        {looking ? null : !canBuild ? (
+          <p className="truncate text-text-muted">{t('viewOnlyHall')}</p>
+        ) : !first ? (
+          <HallControls />
+        ) : (
+          <>
+            {chosen.length === 1 ? (
+              <>
+                <NameInput key={first.id} element={first} />
+                {repeated ? (
+                  <p className="shrink-0 whitespace-nowrap text-warn">
+                    {t('bar.repeatedOne', { number: first.tableLabel! })}
+                  </p>
+                ) : null}
+                {readOnly ? (
+                  <p className="truncate text-warn">{t('limit.readOnlyTable')}</p>
+                ) : locked ? (
+                  <p className="truncate text-text-muted">{t('bar.locked')}</p>
+                ) : (
+                  <ShapeControls key={`shape-${first.id}`} element={first} />
+                )}
+              </>
+            ) : (
+              <>
+                <span className="shrink-0 font-medium tabular-nums">
+                  {t('bar.selected', { count: chosen.length })}
+                </span>
+                <Menu
+                  trigger={
+                    <button type="button" className={buttonClass({ size: 'sm' })}>
+                      {t('bar.arrange')}
+                    </button>
+                  }
+                >
+                  <MenuLabel>{t('bar.align')}</MenuLabel>
+                  {ALIGNMENTS.map(({ mode, icon }) => (
+                    <MenuItem
+                      key={mode}
+                      icon={icon}
+                      onSelect={() => align(engine, selection, mode)}
+                    >
+                      {t(`bar.alignments.${mode}`)}
+                    </MenuItem>
+                  ))}
+                  <MenuSeparator />
+                  <MenuItem
+                    icon={AlignHorizontalDistributeCenter}
+                    disabled={chosen.length < 3}
+                    onSelect={() => distribute(engine, selection, 'horizontal')}
+                  >
+                    {t('bar.distributeH')}
                   </MenuItem>
-                ))}
-                <MenuSeparator />
-                <MenuItem
-                  icon={AlignHorizontalDistributeCenter}
-                  disabled={chosen.length < 3}
-                  onSelect={() => distribute(engine, selection, 'horizontal')}
-                >
-                  {t('bar.distributeH')}
-                </MenuItem>
-                <MenuItem
-                  icon={AlignVerticalDistributeCenter}
-                  disabled={chosen.length < 3}
-                  onSelect={() => distribute(engine, selection, 'vertical')}
-                >
-                  {t('bar.distributeV')}
-                </MenuItem>
-              </Menu>
-            </>
-          )}
-          <SelectionActions
-            ids={selection}
-            locked={locked}
-            onDuplicate={onDuplicate}
-            onDelete={onDelete}
-          />
-        </>
-      )}
+                  <MenuItem
+                    icon={AlignVerticalDistributeCenter}
+                    disabled={chosen.length < 3}
+                    onSelect={() => distribute(engine, selection, 'vertical')}
+                  >
+                    {t('bar.distributeV')}
+                  </MenuItem>
+                </Menu>
+              </>
+            )}
+          </>
+        )}
+      </ScrollRow>
+      {!looking && canBuild && first ? (
+        <SelectionActions
+          ids={selection}
+          locked={locked}
+          onDuplicate={onDuplicate}
+          onDelete={onDelete}
+        />
+      ) : null}
     </div>
   );
 }

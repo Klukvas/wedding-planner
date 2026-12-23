@@ -15,8 +15,15 @@ export interface Entry {
 
 const MERGE_WINDOW_MS = 900;
 
+/** What an undo or redo still has to do, and how many of the step's writes are lost to it. */
+export interface Replay {
+  changes: { change: Change; of: Write[] }[];
+  taken: number;
+}
+
 const alive = (write: Write) => !write.refused && !write.stale;
-const living = (entry: Entry) => entry.writes.some(alive);
+/** A step with nothing applied was never there. One a co-editor has taken still answers. */
+const living = (entry: Entry) => entry.writes.some((write) => !write.refused);
 
 export class History {
   private undoStack: Entry[] = [];
@@ -36,7 +43,13 @@ export class History {
     this.redoStack = [];
     this.undoStack = this.undoStack.filter(living);
     const last = this.undoStack.at(-1);
-    if (entry.merge && last?.merge === entry.merge && entry.at - last.at < MERGE_WINDOW_MS) {
+    const untouched = !last?.writes.some((write) => write.stale);
+    if (
+      untouched &&
+      entry.merge &&
+      last?.merge === entry.merge &&
+      entry.at - last.at < MERGE_WINDOW_MS
+    ) {
       // Not across somebody else's value: undo would take theirs away with ours.
       const follows = entry.writes.every((write) => {
         const previous = last.writes.filter((w) => alive(w) && keyOf(w) === keyOf(write)).at(-1);
@@ -57,9 +70,9 @@ export class History {
 
   /**
    * The changes that take the last step back, or the given action wherever it is. Null when there
-   * is nothing of it left to take back.
+   * is no such step.
    */
-  undo(intent?: number): { change: Change; of: Write[] }[] | null {
+  undo(intent?: number): Replay | null {
     this.undoStack = this.undoStack.filter(living);
     const index =
       intent === undefined
@@ -67,24 +80,16 @@ export class History {
         : this.undoStack.findIndex((entry) => entry.writes.some((w) => w.intent === intent));
     const [entry] = index < 0 ? [] : this.undoStack.splice(index, 1);
     if (!entry) return null;
-    this.redoStack.push({ ...entry, merge: undefined });
-    return composite(entry.writes.filter(alive))
-      .reverse()
-      .map(({ write, all }) => ({
-        change: { ...bare(write), before: write.after, after: write.before } as Change,
-        of: all,
-      }));
+    if (entry.writes.some(alive)) this.redoStack.push({ ...entry, merge: undefined });
+    return replayOf(entry, reversed, true);
   }
 
-  redo(): { change: Change; of: Write[] }[] | null {
+  redo(): Replay | null {
     this.redoStack = this.redoStack.filter(living);
     const entry = this.redoStack.pop();
     if (!entry) return null;
-    this.undoStack.push(entry);
-    return composite(entry.writes.filter(alive)).map(({ write, all }) => ({
-      change: bare(write),
-      of: all,
-    }));
+    if (entry.writes.some(alive)) this.undoStack.push(entry);
+    return replayOf(entry, (write) => write);
   }
 
   /** True when the action was already taken back and can be redone. */
@@ -111,6 +116,18 @@ export class History {
     this.undoStack = [];
     this.redoStack = [];
   }
+}
+
+const reversed = (change: Change) =>
+  ({ ...change, before: change.after, after: change.before }) as Change;
+
+function replayOf(entry: Entry, turn: (write: Change) => Change, backwards = false): Replay {
+  const writes = composite(entry.writes.filter(alive));
+  if (backwards) writes.reverse();
+  return {
+    changes: writes.map(({ write, all }) => ({ change: turn(bare(write)), of: all })),
+    taken: entry.writes.filter((write) => write.stale && !write.refused).length,
+  };
 }
 
 function bare({ intent: _, refused: __, stale: ___, replay: ____, ...change }: Write): Change {

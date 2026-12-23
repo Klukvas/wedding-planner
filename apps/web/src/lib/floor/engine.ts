@@ -34,7 +34,8 @@ import {
   type Prop,
   type Write,
 } from './doc';
-import { History } from './history';
+import { classify, type Failure, type Link } from './failure';
+import { History, type Replay } from './history';
 
 export interface EngineState {
   plan: PlanDto;
@@ -50,7 +51,8 @@ export interface EngineState {
   canWrite: boolean;
   /** Changes not yet confirmed. */
   pending: number;
-  offline: boolean;
+  /** Why the plan is not reaching the server; `ok` when it is. */
+  link: Link;
   failed: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -59,8 +61,8 @@ export interface EngineState {
 export type Notice =
   /** An edit of this element was not applied: somebody else was there first. */
   | { kind: 'conflict'; element: ElementDto; intent?: number }
-  /** An undo or redo was not applied, or had nothing left to apply. */
-  | { kind: 'replay_conflict' }
+  /** An undo or redo was not applied; `partial` when the rest of the step was. */
+  | { kind: 'replay_conflict'; partial?: boolean }
   | { kind: 'remote'; ids: string[] }
   | { kind: 'seats_conflict'; guestIds: string[] }
   | { kind: 'plan_conflict' }
@@ -69,8 +71,8 @@ export type Notice =
 
 export interface EngineOptions {
   isOnline?: () => boolean;
-  /** Resolves when it is worth trying again. */
-  wait?: (attempt: number) => Promise<void>;
+  /** Resolves when it is worth trying again, never before `atLeast` milliseconds. */
+  wait?: (attempt: number, atLeast?: number) => Promise<void>;
   now?: () => number;
 }
 
@@ -101,6 +103,8 @@ interface Job {
   inflight: boolean;
   /** A request may have reached the server, though no reply said so. */
   sent: boolean;
+  /** Why it is waiting to be sent again. */
+  trouble?: Link;
 }
 
 const unseated = (guestId: string): SeatAssignmentDto => ({
@@ -154,12 +158,16 @@ export class FloorEngine {
   private readonly listeners = new Set<(notice: Notice) => void>();
   private polling: Promise<void> | null = null;
   private disposed = false;
+  /** Why the last read failed. */
+  private unread: Link = 'ok';
+  /** No request before this moment: the server asked for a pause. */
+  private quietUntil = 0;
   private intents = 0;
   /** Requests outside the queue. */
   private direct = 0;
   private guarding = false;
   private readonly isOnline: () => boolean;
-  private readonly wait: (attempt: number) => Promise<void>;
+  private readonly wait: (attempt: number, atLeast?: number) => Promise<void>;
   private readonly now: () => number;
 
   constructor(
@@ -171,8 +179,10 @@ export class FloorEngine {
       options.isOnline ?? (() => typeof navigator === 'undefined' || navigator.onLine);
     this.wait =
       options.wait ??
-      ((attempt) =>
-        new Promise((resolve) => setTimeout(resolve, Math.min(8000, 500 * 2 ** attempt))));
+      ((attempt, atLeast = 0) =>
+        new Promise((resolve) =>
+          setTimeout(resolve, Math.max(atLeast, Math.min(8000, 500 * 2 ** attempt))),
+        ));
     this.now = options.now ?? Date.now;
     this.plan = payload.plan;
     this.cursor = payload.plan.revision;
@@ -188,7 +198,7 @@ export class FloorEngine {
       otherTables: 0,
       canWrite: payload.canWrite,
       pending: 0,
-      offline: false,
+      link: 'ok',
       failed: false,
       canUndo: false,
       canRedo: false,
@@ -236,6 +246,32 @@ export class FloorEngine {
       await Promise.all(tails);
       if ([...this.tails.values()].every((tail) => tails.includes(tail))) return;
     }
+  }
+
+  /** Resolves true when everything is saved, false as soon as saving has to wait. */
+  async whenSaved(): Promise<boolean> {
+    if (this.jobs.size === 0) return true;
+    if (this.state.link !== 'ok') return false;
+    let stop = () => {};
+    const stuck = new Promise<boolean>((resolve) => {
+      stop = this.store.subscribe((s) => s.link !== 'ok' && resolve(false));
+    });
+    try {
+      return await Promise.race([this.settled().then(() => true), stuck]);
+    } finally {
+      stop();
+    }
+  }
+
+  /** Own actions not yet confirmed; several folded into one request count as one. */
+  unsaved(): number {
+    const actions = new Set<number>();
+    for (const job of this.jobs) {
+      for (const write of job.writes) {
+        if (!write.refused) actions.add(job.merge ? job.writes[0]!.intent : write.intent);
+      }
+    }
+    return actions.size;
   }
 
   // --- user actions ------------------------------------------------------------------------
@@ -292,22 +328,27 @@ export class FloorEngine {
 
   /** Takes back the last step, or the given action. */
   undo(intent?: number): void {
-    const steps = this.history.undo(intent);
-    if (!steps && intent !== undefined && !this.history.undone(intent)) {
+    const step = this.history.undo(intent);
+    if (!step && intent !== undefined && !this.history.undone(intent)) {
       this.emit({ kind: 'replay_conflict' });
     }
-    this.replay('undo', steps);
+    this.replay('undo', step);
   }
 
   redo(): void {
     this.replay('redo', this.history.redo());
   }
 
-  private replay(direction: 'undo' | 'redo', steps: ReturnType<History['undo']>): void {
-    if (!steps || !this.state.canWrite) return this.flags();
+  private replay(direction: 'undo' | 'redo', step: Replay | null): void {
+    if (!step || !this.state.canWrite) return this.flags();
+    // The latest step is answered for, never passed over for an older one.
+    if (step.taken > 0) {
+      this.emit({ kind: 'replay_conflict', ...(step.changes.length > 0 && { partial: true }) });
+    }
+    if (step.changes.length === 0) return this.flags();
     this.submit(
-      steps.map((step) => step.change),
-      { replay: { direction, of: steps.map((step) => step.of) } },
+      step.changes.map(({ change }) => change),
+      { replay: { direction, of: step.changes.map(({ of }) => of) } },
     );
   }
 
@@ -384,15 +425,45 @@ export class FloorEngine {
   // --- following the server ----------------------------------------------------------------
 
   poll(): Promise<void> {
-    this.polling ??= this.pull().finally(() => {
-      this.polling = null;
-    });
+    if (this.now() < this.quietUntil) return Promise.resolve();
+    this.polling ??= this.pull()
+      .then(() => {})
+      .finally(() => {
+        this.polling = null;
+      });
     return this.polling;
   }
 
   async reload(): Promise<void> {
-    const payload = await this.adapter.load().catch(() => null);
-    if (payload && !this.disposed) this.replace(payload);
+    let payload;
+    try {
+      payload = await this.adapter.load();
+    } catch (error) {
+      this.missed(classify(error));
+      return;
+    }
+    if (this.disposed) return;
+    // No plan where there was one: it is gone, or no longer the person's to see.
+    if (!payload) return this.missed({ kind: 'no_access', readOnly: false });
+    this.replace(payload);
+  }
+
+  /** A read that brought nothing. */
+  private missed(failure: Failure): void {
+    if (failure.kind === 'retry') {
+      this.unread = failure.link;
+      if (failure.afterMs) this.quietUntil = this.now() + failure.afterMs;
+    } else if (failure.kind === 'no_access') {
+      this.unread = 'no_access';
+      this.store.setState({ canWrite: false });
+    } else return;
+    this.relink();
+  }
+
+  private relink(): void {
+    let link = this.unread;
+    for (const job of this.jobs) if (job.trouble) link = job.trouble;
+    if (link !== this.state.link) this.store.setState({ link });
   }
 
   /** After a version restore nothing of the old history applies. */
@@ -401,18 +472,21 @@ export class FloorEngine {
     this.flags();
   }
 
-  private async pull(): Promise<void> {
+  /** Reads what others did; what went wrong when that did not work. */
+  private async pull(): Promise<{ failure: Failure; error: unknown } | null> {
     let changes;
     try {
       changes = await this.adapter.changes(this.cursor);
     } catch (error) {
-      if (error instanceof ApiError && (error.code === 'network' || error.status >= 500)) {
-        this.store.setState({ offline: true });
-      }
-      return;
+      const failure = classify(error);
+      this.missed(failure);
+      return { failure, error };
     }
-    if (this.disposed) return;
-    this.store.setState({ offline: false });
+    if (this.disposed) return null;
+    const regained = this.unread === 'no_access';
+    this.unread = 'ok';
+    this.relink();
+    if (regained) await this.reload();
 
     this.adoptPlan(changes.plan);
 
@@ -453,6 +527,7 @@ export class FloorEngine {
       (id) => (guests[id]?.rsvp === 'declined') !== declined.has(id),
     );
     if (unknown || stale) await this.reload();
+    return null;
   }
 
   private replace(payload: FloorPayloadDto): void {
@@ -702,6 +777,7 @@ export class FloorEngine {
         this.failed(job, error);
       } finally {
         this.jobs.delete(job);
+        this.relink();
         this.guard();
         this.render();
         this.flags();
@@ -724,34 +800,50 @@ export class FloorEngine {
     else window.removeEventListener('beforeunload', warn);
   }
 
-  /** Sends a job, waiting out a lost connection and building on a co-editor's newer revision. */
+  /** Sends a job, waiting out what passes and building on a co-editor's newer revision. */
   private async deliver(job: Job): Promise<void> {
+    const pause = this.quietUntil - this.now();
+    if (pause > 0) await this.wait(0, pause);
     for (let attempt = 0; ;) {
-      if (await this.seatedSince(job)) return;
-      const todo = this.outstanding(job);
-      if (todo.length === 0) return;
-      job.inflight = true;
+      const wasOnline = this.isOnline();
       try {
+        if (await this.seatedSince(job)) return;
+        const todo = this.outstanding(job);
+        if (todo.length === 0) return;
+        job.inflight = true;
         await this.perform(job, todo);
-        this.store.setState({ offline: false });
+        // The server answers again. Access is only given back by a read.
+        if (this.unread !== 'no_access') this.unread = 'ok';
         return;
       } catch (error) {
+        let failure = classify(error);
         job.inflight = false;
-        if (!(error instanceof ApiError)) throw error;
-        if (error.code === 'network') {
+        if (failure.kind === 'stale') {
+          const before = this.basis(job);
+          this.takeIn(error as ApiError);
+          if (this.outstanding(job).length === 0) return;
+          // Nothing to build on. The newer state may be our own, from a reply that was lost and
+          // that not every refusal carries, so it is read before anyone is blamed.
+          const stuck = () => job.expectedRevision !== undefined || this.basis(job) === before;
+          if (!stuck()) continue;
+          const missed = await this.pull();
+          if (missed?.failure.kind === 'retry') failure = missed.failure;
+          else {
+            if (this.outstanding(job).length === 0) return;
+            if (!stuck()) continue;
+            throw error;
+          }
+        } else if (failure.kind !== 'retry') {
+          throw error;
+        } else if (failure.maybeApplied && (wasOnline || this.isOnline())) {
           // Every request can be repeated: what already arrived is recognised as done.
-          if (this.isOnline()) job.sent = true;
-          this.store.setState({ offline: true });
-          await this.wait(attempt);
-          attempt += 1;
-          continue;
+          job.sent = true;
         }
-        if (error.code !== 'stale_version' && error.code !== 'seat_taken') throw error;
-        const before = this.basis(job);
-        this.takeIn(error);
-        if (this.outstanding(job).length === 0) return;
-        // Nothing has changed that another attempt could build on.
-        if (job.expectedRevision !== undefined || this.basis(job) === before) throw error;
+        job.trouble = failure.link;
+        if (failure.afterMs) this.quietUntil = this.now() + failure.afterMs;
+        this.relink();
+        await this.wait(attempt, failure.afterMs);
+        attempt += 1;
       }
     }
   }
@@ -765,7 +857,9 @@ export class FloorEngine {
       (w) => !w.refused && w.replay?.direction === 'undo' && w.kind === 'exists' && !w.after,
     );
     if (!removal) return false;
-    await this.pull();
+    const missed = await this.pull();
+    // Without that look the removal waits.
+    if (missed?.failure.kind === 'retry') throw missed.error;
     const taken = [...this.assignments.values()].some((a) => a.seat?.elementId === removal.id);
     if (taken) this.tell(job.writes.filter((w) => !w.refused));
     return taken;
@@ -969,19 +1063,22 @@ export class FloorEngine {
         ),
     );
     if (foreign.length === 0) return;
-    this.history.forget((w) => (w.kind === 'element' || w.kind === 'exists') && w.id === id);
+    // A new type brings a new shape; a removal takes everything with it.
+    const overtaken = (prop: Prop) =>
+      removed ||
+      foreign.includes('exists') ||
+      foreign.includes(prop) ||
+      (foreign.includes('type') && isGeometry(prop) && prop !== 'position');
+    this.history.forget(
+      (w) => w.id === id && (w.kind === 'exists' || (w.kind === 'element' && overtaken(w.prop))),
+    );
     const locked = now.locked && foreign.includes('locked');
     this.refuse(
       pending.filter((w) => {
         // Both deleted it: ours is simply done.
         if (w.kind === 'exists') return !w.after && !removed;
         if (w.kind !== 'element') return false;
-        return (
-          removed ||
-          foreign.includes(w.prop) ||
-          (locked && isGeometry(w.prop)) ||
-          (foreign.includes('type') && isGeometry(w.prop) && w.prop !== 'position')
-        );
+        return overtaken(w.prop) || (locked && isGeometry(w.prop));
       }),
     );
   }
@@ -1026,8 +1123,11 @@ export class FloorEngine {
   /** Takes writes out, with the rest of the same action on the same thing, and says so. */
   private refuse(writes: readonly Write[]): void {
     if (writes.length === 0) return;
+    // An undo gives back whatever it still can, value by value.
     const together = (a: Write, b: Write) =>
-      a.intent === b.intent && a.kind === b.kind && (a.kind === 'seat' || a.id === b.id);
+      a.intent === b.intent &&
+      a.kind === b.kind &&
+      (a.kind === 'seat' || (b.replay ? a === b : a.id === b.id));
     const all = [...this.jobs].flatMap((job) =>
       job.writes.filter((w) => !w.refused && writes.some((lost) => together(lost, w))),
     );
@@ -1042,7 +1142,13 @@ export class FloorEngine {
     }
     const replays = writes.filter((w) => w.replay);
     const own = writes.filter((w) => !w.replay);
-    if (replays.length > 0) this.emit({ kind: 'replay_conflict' });
+    if (replays.length > 0) {
+      const intent = replays[0]!.intent;
+      const rest = [...this.jobs].some((job) =>
+        job.writes.some((w) => w.intent === intent && !w.refused),
+      );
+      this.emit({ kind: 'replay_conflict', ...(rest && { partial: true }) });
+    }
     const guestIds = own.flatMap((w) => (w.kind === 'seat' ? [w.id] : []));
     if (guestIds.length > 0) this.emit({ kind: 'seats_conflict', guestIds });
     if (own.some((w) => w.kind === 'hall')) this.emit({ kind: 'plan_conflict' });
@@ -1061,8 +1167,7 @@ export class FloorEngine {
   /** The server would not take a job at all. */
   private failed(job: Job, error: unknown): void {
     const rest = job.writes.filter((w) => !w.refused);
-    const code = error instanceof ApiError ? error.code : null;
-    if (code === 'stale_version' || code === 'seat_taken') {
+    if (classify(error).kind === 'stale') {
       this.tell(rest);
       void this.poll();
       return;
@@ -1099,7 +1204,9 @@ export class FloorEngine {
       await run();
       return true;
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'stale_version') {
+      const failure = classify(error);
+      if (failure.kind === 'retry') this.missed(failure);
+      if (failure.kind === 'stale') {
         this.emit(
           conflict === 'rules_conflict' ? { kind: conflict } : { kind: conflict, guestIds: [] },
         );

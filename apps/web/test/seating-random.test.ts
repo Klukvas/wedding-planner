@@ -15,7 +15,7 @@ import {
   toggleLock,
 } from '../src/lib/floor/element-actions.js';
 import { placeGuests, seatsNow, unseat } from '../src/lib/floor/seating-actions.js';
-import { element, GUESTS, server, tick, type Editor, type Server } from './floor-server.js';
+import { element, FAULTS, GUESTS, server, tick, type Editor, type Server } from './floor-server.js';
 
 /** A small seeded generator: a failing run can be repeated exactly. */
 function random(seed: number) {
@@ -84,8 +84,40 @@ const seatKeys: Aim = (key) => key.endsWith('.seat');
 /** Something picked up or half typed: applied later, to what was seen when it started. */
 type Held = Map<string, () => void>;
 
-function step(r: Random, s: Server, who: Editor, intentions: Intention[], held: Held) {
+/** A server or a way to it that misbehaves for a while. */
+function trouble(r: Random, who: Editor) {
+  const applied = r.next() < 0.5;
+  const fault = r.one([FAULTS.s500, FAULTS.s502, FAULTS.s503, FAULTS.s504]);
+  switch (r.below(6)) {
+    case 0:
+      return who.fail(fault, { applied, times: 1 + r.below(4) });
+    case 1:
+      return who.fail(FAULTS.busy);
+    case 2:
+      return who.fail(FAULTS.timeout, { applied });
+    case 3:
+      return who.fail(FAULTS.signedOut);
+    case 4:
+      return void who.down(fault);
+    default:
+      return who.up();
+  }
+}
+
+function step(
+  r: Random,
+  s: Server,
+  who: Editor,
+  intentions: Intention[],
+  held: Held,
+  faulty: boolean,
+) {
   const { engine } = who;
+  if (faulty) {
+    // Time passes, so that the pause a 429 asks for comes to an end.
+    who.later(2000);
+    if (r.next() < 0.12) return trouble(r, who);
+  }
   const tables = Object.keys(engine.state.elements).sort();
   const id = tables.length ? r.one(tables) : null;
   const table = id ? engine.state.elements[id]! : null;
@@ -257,7 +289,12 @@ function overwrites(s: Server, intentions: Intention[]): string[] {
       if (asked && !seen) wrong.push(`${change.by} blind ${describeChange(change)}`);
       const onlyUndo = mine.filter((i) => i.after === change.after).every((i) => i.undo);
       const theirs = writer.get(change.key);
-      if (asked && onlyUndo && theirs && theirs !== change.by) {
+      // Both asked for this very value and only theirs arrived: a lost reply looks the same, so
+      // the author takes it for their own.
+      const alike =
+        mine.some((i) => !i.undo && i.after === change.before) &&
+        !s.log.some((o) => o.by === change.by && o.key === change.key && o.after === change.before);
+      if (asked && onlyUndo && !alike && theirs && theirs !== change.by) {
         wrong.push(`${change.by} undid ${theirs}: ${describeChange(change)}`);
       }
     }
@@ -304,7 +341,7 @@ function lost(s: Server, initial: Map<string, unknown>, who: Editor, intentions:
   });
 }
 
-async function scenario(seed: number) {
+async function scenario(seed: number, faulty: boolean) {
   const r = random(seed);
   const s = server([
     element('t7'),
@@ -317,13 +354,16 @@ async function scenario(seed: number) {
   const held: Held = new Map();
 
   for (let i = 0; i < 120; i += 1) {
-    step(r, s, r.one(editors), intentions, held);
+    step(r, s, r.one(editors), intentions, held, faulty);
     // Now and then requests get as far as the link lets them.
     if (r.next() < 0.35) await tick();
   }
   for (const who of editors) {
+    who.pass();
+    who.up();
     who.online();
     who.release();
+    who.later(60_000);
   }
   for (const who of [...editors, ...editors]) {
     await who.engine.settled();
@@ -335,15 +375,18 @@ async function scenario(seed: number) {
 const SEEDS = Array.from({ length: 120 }, (_, i) => i + 1);
 
 describe('two editors at random', () => {
-  it(
-    'never overwrite unseen, never lose an edit in silence and converge',
-    { timeout: 60_000 },
-    async () => {
+  it.each([
+    ['cut and slow links', false],
+    ['5xx bursts, 429, timeouts, lost replies and ended sessions', true],
+  ])(
+    'never overwrite unseen, never lose an edit in silence and converge: %s',
+    { timeout: 90_000 },
+    async (_, faulty) => {
       const failures: string[] = [];
       let accepted = 0;
       let refused = 0;
       for (const seed of SEEDS) {
-        const { s, initial, editors, intentions } = await scenario(seed);
+        const { s, initial, editors, intentions } = await scenario(seed, faulty);
         accepted += s.log.length;
         const server = Object.fromEntries(s.values());
         const found = [
@@ -354,6 +397,7 @@ describe('two editors at random', () => {
         for (const who of editors) {
           refused += who.notices.length;
           expect(who.engine.state.pending, `seed ${seed}`).toBe(0);
+          expect(who.engine.state.link, `seed ${seed}`).toBe('ok');
           expect(Object.fromEntries(who.shown()), `seed ${seed}, ${who.name}`).toEqual(server);
         }
         failures.push(...found.map((text) => `seed ${seed}: ${text}`));
