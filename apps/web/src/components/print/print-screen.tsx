@@ -22,6 +22,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Lock } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { UpgradeLink } from '@/components/billing/plan-link';
 import { Button, TextLink } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field } from '@/components/ui/field';
@@ -359,7 +360,7 @@ export function PrintScreen(props: PrintScreenProps) {
               ) : failure ? (
                 <InlineError>{errorText(failure)}</InlineError>
               ) : null}
-              {locked ? <Notice>{t('locked')}</Notice> : null}
+              {locked ? <Notice action={<UpgradeLink from="print" />}>{t('locked')}</Notice> : null}
 
               <Button
                 variant="primary"

@@ -5,6 +5,8 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { BrandMark } from '@/components/access/brand-mark';
 import { BrandTheme } from '@/components/access/brand-theme';
+import { PlanLinkProvider } from '@/components/billing/plan-link';
+import { AccountDeletionBanner, WeddingPrivacyBanner } from '@/components/privacy/banners';
 import { StudioViewOnly } from '@/components/access/studio-view-only';
 import { CabinetShell } from '@/components/shell/cabinet-shell';
 import { Wordmark } from '@/components/ui/wordmark';
@@ -44,6 +46,9 @@ export default async function WeddingLayout({
   // Pages explain an archive themselves; what stops the studio is said once, above all of them.
   const studioViewOnly =
     !wedding.archived && wedding.role === 'studio' && !wedding.access.guests?.write;
+  // Only where paying would lift a limit, and only for the people who can pay.
+  const upgradable =
+    !wedding.archived && wedding.plan.key === 'couple_free' && wedding.access.billing?.write;
   const items = visibleEntries(WEDDING_NAV, {
     features: getFeatures(),
     access: wedding.access,
@@ -65,7 +70,20 @@ export default async function WeddingLayout({
       >
         {credit ? <div className="mb-4 md:hidden">{credit}</div> : null}
         {studioViewOnly ? <StudioViewOnly studioId={wedding.studio?.id} /> : null}
-        {children}
+        <AccountDeletionBanner />
+        {wedding.access.settings ? (
+          <WeddingPrivacyBanner weddingId={wedding.id} timeZone={wedding.timezone} />
+        ) : null}
+        {upgradable ? (
+          <PlanLinkProvider
+            weddingId={wedding.id}
+            label={(await getTranslations('billing'))('upgrade')}
+          >
+            {children}
+          </PlanLinkProvider>
+        ) : (
+          children
+        )}
       </CabinetShell>
     </BrandTheme>
   );

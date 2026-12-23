@@ -21,7 +21,7 @@
   "hero": {
     "lead": "An invitation that looks printed. Replies without phone calls. A hall where everyone knows their table.",
     "seeInvitations": "See the invitations",
-    "fine": "Unlimited guests and replies. No card needed.",
+    "fine": "Guests and replies are free. No card needed.",
     "sample": "A made-up couple as an example: the “{template}” design and the reply form on a guest’s phone.",
     "replyAlt": "The reply form on a phone: “Coming” and “Not coming” buttons beside each member of the family"
   },
@@ -119,7 +119,7 @@
   "pricing": {
     "title": "Pricing",
     "free": "Couple, free",
-    "freeText": "Unlimited guests and replies, the invitation site and seating for up to {tables, plural, one {# table} other {# tables}}.",
+    "freeText": "Up to {guests, number} guests with their replies, the invitation site and seating for up to {tables, plural, one {# table} other {# tables}}.",
     "full": "Couple, full plan",
     "fullText": "One payment: unlimited tables, PDF printing, seating rules and no watermark.",
     "studio": "Planner studio",
@@ -168,39 +168,39 @@
     "title": "Questions",
     "items": {
       "free": {
-        "q": "What can we do for free",
-        "a": "Keep the guest list, send invitations and collect replies without limits, and seat guests at {tables, plural, one {# table} other {# tables}}. The invitation page carries the service’s watermark."
+        "q": "What can we do for free?",
+        "a": "Keep a list of up to {guests, number} guests, send invitations and collect replies, and seat guests at {tables, plural, one {# table} other {# tables}}. The invitation page carries the service’s watermark."
       },
       "guests": {
-        "q": "Do guests need an account",
+        "q": "Do guests need an account?",
         "a": "No. Each household receives its own link and replies for everyone at once. The reply can be changed until the date you set."
       },
       "languages": {
-        "q": "Which languages do guests see",
+        "q": "Which languages do guests see?",
         "a": "English, Polish and Ukrainian. A guest can switch on their own page."
       },
       "planner": {
-        "q": "Can we bring in a planner later",
+        "q": "Can we bring in a planner later?",
         "a": "Yes. The wedding stays yours and the planner joins as a co-author. If you disconnect them, all the data stays with you."
       },
       "diet": {
-        "q": "How are allergies and diets handled",
+        "q": "How are allergies and diets handled?",
         "a": "A guest fills this in only with a separate consent that is never pre-ticked, and can withdraw it. Your helpers do not see these notes unless you allow it."
       },
       "after": {
-        "q": "What happens to the data afterwards",
+        "q": "What happens to the data afterwards?",
         "a": "{months, plural, one {# month} other {# months}} after the date, guests’ contacts and dietary notes are deleted. We write to you beforehand so you can save them."
       },
       "pay": {
-        "q": "Is the full plan a subscription",
+        "q": "Is the full plan a subscription?",
         "a": "No, a couple pays once for their wedding. Only planner studios pay monthly."
       },
       "lapse": {
-        "q": "What if the studio subscription ends",
+        "q": "What if the studio subscription ends?",
         "a": "The studio can only view them, while invitation sites, guest replies and table search keep working until {days, plural, one {# day} other {# days}} after the wedding date. The studio brand is replaced by a neutral one."
       },
       "unlink": {
-        "q": "Who keeps the wedding if we part ways",
+        "q": "Who keeps the wedding if we part ways?",
         "a": "The couple, if they have joined it. A full plan they had through the studio stays theirs until the wedding date and {days, plural, one {# day} other {# days}} beyond it."
       }
     }

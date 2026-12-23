@@ -9,6 +9,7 @@ import { ArrowDown, ArrowUp, FileDown, Pencil, Plus, TriangleAlert } from 'lucid
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState, type KeyboardEvent } from 'react';
+import { UpgradeLink } from '@/components/billing/plan-link';
 import { Sprig } from '@/components/botanical/olive-branch';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -256,7 +257,7 @@ export function TimelineScreen({
         }
       />
       {!timeline.included ? (
-        <Notice>{t('notIncluded')}</Notice>
+        <Notice action={<UpgradeLink from="timeline" />}>{t('notIncluded')}</Notice>
       ) : !timeline.canWrite ? (
         <Notice>{t('readOnly')}</Notice>
       ) : null}

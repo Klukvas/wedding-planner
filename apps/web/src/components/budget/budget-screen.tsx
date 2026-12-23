@@ -11,6 +11,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { UpgradeLink } from '@/components/billing/plan-link';
 import { Sprig } from '@/components/botanical/olive-branch';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -250,7 +251,9 @@ export function BudgetScreen({
     <div className="grid grid-cols-1 gap-6">
       <PageHeader title={t('title')} description={t('description')} className="mb-0" />
       {!budget.included ? (
-        <Notice tone="info">{t('notIncluded')}</Notice>
+        <Notice tone="info" action={<UpgradeLink from="budget" />}>
+          {t('notIncluded')}
+        </Notice>
       ) : !budget.canWrite ? (
         <Notice tone="info">{t('readOnly')}</Notice>
       ) : null}
