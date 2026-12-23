@@ -414,7 +414,7 @@ describe('control characters', () => {
     for (const text of bad) {
       const replies = [
         await f.client.post(`${f.base}/households`, { guests: [{ firstName: text }] }),
-        await f.client.patch(`${f.base}/households/${h.id}`, { note: text }),
+        await f.client.patch(`${f.base}/households/${h.id}`, { note: text, version: h.version }),
         await f.client.post(`${f.base}/events`, {
           kind: 'other',
           startTime: '10:00',

@@ -225,6 +225,28 @@ async function writeWedding(
     ),
   });
 
+  // The change feed tells the same story as the answers, one family a minute.
+  await db.responseRevision.createMany({
+    data: households
+      .filter((h) => h.responded)
+      .map((h, order) => ({
+        weddingId,
+        householdId: h.id,
+        actorType: 'guest' as const,
+        createdAt: new Date(REPLIED_AT.getTime() + order * 60_000),
+        changes: h.guests.flatMap((guest) =>
+          invitedTo(h).map((eventId) => ({
+            guestId: guest.id,
+            guestName: `${guest.firstName} ${guest.lastName}`.trim(),
+            eventId,
+            field: 'status',
+            from: 'pending',
+            to: guest.reply,
+          })),
+        ),
+      })),
+  });
+
   await db.inviteToken.createMany({
     data: households.map((h) => {
       const tokenId = `${h.id}-link`;

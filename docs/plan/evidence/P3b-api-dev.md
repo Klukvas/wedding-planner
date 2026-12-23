@@ -82,3 +82,35 @@ Notes for the UI:
 - Viber's 200 character limit is an assumption, not verified against the app.
 - Changed outside owned paths: `packages/core/package.json` (export `./delivery`). The pinned
   list in `routes.test.ts` now includes the one-click unsubscribe route.
+
+## Fix round 1 (review items 1-10, cabinet gaps 11-14)
+
+No migrations. `W` = `/weddings/{weddingId}`, `G` = `/guest/{publicId}`.
+
+| Method and path | Access | Request | Response |
+| --- | --- | --- | --- |
+| GET `W/households/{id}/history` | guests read; sends and links need invitation read; dietary changes need dietary read | `?before&limit` | `householdHistorySchema` (`contracts/history`) |
+| GET `W/guests/export` | guests read; `dietary=true` needs dietary read | `?format=csv\|xlsx&dietary=true\|false&locale` | file download |
+| POST `G/plus-ones/remove` | guest, until the deadline | `{householdPublicId, householdVersion, guestId}` | `guestViewSchema`; `forbidden` for a person invited by name, `deadline_passed`, `stale_version` |
+
+Changes to existing routes, which the UI has to translate or handle:
+
+- `POST W/delivery/email`: answers `email_not_verified` for an unverified sender; new skip reason
+  `deadline_passed` for reminders.
+- `GET W/reminders`: lists everyone not reminded by e-mail; reasons are now `no_email`,
+  `opted_out`, `email_failed`, `not_emailed`. `unanswered` includes opted-out households.
+- A feed or history `plusOne` change with `to: null` means a companion was removed.
+
+Behaviour:
+
+- Mail queue: `MAIL_RATE_PER_SECOND` (default 4, new in `config/env.ts` and `.env.example`);
+  a 429 pauses the queue for `Retry-After` without using an attempt, for up to a day; retries
+  back off from 30 s with jitter. Direct sends of the scans retry in place.
+- Team mail goes to verified addresses only; automatic reminders need one behind the wedding.
+- Household unsubscribe links are bound to the mailed address. Links issued before this change
+  are refused as invalid.
+- Team mail bodies are kept sealed in Redis for two days, so retries match their first try.
+- Export files are streamed and not stored. With dietary data the `ExportJob` row is marked
+  `containsSensitive` with a 24 h `expiresAt`, and the file name and column name the date; a
+  downloaded copy cannot be revoked.
+- Export cells that start like a formula get a leading `'`; the importer strips it again.

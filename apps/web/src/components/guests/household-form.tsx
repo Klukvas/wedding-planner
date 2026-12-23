@@ -239,7 +239,7 @@ export function HouseholdForm(props: HouseholdFormProps) {
         ([key, value]) =>
           value !== undefined && !same(value, storedFields[key as keyof typeof storedFields]),
       ),
-    ) as UpdateHouseholdInput;
+    ) as Omit<UpdateHouseholdInput, 'version'>;
     if (Object.keys(patch).length > 0) {
       base.current = await api<HouseholdDto>(path, {
         method: 'PATCH',
@@ -259,7 +259,7 @@ export function HouseholdForm(props: HouseholdFormProps) {
       } else if (existing && !sameGuest(g, existing)) {
         base.current = await api<HouseholdDto>(`${weddingPath(weddingId)}/guests/${g.id}`, {
           method: 'PATCH',
-          body: guestBody(g),
+          body: { ...guestBody(g), householdVersion: stored().version },
         });
       }
     }

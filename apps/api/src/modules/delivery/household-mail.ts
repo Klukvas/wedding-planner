@@ -1,7 +1,7 @@
 /** What a household receives, by messenger or e-mail, in its own language. */
 import type { Locale } from '@wp/config/locales';
 import { channelLinks, shareText, type SharePurpose } from '@wp/core/delivery';
-import { fromDbDate } from '@wp/core/time';
+import { fromDbDate, isDeadlinePassed, type LocalDate } from '@wp/core/time';
 import type { Household, InviteToken, Wedding } from '@wp/db';
 import type { AppConfig } from '../../config/env.js';
 import { mailStrings } from '../../mail/messages.js';
@@ -16,6 +16,15 @@ export const householdLocale = (
   const preferred = household.preferredLocale;
   return preferred && wedding.locales.includes(preferred) ? preferred : wedding.defaultLocale;
 };
+
+/** The reply date while it can still be met; a past one is never written into a message. */
+export function openDeadline(
+  wedding: Pick<Wedding, 'rsvpDeadline' | 'timezone'>,
+  now: Date = new Date(),
+): LocalDate | null {
+  const deadline = wedding.rsvpDeadline && fromDbDate(wedding.rsvpDeadline);
+  return deadline && !isDeadlinePassed(deadline, wedding.timezone, now) ? deadline : null;
+}
 
 /** The token a message should carry: the newest one that was not withdrawn. */
 export const activeToken = <T extends Pick<InviteToken, 'revokedAt' | 'createdAt' | 'id'>>(
@@ -40,7 +49,7 @@ export function householdShare(
       partner1Name: wedding.partner1Name,
       partner2Name: wedding.partner2Name,
       weddingDate: fromDbDate(wedding.date),
-      deadline: wedding.rsvpDeadline && fromDbDate(wedding.rsvpDeadline),
+      deadline: openDeadline(wedding),
     },
     locale,
   );
@@ -54,7 +63,11 @@ export function householdMessage(
   url: string,
   purpose: SharePurpose,
 ): MailMessage {
-  const unsubscribe = unsubscribeMail(config, { kind: 'household', householdId: household.id });
+  const unsubscribe = unsubscribeMail(config, {
+    kind: 'household',
+    householdId: household.id,
+    email: household.email,
+  });
   const rendered = householdEmail(
     { locale: householdLocale(household, wedding), brandName: config.brand.name },
     {
@@ -63,7 +76,7 @@ export function householdMessage(
       partner2Name: wedding.partner2Name,
       weddingDate: fromDbDate(wedding.date),
       city: wedding.city,
-      deadline: wedding.rsvpDeadline && fromDbDate(wedding.rsvpDeadline),
+      deadline: openDeadline(wedding),
       url,
       unsubscribeUrl: unsubscribe.pageUrl,
     },

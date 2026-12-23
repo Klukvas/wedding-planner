@@ -1,0 +1,789 @@
+'use client';
+
+import { Users, WifiOff, X } from 'lucide-react';
+import dynamic from 'next/dynamic';
+import { useLocale, useTranslations } from 'next-intl';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useStore } from 'zustand';
+import { isTableType, type ElementType, type Point } from '@wp/core/floor';
+import type { SeatRef } from '@wp/core/seating';
+import { Button } from '@/components/ui/button';
+import { IconButton } from '@/components/ui/icon-button';
+import { Sheet } from '@/components/ui/sheet';
+import { useToast } from '@/components/ui/toast';
+import { useMediaQuery } from '@/components/ui/use-media-query';
+import { ApiError } from '@/lib/api/error';
+import {
+  addElement,
+  completeElement,
+  copyElements,
+  nudge,
+  removeElements,
+  tableRoom,
+  toggleLock,
+} from '@/lib/floor/element-actions';
+import type { FloorEngine, Notice } from '@/lib/floor/engine';
+import type { QuickStart } from '@/lib/floor/quick-start';
+import { fullName } from '@/lib/floor/scene';
+import { placeGuests, unseat, type Target } from '@/lib/floor/seating-actions';
+import { createUiStore, type Tool } from '@/lib/floor/ui-store';
+import { REFERENCE_SCALE, type View } from '@/lib/floor/view';
+import { useErrorText } from '@/lib/query/use-error-text';
+import { useUnsavedChanges } from '@/lib/unsaved';
+import type { CanvasHandle, FloorCanvasProps } from './canvas/floor-canvas';
+import type { SeatHit } from './canvas/gestures';
+import { ContextBar } from './context-bar';
+import { EditorContext, useElementName, type EditorActions } from './context';
+import { CarryBanner, GuestPanel } from './guest-panel';
+import { Legend, PreviewBar, ProposalBar, SeatTooltip, ZoomControls } from './overlays';
+import { PlanPreview } from './canvas/plan-preview';
+import { QuickStartCard } from './quick-start';
+import { SeatChooser, useSeatTitle } from './seat-chooser';
+import { ShortcutsDialog } from './shortcuts';
+import { TableList } from './table-list';
+import { SaveStatus, TopBar, useSeatedSummary, type EventChoice } from './top-bar';
+import { VersionsDialog } from './versions';
+
+const loadCanvas = () => import('./canvas/floor-canvas');
+// Fetched together with the editor, not after it has rendered.
+if (typeof window !== 'undefined') void loadCanvas();
+
+const FloorCanvas = dynamic(loadCanvas, { ssr: false });
+
+const POLL_MS = 3000;
+const TOOL_KEYS: Record<string, Tool> = {
+  KeyV: 'select',
+  KeyH: 'hand',
+  KeyO: 'round',
+  KeyR: 'rect',
+  KeyB: 'banquet',
+  KeyT: 'label',
+};
+const BUILD_TOOLS = new Set<string>(['round', 'rect', 'banquet', 'label']);
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
+export interface EditorProps {
+  engine: FloorEngine;
+  title: string;
+  backHref: string;
+  events: readonly EventChoice[];
+  eventId: string;
+  onEventChange: (id: string) => void;
+  /** Cache key of the saved versions of this plan. */
+  versionsKey: readonly string[];
+}
+
+/** Makes the cabinet behind the full-screen editor unreachable while it is open. */
+function useCoverPage(root: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const covered: Element[] = [];
+    let node: Element | null = root.current;
+    // Up to the shell: the banner, the phone header, the sidebar and the tab bar.
+    for (let level = 0; level < 3 && node?.parentElement; level += 1) {
+      for (const sibling of node.parentElement.children) {
+        if (sibling !== node && !sibling.hasAttribute('inert')) {
+          sibling.setAttribute('inert', '');
+          covered.push(sibling);
+        }
+      }
+      node = node.parentElement;
+    }
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      for (const element of covered) element.removeAttribute('inert');
+      document.body.style.overflow = overflow;
+    };
+  }, [root]);
+}
+
+const typing = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]') !== null ||
+    target.closest('[role="menu"], [role="listbox"]') !== null);
+
+export function Editor(props: EditorProps) {
+  const { engine } = props;
+  const t = useTranslations('seating');
+  const locale = useLocale();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const [ui] = useState(createUiStore);
+  const root = useRef<HTMLDivElement>(null);
+  const canvas = useRef<CanvasHandle>(null);
+  const ghost = useRef<HTMLDivElement>(null);
+  const clipboard = useRef<string[]>([]);
+  const phone = useMediaQuery('(max-width: 599px), (pointer: coarse) and (max-height: 599px)');
+  const compact = useMediaQuery('(max-width: 899px)');
+  const elementName = useElementName();
+
+  const state = useStore(engine.store);
+  const selection = useStore(ui, (s) => s.selection);
+  const list = useStore(ui, (s) => s.list);
+  const seat = useStore(ui, (s) => s.seat);
+  const carry = useStore(ui, (s) => s.carry);
+  const proposal = useStore(ui, (s) => s.proposal);
+  const preview = useStore(ui, (s) => s.preview);
+  const guestsOpen = useStore(ui, (s) => s.guestsOpen);
+  const tool = useStore(ui, (s) => s.tool);
+
+  const [scale, setScale] = useState(REFERENCE_SCALE);
+  const [hover, setHover] = useState<{ x: number; y: number; name: string } | null>(null);
+  const [help, setHelp] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [autoseatBusy, setAutoseatBusy] = useState(false);
+  const [blank, setBlank] = useState(false);
+  const [phoneHint, setPhoneHint] = useState(true);
+  const [announcement, setAnnouncement] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [painted, setPainted] = useState(false);
+
+  const looking = preview !== null || proposal !== null;
+  const canBuild = state.canWrite && !phone && !looking;
+  const canSeat = state.canWrite && !looking;
+  const hasElements = Object.keys(state.elements).length > 0;
+  const hasPlan = hasElements || blank || !canBuild;
+  const onPainted = useCallback(() => setPainted(true), []);
+  const taken = useMemo(
+    () =>
+      new Set(
+        Object.values(state.assignments).flatMap(({ seat }) =>
+          seat ? [`${seat.elementId}:${seat.seatIndex}`] : [],
+        ),
+      ),
+    [state.assignments],
+  );
+
+  useCoverPage(root);
+  useUnsavedChanges(state.pending > 0);
+
+  const announce = useCallback((message: string) => {
+    // A changed string is announced again even when the words repeat.
+    setAnnouncement((previous) => (previous === message ? `${message} ` : message));
+  }, []);
+
+  const limitReached = useCallback(
+    () =>
+      toast({
+        id: 'table-limit',
+        tone: 'error',
+        message: t('limit.tables', { count: engine.state.limits.maxTables ?? 0 }),
+      }),
+    [engine, t, toast],
+  );
+
+  const actions = useMemo<EditorActions>(() => {
+    const seatGuests = (guestIds: readonly string[], target: Target) => {
+      const result = placeGuests(engine, guestIds, target);
+      const element = engine.state.elements[target.elementId];
+      if (!result.ok) {
+        const message =
+          result.reason === 'no_room'
+            ? t('notice.noRoom', { free: result.free, needed: result.needed })
+            : result.reason === 'locked_table'
+              ? t('limit.readOnlyTable')
+              : t('notice.cannotSeat');
+        toast({ id: 'seat', tone: 'error', message });
+        return false;
+      }
+      if (result.seated === 0) return true;
+      const first = engine.state.guests[guestIds[0]!];
+      if (element && first) {
+        announce(
+          t('notice.seated', {
+            count: guestIds.length,
+            name: fullName(first),
+            table: elementName(element),
+          }),
+        );
+      }
+      const [displaced] = result.displaced;
+      const other = displaced ? engine.state.guests[displaced] : undefined;
+      if (other) {
+        toast({
+          id: 'seat',
+          message: t('notice.displaced', { name: fullName(other) }),
+          action: { label: t('toolbar.undo'), onClick: () => engine.undo() },
+        });
+      }
+      return true;
+    };
+    const unseatGuests = (guestIds: readonly string[]) => {
+      unseat(engine, guestIds);
+      const first = engine.state.guests[guestIds[0]!];
+      if (first) announce(t('notice.unseated', { name: fullName(first) }));
+    };
+    return {
+      seat: seatGuests,
+      unseat: unseatGuests,
+      announce,
+      show: (elementId) => {
+        ui.setState({ list: false, selection: [elementId] });
+        canvas.current?.reveal(elementId);
+      },
+      dragGuests: (dragged, event, onTap) => {
+        const from = { x: event.clientX, y: event.clientY };
+        let moved = false;
+        const end = () => {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', end);
+          window.removeEventListener('keydown', escape, true);
+          if (ghost.current) ghost.current.hidden = true;
+          canvas.current?.markDrop(null);
+        };
+        const move = (e: PointerEvent) => {
+          if (e.pointerId !== event.pointerId) return;
+          if (!moved && Math.hypot(e.clientX - from.x, e.clientY - from.y) < 5) return;
+          const element = ghost.current;
+          if (!moved && element) {
+            element.textContent =
+              dragged.guestIds.length > 1
+                ? `${dragged.label} +${dragged.guestIds.length - 1}`
+                : dragged.label;
+            element.hidden = false;
+          }
+          moved = true;
+          if (element) element.style.translate = `${e.clientX + 12}px ${e.clientY + 8}px`;
+          canvas.current?.markDrop(canvas.current.targetAt(e.clientX, e.clientY));
+        };
+        const up = (e: PointerEvent) => {
+          if (e.pointerId !== event.pointerId) return;
+          end();
+          if (!moved) return onTap?.();
+          const target = canvas.current?.targetAt(e.clientX, e.clientY);
+          if (target) seatGuests(dragged.guestIds, target);
+          else if (
+            dragged.fromSeat &&
+            document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-drop="unseated"]')
+          ) {
+            unseatGuests(dragged.guestIds);
+          }
+          ui.setState({ carry: null });
+        };
+        const escape = (e: KeyboardEvent) => {
+          if (e.key !== 'Escape') return;
+          e.stopPropagation();
+          end();
+        };
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', end);
+        window.addEventListener('keydown', escape, true);
+      },
+    };
+  }, [engine, ui, t, toast, announce, elementName]);
+
+  // Follow the co-editor while the page is looked at.
+  useEffect(() => {
+    const tick = () => {
+      if (document.visibilityState === 'visible') void engine.poll();
+    };
+    const timer = setInterval(tick, POLL_MS);
+    document.addEventListener('visibilitychange', tick);
+    window.addEventListener('online', tick);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', tick);
+      window.removeEventListener('online', tick);
+    };
+  }, [engine]);
+
+  const onNotice = useRef<(notice: Notice) => void>(() => {});
+  useEffect(() => {
+    onNotice.current = (notice) => {
+      if (notice.kind === 'conflict') {
+        const message = t('notice.conflict', { name: elementName(notice.element) });
+        toast({ id: `conflict:${notice.element.id}`, message });
+      } else if (notice.kind === 'seats_conflict') {
+        toast({ id: 'seats-conflict', message: t('notice.seatsConflict') });
+      } else if (notice.kind === 'plan_conflict') {
+        toast({ id: 'plan-conflict', message: t('notice.planConflict') });
+      } else if (notice.kind === 'rules_conflict') {
+        toast({ id: 'rules-conflict', message: t('notice.rulesConflict') });
+      } else if (notice.kind === 'error') {
+        const { error } = notice;
+        if (error instanceof ApiError && error.code === 'plan_limit_reached') limitReached();
+        else toast({ id: 'save-error', tone: 'error', message: errorText(error) });
+      }
+    };
+  });
+  useEffect(() => engine.subscribeNotices((notice) => onNotice.current(notice)), [engine]);
+
+  // Forget a selection or a chair that no longer exists.
+  useEffect(() => {
+    const present = selection.filter((id) => state.elements[id]);
+    if (present.length !== selection.length) ui.setState({ selection: present });
+    if (seat) {
+      const element = state.elements[seat.elementId];
+      if (!element || seat.seatIndex >= element.seatCount) ui.setState({ seat: null });
+    }
+  }, [state.elements, selection, seat, ui]);
+
+  const duplicate = useCallback(
+    (ids: readonly string[]) => {
+      const sources = ids.flatMap((id) => engine.state.elements[id] ?? []);
+      const copies = copyElements(engine, sources);
+      if (copies === null) limitReached();
+      else if (copies.length > 0) ui.setState({ selection: copies });
+    },
+    [engine, ui, limitReached],
+  );
+  const remove = useCallback(
+    (ids: readonly string[]) => {
+      const count = removeElements(engine, ids);
+      if (count === 0) return;
+      ui.setState({ selection: [] });
+      toast({
+        id: 'removed',
+        message: t('notice.removed', { count }),
+        action: { label: t('toolbar.undo'), onClick: () => engine.undo() },
+      });
+    },
+    [engine, ui, t, toast],
+  );
+
+  const keys = useRef<(event: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    keys.current = (event) => {
+      if (typing(event.target) || event.defaultPrevented) return;
+      const mod = event.metaKey || event.ctrlKey;
+      const { selection: chosen, snap, grid } = ui.getState();
+      const build = canBuild && !list;
+      const done = () => event.preventDefault();
+      if (mod) {
+        if (event.code === 'KeyZ' && state.canWrite && !looking) {
+          done();
+          if (event.shiftKey) engine.redo();
+          else engine.undo();
+        } else if (event.code === 'KeyY' && state.canWrite && !looking) {
+          done();
+          engine.redo();
+        } else if (!build) return;
+        else if (event.code === 'KeyD') {
+          done();
+          duplicate(chosen);
+        } else if (event.code === 'KeyC') clipboard.current = [...chosen];
+        else if (event.code === 'KeyV') {
+          done();
+          duplicate(clipboard.current);
+        } else if (event.code === 'KeyA') {
+          done();
+          ui.setState({ selection: Object.keys(engine.state.elements) });
+        } else if (event.code === 'KeyL') {
+          done();
+          toggleLock(engine, chosen);
+        }
+        return;
+      }
+      if (event.altKey) return;
+      const tool = TOOL_KEYS[event.code];
+      const onCanvas =
+        event.target instanceof HTMLElement &&
+        (event.target === document.body || event.target.closest('[data-testid="floor-canvas"]'));
+      if (event.key === '?') setHelp(true);
+      else if (event.code === 'Escape') {
+        if (canvas.current?.abort()) return;
+        const current = ui.getState();
+        if (current.carry) ui.setState({ carry: null });
+        else if (current.seat) ui.setState({ seat: null });
+        else if (current.tool !== 'select') ui.setState({ tool: 'select' });
+        else if (current.proposal) ui.setState({ proposal: null });
+        else if (current.preview) ui.setState({ preview: null });
+        else ui.setState({ selection: [] });
+      } else if (tool && (build || !BUILD_TOOLS.has(tool))) ui.setState({ tool });
+      else if (event.code === 'KeyS') ui.setState({ snap: !snap });
+      else if (event.code === 'KeyG') ui.setState({ grid: !grid });
+      else if (event.key === '+' || event.key === '=') canvas.current?.zoomBy(1.25);
+      else if (event.key === '-') canvas.current?.zoomBy(0.8);
+      else if (event.key === '0') canvas.current?.fit();
+      else if (event.key === '1') canvas.current?.zoomTo(REFERENCE_SCALE);
+      else if ((event.key === 'Delete' || event.key === 'Backspace') && build && chosen.length) {
+        done();
+        remove(chosen);
+      } else if (ARROWS[event.key] && build && chosen.length && onCanvas) {
+        done();
+        const step = event.shiftKey ? engine.state.plan.gridCm : 1;
+        const [dx, dy] = ARROWS[event.key]!;
+        nudge(engine, chosen, dx * step, dy * step);
+      }
+    };
+  });
+  useEffect(() => {
+    const down = (event: KeyboardEvent) => keys.current(event);
+    window.addEventListener('keydown', down);
+    return () => window.removeEventListener('keydown', down);
+  }, []);
+
+  const captions = useMemo(
+    () => ({
+      stage: t('types.stage'),
+      dance_floor: t('types.dance_floor'),
+      bar: t('types.bar'),
+      label: t('types.label'),
+    }),
+    [t],
+  );
+  const labels = useMemo<FloorCanvasProps['labels']>(() => {
+    const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 });
+    const cm = t('units.cm');
+    const meters = t('units.m');
+    return {
+      size: (e) =>
+        e.type === 'round' || e.type === 'column'
+          ? `Ø ${number.format(e.w)} ${cm}`
+          : `${number.format(e.w)} × ${number.format(e.h)} ${cm}`,
+      distance: (value) =>
+        value >= 100 ? `${number.format(value / 100)} ${meters}` : `${number.format(value)} ${cm}`,
+    };
+  }, [locale, t]);
+
+  const onHover = useCallback(
+    (hit: SeatHit | null) => {
+      const at = hit && canvas.current?.seatOnScreen(hit);
+      if (!hit || !at) return setHover(null);
+      const guest = hit.guestId ? engine.state.guests[hit.guestId] : undefined;
+      const number = hit.seatIndex + 1;
+      const name = guest ? fullName(guest) : t('freeSeatN', { seat: number });
+      setHover((previous) =>
+        previous && previous.x === at.x && previous.y === at.y && previous.name === name
+          ? previous
+          : { ...at, name },
+      );
+    },
+    [engine, t],
+  );
+  const onViewChange = useCallback((view: View) => {
+    setScale(view.scale);
+    setHover(null);
+  }, []);
+  const onChooseSeat = useCallback(
+    (chosen: SeatRef) => {
+      const current = ui.getState();
+      setHover(null);
+      if (current.carry) {
+        if (actions.seat(current.carry.guestIds, chosen)) ui.setState({ carry: null });
+        return;
+      }
+      ui.setState({ seat: chosen, selection: [], guestsOpen: false });
+      // Keep the chair above the sheet that is about to cover the lower half.
+      if (compact) canvas.current?.reveal(chosen.elementId, window.innerHeight * 0.5);
+    },
+    [ui, actions, compact],
+  );
+  const onTapTable = useCallback(
+    (elementId: string) => {
+      const current = ui.getState();
+      if (!current.carry) {
+        if (phone) canvas.current?.approach(elementId);
+        return;
+      }
+      if (actions.seat(current.carry.guestIds, { elementId })) ui.setState({ carry: null });
+    },
+    [ui, actions, phone],
+  );
+  const onPlace = useCallback(
+    (type: ElementType, at: Point) => {
+      const id = addElement(engine, type, at);
+      if (id === null) limitReached();
+      else ui.setState({ selection: [id] });
+      ui.setState({ tool: 'select' });
+    },
+    [engine, ui, limitReached],
+  );
+  const onDragGuest = useCallback(
+    (hit: SeatHit, event: PointerEvent) => {
+      const guest = hit.guestId ? engine.state.guests[hit.guestId] : undefined;
+      if (!guest) return;
+      setHover(null);
+      actions.dragGuests({ guestIds: [guest.id], label: fullName(guest), fromSeat: true }, event);
+    },
+    [engine, actions],
+  );
+
+  const autoseat = async () => {
+    if (!engine.state.limits.autoseat) {
+      toast({ id: 'upsell', message: t('autoseat.upsell') });
+      return;
+    }
+    setAutoseatBusy(true);
+    try {
+      await engine.settled();
+      const result = await engine.adapter.seating!.autoseat(false);
+      ui.setState({ proposal: result, selection: [], seat: null, carry: null, list: false });
+    } catch (error) {
+      toast({ tone: 'error', message: errorText(error) });
+    } finally {
+      setAutoseatBusy(false);
+    }
+  };
+
+  const restore = async () => {
+    const version = ui.getState().preview;
+    if (!version) return;
+    try {
+      await engine.settled();
+      await engine.adapter.versions!.restore(version.id);
+      ui.setState({ preview: null });
+      await engine.reload();
+      engine.forgetHistory();
+      toast({ message: t('versions.restored') });
+    } catch (error) {
+      toast({ tone: 'error', message: errorText(error) });
+    }
+  };
+
+  const create = async (result: QuickStart) => {
+    setCreating(true);
+    try {
+      if (
+        result.widthCm !== engine.state.plan.widthCm ||
+        result.heightCm !== engine.state.plan.heightCm
+      ) {
+        engine.updatePlan({ widthCm: result.widthCm, heightCm: result.heightCm });
+      }
+      addAll(engine, result);
+      setBlank(true);
+      requestAnimationFrame(() => canvas.current?.fit());
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const room = tableRoom(state);
+  const context = { engine, ui, actions, canvas, phone, compact, canBuild, canSeat };
+
+  return (
+    <EditorContext.Provider value={context}>
+      <div
+        ref={root}
+        data-testid="seating-editor"
+        className="fixed inset-0 z-35 flex flex-col bg-bg"
+      >
+        <TopBar
+          backHref={props.backHref}
+          title={props.title}
+          events={props.events}
+          eventId={props.eventId}
+          onEventChange={props.onEventChange}
+          onVersions={engine.adapter.versions ? () => setVersionsOpen(true) : undefined}
+          onAutoseat={canSeat && engine.adapter.seating ? () => void autoseat() : undefined}
+          autoseatBusy={autoseatBusy}
+          onHelp={() => setHelp(true)}
+          hasPlan={hasPlan}
+        />
+        {!phone && hasPlan && !list ? (
+          <ContextBar
+            onDuplicate={() => duplicate(ui.getState().selection)}
+            onDelete={() => remove(ui.getState().selection)}
+          />
+        ) : null}
+
+        {state.offline ? (
+          <p
+            role="status"
+            className="flex items-center gap-2 bg-warn-soft px-4 py-2 text-small text-warn"
+          >
+            <WifiOff size={16} aria-hidden="true" />
+            {t('offline')}
+          </p>
+        ) : null}
+        {!state.canWrite ? (
+          <p className="bg-surface-group px-4 py-2 text-small text-text-secondary">
+            {t('readOnly')}
+          </p>
+        ) : null}
+        {phone && state.canWrite && phoneHint ? (
+          <p className="flex items-center gap-2 bg-surface-group py-1 pr-1 pl-4 text-caption text-text-secondary">
+            <span className="min-w-0 flex-1">{t('phoneHint')}</span>
+            <IconButton
+              icon={X}
+              label={t('hideHint')}
+              size="sm"
+              onClick={() => setPhoneHint(false)}
+            />
+          </p>
+        ) : null}
+
+        <div className="flex min-h-0 flex-1">
+          {!compact && hasPlan && engine.adapter.seating ? (
+            <aside
+              aria-label={t('panel.label')}
+              className="flex w-66 shrink-0 flex-col border-r border-line bg-surface"
+            >
+              <GuestPanel />
+            </aside>
+          ) : null}
+
+          {/* The paper around the hall never moves, so the page paints it, not the canvas. */}
+          <div className="relative min-w-0 flex-1 overflow-hidden bg-canvas bg-[radial-gradient(circle_at_1.5px_1.5px,var(--color-canvas-dot)_1px,transparent_1.5px)] bg-[length:16px_16px]">
+            {list ? (
+              <TableList />
+            ) : (
+              <>
+                <FloorCanvas
+                  ref={canvas}
+                  engine={engine}
+                  ui={ui}
+                  label={t('canvasLabel')}
+                  describedBy="floor-help"
+                  captions={captions}
+                  labels={labels}
+                  phone={phone}
+                  canBuild={() => canBuild}
+                  canSeat={() => canSeat}
+                  onViewChange={onViewChange}
+                  onHover={onHover}
+                  onChooseSeat={onChooseSeat}
+                  onTapTable={onTapTable}
+                  onPlace={onPlace}
+                  onDragGuest={onDragGuest}
+                  onPainted={onPainted}
+                />
+                {painted ? null : (
+                  <PlanPreview plan={state.plan} elements={state.elements} taken={taken} />
+                )}
+                <p id="floor-help" className="sr-only">
+                  {t('canvasHelp')}
+                </p>
+                {hasPlan ? <Legend /> : null}
+                {hasPlan && !looking && !phone ? <ZoomControls scale={scale} /> : null}
+                <ProposalBar />
+                <PreviewBar onRestore={() => void restore()} />
+                {hasPlan && !hasElements && canBuild ? (
+                  <p className="pointer-events-none absolute inset-x-4 top-4 mx-auto w-fit rounded-m bg-surface px-3 py-2 text-small text-text-secondary shadow-lift">
+                    {t('empty.hint')}
+                  </p>
+                ) : null}
+              </>
+            )}
+            {!hasPlan ? (
+              <div className="absolute inset-0 flex items-start justify-center overflow-y-auto p-4 md:items-center">
+                <QuickStartCard
+                  guests={Object.values(state.guests).filter((g) => g.rsvp !== 'declined').length}
+                  maxTables={Number.isFinite(room) ? room : null}
+                  hall={state.plan}
+                  busy={creating}
+                  onCreate={(result) => void create(result)}
+                  onEmpty={() => setBlank(true)}
+                />
+              </div>
+            ) : null}
+          </div>
+        </div>
+
+        {compact && hasPlan && engine.adapter.seating && !preview && !proposal ? (
+          <PhoneBar />
+        ) : null}
+
+        {compact ? (
+          <>
+            <Sheet
+              title={t('panel.label')}
+              open={guestsOpen && !carry}
+              onOpenChange={(open) => ui.setState({ guestsOpen: open })}
+              height="full"
+            >
+              <div className="-mx-4 flex h-full flex-col">
+                <GuestPanel header={false} />
+              </div>
+            </Sheet>
+            <SeatSheet />
+          </>
+        ) : null}
+
+        {versionsOpen && engine.adapter.versions ? (
+          <VersionsDialog
+            open={versionsOpen}
+            onOpenChange={setVersionsOpen}
+            queryKey={props.versionsKey}
+          />
+        ) : null}
+        <ShortcutsDialog open={help} onOpenChange={setHelp} />
+        {hover && !carry ? <SeatTooltip at={hover} name={hover.name} /> : null}
+        <div
+          ref={ghost}
+          hidden
+          aria-hidden="true"
+          className="pointer-events-none fixed top-0 left-0 z-60 rounded-full bg-text px-3 py-1 text-small whitespace-nowrap text-text-on-ink shadow-lift"
+        />
+        <p className="sr-only" aria-live="polite">
+          {announcement}
+        </p>
+        <span className="sr-only md:hidden">
+          <SaveStatus />
+        </span>
+        <span className="sr-only" data-testid="tool">
+          {tool}
+        </span>
+      </div>
+    </EditorContext.Provider>
+  );
+}
+
+/** Every element of a quick start in one undo step. */
+function addAll(engine: FloorEngine, result: QuickStart) {
+  const before = Object.values(engine.state.elements);
+  const zStart = Math.max(0, ...before.map((e) => e.zIndex)) + 1;
+  const elements = result.elements.map((body, i) =>
+    completeElement(body, isTableType(body.type) ? zStart + i : 0),
+  );
+  engine.change((doc) => {
+    for (const element of elements) doc.elements[element.id] = element;
+  });
+}
+
+/** The bar under the plan on narrow screens. */
+function PhoneBar() {
+  const t = useTranslations('seating.panel');
+  const context = useContext(EditorContext)!;
+  const carry = useStore(context.ui, (s) => s.carry);
+  const { unseated } = useSeatedSummary();
+  return (
+    <div className="border-t border-line-strong bg-surface p-2 pb-[max(8px,env(safe-area-inset-bottom))]">
+      {carry ? (
+        <CarryBanner />
+      ) : (
+        <Button
+          block
+          size="lg"
+          icon={Users}
+          onClick={() => context.ui.setState({ guestsOpen: true, seat: null })}
+        >
+          {unseated > 0 ? t('openGuestsCount', { count: unseated }) : t('openGuests')}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** The chooser for one chair, under a plan that stays visible and usable. */
+function SeatSheet() {
+  const context = useContext(EditorContext)!;
+  const seat = useStore(context.ui, (s) => s.seat);
+  const list = useStore(context.ui, (s) => s.list);
+  const title = useSeatTitle(seat);
+  return (
+    <Sheet
+      title={title}
+      open={seat !== null && !list}
+      onOpenChange={(open) => !open && context.ui.setState({ seat: null })}
+      height="half"
+      modal={false}
+    >
+      {seat ? (
+        <SeatChooser
+          key={`${seat.elementId}:${seat.seatIndex}`}
+          seat={seat}
+          onDone={() => context.ui.setState({ seat: null })}
+          onMove={(next) => context.ui.setState({ seat: next })}
+        />
+      ) : null}
+    </Sheet>
+  );
+}

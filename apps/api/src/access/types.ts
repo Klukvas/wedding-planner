@@ -17,6 +17,8 @@ export interface StudioContext {
   studioId: string;
   role: StudioRole;
   subscriptionActive: boolean;
+  /** A member above the team size of the current plan. */
+  overLimit: boolean;
 }
 
 export interface GuestContext {

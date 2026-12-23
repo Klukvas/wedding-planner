@@ -13,6 +13,7 @@ import { Prisma, type Db, type User } from '@wp/db';
 import type { z } from 'zod';
 import type { StudioContext } from '../../access/types.js';
 import { ActivityLog } from '../../infra/activity-log.js';
+import { Plans } from '../../infra/plans.js';
 import { DB } from '../../infra/tokens.js';
 import { mailStrings } from '../../mail/messages.js';
 import { csv } from './csv.js';
@@ -98,6 +99,7 @@ export class DashboardService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly activity: ActivityLog,
+    private readonly plans: Plans,
   ) {}
 
   async dashboard(
@@ -161,7 +163,8 @@ export class DashboardService {
     ]);
   }
 
-  private async rows({ studioId, subscriptionActive }: StudioContext): Promise<Row[]> {
+  private async rows(studio: StudioContext): Promise<Row[]> {
+    const { studioId, subscriptionActive, overLimit } = studio;
     const now = new Date();
     const weddings = await this.db.wedding.findMany({
       where: { studioLinks: { some: { studioId, unlinkedAt: null } } },
@@ -183,6 +186,9 @@ export class DashboardService {
       },
     });
     if (weddings.length === 0) return [];
+    const overPlan = subscriptionActive
+      ? await this.plans.studioOverLimit(studioId)
+      : new Set<string>();
     const ids = Prisma.join(weddings.map((w) => w.id));
     const [households, guests, unseated] = await Promise.all([
       this.db.$queryRaw<HouseholdCounts[]>`
@@ -232,9 +238,10 @@ export class DashboardService {
         daysLeft: daysBetween(today, date),
         status: isArchived(date, wedding.timezone, now)
           ? ('archived' as const)
-          : subscriptionActive
+          : subscriptionActive && !overLimit && !overPlan.has(wedding.id)
             ? ('active' as const)
             : ('read_only' as const),
+        overPlanLimit: overPlan.has(wedding.id),
         hasCouple: wedding.members.length > 0,
         coupleInvitePending: wedding.teamInvites.length > 0,
         rsvpDeadline: wedding.rsvpDeadline && fromDbDate(wedding.rsvpDeadline),

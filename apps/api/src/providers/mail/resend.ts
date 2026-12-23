@@ -1,4 +1,8 @@
-import type { MailMessage, MailProvider } from './mail.js';
+import { MailRateLimited, type MailMessage, type MailProvider } from './mail.js';
+
+const DEFAULT_WAIT_MS = 1000;
+/** A spent daily quota asks for hours; the queue looks again sooner. */
+const MAX_WAIT_MS = 15 * 60_000;
 
 export class ResendMail implements MailProvider {
   constructor(
@@ -26,6 +30,11 @@ export class ResendMail implements MailProvider {
         headers: message.headers,
       }),
     });
+    if (response.status === 429) {
+      const seconds = Number(response.headers.get('retry-after'));
+      const wait = seconds > 0 ? seconds * 1000 : DEFAULT_WAIT_MS;
+      throw new MailRateLimited(Math.min(wait, MAX_WAIT_MS));
+    }
     if (!response.ok) throw new Error(`Mail provider answered ${response.status}`);
     const body = (await response.json()) as { id: string };
     return { id: body.id };

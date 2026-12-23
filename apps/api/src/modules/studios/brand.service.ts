@@ -65,7 +65,10 @@ export class BrandService {
       }
     }
     if (subdomain) {
-      const problem = subdomainProblem(subdomain, [this.config.brand.name]);
+      const { name, domain } = this.config.brand;
+      // "localhost" and other one-label domains are not a name to imitate.
+      const label = domain.includes('.') ? domain.split('.')[0]! : '';
+      const problem = subdomainProblem(subdomain, [name, label]);
       if (problem) throw invalid('subdomain', problem);
     }
     try {

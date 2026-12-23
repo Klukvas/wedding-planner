@@ -10,6 +10,14 @@ export interface MailMessage {
   idempotencyKey?: string;
 }
 
+/** The provider asks to come back later; nothing was sent. */
+export class MailRateLimited extends Error {
+  constructor(readonly retryAfterMs: number) {
+    super('Mail provider rate limit');
+    this.name = 'MailRateLimited';
+  }
+}
+
 export interface MailProvider {
   send(message: MailMessage): Promise<{ id: string }>;
 }

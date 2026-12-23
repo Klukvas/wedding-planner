@@ -100,6 +100,14 @@
     "action": "See the invitation",
     "note": "The link works once, for this many days: {days}. If you did not expect this message, there is nothing to do."
   },
+  "studioCoupleNotice": {
+    "subject": "{inviter} invited a couple to {couple}",
+    "eyebrow": "Notice to the studio owner",
+    "heading": "{couple}",
+    "body": "{inviter} from your team is inviting {email} to this wedding as the couple. Once they join, the couple cannot remove your studio for 72 hours. If you do not recognise the address, open the wedding team and cancel the invitation",
+    "action": "Open the wedding",
+    "note": "You get this every time somebody other than the studio owner invites a couple."
+  },
   "weddingExport": {
     "couple": "Couple",
     "date": "Date",
@@ -112,5 +120,42 @@
     "active": "Active",
     "archived": "Archived",
     "read_only": "View only"
+  },
+  "export": {
+    "sheet": "Guests",
+    "household": "Household",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "age": "Age",
+    "side": "Side",
+    "group": "Group",
+    "tags": "Tags",
+    "phone": "Phone",
+    "email": "E-mail",
+    "transfer": "Transfer",
+    "lodging": "Lodging",
+    "answer": "{event}: answer",
+    "dish": "{event}: dish",
+    "table": "{event}: table",
+    "dietary": "Dietary needs (sensitive, delete after {date})",
+    "yes": "yes",
+    "attending": "coming",
+    "declined": "not coming",
+    "pending": "waiting",
+    "notInvited": "not invited",
+    "ageGroups": {
+      "adult": "adult",
+      "teen": "teen",
+      "child": "child",
+      "infant": "infant"
+    },
+    "both": "both",
+    "eventKinds": {
+      "ceremony": "Ceremony",
+      "banquet": "Dinner",
+      "afterparty": "After-party",
+      "second_day": "Second day",
+      "other": "Another event"
+    }
   }
 }

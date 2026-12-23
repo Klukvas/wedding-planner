@@ -69,4 +69,26 @@ describe('subdomain', () => {
     expect(subdomainProblem('wedding-planner', ['Wedding Planner'])).toBe('subdomain_reserved');
     expect(subdomainProblem('weddingplanner', ['Wedding Planner'])).toBe('subdomain_reserved');
   });
+
+  it.each([
+    'wed-ding-planner',
+    'wedding-planner-lviv',
+    'my-weddingplanner',
+    'sign-in',
+    'si-gnin',
+    'log-in',
+    'lviv-login',
+    'secure-pay',
+    'kvity-support',
+    'kvity-sign-in',
+  ])('refuses the look-alike %s', (value) => {
+    expect(subdomainProblem(value, ['Wedding Planner'])).toBe('subdomain_reserved');
+  });
+
+  it.each(['design-inn', 'designinc', 'blogin-studio', 'wedding-flowers'])(
+    'does not read a word into %s',
+    (value) => {
+      expect(subdomainProblem(value, ['Wedding Planner'])).toBeNull();
+    },
+  );
 });

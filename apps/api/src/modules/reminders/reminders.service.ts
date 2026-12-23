@@ -33,26 +33,25 @@ import {
   householdMessage,
   householdShare,
 } from '../delivery/household-mail.js';
+import { reminderKey } from './reminder-keys.js';
 import type { Caller } from '../guests/guests.service.js';
 import { InvitesService, linkVisibility } from '../invites/invites.service.js';
 import { sendOnce } from '../notifications/once.js';
 import { TeamMail } from '../notifications/team-mail.js';
 
-/** Invited, silent and still willing to hear from us. */
+/** Invited and silent. */
 const unanswered = (weddingId: string) =>
   ({
     weddingId,
     deletedAt: null,
     respondedAt: null,
-    emailOptOutAt: null,
     eventInvites: { some: {} },
     OR: [{ sentAt: { not: null } }, { firstOpenedAt: { not: null } }],
     inviteTokens: { some: { revokedAt: null } },
   }) satisfies Prisma.HouseholdWhereInput;
 
-/** A moved deadline is a new key: the household is reminded about the new date. */
-const reminderKey = (householdId: string, deadline: LocalDate, reminder: Reminder) =>
-  `reminder:${householdId}:${deadline}:${reminder.daysBefore}`;
+/** Of those, the ones still willing to get mail from us. */
+const mailable = (weddingId: string) => ({ ...unanswered(weddingId), emailOptOutAt: null });
 
 /** The same for every retry, so a message sent twice is logged once. */
 const logId = (key: string) => `rem-${createHash('sha256').update(key).digest('hex').slice(0, 32)}`;
@@ -101,6 +100,8 @@ export class RemindersService implements OnModuleInit {
     const { timezone } = wedding;
     if (isArchived(fromDbDate(wedding.date), timezone, now)) return;
     if (!isMailDaytime(now, timezone)) return;
+    // Without a single verified address behind the wedding nothing is mailed in its name.
+    if ((await this.team.recipients(wedding.id)).length === 0) return;
 
     const households = await this.db.household.findMany({
       where: unanswered(wedding.id),
@@ -116,7 +117,7 @@ export class RemindersService implements OnModuleInit {
 
     for (const { household, reminder } of due) {
       if (signal?.aborted) return;
-      if (!household.email) continue;
+      if (!household.email || household.emailOptOutAt) continue;
       try {
         await this.remindHousehold(wedding, household.id, deadline, reminder, now);
       } catch (error) {
@@ -159,7 +160,7 @@ export class RemindersService implements OnModuleInit {
         async (idempotencyKey) => {
           // Read again at the last moment: the family may have just answered.
           const household = await this.db.household.findFirst({
-            where: { ...unanswered(wedding.id), id: householdId },
+            where: { ...mailable(wedding.id), id: householdId },
             include: { inviteTokens: true },
           });
           const token = household && activeToken(household.inviteTokens);
@@ -249,8 +250,14 @@ export class RemindersService implements OnModuleInit {
       const recent = household.deliveries.filter((d) => !since || d.createdAt >= since);
       const email = recent.find((d) => d.channel === 'email');
       if (email?.status === 'sent') emailed += 1;
-      const failed = email?.status === 'failed';
-      if (household.email && !failed) continue;
+      if (email?.status === 'sent') continue;
+      const reason = !household.email
+        ? 'no_email'
+        : household.emailOptOutAt
+          ? 'opted_out'
+          : email?.status === 'failed'
+            ? 'email_failed'
+            : 'not_emailed';
       const token = activeToken(household.inviteTokens);
       const url = show.url && token ? this.invites.linkFor(token) : null;
       const share = url ? householdShare(wedding, household, url, 'reminder') : null;
@@ -260,7 +267,7 @@ export class RemindersService implements OnModuleInit {
         name: household.name,
         guestNames: household.guests.map((g) => `${g.firstName} ${g.lastName}`.trim()),
         locale: householdLocale(household, wedding),
-        reason: failed ? 'email_failed' : 'no_email',
+        reason,
         remindedAt: done?.createdAt.toISOString() ?? null,
         phoneE164: show.contacts ? household.phoneE164 : null,
         url,

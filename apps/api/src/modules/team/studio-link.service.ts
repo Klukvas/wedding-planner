@@ -1,21 +1,23 @@
 /** Ending an organiser's part in a wedding, by either side. */
 import { Inject, Injectable } from '@nestjs/common';
-import { LIMITS } from '@wp/config/limits';
 import type { UnlinkConsequencesDto } from '@wp/core/contracts/team';
-import { withinStudioGrace } from '@wp/core/entitlements';
+import { unlinkGraceEnd } from '@wp/core/entitlements';
 import { AppError } from '@wp/core/errors';
 import { canUnlinkStudio } from '@wp/core/policy';
-import { addDays, fromDbDate } from '@wp/core/time';
-import type { Db, User } from '@wp/db';
+import { fromDbDate, todayIn } from '@wp/core/time';
+import type { Db, User, Wedding } from '@wp/db';
 import type { WeddingContext } from '../../access/types.js';
 import { hasActiveSubscription } from '../../access/wedding-access.js';
 import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
 import { CONFIG, DB } from '../../infra/tokens.js';
-import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
+import { lockHouseholds, lockWedding, transact, type Tx } from '../../infra/transaction.js';
+import { InvitesService } from '../invites/invites.service.js';
 import { studioBrand } from '../studios/brand.js';
+import { grantKey, helperGrants } from './grants.js';
 import { OPEN } from './mapping.js';
+import { unlinkHeldUntil } from './unlink-hold.js';
 
 @Injectable()
 export class StudioLinkService {
@@ -24,11 +26,17 @@ export class StudioLinkService {
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly plans: Plans,
     private readonly activity: ActivityLog,
+    private readonly invites: InvitesService,
   ) {}
 
   /** Without `confirm` nothing changes and the answer says what confirming would do. */
-  unlink(context: WeddingContext, user: User, confirm: boolean): Promise<UnlinkConsequencesDto> {
+  unlink(
+    context: WeddingContext,
+    user: User,
+    { confirm, reissueLinks }: { confirm: boolean; reissueLinks: boolean },
+  ): Promise<UnlinkConsequencesDto> {
     const { facts, wedding } = context;
+    const isCouple = facts.membership?.role === 'couple';
     // Helpers learn nothing; the studio is told why a wedding without a couple stays with it.
     if (!canUnlinkStudio(facts)) {
       if (facts.studio?.role === 'owner' && !facts.hasCouple) {
@@ -38,12 +46,23 @@ export class StudioLinkService {
       }
       throw new AppError('forbidden');
     }
-    return transact(this.db, async (tx) => {
+    // New links break the ones guests hold, which is the couple's decision alone.
+    if (reissueLinks && !isCouple) throw new AppError('forbidden');
+    const work = async (tx: Tx) => {
       await lockWedding(tx, wedding.id);
-      const { linkId, studioId, covered, helperIds, consequences } = await this.assess(
+      const { linkId, studioId, covered, date, helperIds, consequences } = await this.assess(
         tx,
         wedding.id,
+        isCouple,
       );
+      if (facts.studio?.role !== 'owner') {
+        const until = await unlinkHeldUntil(tx, wedding.id, studioId);
+        if (until) {
+          throw new AppError('unlink_on_hold', 'The organiser cannot be removed yet', {
+            until: until.toISOString(),
+          });
+        }
+      }
       if (!confirm) {
         throw new AppError('confirmation_required', 'The organiser will lose access', consequences);
       }
@@ -51,13 +70,21 @@ export class StudioLinkService {
       await this.plans.recordStudioCover(now, studioId, tx);
       await tx.weddingStudioLink.update({
         where: { id: linkId },
-        data: { unlinkedAt: now, unlinkedByUserId: user.id, fullAccessAtUnlink: covered },
+        data: {
+          unlinkedAt: now,
+          unlinkedByUserId: user.id,
+          fullAccessAtUnlink: covered,
+          dateAtUnlink: date,
+        },
       });
       await tx.weddingMember.deleteMany({ where: { id: { in: helperIds } } });
       await tx.teamInvite.updateMany({
         where: { ...OPEN, weddingId: wedding.id, studioId },
         data: { revokedAt: now },
       });
+      if (reissueLinks) {
+        consequences.guestLinks.reissued = await this.reissueLinks(tx, wedding.id);
+      }
       await this.activity.record(
         {
           weddingId: wedding.id,
@@ -70,10 +97,33 @@ export class StudioLinkService {
         tx,
       );
       return consequences;
-    });
+    };
+    // A new link per household takes longer than the default allows for a large wedding.
+    return transact(this.db, work, reissueLinks ? { timeout: 60_000 } : undefined);
   }
 
-  private async assess(tx: Tx, weddingId: string) {
+  /** A fresh link for every household that had a working one; revoked households stay so. */
+  private async reissueLinks(tx: Tx, weddingId: string): Promise<number> {
+    const where = {
+      weddingId,
+      deletedAt: null,
+      inviteTokens: { some: { revokedAt: null } },
+    };
+    const candidates = await tx.household.findMany({ where, select: { id: true } });
+    await lockHouseholds(
+      tx,
+      candidates.map((h) => h.id),
+    );
+    const households = await tx.household.findMany({ where, select: { id: true } });
+    await tx.inviteToken.updateMany({
+      where: { householdId: { in: households.map((h) => h.id) }, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    for (const { id } of households) await this.invites.createLink(tx, weddingId, id);
+    return households.length;
+  }
+
+  private async assess(tx: Tx, weddingId: string, isCouple: boolean) {
     const wedding = await tx.wedding.findUniqueOrThrow({
       where: { id: weddingId },
       include: {
@@ -85,11 +135,9 @@ export class StudioLinkService {
     if (!link?.studio) throw new AppError('not_found');
     const { studio } = link;
     const now = new Date();
-    const date = fromDbDate(wedding.date);
     const covered = link.fullProvidedAt !== null || hasActiveSubscription(studio.subscriptions);
-    const grace =
-      (covered || wedding.studioLinks.some((l) => l.fullAccessAtUnlink)) &&
-      withinStudioGrace(date, wedding.timezone, now);
+    const graceUntil = this.graceAfter(wedding, covered, wedding.studioLinks);
+    const grace = graceUntil !== null && todayIn(wedding.timezone, now) <= graceUntil;
     const purchased = wedding.payments.length > 0;
     const helpers = await this.studioHelpers(tx, weddingId, studio.id);
     const brand = await studioBrand({ db: tx, plans: this.plans, config: this.config }, studio);
@@ -97,36 +145,54 @@ export class StudioLinkService {
       studio: { id: studio.id, name: studio.name },
       fullAccess: {
         keeps: purchased ? 'purchase' : grace ? 'grace' : 'none',
-        until: !purchased && grace ? addDays(date, LIMITS.studioGraceDaysAfterWedding) : null,
+        until: !purchased && grace ? graceUntil : null,
       },
       brandRemoved: brand.source === 'studio',
       removedHelpers: helpers.map((h) => ({ memberId: h.id, name: h.user.name })),
       revokedInvites: await tx.teamInvite.count({
         where: { ...OPEN, weddingId, studioId: studio.id },
       }),
+      guestLinks: {
+        active: await tx.household.count({
+          where: { weddingId, deletedAt: null, inviteTokens: { some: { revokedAt: null } } },
+        }),
+        canReissue: isCouple,
+        reissued: 0,
+      },
     };
     return {
       linkId: link.id,
       studioId: studio.id,
       covered,
+      date: wedding.date,
       helperIds: helpers.map((h) => h.id),
       consequences,
     };
   }
 
+  /** The last day of Full once this link ends, counting what earlier links left behind. */
+  private graceAfter(
+    wedding: Wedding,
+    covered: boolean,
+    links: { fullAccessAtUnlink: boolean; dateAtUnlink: Date | null }[],
+  ): string | null {
+    const anchors = links.flatMap((l) =>
+      l.fullAccessAtUnlink && l.dateAtUnlink ? [l.dateAtUnlink] : [],
+    );
+    if (covered) anchors.push(wedding.date);
+    const date = fromDbDate(wedding.date);
+    const ends = anchors.map((then) => unlinkGraceEnd(date, fromDbDate(then))).sort();
+    return ends.at(-1) ?? null;
+  }
+
   /** Helpers whose current access came from the studio: their latest invitation was its. */
   private async studioHelpers(tx: Tx, weddingId: string, studioId: string) {
-    const accepted = await tx.teamInvite.findMany({
-      where: { weddingId, kind: 'helper', acceptedByUserId: { not: null } },
-      orderBy: [{ acceptedAt: 'asc' }, { id: 'asc' }],
-      select: { acceptedByUserId: true, studioId: true },
-    });
-    const latest = new Map(accepted.map((i) => [i.acceptedByUserId!, i.studioId]));
-    const theirs = [...latest].filter(([, from]) => from === studioId).map(([userId]) => userId);
-    return tx.weddingMember.findMany({
-      where: { weddingId, role: 'helper', userId: { in: theirs } },
+    const grants = await helperGrants(tx, [weddingId]);
+    const helpers = await tx.weddingMember.findMany({
+      where: { weddingId, role: 'helper' },
       include: { user: { select: { name: true } } },
       orderBy: { createdAt: 'asc' },
     });
+    return helpers.filter((h) => grants.get(grantKey(weddingId, h.userId))?.studioId === studioId);
   }
 }

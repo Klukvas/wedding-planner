@@ -1,13 +1,17 @@
-import { Controller, Get, HttpCode, Inject, Patch, Post, Req, Res } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Inject, Patch, Post, Req, Res } from '@nestjs/common';
 import {
+  changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
   registerSchema,
   resetPasswordSchema,
+  sessionParamsSchema,
   updateProfileSchema,
   verifyEmailSchema,
   type MeResponse,
+  type SessionDto,
 } from '@wp/core/contracts/auth';
+import { AppError } from '@wp/core/errors';
 import type { User } from '@wp/db';
 import type { Request, Response } from 'express';
 import type { z } from 'zod';
@@ -16,7 +20,7 @@ import { Authenticated, CurrentSession, Public } from '../../access/decorators.j
 import { Sessions } from '../../access/sessions.js';
 import type { SessionContext } from '../../access/types.js';
 import { clientIp } from '../../common/client-ip.js';
-import { ZodBody } from '../../common/zod.js';
+import { ZodBody, ZodParams } from '../../common/zod.js';
 import type { AppConfig } from '../../config/env.js';
 import { RateLimiter } from '../../infra/rate-limiter.js';
 import { CONFIG } from '../../infra/tokens.js';
@@ -150,6 +154,54 @@ export class AuthController {
     ]);
     await this.auth.resetPassword(body.token, body.password);
     await attempt.succeed();
+  }
+
+  @Authenticated()
+  @Post('password')
+  @HttpCode(204)
+  async changePassword(
+    @CurrentSession() { user, sessionId }: SessionContext,
+    @ZodBody(changePasswordSchema) body: z.output<typeof changePasswordSchema>,
+  ): Promise<void> {
+    // A stolen session must not be a way to guess the password.
+    const attempt = await this.limiter.attempt([
+      { key: `password:${user.id}`, windowSeconds: MINUTES_15, maxFailures: 10 },
+    ]);
+    await this.auth.changePassword(user, sessionId, body);
+    await attempt.succeed();
+  }
+
+  @Authenticated()
+  @Get('sessions')
+  async listSessions(
+    @CurrentSession() { user, sessionId }: SessionContext,
+  ): Promise<{ sessions: SessionDto[] }> {
+    return { sessions: await this.auth.listSessions(user.id, sessionId) };
+  }
+
+  /** Signs out everywhere else. */
+  @Authenticated()
+  @Delete('sessions')
+  @HttpCode(204)
+  async revokeOthers(@CurrentSession() { user, sessionId }: SessionContext): Promise<void> {
+    await this.sessions.destroyOthers(user.id, sessionId);
+  }
+
+  @Authenticated()
+  @Delete('sessions/:sessionId')
+  @HttpCode(204)
+  async revokeSession(
+    @ZodParams(sessionParamsSchema) { sessionId }: z.output<typeof sessionParamsSchema>,
+    @CurrentSession() current: SessionContext,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<void> {
+    if (!(await this.sessions.destroyOwn(current.user.id, sessionId))) {
+      throw new AppError('not_found');
+    }
+    if (sessionId === current.sessionId) {
+      this.cookies.clear(response, SESSION_COOKIE);
+      this.cookies.clear(response, CSRF_COOKIE, false);
+    }
   }
 
   @Authenticated()

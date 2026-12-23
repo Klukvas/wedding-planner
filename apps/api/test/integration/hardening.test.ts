@@ -1,3 +1,4 @@
+import { Queue } from 'bullmq';
 import { Writable } from 'node:stream';
 import { Controller, Post } from '@nestjs/common';
 import { SERVER_RENDER_HEADER } from '@wp/core/http';
@@ -324,8 +325,14 @@ describe('queued mail', () => {
     send.mockRejectedValueOnce(new Error('provider down'));
     const message: MailMessage = { to: 'key@example.test', subject: 's', html: 'h', text: 't' };
     await t.app.get(Mailer).enqueue(message);
-    // The retry waits for the queue backoff.
+    // The retry waits half a minute, jittered, so five tries outlast a short outage.
+    const queue = new Queue('mail', { connection: t.redis, prefix: 'wp' });
+    await vi.waitFor(async () => expect(await queue.getDelayedCount()).toBe(1));
+    const [delayed] = await queue.getDelayed();
+    expect(delayed!.delay).toBeGreaterThanOrEqual(15_000);
+    await queue.promoteJobs();
     await t.mailTo('key@example.test');
+    await queue.close();
     const keys = send.mock.calls.map(([sent]) => sent.idempotencyKey);
     expect(keys).toHaveLength(2);
     expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);

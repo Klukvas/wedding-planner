@@ -1,15 +1,17 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { LIMITS } from '@wp/config/limits';
 import type { Locale } from '@wp/config/locales';
-import type { MeResponse, UserDto } from '@wp/core/contracts/auth';
+import type { MeResponse, SessionDto, UserDto } from '@wp/core/contracts/auth';
 import { AppError } from '@wp/core/errors';
 import { hashPassword, verifyPassword } from '@wp/core/password';
 import { hashToken, randomSecret } from '@wp/core/tokens';
 import { Prisma, type Db, type EmailTokenType, type User } from '@wp/db';
 import { Csrf } from '../../access/csrf.js';
+import { Sessions } from '../../access/sessions.js';
 import type { AppConfig } from '../../config/env.js';
 import { CONFIG, DB } from '../../infra/tokens.js';
 import { Mailer } from '../../mail/mailer.js';
+import { deviceLabel } from './device.js';
 
 const toUserDto = (user: User): UserDto => ({
   id: user.id,
@@ -28,6 +30,7 @@ export class AuthService {
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly mailer: Mailer,
     private readonly csrf: Csrf,
+    private readonly sessions: Sessions,
   ) {}
 
   async me(user: User, sessionId: string): Promise<MeResponse> {
@@ -148,6 +151,48 @@ export class AuthService {
       }),
       this.db.session.deleteMany({ where: { userId } }),
     ]);
+  }
+
+  /** Keeps the session making the change and ends every other one. */
+  async changePassword(
+    user: User,
+    sessionId: string,
+    { currentPassword, newPassword }: { currentPassword: string; newPassword: string },
+  ): Promise<void> {
+    // Not invalid_credentials: that answers 401, which a client may read as a lost session.
+    if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+      throw new AppError('validation_failed', 'Request validation failed', [
+        { path: 'currentPassword', message: 'wrong_password' },
+      ]);
+    }
+    const passwordHash = await hashPassword(newPassword);
+    await this.db.$transaction(async (tx) => {
+      const { count } = await tx.user.updateMany({
+        where: { id: user.id, passwordHash: user.passwordHash },
+        data: { passwordHash },
+      });
+      // Changed by a reset or another session meanwhile.
+      if (count === 0) throw new AppError('conflict');
+      await this.sessions.destroyOthers(user.id, sessionId, tx);
+      // A reset link already in the mailbox must not undo the change.
+      await tx.emailToken.updateMany({
+        where: { userId: user.id, type: 'reset', usedAt: null },
+        data: { usedAt: new Date() },
+      });
+    });
+  }
+
+  async listSessions(userId: string, currentId: string): Promise<SessionDto[]> {
+    const sessions = await this.sessions.list(userId);
+    return sessions
+      .map((session) => ({
+        id: session.id,
+        device: deviceLabel(session.userAgent),
+        createdAt: session.createdAt.toISOString(),
+        lastSeenAt: session.lastSeenAt.toISOString(),
+        current: session.id === currentId,
+      }))
+      .sort((a, b) => Number(b.current) - Number(a.current));
   }
 
   async updateProfile(userId: string, data: { name?: string; locale?: Locale }): Promise<User> {
