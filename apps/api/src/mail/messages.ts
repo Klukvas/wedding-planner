@@ -62,6 +62,32 @@ export interface MailStrings {
     action: string;
     note: string;
   };
+  studioMemberInvite: InviteStrings;
+  studioLinkInvite: InviteStrings;
+  /** Column headings and states of the studio's wedding list export. */
+  weddingExport: Record<
+    | 'couple'
+    | 'date'
+    | 'city'
+    | 'status'
+    | 'households'
+    | 'answered'
+    | 'unseated'
+    | 'notSent'
+    | 'active'
+    | 'archived'
+    | 'read_only',
+    string
+  >;
+}
+
+export interface InviteStrings {
+  subject: string;
+  eyebrow: string;
+  heading: string;
+  body: string;
+  action: string;
+  note: string;
 }
 
 export interface TemplateStrings {

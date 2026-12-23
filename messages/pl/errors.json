@@ -7,6 +7,7 @@
   "forbidden": "Nie masz dostępu do tej części. Poproś parę o jego przyznanie.",
   "read_only": "Teraz dostępny jest tylko podgląd.",
   "email_not_verified": "Najpierw potwierdź e-mail: wysłaliśmy wiadomość.",
+  "invite_email_mismatch": "To zaproszenie wysłano na inny adres. Zaloguj się na e-mail, na który przyszła wiadomość.",
   "plan_limit_reached": "Osiągnięto limit planu. Przejdź na pełny plan, aby kontynuować.",
   "feature_unavailable": "Ta funkcja jest dostępna w pełnym planie.",
   "not_found": "Nie ma takiej strony. Wróć i spróbuj innego linku.",

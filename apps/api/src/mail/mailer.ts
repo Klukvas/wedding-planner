@@ -9,7 +9,12 @@ import { CONFIG } from '../infra/tokens.js';
 import { MAIL, type MailMessage, type MailProvider } from '../providers/mail/mail.js';
 import { renderEmail } from './layout.js';
 import { fill, mailStrings } from './messages.js';
-import { teamInviteEmail, type TeamInviteData } from './templates.js';
+import {
+  studioInviteEmail,
+  teamInviteEmail,
+  type StudioInviteData,
+  type TeamInviteData,
+} from './templates.js';
 
 export type SimpleTemplate = 'verifyEmail' | 'resetPassword';
 
@@ -74,5 +79,10 @@ export class Mailer implements OnModuleInit {
   async sendTeamInvite(to: string, locale: Locale, data: TeamInviteData): Promise<void> {
     const envelope = { locale, brandName: this.config.brand.name };
     await this.enqueue({ to, ...teamInviteEmail(envelope, data) });
+  }
+
+  async sendStudioInvite(to: string, locale: Locale, data: StudioInviteData): Promise<void> {
+    const envelope = { locale, brandName: this.config.brand.name };
+    await this.enqueue({ to, ...studioInviteEmail(envelope, data) });
   }
 }

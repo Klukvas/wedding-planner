@@ -15,7 +15,10 @@ export const invitedEvents = (db: DbClient, householdId: string) =>
   });
 
 /** Everything one household may see: its own people and only the events it is invited to. */
-export async function guestView(db: DbClient, householdId: string): Promise<GuestViewDto> {
+export async function guestView(
+  db: DbClient,
+  householdId: string,
+): Promise<Omit<GuestViewDto, 'brand'>> {
   const household = await db.household.findUniqueOrThrow({
     where: { id: householdId },
     include: {

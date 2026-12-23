@@ -14,6 +14,7 @@ import {
 import { EVENT_KINDS, eventInputSchema, localizedSchema } from './events.js';
 import { eventCountersSchema, guestTotalsSchema } from './guests.js';
 import { feedEntrySchema } from './rsvp.js';
+import type { BrandDto } from './studio.js';
 
 export { CITIES, suggestForCity } from '../guests/cities.js';
 
@@ -79,6 +80,9 @@ export interface WeddingDto extends WeddingSummaryDto {
   };
   /** Sections the caller may open and whether each is writable; mirrors core/policy. */
   access: Partial<Record<Section, { write: boolean; delete: boolean }>>;
+  /** The linked organiser, if any. */
+  studio: { id: string; name: string } | null;
+  brand: BrandDto;
 }
 
 export const updateWeddingSchema = z.object({

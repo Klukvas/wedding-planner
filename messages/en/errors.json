@@ -7,6 +7,7 @@
   "forbidden": "You do not have access to this section. Ask the couple to grant it.",
   "read_only": "This is view only for now.",
   "email_not_verified": "Confirm your e-mail first. We have sent you a message.",
+  "invite_email_mismatch": "This invitation was sent to a different address. Sign in with the e-mail that received it.",
   "plan_limit_reached": "You have reached the plan limit. Upgrade to continue.",
   "feature_unavailable": "This feature is part of the full plan.",
   "not_found": "There is nothing here. Go back and try another link.",
