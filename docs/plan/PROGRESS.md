@@ -1,21 +1,20 @@
 # Прогресс
 
-**Следующий шаг:** слить исправления P1 API (feat/p1-api), интерфейс пары и гостя, затем полный цикл проверок P1.
+**Следующий шаг:** принять редактор зала (feat/p2-editor), P3a (feat/p3a-site), P4 web и исправления P4; затем P3b web вместе с исправлениями P1 (docs/plan/evidence/P1-qa.md) в feat/p3b-web.
 
 | Пакет | Статус | Ветка | Проверки |
 |---|---|---|---|
-| P0a каркас, БД, API | merged | feat/initial-build | verify, review (13+2 замечания исправлены), unit 146, api 62 |
-| P0d дизайн-направления | merged | feat/initial-build | просмотр PNG: ок; для P2: имена за столом налезают на номер |
-| P0b web-оболочка | merged (review вместе с P1) | feat/initial-build | unit 204, axe, 360/768/1440 |
-| P1 сервер | review → fix 1 | feat/p1-api | api 99; 13 замечаний в работе |
-| P1 интерфейс пары | dev | feat/p1-web-couple | |
-| P1 гость и движок шаблонов | dev | feat/p1-web-guest | |
-| P2 ядро и сервер зала | dev | feat/p2-floor-api | |
-| P2 редактор | planned | | |
-| P3a шаблоны, сайт, ИИ | planned | | |
-| P3b рассылка, напоминания | planned | | |
-| P4 студии | planned | | |
-| P5 печать и день свадьбы | planned | | |
+| P0 каркас, дизайн, оболочка | merged | feat/initial-build | verify, review: 15 замечаний исправлены |
+| P1 сервер | merged | feat/initial-build | review: 13 исправлены |
+| P1 интерфейс пары и гостя | qa → fix 1 | feat/p3b-web | live QA: FAIL, 12 замечаний (1 критическое) |
+| P2 ядро и сервер зала | merged | feat/initial-build | review: 13 исправлены |
+| P2 редактор | dev | feat/p2-editor | |
+| P3a шаблоны, сайт, ИИ | dev | feat/p3a-site | |
+| P3b сервер рассылки и уведомлений | merged | feat/initial-build | review: 14 исправлены, api 261 |
+| P3b интерфейс | planned | feat/p3b-web | |
+| P4 сервер студий | review → fix 1 | fix/p4-api | 14 замечаний в работе |
+| P4 интерфейс | dev | feat/p4-web | |
+| P5 печать и день свадьбы | planned | feat/p5-api | |
 | P6 биллинг, закон, лендинг | planned; черновики legal готовы | | |
 | Финал: e2e, замеры, отчёт | planned | | |
 
