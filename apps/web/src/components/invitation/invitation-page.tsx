@@ -116,7 +116,7 @@ export async function InvitationPage({
 
   return (
     <TemplateScope look={look} template={template} className={css.page}>
-      <main data-guest id="invitation" tabIndex={-1} lang={locale} className={css.main}>
+      <main id="invitation" tabIndex={-1} lang={locale} className={css.main}>
         <span id="start" className={css.start} />
         {envelope && (site?.envelope ?? true) ? (
           <Envelope

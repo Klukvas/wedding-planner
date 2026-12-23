@@ -46,10 +46,7 @@ export default async function SharedTimelinePage({ params, searchParams }: Props
   if (plan === 'revoked' || plan === 'busy') {
     const t = await getTranslations('timeline.public');
     return (
-      <main
-        data-guest
-        className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-12 text-center"
-      >
+      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-12 text-center">
         <h1 className="font-display text-display-l">{t(`${plan}Title`)}</h1>
         <p className="mt-3 text-body-touch text-text-secondary">{t(`${plan}Body`)}</p>
       </main>
@@ -67,7 +64,7 @@ export default async function SharedTimelinePage({ params, searchParams }: Props
   const { brand } = plan;
   return (
     <BrandTheme accent={brand.accentColor}>
-      <main data-guest lang={locale} className="mx-auto grid max-w-2xl grid-cols-1 gap-6 px-4 py-6">
+      <main lang={locale} className="mx-auto grid max-w-2xl grid-cols-1 gap-6 px-4 py-6">
         <header>
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             {brand.source === 'studio' ? <PublicBrand brand={brand} /> : <span />}

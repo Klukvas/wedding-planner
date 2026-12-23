@@ -195,6 +195,24 @@ describe('pictures', () => {
     ).toBe(404);
   });
 
+  it('takes a picture back as the editor read it, without undoing the chosen point', async () => {
+    const site = await editor();
+    const [picture] = site.media.gallery;
+    const path = `${f.base}/site/media/${picture!.id}/focus`;
+    await ok(f.client.request('PUT', path, { x: 0.7, y: 0.2 }));
+    const save = (gallery: object[], version: number) =>
+      f.client.request<SiteEditorDto>('PATCH', `${f.base}/site`, { version, gallery });
+
+    // This screen read the picture before the point was chosen, and only changes the text.
+    const items = site.media.gallery.map(({ id, focus }) => ({ id, alt: 'Ми в горах', focus }));
+    const saved = await ok(save(items, site.version));
+    expect(saved.media.gallery[0]).toMatchObject({ alt: 'Ми в горах', focus: { x: 0.7, y: 0.2 } });
+    expect((await guest.view()).site?.media.gallery[0]!.focus).toEqual({ x: 0.7, y: 0.2 });
+
+    const bad = await save([{ id: picture!.id, alt: '', focus: { x: 2, y: 0 } }], saved.version);
+    expect(errorCode(bad)).toBe('validation_failed');
+  });
+
   it('refuses what is not a raster picture', async () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>');
     for (const bytes of [svg, Buffer.from('not a picture')]) {

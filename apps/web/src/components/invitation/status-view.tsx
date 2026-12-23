@@ -20,11 +20,7 @@ export async function StatusView({
     ? getTranslations({ locale, namespace: 'invitation' })
     : getTranslations('invitation'));
   return (
-    <main
-      data-guest
-      lang={locale}
-      className="flex min-h-dvh items-center justify-center px-6 py-12"
-    >
+    <main lang={locale} className="flex min-h-dvh items-center justify-center px-6 py-12">
       <div className="grid w-full max-w-md justify-items-center text-center">
         <Sprig className="mb-8 w-28" />
         <h1 className="font-display text-display-l">{t(`status.${reason}.title`)}</h1>

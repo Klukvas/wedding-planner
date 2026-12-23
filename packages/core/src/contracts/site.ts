@@ -261,7 +261,15 @@ export const siteUpdateSchema = z.strictObject({
   /** File ids; null empties a slot. Slots not named are kept. */
   slots: z.partialRecord(z.enum(MEDIA_SLOTS), idSchema.nullable()).optional(),
   /** The whole gallery in its order; pictures left out are removed. */
-  gallery: z.array(z.strictObject({ id: idSchema, alt: textSchema(160) })).optional(),
+  gallery: z
+    .array(
+      z
+        // The editor hands a picture back as it read it. The point has its own request: taken
+        // from here, a screen that had not seen a partner's choice would undo it.
+        .strictObject({ id: idSchema, alt: textSchema(160), focus: focusSchema.optional() })
+        .transform(({ id, alt }) => ({ id, alt })),
+    )
+    .optional(),
 });
 export type SiteUpdateInput = z.input<typeof siteUpdateSchema>;
 

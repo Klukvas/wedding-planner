@@ -42,7 +42,7 @@ export async function NeutralPage({
   });
   return (
     <TemplateScope look={look} template={template} className={css.page}>
-      <main data-guest lang={locale} className={css.main}>
+      <main lang={locale} className={css.main}>
         <InvitationBody
           template={template}
           look={look}

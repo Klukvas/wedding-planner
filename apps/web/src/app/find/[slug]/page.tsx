@@ -54,7 +54,7 @@ export default async function FindPage({ params, searchParams }: Props) {
   if (info === 'busy') {
     const t = await getTranslations('finder');
     return (
-      <main data-guest className="mx-auto max-w-md px-4 py-16 text-center">
+      <main className="mx-auto max-w-md px-4 py-16 text-center">
         <h1 className="font-display text-display-l">{t('busyTitle')}</h1>
         <p className="mt-3 text-body-touch text-text-secondary">{t('busyBody')}</p>
       </main>
@@ -80,11 +80,7 @@ export default async function FindPage({ params, searchParams }: Props) {
 
   return (
     <BrandTheme accent={brand.accentColor}>
-      <main
-        data-guest
-        lang={locale}
-        className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-4 py-6"
-      >
+      <main lang={locale} className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-4 py-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
           {brand.source === 'studio' ? <PublicBrand brand={brand} /> : <span />}
           <LanguageLinks locales={info.locales} current={locale} label={t('language')} />

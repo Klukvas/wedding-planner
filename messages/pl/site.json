@@ -191,7 +191,8 @@
       "removeColor": "Usuń kolor {n}",
       "album": "Link do wspólnego albumu",
       "albumHint": "Google Photos, iCloud lub inna usługa. Tylko https.",
-      "albumError": "Podaj pełny link zaczynający się od https://"
+      "albumError": "Podaj pełny link zaczynający się od https://",
+      "albumNotSaved": "Nie zapisano: sprawdź link do albumu w zakładce „Sekcje”."
     },
     "gift": {
       "hint": "Wypełnijcie to, co Wam wygodne. Goście płacą prosto do Was.",

@@ -23,7 +23,7 @@ import { DevicePreview, translators, type Device, type PreviewMessages } from '.
 import { GiftPanel, useGiftForm } from './gift-panel';
 import { undoPatch, type Area, type DraftState, type Patch } from './merge';
 import { PhotosPanel } from './photos-panel';
-import { SectionsPanel } from './sections-panel';
+import { SectionsPanel, useAlbumForm } from './sections-panel';
 import { StylePanel } from './style-panel';
 import { TemplatePanel } from './template-panel';
 import { TextsPanel, useFaqForm } from './texts-panel';
@@ -69,6 +69,7 @@ export function InvitationEditor({
   const { view, status } = draft;
   const gift = useGiftForm(draft);
   const faq = useFaqForm(draft);
+  const album = useAlbumForm(draft);
   const [applied, setApplied] = useState<{ before: DraftState; patch: Patch } | null>(null);
   const [locale, setLocale] = useState<Locale>(() =>
     initial.wedding.locales.includes(uiLocale) ? uiLocale : initial.wedding.defaultLocale,
@@ -86,7 +87,12 @@ export function InvitationEditor({
   const shown = trial ? tryOn(view, trial, locale) : view;
   const places = (areas: readonly Area[]) => areas.map((area) => t(`tabs.${area}`)).join(', ');
   /** Typed, but not something that can be sent yet. */
-  const unfinished = gift.invalid.size > 0 ? 'gift.notSaved' : faq.incomplete && 'faqNotSaved';
+  const unfinished =
+    gift.invalid.size > 0
+      ? 'gift.notSaved'
+      : faq.incomplete
+        ? 'faqNotSaved'
+        : album.invalid && 'sections.albumNotSaved';
 
   const attempt = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -259,7 +265,7 @@ export function InvitationEditor({
                   {tab === 'style' ? <StylePanel {...panel} /> : null}
                   {tab === 'texts' ? <TextsPanel {...panel} faq={faq} /> : null}
                   {tab === 'photos' ? <PhotosPanel {...panel} /> : null}
-                  {tab === 'sections' ? <SectionsPanel {...panel} /> : null}
+                  {tab === 'sections' ? <SectionsPanel {...panel} album={album} /> : null}
                   {tab === 'gift' ? <GiftPanel {...panel} form={gift} /> : null}
                   {tab === 'ai' ? (
                     <AiPanel
