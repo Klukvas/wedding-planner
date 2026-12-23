@@ -16,6 +16,7 @@ export const ERROR_STATUS = {
   subdomain_taken: 409,
   stale_version: 409,
   link_revoked: 410,
+  link_reissue_required: 409,
   token_invalid: 410,
   deadline_passed: 409,
   confirmation_required: 409,

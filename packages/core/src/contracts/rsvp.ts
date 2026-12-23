@@ -1,6 +1,7 @@
 import { LIMITS } from '@wp/config/limits';
 import { z } from 'zod';
-import { idSchema, localeSchema, nameSchema, versionSchema } from './common.js';
+import { MAX_PLUS_ONES } from '../guests/import-types.js';
+import { idSchema, localeSchema, nameSchema, textSchema, versionSchema } from './common.js';
 import { DISH_KINDS, EVENT_KINDS, localizedSchema } from './events.js';
 import { ageGroupSchema, dietaryTextSchema, rsvpStatusSchema } from './guests.js';
 
@@ -30,7 +31,7 @@ const guestMutation = {
 
 export const submitRsvpSchema = z.object({
   ...guestMutation,
-  idempotencyKey: z.string().min(8).max(64),
+  idempotencyKey: textSchema(64, 8),
   /** Language of the form, recorded with a dietary consent. */
   locale: localeSchema,
   guests: z
@@ -39,7 +40,7 @@ export const submitRsvpSchema = z.object({
         guestId: idSchema,
         /** Only a companion named by the household can be renamed. */
         firstName: nameSchema.optional(),
-        lastName: z.string().trim().max(80).optional(),
+        lastName: textSchema(80).optional(),
         ...personAnswers,
       }),
     )
@@ -48,20 +49,22 @@ export const submitRsvpSchema = z.object({
     .array(
       z.object({
         firstName: nameSchema,
-        lastName: z.string().trim().max(80).optional(),
+        lastName: textSchema(80).optional(),
         ...personAnswers,
       }),
     )
-    .max(10)
+    .max(MAX_PLUS_ONES)
     .default([]),
   /** Omitted keeps the stored message; an empty string removes it. */
-  message: z.string().trim().max(1000).optional(),
+  message: textSchema(1000).optional(),
 });
 export const withdrawDietarySchema = z.object({ ...guestMutation, guestId: idSchema });
 export const openedSchema = z.object({ householdPublicId: publicId });
 
 /** Answers entered by the couple or their team for a household. */
 export const setResponsesSchema = z.object({
+  /** The household's version as last read, so a newer answer from the guest is not lost. */
+  householdVersion: versionSchema,
   guests: z
     .array(
       z.object({

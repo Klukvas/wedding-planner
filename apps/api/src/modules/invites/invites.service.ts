@@ -9,12 +9,10 @@ import type { z } from 'zod';
 import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { CONFIG, DB } from '../../infra/tokens.js';
+import { lockHouseholds, lockWedding, transact, type Tx } from '../../infra/transaction.js';
 import { userActor } from '../guests/actor.js';
 import type { Caller } from '../guests/guests.service.js';
 import { linkStatus } from '../guests/household-view.js';
-import { lockHouseholds, lockWedding } from '../guests/locks.js';
-
-type Tx = Prisma.TransactionClient;
 
 const include = {
   inviteTokens: { orderBy: [{ createdAt: 'desc' }, { id: 'desc' }] },
@@ -25,6 +23,15 @@ const include = {
 type Row = Prisma.HouseholdGetPayload<{ include: typeof include }>;
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
+
+/**
+ * Contacts are guest data, and a link opens the household's page: both need access to guests,
+ * the link also the right to send invitations.
+ */
+const visibility = ({ context }: Caller) => {
+  const contacts = can(context.facts, 'guests', 'read');
+  return { contacts, url: contacts && can(context.facts, 'invitation', 'write') };
+};
 
 /**
  * Household links. A token is re-derived from its row and the server secret, so the couple can
@@ -53,12 +60,12 @@ export class InvitesService {
     return { id, weddingId, householdId, keyVersion, generation: 1, tokenHash: hashToken(token) };
   }
 
-  private toDto(row: Row, withUrl: boolean): InviteLinkDto {
+  private toDto(row: Row, show: { url: boolean }): InviteLinkDto {
     const active = row.inviteTokens.find((t) => !t.revokedAt);
     return {
       householdId: row.id,
       status: linkStatus(row.inviteTokens),
-      url: withUrl && active ? this.linkFor(active) : null,
+      url: show.url && active ? this.linkFor(active) : null,
       sentAt: iso(row.sentAt),
       firstOpenedAt: iso(row.firstOpenedAt),
       lastOpenedAt: iso(row.lastOpenedAt),
@@ -76,24 +83,25 @@ export class InvitesService {
     return row;
   }
 
-  async status({ context }: Caller, householdId: string): Promise<InviteLinkDto> {
-    const row = await this.load(context.wedding.id, householdId);
-    return this.toDto(row, can(context.facts, 'invitation', 'write'));
+  async status(caller: Caller, householdId: string): Promise<InviteLinkDto> {
+    const row = await this.load(caller.context.wedding.id, householdId);
+    return this.toDto(row, visibility(caller));
   }
 
-  async sendList({ context }: Caller): Promise<SendListDto> {
+  async sendList(caller: Caller): Promise<SendListDto> {
+    const { context } = caller;
     const rows = await this.db.household.findMany({
       where: { weddingId: context.wedding.id, deletedAt: null },
       include,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
-    const withUrl = can(context.facts, 'invitation', 'write');
+    const show = visibility(caller);
     return {
       households: rows.map((row) => ({
-        ...this.toDto(row, withUrl),
+        ...this.toDto(row, show),
         name: row.name,
-        phoneE164: row.phoneE164,
-        email: row.email,
+        phoneE164: show.contacts ? row.phoneE164 : null,
+        email: show.contacts ? row.email : null,
         preferredLocale: row.preferredLocale,
         guestNames: row.guests.map((g) => `${g.firstName} ${g.lastName}`.trim()),
       })),
@@ -107,7 +115,7 @@ export class InvitesService {
     work: (tx: Tx) => Promise<void>,
   ): Promise<void> {
     const weddingId = context.wedding.id;
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       await lockHouseholds(tx, [householdId]);
       const household = await tx.household.findFirst({
         where: { id: householdId, weddingId, deletedAt: null },
@@ -179,6 +187,12 @@ export class InvitesService {
   ): Promise<InviteLinkDto> {
     const weddingId = caller.context.wedding.id;
     await this.withHousehold(caller, householdId, null, async (tx) => {
+      const tokens = await tx.inviteToken.findMany({
+        where: { householdId },
+        select: { revokedAt: true },
+      });
+      // Revoking was deliberate; only an explicit new link may replace it.
+      if (linkStatus(tokens) === 'revoked') throw new AppError('link_reissue_required');
       const inviteTokenId = await this.activeOrNew(tx, weddingId, householdId);
       await tx.deliveryLog.create({
         data: {
@@ -200,7 +214,7 @@ export class InvitesService {
   /** Links for households that never had one. A revoked household stays without. */
   async issueMissing({ context }: Caller): Promise<number> {
     const weddingId = context.wedding.id;
-    return this.db.$transaction(async (tx) => {
+    return transact(this.db, async (tx) => {
       await lockWedding(tx, weddingId);
       const where = { weddingId, deletedAt: null, inviteTokens: { none: {} } };
       const candidates = await tx.household.findMany({ where, select: { id: true } });

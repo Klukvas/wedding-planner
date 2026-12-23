@@ -1,11 +1,12 @@
 import type { Country } from './cities.js';
-import type {
-  ImportAgeGroup,
-  ImportGuest,
-  ImportHousehold,
-  ImportIssue,
-  ImportLimits,
-  ParsedImport,
+import {
+  MAX_PLUS_ONES,
+  type ImportAgeGroup,
+  type ImportGuest,
+  type ImportHousehold,
+  type ImportIssue,
+  type ImportLimits,
+  type ParsedImport,
 } from './import-types.js';
 import { parseAgeGroup, parseEmail, parsePhone } from './import-values.js';
 import { splitFullName } from './names.js';
@@ -83,6 +84,10 @@ export function parseGuestText(text: string, country: Country, limits: ImportLim
     } else if (household.guests.length + household.plusOnes > limits.maxHouseholdSize) {
       issues.push({ row, code: 'household_too_large', fatal: true });
     } else {
+      if (household.plusOnes > MAX_PLUS_ONES) {
+        issues.push({ row, code: 'too_many_plus_ones', field: 'plusOne', fatal: false });
+        household.plusOnes = MAX_PLUS_ONES;
+      }
       households.push(household);
     }
   });

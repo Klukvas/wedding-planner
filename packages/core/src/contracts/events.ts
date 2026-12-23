@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { httpsUrlSchema, idSchema, localDateSchema, localTimeSchema } from './common.js';
+import {
+  httpsUrlSchema,
+  idSchema,
+  localDateSchema,
+  localTimeSchema,
+  textSchema,
+} from './common.js';
 
 export const EVENT_KINDS = ['ceremony', 'banquet', 'afterparty', 'second_day', 'other'] as const;
 export const DISH_KINDS = ['meat', 'fish', 'vegetarian', 'vegan', 'other'] as const;
@@ -7,15 +13,15 @@ export const DISH_KINDS = ['meat', 'fish', 'vegetarian', 'vegan', 'other'] as co
 /** Text per language; a missing or empty one falls back in the interface. */
 export const localizedSchema = (max: number) =>
   z.strictObject({
-    uk: z.string().trim().max(max).optional(),
-    pl: z.string().trim().max(max).optional(),
-    en: z.string().trim().max(max).optional(),
+    uk: textSchema(max).optional(),
+    pl: textSchema(max).optional(),
+    en: textSchema(max).optional(),
   });
 export type LocalizedText = z.infer<ReturnType<typeof localizedSchema>>;
 
 const someText = (value: LocalizedText) => Object.values(value).some(Boolean);
 
-const text = (max: number) => z.string().trim().max(max).nullable().optional();
+const text = (max: number) => textSchema(max).nullable().optional();
 
 export const eventInputSchema = z.object({
   kind: z.enum(EVENT_KINDS),
@@ -103,6 +109,7 @@ export interface EventDeletionImpact {
   answers: number;
   seats: number;
   households: number;
+  floorPlan: boolean;
 }
 
 export type CreateEventInput = z.input<typeof createEventSchema>;

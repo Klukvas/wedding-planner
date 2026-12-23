@@ -14,14 +14,13 @@ import type { z } from 'zod';
 import type { GuestContext } from '../../access/types.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { DB } from '../../infra/tokens.js';
+import { lockHouseholds, transact, type Tx } from '../../infra/transaction.js';
 import { userActor } from '../guests/actor.js';
 import { saveDietary, withdrawDietary } from '../guests/dietary.js';
-import { assertRoomForGuests, type Caller } from '../guests/guests.service.js';
-import { lockHouseholds } from '../guests/locks.js';
+import { assertHouseholdSize, assertRoomForGuests, type Caller } from '../guests/guests.service.js';
 import { applyAnswers, fullName, type Author } from './answers.js';
 import { guestView, invitedEvents } from './guest-view.js';
 
-type Tx = Prisma.TransactionClient;
 type Submit = z.output<typeof submitRsvpSchema>;
 
 const guestAuthor: Author = { type: 'guest' };
@@ -70,7 +69,8 @@ export class RsvpService {
 
   async submit(guest: GuestContext, input: Submit): Promise<GuestViewDto> {
     this.assertSamePage(guest, input.householdPublicId);
-    await this.db.$transaction(
+    await transact(
+      this.db,
       async (tx) => {
         const household = await this.lockForGuest(tx, guest);
         const repeated = await tx.rsvpSubmission.findUnique({
@@ -131,6 +131,7 @@ export class RsvpService {
       if (plusOnes + input.plusOnes.length > household.plusOnesAllowed) {
         throw new AppError('plus_one_limit');
       }
+      assertHouseholdSize(current.length + input.plusOnes.length);
       await assertRoomForGuests(tx, household.weddingId, input.plusOnes.length);
     }
 
@@ -232,7 +233,7 @@ export class RsvpService {
     input: z.output<typeof withdrawDietarySchema>,
   ): Promise<GuestViewDto> {
     this.assertSamePage(guest, input.householdPublicId);
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       const household = await this.lockForGuest(tx, guest);
       if (household.version !== input.householdVersion) throw new AppError('stale_version');
       const person = await tx.guest.findFirst({
@@ -277,12 +278,13 @@ export class RsvpService {
     input: z.output<typeof setResponsesSchema>,
   ): Promise<void> {
     const weddingId = context.wedding.id;
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       await lockHouseholds(tx, [householdId]);
       const household = await tx.household.findFirst({
         where: { id: householdId, weddingId, deletedAt: null },
       });
       if (!household) throw new AppError('not_found');
+      if (household.version !== input.householdVersion) throw new AppError('stale_version');
       const events = await invitedEvents(tx, householdId);
       const current = await members(tx, householdId);
       const author: Author = { type: 'user', userId: session.user.id };

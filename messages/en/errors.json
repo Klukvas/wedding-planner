@@ -15,6 +15,7 @@
   "subdomain_taken": "This address is taken. Choose another one.",
   "stale_version": "Someone just changed this. We are showing the new version.",
   "link_revoked": "This link no longer works. Ask the couple for a new one.",
+  "link_reissue_required": "This link was revoked. Create a new one before sending it.",
   "token_invalid": "The link has expired or was already used. Request a new one.",
   "deadline_passed": "The reply date has passed. Please contact the couple.",
   "payload_too_large": "The file is too large. Choose a smaller one.",

@@ -15,12 +15,17 @@ import type { Db, Prisma } from '@wp/db';
 import type { z } from 'zod';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { DB } from '../../infra/tokens.js';
+import {
+  lockEvent,
+  lockHouseholds,
+  lockPlans,
+  lockWedding,
+  transact,
+  type Tx,
+} from '../../infra/transaction.js';
 import { userActor } from '../guests/actor.js';
 import type { Caller } from '../guests/guests.service.js';
-import { lockPlans, lockWedding } from '../guests/locks.js';
 import { eventFields, json, newEventData, toMenuOption } from './event-data.js';
-
-type Tx = Prisma.TransactionClient;
 
 const MAX_MENU_OPTIONS = 20;
 
@@ -88,7 +93,7 @@ export class EventsService {
   async create(caller: Caller, input: z.output<typeof createEventSchema>): Promise<EventDto> {
     const { wedding } = caller.context;
     const { inviteAll, ...fields } = input;
-    const id = await this.db.$transaction(async (tx) => {
+    const id = await transact(this.db, async (tx) => {
       await lockWedding(tx, wedding.id);
       const existing = await tx.event.findMany({
         where: { weddingId: wedding.id },
@@ -109,6 +114,10 @@ export class EventsService {
           where: { weddingId: wedding.id, deletedAt: null },
           select: { id: true },
         });
+        await lockHouseholds(
+          tx,
+          households.map((h) => h.id),
+        );
         await tx.householdEventInvite.createMany({
           data: households.map((h) => ({ householdId: h.id, eventId: event.id })),
         });
@@ -130,7 +139,7 @@ export class EventsService {
   ): Promise<EventDto> {
     const weddingId = caller.context.wedding.id;
     const { date, title, dressCode, description, ...fields } = input;
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       await this.find(tx, weddingId, eventId);
       await tx.event.update({
         where: { id: eventId },
@@ -149,7 +158,7 @@ export class EventsService {
 
   async reorder(caller: Caller, eventIds: string[]): Promise<EventDto[]> {
     const weddingId = caller.context.wedding.id;
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       await lockWedding(tx, weddingId);
       const events = await tx.event.findMany({ where: { weddingId }, select: { id: true } });
       const wanted = new Set(eventIds);
@@ -170,24 +179,45 @@ export class EventsService {
 
   async remove(caller: Caller, eventId: string, confirm: boolean): Promise<void> {
     const { wedding, facts } = caller.context;
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       await lockWedding(tx, wedding.id);
       await this.find(tx, wedding.id, eventId);
+      // Deleted households too: a restore must not meet a half-removed event.
+      const households = await tx.household.findMany({
+        where: { weddingId: wedding.id },
+        select: { id: true },
+      });
+      await lockHouseholds(
+        tx,
+        households.map((h) => h.id),
+      );
       await lockPlans(tx, wedding.id);
+      await lockEvent(tx, eventId);
       const impact = {
         answers: await tx.eventResponse.count({
           where: { eventId, status: { not: 'pending' } },
         }),
         seats: await tx.seatAssignment.count({ where: { eventId, elementId: { not: null } } }),
         households: await tx.householdEventInvite.count({ where: { eventId } }),
+        floorPlan: (await tx.floorPlan.count({ where: { eventId } })) > 0,
       };
-      if (impact.answers > 0 || impact.seats > 0) {
-        // Losing answers is destroying guest records, not editing a setting.
-        if (!can(facts, 'guests', 'delete')) throw new AppError('forbidden');
-        if (!confirm) {
-          throw new AppError('confirmation_required', 'Data would be lost', impact);
-        }
+      // Losing answers is destroying guest records, not editing a setting.
+      const losesAnswers = impact.answers > 0 || impact.seats > 0;
+      if (losesAnswers && !can(facts, 'guests', 'delete')) throw new AppError('forbidden');
+      if ((losesAnswers || impact.floorPlan) && !confirm) {
+        throw new AppError('confirmation_required', 'Data would be lost', impact);
       }
+      // A guest page that still shows the event must reload before it writes.
+      await tx.household.updateMany({
+        where: {
+          weddingId: wedding.id,
+          OR: [
+            { eventInvites: { some: { eventId } } },
+            { guests: { some: { responses: { some: { eventId } } } } },
+          ],
+        },
+        data: { version: { increment: 1 } },
+      });
       await tx.event.delete({ where: { id: eventId } });
       await this.record(tx, caller, 'event.deleted', eventId, impact);
     });
@@ -199,7 +229,7 @@ export class EventsService {
     input: z.output<typeof menuOptionInputSchema>,
   ): Promise<MenuOptionDto> {
     const weddingId = caller.context.wedding.id;
-    const option = await this.db.$transaction(async (tx) => {
+    const option = await transact(this.db, async (tx) => {
       await lockWedding(tx, weddingId);
       await this.find(tx, weddingId, eventId);
       const existing = await tx.menuOption.findMany({
@@ -239,7 +269,7 @@ export class EventsService {
   ): Promise<MenuOptionDto> {
     const weddingId = caller.context.wedding.id;
     const { description, ...fields } = input;
-    const option = await this.db.$transaction(async (tx) => {
+    const option = await transact(this.db, async (tx) => {
       await this.findOption(tx, weddingId, eventId, optionId);
       await this.record(tx, caller, 'menu.updated', optionId);
       return tx.menuOption.update({
@@ -257,7 +287,7 @@ export class EventsService {
     confirm: boolean,
   ): Promise<void> {
     const weddingId = caller.context.wedding.id;
-    await this.db.$transaction(async (tx) => {
+    await transact(this.db, async (tx) => {
       await this.findOption(tx, weddingId, eventId, optionId);
       const answers = await tx.eventResponse.count({
         where: { menuOptionId: optionId, status: 'attending', guest: { deletedAt: null } },

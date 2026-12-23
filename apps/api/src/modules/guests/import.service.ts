@@ -19,10 +19,10 @@ import type { Redis } from 'ioredis';
 import type { z } from 'zod';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { DB, REDIS } from '../../infra/tokens.js';
+import { lockWedding, transact } from '../../infra/transaction.js';
 import { userActor } from './actor.js';
 import { assertRoomForGuests, eventIdsOf, type Caller } from './guests.service.js';
 import { readUpload } from './import-files.js';
-import { lockWedding } from './locks.js';
 
 type Stored =
   | { source: 'text'; encoding: null; text: string }
@@ -154,7 +154,8 @@ export class ImportService {
     const { wedding } = caller.context;
     const stored = await this.load(wedding.id, input.importId);
 
-    return this.db.$transaction(
+    return transact(
+      this.db,
       async (tx) => {
         await lockWedding(tx, wedding.id);
         const done = await tx.activityLog.findFirst({
@@ -196,7 +197,7 @@ export class ImportService {
             email: h.email,
             note: h.note,
             preferredLocale: h.preferredLocale,
-            plusOnesAllowed: Math.min(h.plusOnes, 10),
+            plusOnesAllowed: h.plusOnes,
             createdAt: h.createdAt,
           })),
         });

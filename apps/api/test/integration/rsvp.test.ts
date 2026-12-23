@@ -330,14 +330,19 @@ describe('answers entered by the couple', () => {
   it('writes them as theirs and resets them', async () => {
     const household = await family(f);
     const guestId = household.guests[0]!.id;
-    const set = async (status: string) =>
-      householdSchema.parse(
+    let version = household.version;
+    const set = async (status: string) => {
+      const saved = householdSchema.parse(
         await ok(
           f.client.request('PUT', `${f.base}/households/${household.id}/responses`, {
+            householdVersion: version,
             guests: [{ guestId, responses: [{ eventId: f.events.banquet, status }] }],
           }),
         ),
       );
+      version = saved.version;
+      return saved;
+    };
     const attending = await set('attending');
     expect(attending.guests[0]!.responses[0]).toMatchObject({
       status: 'attending',

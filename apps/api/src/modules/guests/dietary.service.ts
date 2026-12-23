@@ -1,10 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { DietaryListDto, dietaryInputSchema } from '@wp/core/contracts/guests';
 import { AppError } from '@wp/core/errors';
-import type { Db, Prisma } from '@wp/db';
+import type { Db } from '@wp/db';
 import type { z } from 'zod';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { DB } from '../../infra/tokens.js';
+import { lockHouseholds, transact, type Tx } from '../../infra/transaction.js';
 import { userActor } from './actor.js';
 import { saveDietary, withdrawDietary } from './dietary.js';
 import type { Caller } from './guests.service.js';
@@ -64,13 +65,16 @@ export class DietaryService {
   private async change(
     caller: Caller,
     guestId: string,
-    write: (tx: Prisma.TransactionClient) => Promise<boolean>,
+    write: (tx: Tx) => Promise<boolean>,
   ): Promise<void> {
     const weddingId = caller.context.wedding.id;
-    await this.db.$transaction(async (tx) => {
-      const guest = await tx.guest.findFirst({
-        where: { id: guestId, weddingId, deletedAt: null },
-      });
+    await transact(this.db, async (tx) => {
+      const find = () => tx.guest.findFirst({ where: { id: guestId, weddingId, deletedAt: null } });
+      const found = await find();
+      if (!found) throw new AppError('not_found');
+      await lockHouseholds(tx, [found.householdId]);
+      // Deleted while we waited: writing now would bring erased data back.
+      const guest = await find();
       if (!guest) throw new AppError('not_found');
       await tx.household.update({
         where: { id: guest.householdId },

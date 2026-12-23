@@ -1,10 +1,11 @@
 import type { Country } from './cities.js';
-import type {
-  ImportGuest,
-  ImportHousehold,
-  ImportIssue,
-  ImportLimits,
-  ParsedImport,
+import {
+  MAX_PLUS_ONES,
+  type ImportGuest,
+  type ImportHousehold,
+  type ImportIssue,
+  type ImportLimits,
+  type ParsedImport,
 } from './import-types.js';
 import {
   parseAgeGroup,
@@ -210,7 +211,8 @@ export function mapRows(
     household.email ??= email;
     household.note ??= note;
     household.preferredLocale ??= preferredLocale;
-    household.plusOnes = Math.min(household.plusOnes + plusOnes, limits.maxHouseholdSize);
+    if (household.plusOnes + plusOnes > MAX_PLUS_ONES) warn('too_many_plus_ones', 'plusOne');
+    household.plusOnes = Math.min(household.plusOnes + plusOnes, MAX_PLUS_ONES);
   });
 
   return { households, issues };
