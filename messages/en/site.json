@@ -206,6 +206,8 @@
       },
       "notSaved": "Not saved: check the fields under Gifts."
     },
-    "mergedConflicts": "Your partner changed something too. Where you both changed the same thing, yours was kept: {places}."
+    "mergedConflicts": "Your partner changed something too. Where you both changed the same thing, yours was kept: {places}.",
+    "faqNotSaved": "Not saved: finish the question and its answer under Texts.",
+    "mergedDropped": "Some of your changes could not be combined with your partner's and were not saved: {places}."
   }
 }

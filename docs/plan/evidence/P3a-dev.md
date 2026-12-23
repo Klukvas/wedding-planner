@@ -99,3 +99,60 @@ Lighthouse did not move the figure.
 - The focus ring on a mouse click is fixed for the editor's tabs only (`ui/tabs.tsx` is shared).
 - The neutral page shows no photographs, because media is for guests only.
 - Not verified: WebKit and real devices, previews as shown by real messengers, real providers.
+
+## Autosave: the state machine (fix round 2)
+
+`site/editor/draft-engine.ts` keeps `server` (last state read) and `local` (what the person made of
+it); unsent = their difference. An edit arrives with the state it was made on, so an event from an
+outdated screen is merged, not replayed. One tracked request at a time.
+
+| State | Meaning | Status shown |
+|---|---|---|
+| idle | nothing unsent, nothing in doubt | saved |
+| dirty | unsent edits, or a request whose fate is unknown | unsaved |
+| saving | a request is out | saving |
+| conflict | inside saving: reply said stale or missing, reading and merging | saving |
+| offline | last attempt failed for a passing reason | not saved, retry |
+| refused | the server will not take some part; the part is held | not saved, retry |
+| leaving | page hidden or closing (not a stored state: a flush) | unchanged |
+
+| Event | idle | dirty | saving / conflict | offline | refused |
+|---|---|---|---|---|---|
+| edit | dirty | dirty | stays; kept in `local`, sent after | dirty | releases the edited part |
+| timer, retry | nothing | saving | waits its turn | saving | retry releases all held |
+| reply ok | | | adopt; idle or dirty | | |
+| reply stale / 404 | | | conflict; merge; send again (4 tries) | | |
+| 404 and nobody wrote, or invalid | | | hold that part, send the others | | |
+| reply lost or 5xx | | | offline; request marked unconfirmed | | |
+| backoff (2 s to 30 s), `online` | | | | confirm, then send | |
+| hidden, pagehide | nothing | send at once, keepalive | nothing more can be sent | try | others are sent |
+| close or in-app leave | leaves | asks first | asks first | asks first | asks first |
+| visible again | read site | read site | waits | confirm | read site |
+| upload, publish | runs | saves first | waits | fails with a message | runs |
+
+Confirming a lost request: same version means it never arrived; everything found on the server
+means it did; otherwise merge against the old state and then lay what was typed since over it, so
+a value taken back is not forgotten.
+
+Merge notices: "conflicts" (both changed it, own kept) and "dropped" (own change could not be kept)
+stay until closed; the plain "merged" one also goes after the next save without a partner's change.
+
+The status also says not saved for a half-written question and an invalid gift field.
+
+Tests: `apps/web/test/site-draft.test.ts` (two editors, 400 seeded sessions, limit 20 s). Once with
+20000 seeds, and 6000 sessions of 250 steps: no failure.
+
+Limits:
+
+- While a request is out, a closing page cannot send what was typed after it (the version the site
+  will have is unknown); the browser's warning covers it.
+- A request whose reply was lost and that the server applies only after the editor has read the
+  site again is not detected.
+- After a lost reply plus a partner's write, a "both changed it" notice can appear needlessly.
+- A half-typed album link in the Sections tab is not counted as unsaved, and a partner's new link
+  does not appear in that field until the tab is reopened (`sections-panel.tsx` was off limits).
+- Photo entries carry unknown fields into `PATCH`: a field added to the gallery DTO must be accepted
+  by `siteUpdateSchema` too, or be left out of the DTO's entries.
+
+Photo quota: the limit is on stored files. Removed photos count until purged; when a new one needs
+room, the longest removed are purged early, so only pictures in use can refuse an upload.

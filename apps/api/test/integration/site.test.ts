@@ -1,5 +1,6 @@
 import { siteEditorSchema, type SiteEditorDto } from '@wp/core/contracts/site';
 import { publicWeddingSchema } from '@wp/core/contracts/rsvp';
+import { SITE_FILE_LIMIT } from '@wp/core/site/media';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CronRegistry } from '../../src/infra/cron-registry.js';
@@ -264,5 +265,45 @@ describe('pictures', () => {
     );
     const reply = await patch({ slots: { hero: theirs.media.slots.hero!.id } });
     expect(reply.status).toBe(404);
+  });
+});
+
+describe('how many pictures a wedding holds', () => {
+  const rows = (weddingId: string, count: number, deletedAt: (i: number) => Date | null) =>
+    t.db.storedFile.createMany({
+      data: Array.from({ length: count }, (_, i) => ({
+        weddingId,
+        purpose: 'site_photo' as const,
+        storageKey: `quota/${weddingId}/${deletedAt(i) ? 'removed' : 'live'}-${i}`,
+        originalName: `quota-${i}`,
+        mimeType: 'image/webp',
+        sizeBytes: 1,
+        deletedAt: deletedAt(i),
+      })),
+    });
+
+  it('counts removed ones too, and lets the longest removed go to make room', async () => {
+    const owner = await couple(t, 'quota-site@example.test');
+    const weddingId = owner.base.split('/').at(-1)!;
+    const add = async () =>
+      upload(t, owner.client, `${owner.base}/site/media`, await sidewaysPhoto(), {
+        target: 'hero',
+      });
+    const hour = 3_600_000;
+    await rows(weddingId, SITE_FILE_LIMIT, (i) => new Date(Date.now() - 20 * hour + i * 60_000));
+
+    await ok(add());
+    await ok(add());
+    const files = await t.db.storedFile.findMany({ where: { weddingId } });
+    expect(files).toHaveLength(SITE_FILE_LIMIT);
+    const names = files.map((file) => file.originalName);
+    expect(names).not.toContain('quota-0');
+    expect(names).not.toContain('quota-1');
+    expect(names).toContain('quota-2');
+
+    await t.db.storedFile.deleteMany({ where: { weddingId } });
+    await rows(weddingId, SITE_FILE_LIMIT, () => null);
+    expect(errorCode(await add())).toBe('limit_reached');
+    expect(await t.db.storedFile.count({ where: { weddingId } })).toBe(SITE_FILE_LIMIT);
   });
 });
