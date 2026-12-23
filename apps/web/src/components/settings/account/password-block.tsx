@@ -96,7 +96,7 @@ export function PasswordBlock({ email }: { email: string }) {
       <Button
         variant="quiet"
         size="sm"
-        className="-ml-3"
+        className="-ml-3 h-auto! min-h-8 py-1.5 text-left whitespace-normal! max-md:min-h-11"
         loading={reset.isPending}
         onClick={() => reset.mutate()}
       >

@@ -1,4 +1,5 @@
 import { getFeatures } from '@wp/config/features';
+import { LOCALES } from '@wp/config/locales';
 import { PLAN_SEED } from '@wp/config/plans';
 import type {
   PlanOfferDto,
@@ -6,6 +7,7 @@ import type {
   StudioBillingDto,
   SubscriptionDto,
 } from '@wp/core/contracts/billing';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { lockedSection } from '../src/components/billing/origin.js';
 import { planRows } from '../src/components/billing/plan-rows.js';
@@ -102,5 +104,13 @@ describe('the studio plan shown on the billing page', () => {
     const lapsed = { ...pro, status: 'expired', active: false } as SubscriptionDto;
     expect(of([lapsed], lapsed)).toBe(lapsed);
     expect(of([], null)).toBeNull();
+  });
+});
+
+describe('a refunded sum in the payment history', () => {
+  it.each(LOCALES)('has its words in %s', (locale) => {
+    const url = new URL(`../../../messages/${locale}/billing.json`, import.meta.url);
+    const words = JSON.parse(readFileSync(url, 'utf8')) as { history: Record<string, string> };
+    expect(words.history.returned).toContain('{amount}');
   });
 });

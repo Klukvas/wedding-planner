@@ -18,3 +18,15 @@ export const replaced = (item: ExportDto, all: readonly ExportDto[]): boolean =>
       !other.expired &&
       sameAsked(item, other),
   );
+
+/**
+ * Why a file made with diet notes is gone, as a message key. That a note existed is dietary data
+ * too, so only those who may see notes are told about one.
+ */
+export const removalHint = (
+  item: ExportDto,
+  dietaryAllowed: boolean,
+): 'removedHint' | 'removedHintPlain' | null => {
+  if (item.errorCode !== 'data_removed') return null;
+  return dietaryAllowed ? 'removedHint' : 'removedHintPlain';
+};

@@ -71,7 +71,7 @@ Weights: 500 for emphasis in UI, 600 only for panel counters. No bold serif. Let
 - Borders: 1px. A 2px border only for the current checklist mark.
 - Elevation: `--shadow-none` by default. `--shadow-lift: 0 1px 2px rgb(34 32 28 / .06), 0 16px 40px -12px rgb(34 32 28 / .16)` for paper, dragged items, popovers, dialogs. `--shadow-sheet: 0 -8px 24px -12px rgb(34 32 28 / .18)`. Neutral only.
 - Paper grain: inline SVG `feTurbulence` noise at 11% alpha on `--color-paper` and `--color-mat`. Never on cabinet surfaces.
-- Breakpoints: mobile under 900px; narrow desktop 900 to 1279 (secondary table columns and toolbar labels drop); full from 1280. Verified widths: 360, 768, 1024, 1440; guest pages also 320 and 1920.
+- Breakpoints: mobile under 900px; narrow desktop 900 to 1279 (secondary table columns and toolbar labels drop); full from 1280. Verified widths: 320, 360, 768, 1024, 1440; guest pages also 1920. No page sets a minimum width: at 320 (WCAG 1.4.10) the page never scrolls sideways; only tab rows, the template shelf and two-dimensional content do, inside their own area.
 - Cabinet frame: sidebar 232px, content padding 32/40 (20/16 mobile), bottom tab bar 64px. Editor: top bar 56, context bar 48, guest panel 264px.
 - Touch targets: 44x44px minimum under 900px. Small glyphs (checkbox, seat) get a 44px hit area through the wrapping label or hit shape.
 - Focus: `outline: 2px solid var(--color-accent); outline-offset: 2px` on `:focus-visible`, on every interactive element including plan objects.
@@ -235,7 +235,7 @@ Rules for every template:
 - One calendar action per event ("add to calendar") that opens the choices; opening one closes the others.
 - A guest invited alone is addressed by name, without a label above it.
 - Galleries of 1 to 7 pictures leave no holes: an odd picture spans the row; a single one stands upright.
-- Guest pages work from 320px. The cabinet starts at 360.
+- Every page works from 320px.
 - The answer form, the thank-you and the replied states are written on the template's paper in its ink and accent, the couple's names in its name face. Fields stay plain and in the reading face; dark papers bring their own danger and warning colours.
 - A new template starts with its own colours and faces. When that removes a choice the couple had made, the editor says so and offers to bring it back.
 

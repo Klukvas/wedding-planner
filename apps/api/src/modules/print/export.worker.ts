@@ -7,7 +7,7 @@ import type { ThemeOverrides } from '@wp/core/contracts/site';
 import { AppError, type ErrorCode } from '@wp/core/errors';
 import { planBox, planLayout, printTheme, type PaperSize } from '@wp/core/print';
 import { todayIn } from '@wp/core/time';
-import type { Db, ExportJob } from '@wp/db';
+import { Prisma, type Db, type ExportJob } from '@wp/db';
 import type { Logger } from '../../common/logger.js';
 import { describeError } from '../../common/safe-error.js';
 import type { AppConfig } from '../../config/env.js';
@@ -15,6 +15,7 @@ import { CronRegistry } from '../../infra/cron-registry.js';
 import { JobRegistry, type JobContext } from '../../infra/job-registry.js';
 import { Plans } from '../../infra/plans.js';
 import { CONFIG, DB, LOGGER } from '../../infra/tokens.js';
+import { lockWedding, type Tx } from '../../infra/transaction.js';
 import { PdfBrowser } from '../../print/browser.js';
 import {
   composeHtml,
@@ -27,6 +28,7 @@ import type { DocumentContext } from '../../print/html.js';
 import { qrSvg } from '../../print/qr.js';
 import { printStrings } from '../../print/strings.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
+import { DATA_REMOVED } from '../privacy/diet-exports.js';
 import { PrintDataLoader } from './data.js';
 
 export const EXPORT_JOB = 'export';
@@ -35,6 +37,8 @@ const DAY_MS = 86_400_000;
 /** Files without health data are kept longer; either way they can be generated again. */
 const KEEP_DAYS = 7;
 const STALE_MS = 15 * 60_000;
+/** Recording a file includes writing it to the storage. */
+const STORE_MS = 60_000;
 /**
  * Every sheet of a tiled plan carries the whole drawing, so the renderer's memory and time grow
  * with chairs times sheets. A few hundred thousand still render; 1500 real guests stay far below.
@@ -53,9 +57,30 @@ export interface ExportParams {
 
 /** The data itself is the obstacle; trying again cannot help. */
 class CannotPrint extends Error {
-  constructor(readonly code: ErrorCode) {
+  constructor(readonly code: ErrorCode | typeof DATA_REMOVED) {
     super(code);
   }
+}
+
+/** A diet note as it went into a document. */
+interface UsedNote {
+  guestId: string;
+  text: string;
+}
+
+/**
+ * Whether every note in the document still stands. The notes are held until the transaction
+ * ends, so a withdrawal arriving now waits, and then finds the recorded file.
+ */
+async function notesStand(tx: Tx, weddingId: string, used: readonly UsedNote[]): Promise<boolean> {
+  await lockWedding(tx, weddingId);
+  if (used.length === 0) return true;
+  const rows = await tx.$queryRaw<UsedNote[]>`
+    SELECT "guestId", "text" FROM "DietaryNote"
+    WHERE "guestId" IN (${Prisma.join(used.map((note) => note.guestId))}) AND "text" IS NOT NULL
+    FOR SHARE`;
+  const held = new Map(rows.map((row) => [row.guestId, row.text]));
+  return used.every((note) => held.get(note.guestId) === note.text);
 }
 
 function tooLargeToDraw(hall: HallSnapshot, paper: PaperSize): boolean {
@@ -186,7 +211,12 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
     }
     await this.progress(job, 80);
     signal.throwIfAborted();
-    await this.store(job, params, file, wedding.timezone);
+    const notes = data.events.flatMap((event) =>
+      event.guests.flatMap((guest) =>
+        guest.dietary ? [{ guestId: guest.id, text: guest.dietary }] : [],
+      ),
+    );
+    await this.store(job, params, file, wedding.timezone, notes);
   }
 
   private async store(
@@ -194,6 +224,7 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
     params: ExportParams,
     file: Buffer,
     timezone: string,
+    notes: readonly UsedNote[],
   ): Promise<void> {
     const now = new Date();
     const expiresAt = new Date(
@@ -207,7 +238,6 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
       : '';
     const name = `${job.kind.replaceAll('_', '-')}-${todayIn(timezone, now)}${mark}.${extension}`;
     const storageKey = `weddings/${job.weddingId}/exports/${job.id}.${extension}`;
-    await this.storage.put(storageKey, file, mimeType);
     const record = {
       weddingId: job.weddingId,
       purpose: 'export' as const,
@@ -219,23 +249,30 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
       expiresAt,
     };
     try {
-      await this.db.$transaction(async (tx) => {
-        const stored = await tx.storedFile.upsert({
-          where: { storageKey },
-          create: record,
-          update: { ...record, deletedAt: null },
-        });
-        await tx.exportJob.update({
-          where: { id: job.id },
-          data: {
-            status: 'done',
-            fileId: stored.id,
-            finishedAt: now,
-            expiresAt,
-            params: { ...params, progress: 100 },
-          },
-        });
-      });
+      await this.db.$transaction(
+        async (tx) => {
+          if (job.containsSensitive && !(await notesStand(tx, job.weddingId!, notes))) {
+            throw new CannotPrint(DATA_REMOVED);
+          }
+          await this.storage.put(storageKey, file, mimeType);
+          const stored = await tx.storedFile.upsert({
+            where: { storageKey },
+            create: record,
+            update: { ...record, deletedAt: null },
+          });
+          await tx.exportJob.update({
+            where: { id: job.id },
+            data: {
+              status: 'done',
+              fileId: stored.id,
+              finishedAt: now,
+              expiresAt,
+              params: { ...params, progress: 100 },
+            },
+          });
+        },
+        { timeout: STORE_MS },
+      );
     } catch (error) {
       // The export was deleted while it rendered: nothing may stay behind that no record owns.
       await this.storage.delete(storageKey);

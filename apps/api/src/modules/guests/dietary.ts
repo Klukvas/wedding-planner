@@ -1,6 +1,7 @@
 import type { Locale } from '@wp/config/locales';
 import { DIETARY_CONSENT_VERSION } from '@wp/core/contracts/guests';
 import type { ConsentSource, Prisma } from '@wp/db';
+import { dropDietExports } from '../privacy/diet-exports.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -44,8 +45,9 @@ export interface DietaryWithdrawal {
 }
 
 /**
- * Erases the text and keeps the fact of withdrawal. The deletion journal is replayed after a
+ * Erases the text, with every stored file made with it, and keeps the fact of withdrawal. The deletion journal is replayed after a
  * restore, so an old backup cannot bring the text back. Returns whether there was anything.
+ * After the commit the caller removes the files (DietExports).
  */
 export async function withdrawDietary(tx: Tx, entry: DietaryWithdrawal): Promise<boolean> {
   const now = new Date();
@@ -54,6 +56,7 @@ export async function withdrawDietary(tx: Tx, entry: DietaryWithdrawal): Promise
     data: { text: null, withdrawnAt: now },
   });
   if (count === 0) return false;
+  await dropDietExports(tx, entry.weddingId);
   await tx.deletionRequest.create({
     data: {
       kind: 'dietary_withdrawal',

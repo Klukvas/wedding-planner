@@ -11,4 +11,4 @@
 | binaries.prisma.sh | reachable |
 | cdn.playwright.dev | reachable |
 | CPU / RAM / disk | 4 cores / 15 GB / 60 GB free |
-| Git remote | **none**: no repository is attached to the session, so push and PR are blocked (see OWNER-QUEUE) |
+| Git remote | `origin` = github.com/Klukvas/wedding-planner (public); `main` holds the first commit only |

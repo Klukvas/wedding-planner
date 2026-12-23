@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { InvitesModule } from '../invites/invites.module.js';
+import { DietExports } from '../privacy/diet-exports.js';
 import { DietaryService } from './dietary.service.js';
 import { ExportController } from './export.controller.js';
 import { ExportService } from './export.service.js';
@@ -15,12 +16,13 @@ import { ImportService } from './import.service.js';
   controllers: [GuestsController, ImportController, ExportController],
   providers: [
     DietaryService,
+    DietExports,
     ExportService,
     GuestsService,
     HistoryService,
     HouseholdsService,
     ImportService,
   ],
-  exports: [GuestsService],
+  exports: [DietExports, GuestsService],
 })
 export class GuestsModule {}

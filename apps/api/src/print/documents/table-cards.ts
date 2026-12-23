@@ -29,44 +29,94 @@ const TOP = 13.5;
 const PER_PAGE = 4;
 const ONE_COLUMN = 6;
 const NAME_MIN_PT = 8;
-/** Two columns of names on a crowded card, in millimetres, and the lines one column holds. */
-const NAME_COLUMN = 35.5;
-const COLUMN_LINES = 16;
-/** The serif faces set narrower than the face the widths were measured on. */
-const SERIF_WIDTH = 0.85;
-/** Lines of both columns from which the card gives the names room over its decoration. */
-const CROWDED_LINES = 16;
+/** At the smallest size, in millimetres: a line of a name, and the space that ends the name. */
+const NAME_LINE = 3.25;
+const NAME_GAP = 1.3;
+
+/** The room for names on a crowded card, in millimetres: its height, one column or two. */
+interface Room {
+  height: number;
+  full: number;
+  half: number;
+}
+const ROOM: Room = { height: 63, full: 75, half: 35.5 };
+/** The arch starts lower and is narrower where the names begin. */
+const ARCH_ROOM: Room = { height: 57, full: 69, half: 32.5 };
+/** Names taller than this take the room of the card's decoration. */
+const CROWDED_HEIGHT = 32;
+
+const nameSize = (NAME_MIN_PT * 25.4) / 72;
+
+const words = (name: string) => name.match(/[^ -]+[ -]?/g) ?? [];
 
 /** Lines a name takes in a column at the smallest size; breaks after spaces and hyphens. */
-function nameLines(name: string): number {
-  const size = ((NAME_MIN_PT * 25.4) / 72) * SERIF_WIDTH;
+function nameLines(name: string, column: number): number {
   let lines = 1;
   let used = 0;
-  for (const part of name.match(/[^ -]+[ -]?/g) ?? []) {
-    const width = printTextWidth(part, size);
-    if (used > 0 && used + width > NAME_COLUMN) {
+  for (const part of words(name)) {
+    const width = printTextWidth(part, nameSize);
+    if (used > 0 && used + width > column) {
       lines += 1;
       used = 0;
     }
-    lines += Math.floor(width / NAME_COLUMN);
-    used += width % NAME_COLUMN;
+    lines += Math.floor(width / column);
+    used += width % column;
   }
   return lines;
 }
 
-const totalLines = (names: readonly string[]) =>
-  names.reduce((sum, name) => sum + nameLines(name), 0);
+/** A word that does not fit half a card takes the whole width rather than being broken. */
+const columnsOf = (names: readonly string[], room: Room): 1 | 2 =>
+  names.length <= ONE_COLUMN ||
+  names.some((name) => words(name).some((w) => printTextWidth(w, nameSize) > room.half))
+    ? 1
+    : 2;
+
+/** Height of the tallest column when the names fill columns no taller than `limit` in order. */
+function stack(names: readonly string[], room: Room, limit = room.height) {
+  const width = columnsOf(names, room) === 1 ? room.full : room.half;
+  let columns = 1;
+  let used = 0;
+  let total = 0;
+  for (const name of names) {
+    const height = nameLines(name, width) * NAME_LINE + NAME_GAP;
+    if (used > 0 && used + height > limit) {
+      columns += 1;
+      used = 0;
+    }
+    used += height;
+    total += height;
+  }
+  return { columns, total };
+}
+
+interface CardPart extends TableCard {
+  /** Which card of its table this is, from 1. */
+  part: number;
+  parts: number;
+}
 
 /**
- * A table whose names do not fit one card at a readable size gets a second one rather than
- * smaller type. A name is never split between columns, hence the two spare lines.
+ * A table whose names do not fit one card at a readable size gets more cards rather than
+ * smaller type.
  */
-function cardsOf(table: TableCard): TableCard[] {
-  const count = Math.ceil(totalLines(table.names) / (2 * COLUMN_LINES - 2)) || 1;
-  const size = Math.ceil(table.names.length / count);
-  return Array.from({ length: count }, (_, i) => ({
+function cardsOf(table: TableCard, room: Room): CardPart[] {
+  const fits = (names: readonly string[]) => stack(names, room).columns <= columnsOf(names, room);
+  let groups: string[][] = [[]];
+  for (const name of table.names) {
+    const last = groups.at(-1)!;
+    if (last.length === 0 || fits([...last, name])) last.push(name);
+    else groups.push([name]);
+  }
+  // Evenly shared cards look deliberate; a last card with two names does not.
+  const share = Math.ceil(table.names.length / groups.length);
+  const even = groups.map((_, i) => table.names.slice(i * share, (i + 1) * share));
+  if (even.every((names) => names.length > 0 && fits(names))) groups = even;
+  return groups.map((names, i) => ({
     label: table.label,
-    names: table.names.slice(i * size, (i + 1) * size),
+    names,
+    part: i + 1,
+    parts: groups.length,
   }));
 }
 
@@ -90,9 +140,9 @@ const CSS = `
 .card-number{width:73mm;overflow:hidden;line-height:1.05;display:flex;justify-content:center;align-items:center;flex:none}
 .card-names{width:73mm;flex:1;min-height:0;overflow:hidden;margin-top:2.5mm;font-size:11pt;line-height:1.5}
 .card-names.two{columns:2;column-gap:4mm;column-fill:balance;font-size:10pt}
-.card-names div{break-inside:avoid;line-height:1.25;padding:.04em 0;text-wrap:balance}
+.card-names div{break-inside:avoid;line-height:1.15;margin-bottom:1.3mm;text-wrap:balance}
 .card-foot{flex:none;width:100%;margin-top:3.5mm}
-.card-couple{width:73mm;height:8mm;line-height:7.5mm;overflow:hidden;font-size:13pt}
+.card-couple{width:73mm;height:8mm;overflow:hidden;font-size:13pt;display:flex;align-items:center;justify-content:center;line-height:1.1}
 /* Scanned standing up from a chair: much under 24mm a phone struggles. */
 .card-qr{width:24mm;height:24mm;margin:1.5mm auto 0}
 .card-qr svg{display:block;width:100%;height:100%}
@@ -102,12 +152,14 @@ const CSS = `
 .card.crowded .card-number,.card.crowded .card-names,.card.crowded .card-couple{width:75mm}
 .card.crowded .card-kicker{margin-top:0}
 .crowded .card-names{margin-top:1mm}
+.card.arched .card-number{width:62mm}
+.card.arched .card-names{width:69mm}
 .crowded .card-foot{margin-top:1.5mm}
-.crowded .card-couple{height:6.5mm;line-height:6mm}
+.crowded .card-couple{height:6.5mm}
 .card-find{font-size:6.8pt;margin-top:1.2mm;letter-spacing:.18em;text-transform:uppercase}`;
 
 function card(
-  table: TableCard,
+  table: CardPart,
   at: number,
   options: TableCardOptions,
   context: DocumentContext,
@@ -116,12 +168,14 @@ function card(
   const named = table.names.length > 0;
   const long = [...table.label].length;
   // Digits stand in the display face; the size steps down for labels such as "VIP 2".
-  const crowded = totalLines(table.names) > CROWDED_LINES;
+  const arch = theme.frame === 'arch';
+  const room = arch ? ARCH_ROOM : ROOM;
+  const crowded = stack(table.names, room, Infinity).total > CROWDED_HEIGHT;
   const full = long <= 2 ? (named ? 46 : 118) : long <= 4 ? (named ? 34 : 70) : named ? 24 : 40;
   const size = crowded ? Math.min(full, 32) : full;
   const height = crowded ? 11 : named ? 16 : 54;
   const names = named
-    ? `<div class="card-names serif${table.names.length > ONE_COLUMN ? ' two' : ''}" data-fit="${NAME_MIN_PT} wrap">${table.names.map((n) => `<div>${esc(n)}</div>`).join('')}</div>`
+    ? `<div class="card-names serif${columnsOf(table.names, room) === 2 ? ' two' : ''}" data-names="${NAME_MIN_PT}">${table.names.map((n) => `<div>${esc(n)}</div>`).join('')}</div>`
     : '<div style="flex:1"></div>';
   const script = fontStack(theme.display).script;
   const foot = options.qr
@@ -129,15 +183,15 @@ function card(
     : `<div class="card-find muted">${esc(options.date)}</div>`;
   const column = at % 2;
   const row = Math.floor(at / 2);
-  return `<article class="card${named ? ' named' : ''}${crowded ? ' crowded' : ''}" style="left:${LEFT + column * WIDTH}mm;top:${TOP + row * HEIGHT}mm">
+  return `<article class="card${arch ? ' arched' : ''}${named ? ' named' : ''}${crowded ? ' crowded' : ''}" style="left:${LEFT + column * WIDTH}mm;top:${TOP + row * HEIGHT}mm">
 ${frame(theme.frame)}
 <div class="card-inner">
-  <div class="card-kicker caps accent"${theme.frame === 'arch' ? ` style="margin-top:${crowded ? 6 : 9}mm"` : ''}>${esc(strings.table)}</div>
+  <div class="card-kicker caps accent"${arch ? ` style="margin-top:${crowded ? 6 : 9}mm"` : ''}>${esc(table.parts > 1 ? `${strings.table} · ${table.part}/${table.parts}` : strings.table)}</div>
   <div class="card-number display" style="font-size:${size}pt;height:${height}mm" data-fit="18">${esc(table.label)}</div>
   ${crowded ? '' : sprig(named ? 26 : 40)}
   ${names}
   <div class="card-foot">
-    <div class="card-couple display" style="font-size:${script ? 17 : 13}pt" data-fit="8">${esc(coupleLine(context))}</div>
+    <div class="card-couple display" style="font-size:${script ? 17 : 13}pt" data-fit="5">${esc(coupleLine(context))}</div>
     ${foot}
   </div>
 </div></article>`;
@@ -149,7 +203,8 @@ export function tableCardsDocument(
   context: DocumentContext,
 ): DocumentPart {
   const pages: string[] = [];
-  const all = tables.flatMap(cardsOf);
+  const room = context.theme.frame === 'arch' ? ARCH_ROOM : ROOM;
+  const all = tables.flatMap((table) => cardsOf(table, room));
   for (let i = 0; i < all.length; i += PER_PAGE) {
     const cards = all.slice(i, i + PER_PAGE).map((t, at) => card(t, at, options, context));
     pages.push(

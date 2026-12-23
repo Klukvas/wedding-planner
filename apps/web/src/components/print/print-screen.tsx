@@ -262,7 +262,7 @@ export function PrintScreen(props: PrintScreenProps) {
             <section aria-labelledby="print-options" className="grid grid-cols-1 gap-4">
               <SectionHeading id="print-options" title={t('optionsTitle')} className="mb-0" />
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <Field label={t('event')}>
+                <Field label={t('event')} className="grid-cols-1">
                   <Select
                     value={chosenAll ? ALL_EVENTS : eventId}
                     onValueChange={(value) => {
@@ -276,7 +276,7 @@ export function PrintScreen(props: PrintScreenProps) {
                     ]}
                   />
                 </Field>
-                <Field label={t('language')}>
+                <Field label={t('language')} className="grid-cols-1">
                   <Select
                     value={documentLocale}
                     onValueChange={(value) => setDocumentLocale(value as Locale)}
@@ -448,6 +448,7 @@ export function PrintScreen(props: PrintScreenProps) {
             dietaryAllowed={props.dietaryAllowed}
             onRetry={(item, clicks) => start(again(item), clicks)}
             onRemove={(item) => remove.mutateAsync(item)}
+            onGone={() => void client.invalidateQueries({ queryKey })}
           />
         )}
       </section>

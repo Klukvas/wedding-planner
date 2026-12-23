@@ -27,7 +27,11 @@ export function browserPath(env: NodeJS.ProcessEnv = process.env): string {
 /**
  * Runs in the page: waits for the fonts, then shrinks text marked with data-fit="min [wrapAt]"
  * (points) until it fits its box. It stays on one line down to wrapAt, then may wrap; with
- * "wrap" it may wrap from the start, which columns need: their overflow is not measurable.
+ * "wrap" it may wrap from the start.
+ *
+ * A list marked data-names="min" has one size for all its names: it goes down until the list
+ * fits and no name sticks out of its column, which the list's own box does not show. Only a
+ * word too long even then is broken.
  */
 export const PREPARE = `(async () => {
   await document.fonts.ready;
@@ -61,6 +65,20 @@ export const PREPARE = `(async () => {
       shrink(min);
       if (!fits(el)) overflow += 1;
     }
+  }
+  for (const list of document.querySelectorAll('[data-names]')) {
+    const min = Number(list.dataset.names);
+    const names = [...list.children];
+    let size = parseFloat(getComputedStyle(list).fontSize) * 0.75;
+    // Width only: a serif's tails reach below its line box, which is not text left out.
+    const narrow = (name) => name.scrollWidth <= name.clientWidth;
+    const all = () => fits(list) && names.every(narrow);
+    while (!all() && size > min) {
+      size = Math.max(min, size - 0.5);
+      list.style.fontSize = size + 'pt';
+    }
+    for (const name of names) if (!narrow(name)) name.style.overflowWrap = 'anywhere';
+    if (!all()) overflow += 1;
   }
   return { failed, overflow };
 })()`;

@@ -5,7 +5,6 @@
   }
 
   body {
-    min-width: 360px;
     background: var(--color-bg);
     color: var(--color-text);
     font-family: var(--font-ui);
@@ -13,11 +12,6 @@
     line-height: var(--text-body--line-height);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
-  }
-
-  /* Guest pages are read on whatever phone a relative has; the cabinet is laid out from 360. */
-  body:has([data-guest]) {
-    min-width: 320px;
   }
 
   h1,

@@ -20,6 +20,7 @@ import { CONFIG, DB } from '../../infra/tokens.js';
 import { lockHouseholds, lockPlans, transact, type Tx } from '../../infra/transaction.js';
 import { userActor } from '../guests/actor.js';
 import { saveDietary, withdrawDietary } from '../guests/dietary.js';
+import { DietExports } from '../privacy/diet-exports.js';
 import { assertHouseholdSize, assertRoomForGuests, type Caller } from '../guests/guests.service.js';
 import { releaseGuestSeats } from '../seating/release.js';
 import { weddingBrand } from '../studios/brand.js';
@@ -62,6 +63,7 @@ export class RsvpService {
     private readonly activity: ActivityLog,
     private readonly plans: Plans,
     @Inject(CONFIG) private readonly config: AppConfig,
+    private readonly dietExports: DietExports,
   ) {}
 
   async view(guest: GuestContext): Promise<GuestViewDto> {
@@ -278,6 +280,7 @@ export class RsvpService {
         },
       ]);
     });
+    await this.dietExports.removeDropped(guest.weddingId);
     return this.view(guest);
   }
 
@@ -307,6 +310,7 @@ export class RsvpService {
         dietaryChange(person, 'withdrawn'),
       ]);
     });
+    await this.dietExports.removeDropped(guest.weddingId);
     return this.view(guest);
   }
 
