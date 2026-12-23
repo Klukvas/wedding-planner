@@ -147,15 +147,17 @@ export function TopBar(props: TopBarProps) {
       onClick={() => ui.setState({ list: !list, carry: null, seat: null })}
     />
   );
-  const eventSelect = (
-    <Select
-      aria-label={t('event')}
-      className="w-36 shrink-0 max-md:w-32"
-      value={props.eventId}
-      onValueChange={props.onEventChange}
-      options={props.events.map((e) => ({ value: e.id, label: e.name }))}
-    />
-  );
+  // A hall template belongs to no event.
+  const eventSelect =
+    props.events.length === 0 ? null : (
+      <Select
+        aria-label={t('event')}
+        className="w-36 shrink-0 max-md:w-32"
+        value={props.eventId}
+        onValueChange={props.onEventChange}
+        options={props.events.map((e) => ({ value: e.id, label: e.name }))}
+      />
+    );
 
   if (phone) {
     return (
@@ -168,7 +170,9 @@ export function TopBar(props: TopBarProps) {
           <ArrowLeft size={20} aria-hidden="true" />
         </GuardedLink>
         <div className="min-w-0 flex-1">
-          <h1 className="sr-only">{props.title}</h1>
+          <h1 className={props.events.length ? 'sr-only' : 'truncate text-body-touch font-medium'}>
+            {props.title}
+          </h1>
           {props.events.length > 1 ? (
             <span className="flex items-center">
               <select
@@ -188,9 +192,11 @@ export function TopBar(props: TopBarProps) {
           ) : (
             <p className="truncate text-body-touch font-medium">{props.events[0]?.name}</p>
           )}
-          <p className="truncate text-caption text-text-muted tabular-nums">
-            {t('seatedOf', { seated, total: coming })}
-          </p>
+          {engine.adapter.seating ? (
+            <p className="truncate text-caption text-text-muted tabular-nums">
+              {t('seatedOf', { seated, total: coming })}
+            </p>
+          ) : null}
         </div>
         {props.hasPlan ? (
           <>
@@ -219,7 +225,14 @@ export function TopBar(props: TopBarProps) {
             <ArrowLeft size={18} aria-hidden="true" />
           </GuardedLink>
         </Tooltip>
-        <h1 className="truncate font-display text-display-s max-lg:sr-only">{props.title}</h1>
+        <h1
+          className={cx(
+            'truncate font-display text-display-s',
+            props.events.length > 0 && 'max-lg:sr-only',
+          )}
+        >
+          {props.title}
+        </h1>
         {eventSelect}
         <SaveStatus className="max-md:hidden" />
       </div>

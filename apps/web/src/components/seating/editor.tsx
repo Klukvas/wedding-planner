@@ -76,6 +76,8 @@ export interface EditorProps {
   onEventChange: (id: string) => void;
   /** Cache key of the saved versions of this plan. */
   versionsKey: readonly string[];
+  /** Replaces the texts that speak of seating, for a plan that has no guests. */
+  hints?: { phone: string; canvas: string };
 }
 
 /** Makes the cabinet behind the full-screen editor unreachable while it is open. */
@@ -145,7 +147,7 @@ export function Editor(props: EditorProps) {
 
   const looking = preview !== null || proposal !== null;
   const canBuild = state.canWrite && !phone && !looking;
-  const canSeat = state.canWrite && !looking;
+  const canSeat = state.canWrite && !looking && Boolean(engine.adapter.seating);
   const hasElements = Object.keys(state.elements).length > 0;
   const hasPlan = hasElements || blank || !canBuild;
   const onPainted = useCallback(() => setPainted(true), []);
@@ -600,7 +602,7 @@ export function Editor(props: EditorProps) {
         ) : null}
         {phone && state.canWrite && phoneHint ? (
           <p className="flex items-center gap-2 bg-surface-group py-1 pr-1 pl-4 text-caption text-text-secondary">
-            <span className="min-w-0 flex-1">{t('phoneHint')}</span>
+            <span className="min-w-0 flex-1">{props.hints?.phone ?? t('phoneHint')}</span>
             <IconButton
               icon={X}
               label={t('hideHint')}
@@ -649,7 +651,7 @@ export function Editor(props: EditorProps) {
                   <PlanPreview plan={state.plan} elements={state.elements} taken={taken} />
                 )}
                 <p id="floor-help" className="sr-only">
-                  {t('canvasHelp')}
+                  {props.hints?.canvas ?? t('canvasHelp')}
                 </p>
                 {hasPlan ? <Legend /> : null}
                 {hasPlan && !looking && !phone ? <ZoomControls scale={scale} /> : null}

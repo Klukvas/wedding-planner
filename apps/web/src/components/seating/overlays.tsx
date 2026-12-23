@@ -49,18 +49,23 @@ export function ZoomControls({ scale }: { scale: number }) {
 
 export function Legend() {
   const t = useTranslations('seating.legend');
+  const { engine } = useEditor();
   const tables = useEngine((s) => countTables(s.elements));
   const grid = useEngine((s) => s.plan.gridCm);
   return (
     <div className="pointer-events-none absolute bottom-3 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-l border border-line bg-surface px-3 py-1.5 text-caption text-text-muted max-md:hidden">
-      <span className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="size-2.5 rounded-full bg-text" />
-        {t('taken')}
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span aria-hidden="true" className="size-2.5 rounded-full border border-line-control" />
-        {t('free')}
-      </span>
+      {engine.adapter.seating ? (
+        <>
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="size-2.5 rounded-full bg-text" />
+            {t('taken')}
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span aria-hidden="true" className="size-2.5 rounded-full border border-line-control" />
+            {t('free')}
+          </span>
+        </>
+      ) : null}
       <span className="tabular-nums">{t('summary', { tables, grid })}</span>
     </div>
   );
