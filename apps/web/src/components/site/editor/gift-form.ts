@@ -63,6 +63,34 @@ export function readGift(form: GiftFields, saved: Gift | null) {
   return { gift: empty ? null : gift, invalid };
 }
 
+/**
+ * The gift as it was when the person began on the fields they are typing in, so that a partner's
+ * change to one of them meanwhile is told apart from the person's own. Undefined when there is none.
+ */
+export function typedOver(saved: Gift | null, based: Partial<GiftFields>): Gift | null | undefined {
+  const now = giftFields(saved);
+  if ((Object.keys(based) as (keyof GiftFields)[]).every((key) => based[key] === now[key]))
+    return undefined;
+  return readGift({ ...now, ...based }, saved).gift;
+}
+
+/** What the fields being typed in are based on, once the gift just read has been handed on. */
+export function rebased(
+  based: Partial<GiftFields>,
+  sent: Gift | null,
+  invalid: ReadonlySet<GiftError>,
+): Partial<GiftFields> {
+  const now = giftFields(sent);
+  const out: Partial<GiftFields> = {};
+  for (const key of Object.keys(based) as (keyof GiftFields)[]) {
+    const group: readonly (keyof GiftFields)[] = key === 'mono' || key === 'blik' ? [key] : BANK;
+    // A group that cannot be saved yet has sent nothing of its own.
+    const waiting = group.some((field) => invalid.has(field as GiftError));
+    out[key] = waiting ? based[key] : now[key];
+  }
+  return out;
+}
+
 /** Lets a finished field follow what is saved again; anything not yet savable stays typed. */
 export function settle(
   edits: Partial<GiftFields>,
