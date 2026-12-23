@@ -1,0 +1,49 @@
+{
+  "name": "wedding-planner",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build:packages": "pnpm --filter @wp/config --filter @wp/core --filter @wp/db run build",
+    "build": "pnpm -r run build",
+    "dev": "node scripts/dev.mjs",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "pnpm build:packages && pnpm -r run typecheck && tsc -p tsconfig.scripts.json",
+    "test": "pnpm build:packages && vitest run --project config --project core --project api-unit --project web",
+    "test:api": "pnpm build:packages && vitest run --project api",
+    "db:migrate": "pnpm build:packages && pnpm --filter @wp/db run migrate",
+    "db:seed": "pnpm build:packages && pnpm --filter @wp/db run seed",
+    "seed:demo": "pnpm build:packages && tsx scripts/generate-synthetic.ts",
+    "services:up": "bash scripts/dev-services.sh up",
+    "services:down": "bash scripts/dev-services.sh down"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@next/eslint-plugin-next": "16.5.3",
+    "@playwright/test": "1.63.0",
+    "@swc/core": "1.16.32",
+    "@types/luxon": "3.7.6",
+    "@types/node": "22.20.8",
+    "@types/supertest": "7.2.1",
+    "@wp/config": "workspace:*",
+    "@wp/core": "workspace:*",
+    "@wp/db": "workspace:*",
+    "concurrently": "10.1.0",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.15.1",
+    "prettier": "3.10.3",
+    "supertest": "7.3.2",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0",
+    "unplugin-swc": "2.0.0",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

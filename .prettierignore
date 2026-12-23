@@ -1,0 +1,14 @@
+node_modules
+dist
+.next
+var
+coverage
+test-results
+playwright-report
+pnpm-lock.yaml
+packages/db/src/generated
+packages/db/prisma/migrations
+# Owned by others and not application code.
+design
+docs
+*.md
