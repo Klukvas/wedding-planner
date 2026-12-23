@@ -1,5 +1,5 @@
 import { Controller, Delete, Get, HttpCode, Patch, Post } from '@nestjs/common';
-import { floorParamsSchema } from '@wp/core/contracts/floor';
+import { floorParamsSchema, type RevisionDto } from '@wp/core/contracts/floor';
 import {
   autoseatSchema,
   ruleParamsSchema,
@@ -8,14 +8,15 @@ import {
   seatingBatchSchema,
   type AutoseatProposalDto,
   type ReleaseResultDto,
-  type RuleDto,
+  type RuleResultDto,
   type SeatingResultDto,
   type ViolationsDto,
 } from '@wp/core/contracts/seating';
 import type { z } from 'zod';
-import { CurrentSession, WeddingAccess } from '../../access/decorators.js';
-import type { SessionContext } from '../../access/types.js';
+import { CurrentSession, CurrentWedding, WeddingAccess } from '../../access/decorators.js';
+import type { SessionContext, WeddingContext } from '../../access/types.js';
 import { ZodBody, ZodParams } from '../../common/zod.js';
+import { IfMatch } from '../floor/if-match.js';
 import { SeatingService } from './seating.service.js';
 
 type FloorParams = z.output<typeof floorParamsSchema>;
@@ -59,8 +60,11 @@ export class SeatingController {
 
   @WeddingAccess('seating', 'read')
   @Get('violations')
-  violations(@ZodParams(floorParamsSchema) ref: FloorParams): Promise<ViolationsDto> {
-    return this.seating.violations(ref);
+  violations(
+    @ZodParams(floorParamsSchema) ref: FloorParams,
+    @CurrentWedding() context: WeddingContext,
+  ): Promise<ViolationsDto> {
+    return this.seating.violations(context, ref);
   }
 
   @WeddingAccess('seating', 'write')
@@ -79,7 +83,7 @@ export class SeatingController {
     @ZodParams(floorParamsSchema) ref: FloorParams,
     @CurrentSession() session: SessionContext,
     @ZodBody(ruleSchema) body: z.output<typeof ruleSchema>,
-  ): Promise<{ revision: number; rule: RuleDto }> {
+  ): Promise<RuleResultDto> {
     return this.seating.saveRule(ref, session.user, body);
   }
 
@@ -88,9 +92,10 @@ export class SeatingController {
   updateRule(
     @ZodParams(ruleParamsSchema) { ruleId, ...ref }: RuleParams,
     @CurrentSession() session: SessionContext,
+    @IfMatch() ifMatch: number,
     @ZodBody(ruleSchema) body: z.output<typeof ruleSchema>,
-  ): Promise<{ revision: number; rule: RuleDto }> {
-    return this.seating.saveRule(ref, session.user, body, ruleId);
+  ): Promise<RuleResultDto> {
+    return this.seating.saveRule(ref, session.user, body, { id: ruleId, revision: ifMatch });
   }
 
   @WeddingAccess('seating', 'write')
@@ -98,7 +103,8 @@ export class SeatingController {
   removeRule(
     @ZodParams(ruleParamsSchema) { ruleId, ...ref }: RuleParams,
     @CurrentSession() session: SessionContext,
-  ): Promise<{ revision: number }> {
-    return this.seating.removeRule(ref, session.user, ruleId);
+    @IfMatch() ifMatch: number,
+  ): Promise<RevisionDto> {
+    return this.seating.removeRule(ref, session.user, { id: ruleId, revision: ifMatch });
   }
 }

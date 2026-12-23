@@ -1,4 +1,4 @@
-import { Controller, Get, HttpCode, Post } from '@nestjs/common';
+import { Controller, Delete, Get, HttpCode, Post } from '@nestjs/common';
 import {
   floorParamsSchema,
   saveVersionSchema,
@@ -43,6 +43,16 @@ export class VersionsController {
     @ZodParams(versionParamsSchema) { versionId, ...ref }: VersionParams,
   ): Promise<VersionPreviewDto> {
     return this.versions.preview(ref, versionId);
+  }
+
+  @WeddingAccess('seating', 'write')
+  @HttpCode(204)
+  @Delete(':versionId')
+  remove(
+    @ZodParams(versionParamsSchema) { versionId, ...ref }: VersionParams,
+    @CurrentSession() session: SessionContext,
+  ): Promise<void> {
+    return this.versions.remove(ref, session.user, versionId);
   }
 
   @WeddingAccess('seating', 'write')

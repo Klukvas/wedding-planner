@@ -3,12 +3,15 @@ import { AppError } from '@wp/core/errors';
 import { TABLE_TYPES } from '@wp/core/floor';
 import type { Db, DbClient, FloorPlan, Prisma } from '@wp/db';
 import { DB } from '../../infra/tokens.js';
+import { lockWedding, transact } from '../../infra/transaction.js';
 import { releaseUninvited } from '../seating/assignments.js';
 
 export interface PlanTx {
   tx: Prisma.TransactionClient;
   /** The locked row as it was before this transaction. */
   plan: FloorPlan;
+  /** Revision this transaction builds on: a caller that has it misses nothing but the result. */
+  previous: number;
   /** Revision of this transaction; asking for it marks the plan as changed. */
   revision(): number;
   /** Revision the plan has once the transaction commits. */
@@ -39,34 +42,54 @@ export class PlanStore {
   /**
    * Every change of a plan, its elements, seats and rules runs here: the row lock serializes
    * them, which keeps revisions gapless and closes races such as shrinking a table while a
-   * guest is being seated at it.
+   * guest is being seated at it. Pass `lockWedding` when the change is checked against a quota
+   * of the wedding: its lock comes before any plan lock (infra/transaction). `run` may be
+   * repeated after a write conflict.
    */
-  write<T>(weddingId: string, eventId: string, run: (ctx: PlanTx) => Promise<T>): Promise<T> {
-    return this.db.$transaction(async (tx) => {
-      await tx.$queryRaw`
+  write<T>(
+    weddingId: string,
+    eventId: string,
+    run: (ctx: PlanTx) => Promise<T>,
+    options: { lockWedding?: boolean } = {},
+  ): Promise<T> {
+    return transact(
+      this.db,
+      async (tx) => {
+        if (options.lockWedding) await lockWedding(tx, weddingId);
+        await tx.$queryRaw`
         SELECT 1 FROM "FloorPlan"
         WHERE "weddingId" = ${weddingId} AND "eventId" = ${eventId} FOR UPDATE`;
-      const plan = await this.find(weddingId, eventId, tx);
-      let changed = false;
-      const ctx: PlanTx = {
-        tx,
-        plan,
-        revision: () => {
-          changed = true;
-          return plan.revision + 1;
-        },
-        current: () => plan.revision + (changed ? 1 : 0),
-      };
-      await releaseUninvited(ctx);
-      const result = await run(ctx);
-      if (changed) {
-        await tx.floorPlan.update({
-          where: { id: plan.id },
-          data: { revision: plan.revision + 1 },
+        const plan = await this.find(weddingId, eventId, tx);
+        // Released seats get a revision of their own: they are not part of the caller's result,
+        // so the caller must not take `previous` for the revision it already has.
+        const releasedAt = plan.revision + 1;
+        const released = await releaseUninvited({
+          tx,
+          plan,
+          previous: plan.revision,
+          revision: () => releasedAt,
+          current: () => releasedAt,
         });
-      }
-      return result;
-    }, WRITE_OPTIONS);
+        const previous = released > 0 ? releasedAt : plan.revision;
+        let changed = false;
+        const ctx: PlanTx = {
+          tx,
+          plan,
+          previous,
+          revision: () => {
+            changed = true;
+            return previous + 1;
+          },
+          current: () => previous + (changed ? 1 : 0),
+        };
+        const result = await run(ctx);
+        if (ctx.current() !== plan.revision) {
+          await tx.floorPlan.update({ where: { id: plan.id }, data: { revision: ctx.current() } });
+        }
+        return result;
+      },
+      WRITE_OPTIONS,
+    );
   }
 
   /** A consistent view of several tables without blocking writers. */
@@ -74,20 +97,8 @@ export class PlanStore {
     return this.db.$transaction(run, { isolationLevel: 'RepeatableRead', ...WRITE_OPTIONS });
   }
 
-  /**
-   * Table quota is per wedding, over all its plans. The wedding row lock serializes table
-   * creation in different plans; take it after the plan lock.
-   */
-  async assertTableRoom(
-    ctx: PlanTx,
-    weddingId: string,
-    limit: number | null,
-    add: number,
-    excludePlanId?: string,
-  ): Promise<void> {
-    if (limit === null || add <= 0) return;
-    await ctx.tx.$queryRaw`SELECT 1 FROM "Wedding" WHERE "id" = ${weddingId} FOR NO KEY UPDATE`;
-    const used = await ctx.tx.floorElement.count({
+  countTables(ctx: PlanTx, weddingId: string, excludePlanId?: string): Promise<number> {
+    return ctx.tx.floorElement.count({
       where: {
         weddingId,
         deletedAt: null,
@@ -95,7 +106,23 @@ export class PlanStore {
         ...(excludePlanId ? { planId: { not: excludePlanId } } : {}),
       },
     });
-    if (used + add > limit) {
+  }
+
+  /**
+   * Table quota is per wedding, over all its plans; the write must hold the wedding lock.
+   * `allowance` is a count the wedding already had, which undoing may reach again after a
+   * downgrade.
+   */
+  async assertTableRoom(
+    ctx: PlanTx,
+    weddingId: string,
+    limit: number | null,
+    add: number,
+    { excludePlanId, allowance = 0 }: { excludePlanId?: string; allowance?: number } = {},
+  ): Promise<void> {
+    if (limit === null || add <= 0) return;
+    const used = await this.countTables(ctx, weddingId, excludePlanId);
+    if (used + add > Math.max(limit, allowance)) {
       throw new AppError('plan_limit_reached', 'Plan limit reached', { limit, name: 'tables' });
     }
   }

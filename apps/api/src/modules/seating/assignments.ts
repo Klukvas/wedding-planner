@@ -1,6 +1,7 @@
 /** Seat rows. Everything that writes them holds the plan lock (PlanStore.write). */
 import type { SeatingGuestDto } from '@wp/core/contracts/floor';
 import type { SeatAssignmentDto } from '@wp/core/contracts/seating';
+import { remapSeats, type ElementShape } from '@wp/core/floor';
 import type { SeatRef } from '@wp/core/seating';
 import type { DbClient, FloorElement, Prisma, SeatAssignment } from '@wp/db';
 import { toAssignmentDto } from '../floor/mapping.js';
@@ -46,9 +47,10 @@ export async function writeSeats(
 const unseated = (guestId: string): SeatState => ({ guestId, seat: null, displacedFrom: null });
 
 /** Frees the seats of guests who were deleted or are no longer invited to the event. */
-export async function releaseUninvited(ctx: PlanTx): Promise<void> {
+export async function releaseUninvited(ctx: PlanTx): Promise<number> {
   const stale = await staleGuestIds(ctx.tx, ctx.plan.eventId);
   await writeSeats(ctx, stale.map(unseated));
+  return stale.length;
 }
 
 export async function staleGuestIds(client: DbClient, eventId: string): Promise<string[]> {
@@ -64,15 +66,42 @@ export async function staleGuestIds(client: DbClient, eventId: string): Promise<
   return rows.map((row) => row.guestId);
 }
 
-/** Moves guests on seats from `fromIndex` upwards to the "lost their seat" list. */
+/**
+ * After a table changed: guests keep their side of it, and those it has no seat for go to the
+ * "lost their seat" list.
+ */
+export async function relayoutSeats(
+  ctx: PlanTx,
+  before: ElementShape,
+  after: ElementShape & { id: string; tableLabel: string | null },
+): Promise<SeatAssignmentDto[]> {
+  const rows = await ctx.tx.seatAssignment.findMany({ where: { elementId: after.id } });
+  const moves = remapSeats(
+    before,
+    after,
+    rows.map((row) => row.seatIndex!),
+  );
+  return writeSeats(
+    ctx,
+    rows.flatMap(({ guestId, seatIndex }): SeatState[] => {
+      const from = seatIndex!;
+      const to = moves.get(from);
+      if (to === from) return [];
+      if (to !== undefined) {
+        return [{ guestId, seat: { elementId: after.id, seatIndex: to }, displacedFrom: null }];
+      }
+      const displacedFrom = { elementId: after.id, seatIndex: from, label: after.tableLabel };
+      return [{ guestId, seat: null, displacedFrom }];
+    }),
+  );
+}
+
+/** Moves everybody seated at a removed element to the "lost their seat" list. */
 export async function displaceSeats(
   ctx: PlanTx,
   element: Pick<FloorElement, 'id' | 'tableLabel'>,
-  fromIndex = 0,
 ): Promise<SeatAssignmentDto[]> {
-  const rows = await ctx.tx.seatAssignment.findMany({
-    where: { elementId: element.id, seatIndex: { gte: fromIndex } },
-  });
+  const rows = await ctx.tx.seatAssignment.findMany({ where: { elementId: element.id } });
   return writeSeats(
     ctx,
     rows.map((row) => ({
@@ -166,7 +195,7 @@ export async function declinedSeated(client: DbClient, eventId: string): Promise
     where: {
       eventId,
       AND: HELD,
-      guest: { responses: { some: { eventId, status: 'declined' } } },
+      guest: { deletedAt: null, responses: { some: { eventId, status: 'declined' } } },
     },
     select: { guestId: true },
     orderBy: { guestId: 'asc' },

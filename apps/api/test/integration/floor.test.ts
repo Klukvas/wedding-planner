@@ -1,4 +1,5 @@
 import type {
+  BulkMoveResultDto,
   ElementDto,
   ElementResultDto,
   FloorChangesDto,
@@ -8,8 +9,11 @@ import type {
   VersionDto,
   VersionPreviewDto,
 } from '@wp/core/contracts/floor';
+import type { RuleResultDto, SeatingResultDto } from '@wp/core/contracts/seating';
+import { seatsOf } from '@wp/core/floor';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { VersionsService } from '../../src/modules/floor/versions.service.js';
+import { lockWedding } from '../../src/infra/transaction.js';
 import {
   addElement,
   addEvent,
@@ -457,7 +461,7 @@ describe('versions', () => {
       { guestId: b, to: seatAt(table, 1) },
       { guestId: c, to: seatAt(table, 2) },
     ]);
-    const rule = await scene.client.post<{ rule: { id: string } }>(`${scene.base}/seating/rules`, {
+    const rule = await scene.client.post<RuleResultDto>(`${scene.base}/seating/rules`, {
       type: 'together',
       members: [{ guestId: a }, { guestId: c }],
     });
@@ -473,7 +477,12 @@ describe('versions', () => {
       { guestId: a, expect: seatAt(table, 0), to: seatAt(extra, 0) },
       { guestId: d, to: seatAt(table, 3) },
     ]);
-    await scene.client.request('DELETE', `${scene.base}/seating/rules/${rule.body.rule.id}`);
+    await ifMatch(
+      scene.client,
+      'DELETE',
+      `${scene.base}/seating/rules/${rule.body.rule.id}`,
+      (await payload(scene)).rules[0]!.revision,
+    );
     await t.db.guest.update({ where: { id: b }, data: { deletedAt: new Date() } });
 
     const preview = (await scene.client.get<VersionPreviewDto>(`${versions}/${saved.id}`)).body;
@@ -577,5 +586,369 @@ describe('speed', () => {
         `element patch ${move.toFixed(0)} ms`,
     );
     expect(full).toBeLessThan(150);
+  });
+});
+
+const downgrade = (scene: Scene) =>
+  t.db.payment.updateMany({
+    where: { weddingId: scene.weddingId },
+    data: { status: 'refunded' },
+  });
+
+const addTables = async (scene: Scene, count: number) => {
+  const tables: ElementDto[] = [];
+  for (let i = 0; i < count; i += 1) tables.push(await addElement(scene, { x: 250 * i }));
+  return tables;
+};
+
+const remove = async (scene: Scene, element: ElementDto) =>
+  (
+    await ifMatch<ElementResultDto>(
+      scene.client,
+      'DELETE',
+      elementPath(scene, element.id),
+      element.revision,
+    )
+  ).body.element;
+
+const undoRemove = (scene: Scene, element: ElementDto) =>
+  ifMatch<ElementResultDto>(
+    scene.client,
+    'POST',
+    `${elementPath(scene, element.id)}/restore`,
+    element.revision,
+  );
+
+const saveVersion = async (scene: Scene, name?: string) =>
+  (await scene.client.post<VersionDto>(`${scene.base}/floor/versions`, { name })).body;
+
+const restoreVersion = (scene: Scene, id: string) =>
+  scene.client.post<RestoreResultDto>(`${scene.base}/floor/versions/${id}/restore`);
+
+describe('table quota locking', () => {
+  const waiting = async () => {
+    for (let tries = 0; tries < 200; tries += 1) {
+      const [row] = await t.db.$queryRaw<{ n: number }[]>`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      if (row!.n > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error('the request never waited for the wedding');
+  };
+
+  /** Guest deletion holds the wedding and then asks for the plans; floor writes must agree. */
+  async function whileWeddingIsLocked(scene: Scene, request: () => Promise<Reply>) {
+    let reply: Promise<Reply> | undefined;
+    await t.db.$transaction(
+      async (tx) => {
+        await lockWedding(tx, scene.weddingId);
+        reply = request();
+        await waiting();
+        await tx.$queryRaw`
+          SELECT 1 FROM "FloorPlan" WHERE "weddingId" = ${scene.weddingId} FOR UPDATE NOWAIT`;
+      },
+      { timeout: 20_000 },
+    );
+    return (await reply!).status;
+  }
+
+  it('takes the wedding before the plan whenever tables are counted', async () => {
+    const scene = await createScene(t, { full: false });
+    const table = await addElement(scene);
+    const version = await saveVersion(scene);
+    const create = () =>
+      scene.client.post(`${scene.base}/floor/elements`, { type: 'round', x: 900, y: 500 });
+    expect(await whileWeddingIsLocked(scene, create)).toBe(201);
+    const duplicate = () => scene.client.post(`${elementPath(scene, table.id)}/duplicate`);
+    expect(await whileWeddingIsLocked(scene, duplicate)).toBe(201);
+    const gone = await remove(scene, table);
+    expect(await whileWeddingIsLocked(scene, () => undoRemove(scene, gone))).toBe(200);
+    expect(await whileWeddingIsLocked(scene, () => restoreVersion(scene, version.id))).toBe(200);
+  });
+});
+
+describe('undo after a downgrade', () => {
+  it('brings deleted tables back, but never more than there were', async () => {
+    const scene = await createScene(t);
+    const tables = await addTables(scene, 7);
+    await downgrade(scene);
+    const first = await remove(scene, tables[1]!);
+    const second = await remove(scene, tables[2]!);
+    expect((await undoRemove(scene, second)).status).toBe(200);
+    expect((await undoRemove(scene, first)).status).toBe(200);
+    expect((await payload(scene)).limits.tables).toBe(7);
+
+    const free = await createScene(t, { full: false });
+    const five = await addTables(free, 5);
+    const removed = await remove(free, five[0]!);
+    await addElement(free, { x: 1500 });
+    const over = await undoRemove(free, removed);
+    expect([over.status, errorCode(over)]).toEqual([403, 'plan_limit_reached']);
+  });
+
+  it('restores versions up to the tables they had, not beyond the wedding total', async () => {
+    const scene = await createScene(t);
+    const empty = await saveVersion(scene, 'empty');
+    await addTables(scene, 7);
+    const full = await saveVersion(scene, 'full');
+    await downgrade(scene);
+    expect((await restoreVersion(scene, full.id)).status).toBe(200);
+
+    const cleared = await restoreVersion(scene, empty.id);
+    expect((await restoreVersion(scene, cleared.body.backupVersionId)).status).toBe(200);
+    expect((await payload(scene)).limits.tables).toBe(7);
+
+    // Tables moved to another plan in between must not be doubled by restoring.
+    await restoreVersion(scene, empty.id);
+    const eventId = await addEvent(t, scene.weddingId);
+    const elsewhere = { ...scene, base: `/weddings/${scene.weddingId}/events/${eventId}` };
+    await elsewhere.client.request('PUT', `${elsewhere.base}/floor`, {});
+    await addTables(elsewhere, 5);
+    const over = await restoreVersion(scene, full.id);
+    expect([over.status, errorCode(over)]).toEqual([403, 'plan_limit_reached']);
+    const preview = await scene.client.get(`${scene.base}/floor/versions/${full.id}`);
+    expect(preview.body).not.toHaveProperty('weddingTables');
+  });
+});
+
+describe('saved versions', () => {
+  it('keeps guests who had lost their seat on the list', async () => {
+    const scene = await createScene(t, { households: [1] });
+    const guestId = scene.households[0]!.guests[0]!;
+    const table = await addElement(scene, { seatCount: 8, tableLabel: '4' });
+    const version = await saveVersion(scene);
+    await assign(scene, [{ guestId, to: seatAt(table, 6) }]);
+    await patch(scene, table, { seatCount: 4 });
+    expect((await restoreVersion(scene, version.id)).status).toBe(200);
+    expect((await payload(scene)).assignments).toEqual([
+      { guestId, seat: null, displacedFrom: { elementId: table.id, seatIndex: 6, label: '4' } },
+    ]);
+  });
+
+  it('are deleted only inside their own plan', async () => {
+    const scene = await createScene(t);
+    const version = await saveVersion(scene, 'old');
+    const path = (of: Scene) => `${of.base}/floor/versions/${version.id}`;
+    const other = await createScene(t);
+    expect((await other.client.request('DELETE', path(other))).status).toBe(404);
+    expect((await other.client.request('DELETE', path(scene))).status).toBe(404);
+    expect((await scene.client.request('DELETE', path(scene))).status).toBe(204);
+    expect((await scene.client.request('DELETE', path(scene))).status).toBe(404);
+    const list = await scene.client.get<{ versions: VersionDto[] }>(`${scene.base}/floor/versions`);
+    expect(list.body.versions).toEqual([]);
+  });
+});
+
+describe('seats after a table changes', () => {
+  it('leaves everybody on their side of a table with end seats', async () => {
+    const scene = await createScene(t, { households: [10] });
+    const table = await addElement(scene, {
+      type: 'rect',
+      w: 240,
+      h: 100,
+      shapeParams: { ends: true },
+    });
+    expect(table.seatCount).toBe(10);
+    await assign(
+      scene,
+      scene.households[0]!.guests.map((guestId, i) => ({ guestId, to: seatAt(table, i) })),
+    );
+    const sides = async (element: ElementDto) => {
+      const angles = seatsOf(element).map((s) => s.angle);
+      const now = await payload(scene);
+      return Object.fromEntries(now.assignments.map((a) => [a.guestId, angles[a.seat!.seatIndex]]));
+    };
+    const before = await sides(table);
+    const wider = await patch(scene, table, { w: 320 });
+    // Two more side chairs, so that the end chairs stay end chairs.
+    expect(wider.body.element.seatCount).toBe(12);
+    expect(wider.body.assignments).toHaveLength(2);
+    expect(await sides(wider.body.element)).toEqual(before);
+    // Undoing the resize gives the same chairs back.
+    const back = await patch(scene, wider.body.element, { w: 240, seatCount: 10 });
+    const original = Object.fromEntries(
+      scene.households[0]!.guests.map((id, i) => [id, `${table.id}:${i}`]),
+    );
+    expect(seats((await payload(scene)).assignments)).toEqual(original);
+
+    // Without ends exactly the end chairs go, and they come back with the same people.
+    const plain = await patch(scene, back.body.element, { shapeParams: { ends: false } });
+    expect(plain.body.element.seatCount).toBe(8);
+    expect(plain.body.assignments.map((a) => a.displacedFrom?.seatIndex).sort()).toEqual([8, 9]);
+    await patch(scene, plain.body.element, { shapeParams: { ends: true } });
+    expect(seats((await payload(scene)).assignments)).toEqual(original);
+  });
+});
+
+describe('client ids', () => {
+  it('creates once when a request is repeated, even at the limit', async () => {
+    const scene = await createScene(t, { full: false });
+    await addTables(scene, 4);
+    const id = `${scene.eventId}-new`;
+    const create = () =>
+      scene.client.post<ElementResultDto>(`${scene.base}/floor/elements`, {
+        id,
+        type: 'round',
+        x: 100,
+        y: 900,
+      });
+    const replies = await Promise.all([create(), create(), create()]);
+    expect(replies.map((r) => [r.status, r.body.element?.id])).toEqual(Array(3).fill([201, id]));
+    expect((await payload(scene)).elements).toHaveLength(5);
+
+    const stage = await addElement(scene, { type: 'stage' });
+    const copyId = `${scene.eventId}-copy`;
+    const duplicate = () =>
+      scene.client.post<ElementResultDto>(`${elementPath(scene, stage.id)}/duplicate`, {
+        id: copyId,
+      });
+    expect([(await duplicate()).body.element.id, (await duplicate()).body.element.id]).toEqual([
+      copyId,
+      copyId,
+    ]);
+    expect((await payload(scene)).elements).toHaveLength(7);
+
+    const other = await createScene(t);
+    const taken = await other.client.post(`${other.base}/floor/elements`, {
+      id,
+      type: 'stage',
+      x: 0,
+      y: 0,
+    });
+    expect([taken.status, errorCode(taken)]).toEqual([409, 'conflict']);
+  });
+
+  it('refuses text the database cannot store', async () => {
+    const scene = await createScene(t);
+    const reply = await scene.client.post(`${scene.base}/floor/elements`, {
+      type: 'stage',
+      x: 0,
+      y: 0,
+      text: 'a\u0000',
+    });
+    expect([reply.status, errorCode(reply)]).toEqual([400, 'validation_failed']);
+  });
+});
+
+describe('poll cursor', () => {
+  it('learns from every mutation which revision it was built on', async () => {
+    const scene = await createScene(t, { households: [2] });
+    const second = await partner(scene);
+    const [a, b] = scene.households[0]!.guests as [string, string];
+    let cursor = (await payload(scene)).plan.revision;
+    const follows = (result: { revision: number; previousRevision: number }) => {
+      expect([result.previousRevision, result.revision]).toEqual([cursor, cursor + 1]);
+      cursor = result.revision;
+    };
+    const post = async <T>(path: string, body?: unknown) =>
+      (await scene.client.post<T>(`${scene.base}${path}`, body)).body;
+
+    const created = await post<ElementResultDto>('/floor/elements', {
+      type: 'round',
+      x: 500,
+      y: 500,
+    });
+    follows(created);
+    const table = created.element;
+    const copy = await post<ElementResultDto>(`/floor/elements/${table.id}/duplicate`);
+    follows(copy);
+    const moved = await post<BulkMoveResultDto>('/floor/elements/bulk', {
+      moves: [{ id: table.id, revision: table.revision, x: 600, y: 500 }],
+    });
+    follows(moved);
+    const patched = (await patch(scene, moved.elements[0]!, { zIndex: 3 })).body;
+    follows(patched);
+    const gone = (
+      await ifMatch<ElementResultDto>(
+        scene.client,
+        'DELETE',
+        elementPath(scene, copy.element.id),
+        copy.element.revision,
+      )
+    ).body;
+    follows(gone);
+    follows((await undoRemove(scene, gone.element)).body);
+    const { plan } = await payload(scene);
+    const resized = (
+      await ifMatch<PlanResultDto>(
+        scene.client,
+        'PATCH',
+        `${scene.base}/floor`,
+        plan.settingsRevision,
+        { widthCm: 2400 },
+      )
+    ).body;
+    follows({ revision: resized.plan.revision, previousRevision: resized.previousRevision });
+    follows((await assign(scene, [{ guestId: a, to: seatAt(table, 0) }])).body as SeatingResultDto);
+    follows(await post('/seating/at-table', { elementId: table.id, guestId: b }));
+    await t.db.eventResponse.create({
+      data: {
+        weddingId: scene.weddingId,
+        eventId: scene.eventId,
+        guestId: b,
+        status: 'declined',
+      },
+    });
+    follows(await post('/seating/release-declined'));
+    const rule = await post<RuleResultDto>('/seating/rules', {
+      type: 'apart',
+      members: [{ guestId: a }, { guestId: b }],
+    });
+    follows(rule);
+    const rulePath = `${scene.base}/seating/rules/${rule.rule.id}`;
+    const changed = (
+      await ifMatch<RuleResultDto>(scene.client, 'PATCH', rulePath, rule.rule.revision, {
+        type: 'together',
+        members: [{ guestId: a }, { guestId: b }],
+      })
+    ).body;
+    follows(changed);
+    follows(
+      (await ifMatch<RuleResultDto>(scene.client, 'DELETE', rulePath, changed.rule.revision)).body,
+    );
+    const version = await saveVersion(scene);
+    follows((await restoreVersion(scene, version.id)).body);
+
+    // The partner's edit in between: the cursor must not jump over it.
+    await addElement(scene, { type: 'column' }, second);
+    const mine = await post<ElementResultDto>('/floor/elements', { type: 'stage', x: 0, y: 0 });
+    expect(mine.previousRevision).toBe(cursor + 1);
+
+    // Seats released on the way are not part of the result, so it does not follow either.
+    cursor = mine.revision;
+    await t.db.guest.update({ where: { id: a }, data: { deletedAt: new Date() } });
+    const after = await post<ElementResultDto>('/floor/elements', { type: 'stage', x: 0, y: 0 });
+    expect([after.previousRevision, after.revision]).toEqual([cursor + 1, cursor + 2]);
+    expect((await changes(scene, cursor)).assignments).toEqual([
+      { guestId: a, seat: null, displacedFrom: null },
+    ]);
+  });
+});
+
+describe('reads of a read-only wedding', () => {
+  it('writes nothing and leaves removed guests out', async () => {
+    const scene = await createScene(t, { households: [2] });
+    const [a, b] = scene.households[0]!.guests as [string, string];
+    const table = await addElement(scene);
+    await assign(scene, [
+      { guestId: a, to: seatAt(table, 0) },
+      { guestId: b, to: seatAt(table, 1) },
+    ]);
+    const { revision } = (await payload(scene)).plan;
+    await t.db.wedding.update({
+      where: { id: scene.weddingId },
+      data: { date: new Date('2020-01-01') },
+    });
+    await t.db.guest.update({ where: { id: b }, data: { deletedAt: new Date() } });
+
+    const view = await payload(scene);
+    expect(view.canWrite).toBe(false);
+    expect(Object.keys(seats(view.assignments))).toEqual([a]);
+    expect((await changes(scene, 0)).revision).toBe(revision);
+    expect((await scene.client.get(`${scene.base}/seating/violations`)).status).toBe(200);
+    const plan = await t.db.floorPlan.findUniqueOrThrow({ where: { eventId: scene.eventId } });
+    const row = await t.db.seatAssignment.findFirstOrThrow({ where: { guestId: b } });
+    expect([plan.revision, row.elementId]).toEqual([revision, table.id]);
   });
 });

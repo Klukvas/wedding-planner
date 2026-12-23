@@ -2,6 +2,7 @@ import type { FloorChangesDto } from '@wp/core/contracts/floor';
 import type {
   AutoseatProposalDto,
   ReleaseResultDto,
+  RuleResultDto,
   SeatingResultDto,
   ViolationsDto,
 } from '@wp/core/contracts/seating';
@@ -127,6 +128,46 @@ describe('seating batch', () => {
     expect(Object.keys(seats((await payload(scene)).assignments))).toHaveLength(4);
   });
 
+  it('moves people from a table only if they are where the caller saw them', async () => {
+    const scene = await createScene(t, { households: [2] });
+    const family = scene.households[0]!;
+    const [a, b] = family.guests as [string, string];
+    const one = await addElement(scene);
+    const two = await addElement(scene, { x: 900 });
+    await assign(scene, [{ guestId: a, to: seatAt(one, 0) }]);
+    const atTable = (body: object) =>
+      scene.client.post<SeatingResultDto>(`${scene.base}/seating/at-table`, {
+        elementId: two.id,
+        ...body,
+      });
+
+    const stale = await atTable({ guestId: a, expected: [{ guestId: a, seat: null }] });
+    expect([stale.status, errorCode(stale)]).toEqual([409, 'stale_version']);
+    expect(details<{ assignments: unknown[] }>(stale).assignments).toEqual([
+      { guestId: a, seat: seatAt(one, 0), displacedFrom: null },
+    ]);
+    // A member the caller does not know about must not be moved either.
+    const partly = await atTable({
+      householdId: family.id,
+      expected: [{ guestId: a, seat: seatAt(one, 0) }],
+    });
+    expect(errorCode(partly)).toBe('stale_version');
+    expect(seats((await payload(scene)).assignments)).toEqual({ [a]: `${one.id}:0` });
+
+    const fresh = await atTable({
+      householdId: family.id,
+      expected: [
+        { guestId: a, seat: seatAt(one, 0) },
+        { guestId: b, seat: null },
+      ],
+    });
+    expect(fresh.status).toBe(200);
+    expect(Object.values(seats((await payload(scene)).assignments)).sort()).toEqual([
+      `${two.id}:0`,
+      `${two.id}:1`,
+    ]);
+  });
+
   it('keeps a declined guest marked until the seats are released', async () => {
     const scene = await createScene(t, { households: [2] });
     const [a, b] = scene.households[0]!.guests as [string, string];
@@ -211,7 +252,7 @@ describe('rules and autoseat', () => {
     });
     expect(foreign.status).toBe(404);
 
-    const created = await scene.client.post<{ rule: { id: string } }>(rules, {
+    const created = await scene.client.post<RuleResultDto>(rules, {
       type: 'apart',
       members: [{ householdId: one!.id }, { householdId: two!.id }],
     });
@@ -229,13 +270,28 @@ describe('rules and autoseat', () => {
         seats: [seatAt(table, 0), seatAt(table, 1)],
       },
     ]);
-    await scene.client.patch(`${rules}/${created.body.rule.id}`, {
+    const path = `${rules}/${created.body.rule.id}`;
+    const together = {
       type: 'together',
       members: [{ householdId: one!.id }, { householdId: two!.id }],
-    });
+    };
+    expect((await scene.client.patch(path, together)).status).toBe(400);
+    expect((await scene.client.request('DELETE', path)).status).toBe(400);
+    const { revision } = created.body.rule;
+    const updated = await ifMatch<RuleResultDto>(scene.client, 'PATCH', path, revision, together);
+    expect(updated.status).toBe(200);
+    // A partner who still shows the old rule can neither overwrite nor remove it.
+    for (const method of ['PATCH', 'DELETE']) {
+      const body = method === 'PATCH' ? together : undefined;
+      const stale = await ifMatch(scene.client, method, path, revision, body);
+      expect([stale.status, errorCode(stale)]).toEqual([409, 'stale_version']);
+      expect(details<{ rule: unknown }>(stale).rule).toEqual(updated.body.rule);
+    }
+    expect((await payload(scene)).rules).toEqual([updated.body.rule]);
     expect(await violations()).toEqual([]);
     const since = (await payload(scene)).plan.revision;
-    await scene.client.request('DELETE', `${rules}/${created.body.rule.id}`);
+    const removed = await ifMatch(scene.client, 'DELETE', path, updated.body.rule.revision);
+    expect(removed.status).toBe(200);
     const feed = await scene.client.get<FloorChangesDto>(
       `${scene.base}/floor/changes?since=${since}`,
     );

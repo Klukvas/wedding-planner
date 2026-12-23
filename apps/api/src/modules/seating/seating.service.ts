@@ -2,15 +2,17 @@ import { Inject, Injectable } from '@nestjs/common';
 import type {
   AutoseatProposalDto,
   ReleaseResultDto,
-  RuleDto,
+  RuleResultDto,
   seatAtTableSchema,
   seatingBatchSchema,
   SeatingResultDto,
   ruleSchema,
   ViolationsDto,
 } from '@wp/core/contracts/seating';
+import type { RevisionDto } from '@wp/core/contracts/floor';
 import { AppError } from '@wp/core/errors';
 import { isTableType, seatsOf, TABLE_TYPES } from '@wp/core/floor';
+import { can } from '@wp/core/policy';
 import {
   autoseat,
   evaluateRules,
@@ -21,6 +23,7 @@ import {
 } from '@wp/core/seating';
 import type { Db, FloorElement, User } from '@wp/db';
 import type { z } from 'zod';
+import type { WeddingContext } from '../../access/types.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
 import { DB } from '../../infra/tokens.js';
@@ -36,6 +39,13 @@ import {
 } from './assignments.js';
 
 type Batch = z.output<typeof seatingBatchSchema>;
+type AtTable = z.output<typeof seatAtTableSchema>;
+
+/** A rule as the caller saw it. */
+interface SeenRule {
+  id: string;
+  revision: number;
+}
 
 @Injectable()
 export class SeatingService {
@@ -88,6 +98,7 @@ export class SeatingService {
       const after = new Map(written.map((a) => [a.guestId, a]));
       return {
         revision: ctx.current(),
+        previousRevision: ctx.previous,
         assignments: ids.map(
           (guestId) =>
             after.get(guestId) ??
@@ -98,11 +109,7 @@ export class SeatingService {
   }
 
   /** Seats a guest on the first free seat, or a family on free seats close to each other. */
-  async seatAtTable(
-    ref: FloorRef,
-    user: User,
-    input: z.output<typeof seatAtTableSchema>,
-  ): Promise<SeatingResultDto> {
+  async seatAtTable(ref: FloorRef, user: User, input: AtTable): Promise<SeatingResultDto> {
     const wedding = await this.plans.forWedding(ref.weddingId);
     return this.store.write(ref.weddingId, ref.eventId, async (ctx) => {
       const table = await this.table(ctx, input.elementId);
@@ -121,6 +128,13 @@ export class SeatingService {
       });
       const here = new Set(atTable.map((row) => row.guestId));
       const moving = family.filter((g) => !here.has(g.id));
+      if (input.expected) {
+        await this.assertExpected(
+          ctx,
+          input.expected,
+          moving.map((g) => g.id),
+        );
+      }
       const positions = seatsOf(toElementDto(table));
       const occupied = new Set(atTable.map((row) => row.seatIndex!));
       const free = positions.filter((s) => !occupied.has(s.index)).map((s) => s.index);
@@ -149,7 +163,11 @@ export class SeatingService {
       const unchanged = atTable
         .filter((row) => family.some((g) => g.id === row.guestId))
         .map(toAssignmentDto);
-      return { revision: ctx.current(), assignments: [...written, ...unchanged] };
+      return {
+        revision: ctx.current(),
+        previousRevision: ctx.previous,
+        assignments: [...written, ...unchanged],
+      };
     });
   }
 
@@ -162,12 +180,20 @@ export class SeatingService {
         ids.map((guestId): SeatState => ({ guestId, seat: null, displacedFrom: null })),
       );
       if (ids.length > 0) await this.record(ctx, user, 'seating.declined_released', ids.length);
-      return { revision: ctx.current(), released: ids.length, assignments };
+      return {
+        revision: ctx.current(),
+        previousRevision: ctx.previous,
+        released: ids.length,
+        assignments,
+      };
     });
   }
 
-  async violations(ref: FloorRef): Promise<ViolationsDto> {
-    const { plan, guests, placements, rules } = await this.load(ref);
+  async violations(context: WeddingContext, ref: FloorRef): Promise<ViolationsDto> {
+    const { plan, guests, placements, rules } = await this.load(
+      ref,
+      can(context.facts, 'seating', 'write'),
+    );
     return {
       revision: plan.revision,
       violations: evaluateRules(
@@ -182,7 +208,7 @@ export class SeatingService {
   /** Computes, never writes: the editor applies the operations with the batch route. */
   async propose(ref: FloorRef, reseat: boolean): Promise<AutoseatProposalDto> {
     await this.plans.assertFeature(ref.weddingId, 'autoseat');
-    const { plan, elements, guests, placements, rules } = await this.load(ref);
+    const { plan, elements, guests, placements, rules } = await this.load(ref, true);
     const result = autoseat({
       reseat,
       rules,
@@ -229,8 +255,8 @@ export class SeatingService {
     ref: FloorRef,
     user: User,
     input: z.output<typeof ruleSchema>,
-    ruleId?: string,
-  ): Promise<{ revision: number; rule: RuleDto }> {
+    seen?: SeenRule,
+  ): Promise<RuleResultDto> {
     await this.plans.assertFeature(ref.weddingId, 'seatingRules');
     return this.store.write(ref.weddingId, ref.eventId, async (ctx) => {
       const guestIds = input.members.flatMap((m) => ('guestId' in m ? [m.guestId] : []));
@@ -242,7 +268,8 @@ export class SeatingService {
         (await ctx.tx.guest.count({ where: { ...own, id: { in: guestIds } } })) +
         (await ctx.tx.household.count({ where: { ...own, id: { in: householdIds } } }));
       if (found !== input.members.length) throw new AppError('not_found');
-      if (ruleId) await this.rule(ctx, ruleId);
+      const ruleId = seen?.id;
+      if (seen) await this.freshRule(ctx, seen);
       const revision = ctx.revision();
       const data = { type: input.type, revision, members: { create: input.members } };
       if (ruleId) await ctx.tx.seatingRuleMember.deleteMany({ where: { ruleId } });
@@ -257,27 +284,28 @@ export class SeatingService {
             include: { members: true },
           });
       await this.record(ctx, user, 'seating.rule_saved', input.members.length);
-      return { revision, rule: toRuleDto(row) };
+      return { revision, previousRevision: ctx.previous, rule: toRuleDto(row) };
     });
   }
 
   /** Allowed without the plan feature: it only removes a constraint. */
-  removeRule(ref: FloorRef, user: User, ruleId: string): Promise<{ revision: number }> {
+  removeRule(ref: FloorRef, user: User, seen: SeenRule): Promise<RevisionDto> {
     return this.store.write(ref.weddingId, ref.eventId, async (ctx) => {
-      await this.rule(ctx, ruleId);
+      await this.freshRule(ctx, seen);
       const revision = ctx.revision();
       await ctx.tx.seatingRule.update({
-        where: { id: ruleId },
+        where: { id: seen.id },
         data: { deletedAt: new Date(), revision },
       });
       await this.record(ctx, user, 'seating.rule_deleted', 1);
-      return { revision };
+      return { revision, previousRevision: ctx.previous };
     });
   }
 
-  private async load(ref: FloorRef) {
+  /** `release` is off for callers who may not write: their reads leave the plan untouched. */
+  private async load(ref: FloorRef, release: boolean) {
     const { weddingId, eventId } = ref;
-    if ((await staleGuestIds(this.db, eventId)).length > 0) {
+    if (release && (await staleGuestIds(this.db, eventId)).length > 0) {
       await this.store.write(weddingId, eventId, async () => undefined);
     }
     return this.store.read(async (tx) => {
@@ -293,15 +321,19 @@ export class SeatingService {
         include: { members: true },
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
+      const guests = await invitedGuests(tx, weddingId, eventId);
+      const invited = new Set(guests.map((g) => g.id));
       return {
         plan,
         elements,
-        guests: await invitedGuests(tx, weddingId, eventId),
-        placements: seated.map((row) => ({
-          guestId: row.guestId,
-          elementId: row.elementId!,
-          seatIndex: row.seatIndex!,
-        })),
+        guests,
+        placements: seated
+          .filter((row) => invited.has(row.guestId))
+          .map((row) => ({
+            guestId: row.guestId,
+            elementId: row.elementId!,
+            seatIndex: row.seatIndex!,
+          })),
         rules: rules.map(toRuleDto),
       };
     });
@@ -317,10 +349,29 @@ export class SeatingService {
     throw new AppError(own === guestIds.length ? 'guest_not_invited' : 'not_found');
   }
 
-  private async rejectUnknown(
+  /** Every guest about to move must be where the editor saw them. */
+  private async assertExpected(
     ctx: PlanTx,
-    input: z.output<typeof seatAtTableSchema>,
-  ): Promise<never> {
+    expected: NonNullable<AtTable['expected']>,
+    moving: string[],
+  ): Promise<void> {
+    const listed = new Set(expected.map((e) => e.guestId));
+    const ids = [...new Set([...listed, ...moving])];
+    const rows = await ctx.tx.seatAssignment.findMany({
+      where: { eventId: ctx.plan.eventId, guestId: { in: ids } },
+    });
+    const current = new Map(rows.map((row) => [row.guestId, toAssignmentDto(row)]));
+    const moved = expected.some((e) => !sameSeat(e.seat, current.get(e.guestId)?.seat ?? null));
+    if (!moved && moving.every((id) => listed.has(id))) return;
+    throw new AppError('stale_version', 'Seats were changed', {
+      revision: ctx.plan.revision,
+      assignments: ids.map(
+        (guestId) => current.get(guestId) ?? { guestId, seat: null, displacedFrom: null },
+      ),
+    });
+  }
+
+  private async rejectUnknown(ctx: PlanTx, input: AtTable): Promise<never> {
     const own = { weddingId: ctx.plan.weddingId, deletedAt: null };
     const found = input.guestId
       ? await ctx.tx.guest.count({ where: { ...own, id: input.guestId } })
@@ -386,12 +437,15 @@ export class SeatingService {
     return element;
   }
 
-  private async rule(ctx: PlanTx, ruleId: string) {
+  private async freshRule(ctx: PlanTx, { id, revision }: SeenRule): Promise<void> {
     const rule = await ctx.tx.seatingRule.findFirst({
-      where: { id: ruleId, eventId: ctx.plan.eventId, deletedAt: null },
+      where: { id, eventId: ctx.plan.eventId },
+      include: { members: true },
     });
     if (!rule) throw new AppError('not_found');
-    return rule;
+    if (rule.revision !== revision || rule.deletedAt) {
+      throw new AppError('stale_version', 'The rule was changed', { rule: toRuleDto(rule) });
+    }
   }
 
   private record(ctx: PlanTx, user: User, action: string, count: number) {

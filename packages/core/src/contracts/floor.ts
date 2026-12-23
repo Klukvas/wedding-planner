@@ -14,7 +14,7 @@ import {
   type ShapeParams,
 } from '../floor/shapes.js';
 import type { RsvpState, RuleDto, SeatAssignmentDto } from './seating.js';
-import { idSchema, versionSchema } from './common.js';
+import { idSchema, textSchema, versionSchema } from './common.js';
 
 export const elementTypeSchema = z.enum(ELEMENT_TYPES);
 
@@ -26,8 +26,8 @@ const rotation = z
   .transform((value) => ((value % 360) + 360) % 360);
 const size = z.number().positive().max(MAX_ELEMENT_CM);
 const seatCount = z.number().int().min(0).max(MAX_SEATS_PER_ELEMENT);
-const tableLabel = z.string().trim().min(1).max(MAX_TABLE_LABEL).nullable();
-const caption = z.string().trim().max(MAX_ELEMENT_TEXT).nullable();
+const tableLabel = textSchema(MAX_TABLE_LABEL, 1).nullable();
+const caption = textSchema(MAX_ELEMENT_TEXT).nullable();
 const zIndex = z.number().int().min(0).max(100_000);
 /** Checked against the element type by `elementShapeSchema`. */
 const shapeParams = z.record(z.string().max(16), z.union([z.number(), z.boolean()]));
@@ -65,6 +65,8 @@ export const elementShapeSchema = z
 
 /** Omitted size, seat count and table number get the defaults of the type. */
 export const createElementSchema = z.strictObject({
+  /** Chosen by the client, so that a retried request does not create a second element. */
+  id: idSchema.optional(),
   type: elementTypeSchema,
   x: coordinate,
   y: coordinate,
@@ -78,6 +80,8 @@ export const createElementSchema = z.strictObject({
   locked: z.boolean().optional(),
   zIndex: zIndex.optional(),
 });
+
+export const duplicateElementSchema = z.strictObject({ id: idSchema.optional() }).default({});
 
 export const patchElementSchema = z
   .strictObject({
@@ -132,7 +136,7 @@ export const changesQuerySchema = z.strictObject({
   since: z.coerce.number().int().nonnegative(),
 });
 export const saveVersionSchema = z.strictObject({
-  name: z.string().trim().min(1).max(80).optional(),
+  name: textSchema(80, 1).optional(),
 });
 
 export interface PlanDto {
@@ -211,19 +215,27 @@ export interface FloorChangesDto {
   declinedSeated: string[];
 }
 
-export interface ElementResultDto {
+/**
+ * Every mutation says which plan revision it built on. A client may move its poll cursor to
+ * `revision` only when `previousRevision` equals the cursor, else it would skip changes.
+ */
+export interface RevisionDto {
   revision: number;
+  previousRevision: number;
+}
+
+export interface ElementResultDto extends RevisionDto {
   element: ElementDto;
   /** Seats changed by this operation: guests who lost theirs or got it back. */
   assignments: SeatAssignmentDto[];
 }
 
-export interface BulkMoveResultDto {
-  revision: number;
+export interface BulkMoveResultDto extends RevisionDto {
   elements: ElementDto[];
 }
 
 export interface PlanResultDto {
+  previousRevision: number;
   plan: PlanDto;
   /** Elements crossing the walls; they are highlighted, never removed. */
   outOfHall: string[];
@@ -248,8 +260,7 @@ export interface VersionPreviewDto extends VersionDto {
   missingGuestIds: string[];
 }
 
-export interface RestoreResultDto {
-  revision: number;
+export interface RestoreResultDto extends RevisionDto {
   /** Saved just before restoring. */
   backupVersionId: string;
   skippedGuestIds: string[];

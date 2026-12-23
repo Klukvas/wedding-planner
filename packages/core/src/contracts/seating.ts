@@ -5,6 +5,7 @@ import type { SeatOp } from '../seating/history.js';
 import type { Violation } from '../seating/rules.js';
 import type { RuleMember, RuleType, SeatRef } from '../seating/types.js';
 import { idSchema, versionSchema } from './common.js';
+import type { RevisionDto } from './floor.js';
 
 export const seatRefSchema = z.strictObject({
   elementId: idSchema,
@@ -34,6 +35,12 @@ export const seatAtTableSchema = z
     guestId: idSchema.optional(),
     /** The whole family sits together; declined members are left out. */
     householdId: idSchema.optional(),
+    /** Where the editor believes the guests to be moved are now. */
+    expected: z
+      .array(z.strictObject({ guestId: idSchema, seat: seatRefSchema.nullable() }))
+      .max(200)
+      .refine((list) => new Set(list.map((e) => e.guestId)).size === list.length, 'duplicate_guest')
+      .optional(),
   })
   .refine((v) => (v.guestId === undefined) !== (v.householdId === undefined), {
     message: 'guest_or_household',
@@ -78,16 +85,21 @@ export interface RuleDto {
   type: RuleType;
   members: RuleMember[];
   deleted: boolean;
+  /** If-Match value of this rule. */
+  revision: number;
 }
 
-export interface SeatingResultDto {
-  revision: number;
+export interface SeatingResultDto extends RevisionDto {
   /** Current state of every guest the request touched. */
   assignments: SeatAssignmentDto[];
 }
 
 export interface ReleaseResultDto extends SeatingResultDto {
   released: number;
+}
+
+export interface RuleResultDto extends RevisionDto {
+  rule: RuleDto;
 }
 
 export interface AutoseatProposalDto extends Pick<AutoseatResult, 'unseated' | 'unmet'> {
