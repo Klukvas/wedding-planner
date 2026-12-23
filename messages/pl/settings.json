@@ -52,6 +52,9 @@
     }
   },
   "noAccess": "Para nie udostępniła wam tej części.",
+  "access": {
+    "tab": "Dostęp"
+  },
   "events": {
     "tab": "Wydarzenia i menu"
   },

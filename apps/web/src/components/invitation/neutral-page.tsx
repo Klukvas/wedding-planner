@@ -1,10 +1,13 @@
+import { getBrand } from '@wp/config/brand';
 import type { Locale } from '@wp/config/locales';
 import type { PublicWeddingDto } from '@wp/core/contracts/rsvp';
 import type { GuestSiteDto } from '@wp/core/contracts/site';
 import { getTranslations } from 'next-intl/server';
+import { sectionLabels } from '@/components/site/labels';
 import { TemplateScope, templateLook } from '@/templates/scope';
 import type { InvitationTemplate } from '@/templates/types';
-import { buildCardData } from './card-data';
+import { buildCardData, invitationTranslator, siteTranslator } from './card-data';
+import { InvitationBody } from './invitation-body';
 import css from './invitation.module.css';
 import { LanguageSwitch } from './language-switch';
 
@@ -22,27 +25,47 @@ export async function NeutralPage({
   site: GuestSiteDto | null;
   template: InvitationTemplate;
 }) {
-  const t = await getTranslations({ locale, namespace: 'invitation' });
-  const c = await getTranslations({ locale, namespace: 'common' });
+  const [t, st, c] = await Promise.all([
+    invitationTranslator(locale),
+    siteTranslator(locale),
+    getTranslations({ locale, namespace: 'common' }),
+  ]);
   const look = templateLook(template, site?.tokens);
-  const card = await buildCardData({ locale, fallback: wedding.defaultLocale, wedding, site });
+  const card = await buildCardData({
+    locale,
+    fallback: wedding.defaultLocale,
+    wedding,
+    events: [],
+    content: site?.content,
+    addressees: [],
+  });
   return (
     <TemplateScope look={look} template={template} className={css.page}>
-      <main lang={locale} className={template.layout === 'split' ? css.split : css.beside}>
-        <div className={css.language}>
-          <LanguageSwitch
-            current={locale}
-            locales={wedding.locales}
-            publicId={publicId}
-            label={c('language')}
-          />
-        </div>
-        <div className={css.stage}>
-          <template.Card data={card} face={look.display} />
-        </div>
-        <div className={css.details}>
-          <p className={`${css.lead} ${css.center}`}>{t('neutral.body')}</p>
-        </div>
+      <main lang={locale} className={css.main}>
+        <InvitationBody
+          template={template}
+          look={look}
+          card={card}
+          locale={locale}
+          fallback={wedding.defaultLocale}
+          wedding={{ publicId, date: wedding.date, timezone: 'UTC' }}
+          pageUrl=""
+          events={[]}
+          site={site}
+          language={
+            <LanguageSwitch
+              current={locale}
+              locales={wedding.locales}
+              publicId={publicId}
+              label={c('language')}
+            />
+          }
+          reply={<p className={`${css.lead} ${css.center}`}>{t('neutral.body')}</p>}
+          t={t}
+          st={st}
+          brandName={getBrand().name}
+          sectionLabels={sectionLabels(st)}
+        />
       </main>
     </TemplateScope>
   );

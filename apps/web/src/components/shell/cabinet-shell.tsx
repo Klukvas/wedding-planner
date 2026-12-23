@@ -36,6 +36,8 @@ export interface CabinetShellProps {
   identity: ShellIdentity;
   items: readonly ShellItem[];
   user: ShellUser;
+  /** Replaces the product name at the foot of the sidebar: a plan, a studio's credit. */
+  credit?: ReactNode;
   children: ReactNode;
 }
 
@@ -46,7 +48,8 @@ const SHORT = {
   settings: 'settingsShort',
 } as const;
 
-export function CabinetShell({ brandName, identity, items, user, children }: CabinetShellProps) {
+export function CabinetShell(props: CabinetShellProps) {
+  const { brandName, identity, items, user, credit, children } = props;
   const t = useTranslations('nav');
   const common = useTranslations('common');
   const pathname = usePathname();
@@ -128,7 +131,7 @@ export function CabinetShell({ brandName, identity, items, user, children }: Cab
           }
         />
         <div className="mt-4 border-t border-line px-2.5 pt-4">
-          <Wordmark name={brandName} small className="text-text-muted" />
+          {credit ?? <Wordmark name={brandName} small className="text-text-muted" />}
         </div>
       </header>
 

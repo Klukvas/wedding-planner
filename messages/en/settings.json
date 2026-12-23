@@ -52,6 +52,9 @@
     }
   },
   "noAccess": "The couple has not opened this section to you.",
+  "access": {
+    "tab": "Access"
+  },
   "events": {
     "tab": "Events and menu"
   },

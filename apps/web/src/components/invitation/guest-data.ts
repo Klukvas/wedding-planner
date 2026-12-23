@@ -43,10 +43,7 @@ export const loadPublicWedding = cache(async (publicId: string): Promise<PublicW
   }
 });
 
-/**
- * Template, theme and texts of the wedding site. The API does not send them yet, so every
- * wedding renders with the defaults until it does.
- */
+/** Template, theme and site of the wedding; a payload that does not parse means defaults. */
 export function siteOf(source: object): GuestSiteDto | null {
   const parsed = guestSiteSchema.safeParse((source as { site?: unknown }).site);
   return parsed.success ? parsed.data : null;

@@ -1,0 +1,202 @@
+import { siteEditorSchema, type SiteEditorDto } from '@wp/core/contracts/site';
+import { publicWeddingSchema } from '@wp/core/contracts/rsvp';
+import sharp from 'sharp';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  addHousehold,
+  couple,
+  linkOf,
+  ok,
+  openLink,
+  upload,
+  type Fixture,
+  type Guest,
+} from './fixtures.js';
+import { errorCode, startTestApp, type TestApp } from './harness.js';
+
+let t: TestApp;
+let f: Fixture;
+let guest: Guest;
+
+beforeAll(async () => {
+  t = await startTestApp();
+  f = await couple(t, 'site@example.test');
+  const household = await addHousehold(f, {
+    name: 'Коваленки',
+    guests: [{ firstName: 'Ірина' }],
+    events: [f.events.ceremony, f.events.banquet],
+  });
+  guest = await openLink(t, await linkOf(f, household.id));
+});
+afterAll(() => t.close());
+
+const editor = async () =>
+  siteEditorSchema.parse(await ok(f.client.get<SiteEditorDto>(`${f.base}/site`)));
+
+const patch = async (body: object) => {
+  const { version } = await editor();
+  return f.client.patch<SiteEditorDto>(`${f.base}/site`, { version, ...body });
+};
+
+const publish = (published: boolean) =>
+  f.client.request('PUT', `${f.base}/site/publication`, { published });
+
+/** A portrait photo stored sideways by the camera, with a location in its metadata. */
+const sidewaysPhoto = () =>
+  sharp({ create: { width: 1200, height: 800, channels: 3, background: '#557755' } })
+    .withExif({ IFD0: { Copyright: 'camera-owner' }, IFD3: { GPSLatitudeRef: 'N' } })
+    .withMetadata({ orientation: 6 })
+    .jpeg()
+    .toBuffer();
+
+const fetchAs = (client: Guest['client'], path: string) =>
+  fetch(`${t.url}${path}`, {
+    headers: { cookie: [...client.cookies].map(([k, v]) => `${k}=${v}`).join('; ') },
+  });
+
+describe('an untouched wedding', () => {
+  it('is presentable with defaults and nothing published', async () => {
+    const site = await editor();
+    expect(site).toMatchObject({
+      version: 0,
+      templateKey: 'olive',
+      publishedAt: null,
+      watermark: true,
+      gift: null,
+      media: { slots: {}, gallery: [] },
+    });
+    expect(site.sections.every((s) => s.enabled)).toBe(true);
+    expect(site.sampleGuests).toEqual(['Ірина']);
+    const view = await guest.view();
+    expect(view.site).toMatchObject({ templateKey: 'olive', published: false, watermark: true });
+  });
+});
+
+describe('editing', () => {
+  it('refuses a stale version', async () => {
+    await ok(patch({ templateKey: 'letter' }));
+    const reply = await f.client.patch(`${f.base}/site`, { version: 0, templateKey: 'ticket' });
+    expect(errorCode(reply)).toBe('stale_version');
+    expect((await editor()).templateKey).toBe('letter');
+  });
+
+  it('accepts only a Monobank jar, a valid IBAN and https links', async () => {
+    for (const gift of [
+      { monoJarUrl: 'https://send.monobank.ua.evil.test/jar/abcd1234' },
+      { monoJarUrl: 'https://user@send.monobank.ua/jar/abcd1234' },
+      { monoJarUrl: 'http://send.monobank.ua/jar/abcd1234' },
+      { bank: { recipient: 'Ірина', iban: 'UA000000000000000000000000000' } },
+    ]) {
+      expect(errorCode(await patch({ gift }))).toBe('validation_failed');
+    }
+    expect(errorCode(await patch({ photoAlbumUrl: 'javascript:alert(1)' }))).toBe(
+      'validation_failed',
+    );
+    const saved = await ok(
+      patch({
+        gift: {
+          monoJarUrl: 'https://send.monobank.ua/jar/2JbpBYkdtp?utm=1',
+          blikPhone: '512 345 678',
+          bank: { recipient: 'Ірина Коваленко', iban: 'pl61 1090 1014 0000 0712 1981 2874' },
+        },
+        photoAlbumUrl: 'https://photos.example.test/album',
+      }),
+    );
+    expect(saved.gift).toEqual({
+      monoJarUrl: 'https://send.monobank.ua/jar/2JbpBYkdtp',
+      blikPhone: '+48512345678',
+      bank: { recipient: 'Ірина Коваленко', iban: 'PL61 1090 1014 0000 0712 1981 2874' },
+    });
+  });
+
+  it('shows the gift, story and album to guests only after publishing', async () => {
+    await ok(
+      patch({
+        content: { uk: { story: 'Познайомилися в черзі по каву', lead: 'Чекаємо' } },
+        dressColors: ['#556b2f'],
+      }),
+    );
+    let { site } = await guest.view();
+    expect(site?.gift).toBeNull();
+    expect(site?.photoAlbumUrl).toBeNull();
+    expect(site?.content.uk).toEqual({ lead: 'Чекаємо' });
+
+    await ok(publish(true));
+    ({ site } = await guest.view());
+    expect(site?.published).toBe(true);
+    expect(site?.gift?.blikPhone).toBe('+48512345678');
+    expect(site?.content.uk?.story).toContain('каву');
+    expect(site?.dressColors).toEqual(['#556b2f']);
+  });
+
+  it('gives an anonymous visitor the look and the card line only', async () => {
+    await ok(patch({ content: { uk: { intro: 'Ласкаво просимо', story: 'Таємне' } } }));
+    const reply = await ok(t.client().get(`/public/weddings/${f.publicId}`));
+    const { site } = publicWeddingSchema.parse(reply);
+    expect(site).toMatchObject({ templateKey: 'letter', gift: null, photoAlbumUrl: null });
+    expect(site?.content).toEqual({ uk: { intro: 'Ласкаво просимо' } });
+  });
+
+  it('is closed to another couple', async () => {
+    const other = await couple(t, 'other-site@example.test');
+    expect((await other.client.get(`${f.base}/site`)).status).toBe(404);
+    expect((await other.client.patch(`${f.base}/site`, { version: 1 })).status).toBe(404);
+  });
+});
+
+describe('pictures', () => {
+  it('re-encodes a photo: turned upright, metadata gone, two formats', async () => {
+    const reply = await ok(
+      upload<SiteEditorDto>(t, f.client, `${f.base}/site/media`, await sidewaysPhoto(), {
+        target: 'gallery',
+      }),
+    );
+    const [picture] = reply.media.gallery;
+    expect(picture).toMatchObject({ width: 800, height: 1200, widths: [480, 800] });
+    for (const name of ['480.avif', '800.webp']) {
+      const response = await fetchAs(f.client, `${picture!.src}/${name}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('cache-control')).toContain('private');
+      const meta = await sharp(Buffer.from(await response.arrayBuffer())).metadata();
+      expect(meta.exif).toBeUndefined();
+      expect(meta.orientation).toBeUndefined();
+      expect(meta.height).toBeGreaterThan(meta.width!);
+    }
+    expect((await fetchAs(f.client, `${picture!.src}/1600.webp`)).status).toBe(404);
+  });
+
+  it('refuses what is not a raster picture', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>');
+    for (const bytes of [svg, Buffer.from('not a picture')]) {
+      const reply = await upload(t, f.client, `${f.base}/site/media`, bytes, { target: 'hero' });
+      expect(errorCode(reply)).toBe('unsupported_file');
+    }
+  });
+
+  it('shows guests only what the page shows, and deletes what was removed', async () => {
+    const site = await editor();
+    const picture = site.media.gallery[0]!;
+    const path = `/api/v1/guest/${f.publicId}/media/${picture.id}/480.webp`;
+    expect((await fetchAs(guest.client, path)).status).toBe(200);
+    expect((await fetch(`${t.url}${path}`)).status).toBe(401);
+
+    await ok(publish(false));
+    expect((await fetchAs(guest.client, path)).status).toBe(404);
+    await ok(publish(true));
+
+    await ok(patch({ gallery: [] }));
+    expect((await fetchAs(f.client, `${picture.src}/480.webp`)).status).toBe(404);
+    expect(await t.db.storedFile.count({ where: { id: picture.id } })).toBe(0);
+  });
+
+  it('does not let a slot point at a file of another wedding', async () => {
+    const other = await couple(t, 'third-site@example.test');
+    const theirs = await ok(
+      upload<SiteEditorDto>(t, other.client, `${other.base}/site/media`, await sidewaysPhoto(), {
+        target: 'hero',
+      }),
+    );
+    const reply = await patch({ slots: { hero: theirs.media.slots.hero!.id } });
+    expect(reply.status).toBe(404);
+  });
+});

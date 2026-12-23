@@ -9,8 +9,9 @@ import {
 import { InvitationPage } from '@/components/invitation/invitation-page';
 import { NeutralPage } from '@/components/invitation/neutral-page';
 import { StatusView } from '@/components/invitation/status-view';
-import { getTemplate, TEMPLATES } from '@/templates/registry';
-import type { TemplateKey } from '@wp/core/contracts/site';
+import { shortNames } from '@/components/invitation/text';
+import { getTemplate } from '@/templates/registry';
+import { TEMPLATE_KEYS, type TemplateKey } from '@wp/core/contracts/site';
 
 type Props = {
   params: Promise<{ publicId: string }>;
@@ -21,7 +22,7 @@ type Props = {
 async function previewTemplate(searchParams: Props['searchParams']) {
   if (process.env.UI_GALLERY !== 'on') return undefined;
   const { template } = await searchParams;
-  return typeof template === 'string' && template in TEMPLATES
+  return typeof template === 'string' && (TEMPLATE_KEYS as readonly string[]).includes(template)
     ? (template as TemplateKey)
     : undefined;
 }
@@ -56,8 +57,10 @@ export default async function GuestPage({ params, searchParams }: Props) {
     locale,
     fallback: view.wedding.defaultLocale,
     wedding: view.wedding,
-    firstEvent: view.events[0],
-    site,
+    events: view.events,
+    content: site?.content,
+    addressees: [...shortNames(view.guests).values()],
+    media: site?.media,
   });
   const opened = (await cookies()).has(`wp_env_${view.householdPublicId}`);
   return (

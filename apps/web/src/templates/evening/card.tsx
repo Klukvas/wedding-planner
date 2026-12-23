@@ -1,4 +1,5 @@
 import { fitFontSize } from '@/lib/fit';
+import { idealSize } from '../names';
 import type { CardProps } from '../types';
 import css from './card.module.css';
 import { UMBEL, UMBEL_VIEW } from './umbel';
@@ -26,7 +27,7 @@ export function EveningCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
         className={css.names}
         style={{
           fontSize: fitFontSize(data.partners, face, {
-            ideal: 'min(20cqi, 8rem)',
+            ideal: idealSize(data.partners, 20, 8),
             // The connector shares the second line with the second name.
             room: '100cqi - 56px - 0.55em',
           }),
