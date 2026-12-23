@@ -26,7 +26,11 @@
     "firstName": "First name",
     "lastName": "Last name",
     "remove": "Remove the plus-one",
-    "nameRequired": "Enter the plus-one’s first name."
+    "nameRequired": "Enter the plus-one’s first name.",
+    "question": "Remove your companion “{name}”?",
+    "confirm": "Yes, remove",
+    "keep": "Keep",
+    "removed": "Your companion was removed from the invitation."
   },
   "extras": {
     "title": "A few more things",
@@ -82,5 +86,16 @@
     "lodging": "Place to stay needed: {names}",
     "message": "Your words for the couple"
   },
-  "changeUntil": "You can change it until {date}."
+  "changeUntil": "You can change it until {date}.",
+  "restored": "We brought back what you had not sent yet. Check it and send.",
+  "otherFamily": {
+    "title": "Another invitation was opened here",
+    "body": "After this page, another family’s invitation was opened in this browser. To reply for yours, open your own link again: what you typed here is kept on this device.",
+    "reload": "Show the other invitation"
+  },
+  "unsent": {
+    "title": "This was not sent",
+    "body": "The deadline passed while you were filling it in. Please pass these answers on to whoever invited you.",
+    "saved": "This is what is recorded now:"
+  }
 }

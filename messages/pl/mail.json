@@ -157,5 +157,35 @@
       "second_day": "Poprawiny",
       "other": "Inne wydarzenie"
     }
+  },
+  "privacy": {
+    "weddingDeletion": {
+      "subject": "Wesele zostanie usunięte {date}",
+      "heading": "Usunięcie zaplanowane",
+      "body": "Otrzymaliśmy prośbę o usunięcie wesela. {date} goście, odpowiedzi, plany i pliki zostaną usunięte na zawsze. Do tego dnia można pobrać wszystkie dane albo anulować usunięcie w ustawieniach wesela.",
+      "action": "Otwórz ustawienia",
+      "note": "Jeśli to nie Ty ani Twój partner, anuluj usunięcie i zmień hasło."
+    },
+    "accountDeletion": {
+      "subject": "Konto {brand} zostanie usunięte {date}",
+      "heading": "Usunięcie zaplanowane",
+      "body": "{date} Twoje konto zostanie usunięte na zawsze. Do tego dnia możesz pobrać swoje dane albo anulować usunięcie na stronie konta.",
+      "action": "Otwórz konto",
+      "note": "Jeśli to nie Ty, anuluj usunięcie i zmień hasło."
+    },
+    "accountDeletionBlocked": {
+      "subject": "Konto {brand} nie zostało usunięte",
+      "heading": "Konto nadal istnieje",
+      "body": "Usunięcie nie zostało wykonane {date}: coś się zmieniło i znów jesteś jedynym właścicielem wesela lub studia albo działa subskrypcja. Prośba została anulowana, nic nie usunęliśmy. Strona konta pokazuje, co zrobić najpierw.",
+      "action": "Otwórz konto",
+      "note": "Prośbę o usunięcie możesz złożyć ponownie w każdej chwili."
+    },
+    "retentionNotice": {
+      "subject": "{date} usuniemy kontakty i diety gości",
+      "heading": "Zapisz to, czego potrzebujesz",
+      "body": "Od Waszego wesela minęło kilka miesięcy. {date} usuniemy numery telefonów, adresy e-mail i wiadomości gości oraz informacje o alergiach i dietach. Imiona i odpowiedzi zostaną. Jeśli potrzebujecie kopii, pobierzcie dane w ustawieniach wesela przed tym dniem.",
+      "action": "Pobierz dane",
+      "note": "Dane wrażliwe przechowujemy tylko tak długo, jak są potrzebne do uroczystości."
+    }
   }
 }

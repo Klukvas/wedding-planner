@@ -2,12 +2,11 @@
  * Colours and type of the printed cards, taken from the wedding's invitation template. Cards are
  * printed on white or ivory stock without a background fill, so a template with dark paper
  * lends its paper colour to the ink, and every colour is darkened until it reads on white.
- *
- * The base colours repeat the first colourway of each template (design/system.md, section 9).
  */
 import { FONT_PAIRS, type FontKey } from '@wp/config/fonts';
 import { contrastRatio, luminance, nearestPassingAccent } from '../brand/color.js';
 import { TEMPLATE_KEYS, type TemplateKey, type ThemeOverrides } from '../contracts/site.js';
+import { TEMPLATE_THEMES } from '../site/templates.js';
 
 export type CardFrame = 'double' | 'single' | 'rules' | 'arch';
 
@@ -22,33 +21,16 @@ export interface PrintTheme {
   frame: CardFrame;
 }
 
-interface Base {
-  paper: string;
-  ink: string;
-  inkMuted: string;
-  accent: string;
-  pair: number;
-  frame: CardFrame;
-}
-
-const base = (
-  paper: string,
-  ink: string,
-  inkMuted: string,
-  accent: string,
-  pair: number,
-  frame: CardFrame,
-): Base => ({ paper, ink, inkMuted, accent, pair, frame });
-
-const TEMPLATES: Record<TemplateKey, Base> = {
-  olive: base('#faf7ef', '#22201c', '#46423a', '#47573b', 1, 'double'),
-  evening: base('#1d2731', '#ede6d4', '#c9c3b4', '#cbbf9f', 2, 'single'),
-  poster: base('#edebe3', '#142019', '#3f4a43', '#a23a1f', 3, 'rules'),
-  lemon: base('#173428', '#efead6', '#cfcdb8', '#ead68c', 4, 'arch'),
-  letter: base('#f6f1e6', '#2b2a33', '#4d4b56', '#7a3e4a', 5, 'double'),
-  ticket: base('#f2e8d8', '#26221e', '#4d463f', '#1f4e5f', 11, 'double'),
-  monogram: base('#efedf0', '#27222b', '#4b4551', '#5b4a6b', 9, 'rules'),
-  photo: base('#fbfaf7', '#1e1e1c', '#4a4944', '#8a4b2d', 10, 'rules'),
+/** The only part of a printed card that the screen template has no counterpart of. */
+const FRAMES: Record<TemplateKey, CardFrame> = {
+  olive: 'double',
+  evening: 'single',
+  poster: 'rules',
+  lemon: 'arch',
+  letter: 'double',
+  ticket: 'double',
+  monogram: 'rules',
+  photo: 'rules',
 };
 
 const WHITE = '#ffffff';
@@ -73,7 +55,8 @@ export function printTheme(templateKey: string, overrides: ThemeOverrides = {}):
   const template = (TEMPLATE_KEYS as readonly string[]).includes(templateKey)
     ? (templateKey as TemplateKey)
     : 'olive';
-  const defaults = TEMPLATES[template];
+  const { palettes, fontPairs } = TEMPLATE_THEMES[template];
+  const defaults = palettes[0].tokens;
   const pick = (value: string | undefined, fallback: string) =>
     value && HEX.test(value.toLowerCase()) ? value.toLowerCase() : fallback;
   const paper = pick(overrides.paper, defaults.paper);
@@ -81,7 +64,7 @@ export function printTheme(templateKey: string, overrides: ThemeOverrides = {}):
   const ink = onWhite(dark ? paper : pick(overrides.ink, defaults.ink));
   const pair =
     FONT_PAIRS.find((p) => p.id === overrides.fontPair) ??
-    FONT_PAIRS.find((p) => p.id === defaults.pair)!;
+    FONT_PAIRS.find((p) => p.id === fontPairs[0])!;
   return {
     template,
     ink,
@@ -90,6 +73,6 @@ export function printTheme(templateKey: string, overrides: ThemeOverrides = {}):
     rule: tint(ink, 0.32),
     display: pair.display,
     text: pair.text,
-    frame: defaults.frame,
+    frame: FRAMES[template],
   };
 }

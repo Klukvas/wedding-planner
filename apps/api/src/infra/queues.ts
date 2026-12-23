@@ -1,8 +1,9 @@
 import { Inject, Injectable, type OnApplicationShutdown } from '@nestjs/common';
 import { LIMITS } from '@wp/config/limits';
-import { Queue, Worker, type Job, type JobsOptions } from 'bullmq';
+import { Queue, UnrecoverableError, Worker, type Job, type JobsOptions } from 'bullmq';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../common/logger.js';
+import { describeError } from '../common/safe-error.js';
 import type { AppConfig } from '../config/env.js';
 import type { ErrorReporter } from '../providers/sentry.js';
 import { CronRegistry } from './cron-registry.js';
@@ -45,6 +46,23 @@ export async function runWithDeadline<T>(
   } finally {
     clearTimeout(timer);
   }
+}
+
+const ADDRESS = /[^\s<>()"',;:]+@[^\s<>()"',;:]+/g;
+const PHONE = /\+?\d[\d ()-]{7,}\d/g;
+
+/**
+ * BullMQ keeps the message and stack of a failed job in Redis, and error texts of mail servers
+ * or the database quote addresses and row values. Only this copy reaches it.
+ */
+export function failureForStorage(error: unknown): Error {
+  const { message, code, stack } = describeError(error);
+  const clean = message.replace(ADDRESS, '[address]').replace(PHONE, '[number]');
+  const safe =
+    error instanceof UnrecoverableError ? new UnrecoverableError(clean) : new Error(clean);
+  if (code) Object.assign(safe, { code });
+  safe.stack = `${safe.name}: ${clean}\n${stack}`;
+  return safe;
 }
 
 @Injectable()
@@ -109,7 +127,9 @@ export class Queues implements OnApplicationShutdown {
           } catch (error) {
             const wait = (error as { retryAfterMs?: unknown }).retryAfterMs;
             const young = Date.now() - job.timestamp < RATE_LIMITED_FOR_MS;
-            if (name !== 'mail' || typeof wait !== 'number' || !young) throw error;
+            if (name !== 'mail' || typeof wait !== 'number' || !young) {
+              throw failureForStorage(error);
+            }
             // Pauses the whole queue and puts the job back without using up an attempt.
             await this.queue(name).rateLimit(wait);
             throw Worker.RateLimitError();

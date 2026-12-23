@@ -3,10 +3,42 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { cx } from '@/components/ui/cx';
 import { ConfirmDialog, scrimClass } from '@/components/ui/dialog';
 import { IconButton } from '@/components/ui/icon-button';
+
+const MARK = 'wpPanel';
+const inPanelEntry = () =>
+  Boolean((window.history.state as Record<string, unknown> | null)?.[MARK]);
+const pushPanelEntry = () =>
+  window.history.pushState({ ...(window.history.state as object | null), [MARK]: true }, '');
+// Shared by all panels, so that one replacing another keeps a single history entry.
+let leaving: ReturnType<typeof setTimeout> | undefined;
+
+/** The back button of a phone closes the sheet instead of leaving the page under it. */
+function useBackToClose(open: boolean, onBack: () => void) {
+  const back = useRef(onBack);
+  useEffect(() => {
+    back.current = onBack;
+  });
+  useEffect(() => {
+    if (!open) return;
+    clearTimeout(leaving);
+    if (!inPanelEntry()) pushPanelEntry();
+    const onPop = () => {
+      if (!inPanelEntry()) back.current();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => {
+      window.removeEventListener('popstate', onPop);
+      // Closed from the page itself: drop the entry. Following a link has already moved on.
+      leaving = setTimeout(() => {
+        if (inPanelEntry()) window.history.back();
+      });
+    };
+  }, [open]);
+}
 
 /**
  * A record opened beside its list: a column on the right with a mouse, a full-height sheet on a
@@ -34,6 +66,13 @@ export function SidePanel({
   const opener = useRef<HTMLElement | null>(null);
   const [asking, setAsking] = useState(false);
   const requestClose = () => (dirty ? setAsking(true) : onClose());
+  useBackToClose(open, () => {
+    // The history entry is already gone; with unsaved input it is put back and we ask.
+    if (dirty) {
+      pushPanelEntry();
+      setAsking(true);
+    } else onClose();
+  });
 
   return (
     <Dialog.Root open={open} onOpenChange={(next) => !next && requestClose()}>

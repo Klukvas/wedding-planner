@@ -74,7 +74,7 @@ export function newCompanion(key: string, eventIds: readonly string[]): Person {
     firstName: '',
     lastName: '',
     ageGroup: 'adult',
-    answers: Object.fromEntries(eventIds.map((id) => [id, { status: 'attending', dish: '' }])),
+    answers: Object.fromEntries(eventIds.map((id) => [id, { status: null, dish: '' }])),
     transfer: false,
     lodging: false,
     dietary: '',
@@ -193,6 +193,27 @@ export function toRequest(form: Form, view: GuestViewDto, locale: RsvpBody['loca
     message: form.message.trim(),
   };
 }
+
+/** The part of a reply that may be kept in the browser: diet notes and consent are not. */
+export const withoutPrivate = (form: Form): Form => ({
+  ...form,
+  consent: false,
+  people: form.people.map((p) => ({ ...p, dietary: '' })),
+});
+
+/** The typed answers in the shape the summary reads, for a reply that could not be sent. */
+export const asSummaryPeople = (form: Form) =>
+  form.people.map((p) => ({
+    id: p.key,
+    firstName: p.firstName,
+    lastName: p.lastName,
+    needsTransfer: p.transfer,
+    needsLodging: p.lodging,
+    responses: Object.entries(p.answers).map(([eventId, answer]) => ({
+      eventId,
+      status: answer.status ?? ('pending' as const),
+    })),
+  }));
 
 export const hasAnyAnswer = (form: Form): boolean =>
   form.people.some((p) => Object.values(p.answers).some((a) => a.status !== null));

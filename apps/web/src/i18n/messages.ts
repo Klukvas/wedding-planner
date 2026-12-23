@@ -10,6 +10,7 @@ export const NAMESPACES = [
   'common',
   'errors',
   'events',
+  'feed',
   'finder',
   'guest',
   'guests',

@@ -157,5 +157,35 @@
       "second_day": "Second day",
       "other": "Another event"
     }
+  },
+  "privacy": {
+    "weddingDeletion": {
+      "subject": "Your wedding will be deleted on {date}",
+      "heading": "Deletion is scheduled",
+      "body": "Deletion of the wedding was requested. On {date} its guests, answers, plans and files are removed for good. Until then you can download everything or cancel in the wedding settings.",
+      "action": "Open settings",
+      "note": "If this was not you or your partner, cancel the deletion and change your password."
+    },
+    "accountDeletion": {
+      "subject": "Your {brand} account will be deleted on {date}",
+      "heading": "Deletion is scheduled",
+      "body": "On {date} your account is removed for good. Until then you can download your data or cancel on the account page.",
+      "action": "Open your account",
+      "note": "If this was not you, cancel the deletion and change your password."
+    },
+    "accountDeletionBlocked": {
+      "subject": "Your {brand} account was not deleted",
+      "heading": "The account is still here",
+      "body": "The deletion could not run on {date}: something changed and you are again the only owner of a wedding or a studio, or a subscription is running. The request was cancelled and nothing was removed. The account page shows what to do first.",
+      "action": "Open your account",
+      "note": "You can request the deletion again at any time."
+    },
+    "retentionNotice": {
+      "subject": "Guest contacts and dietary notes will be removed on {date}",
+      "heading": "Save what you need",
+      "body": "Months have passed since your wedding. On {date} guests’ phone numbers, e-mail addresses, messages, allergy and dietary notes are removed. Names and answers stay. If you want a copy, download your data in the wedding settings before that day.",
+      "action": "Download data",
+      "note": "We keep sensitive data only as long as it is needed for the celebration."
+    }
   }
 }

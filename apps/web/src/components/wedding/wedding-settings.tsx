@@ -11,7 +11,7 @@ import type { Currency } from '@wp/core/money';
 import { CalendarDays } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DateField } from '@/components/ui/date-time';
@@ -25,6 +25,7 @@ import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
 import { longDate, longDateWithWeekday } from '@/lib/format';
 import { LOCALE_NAMES } from '@/lib/locales';
+import { readDraft, useDraft } from '@/lib/query/draft';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { useUnsavedChanges } from '@/lib/unsaved';
 import { CitySuggestions } from './city-suggestions';
@@ -43,7 +44,12 @@ function Block({ id, title, children }: { id?: string; title: string; children: 
 }
 
 /** One band of fields with its own save button; saving one never touches the others. */
-function useSection<T>(weddingId: string, initial: T, toBody: (value: T) => UpdateWeddingInput) {
+function useSection<T>(
+  weddingId: string,
+  name: string,
+  initial: T,
+  toBody: (value: T) => UpdateWeddingInput,
+) {
   const common = useTranslations('common');
   const router = useRouter();
   const toast = useToast();
@@ -51,12 +57,20 @@ function useSection<T>(weddingId: string, initial: T, toBody: (value: T) => Upda
   const [saved, setSaved] = useState(initial);
   const dirty = JSON.stringify(value) !== JSON.stringify(saved);
   useUnsavedChanges(dirty);
+  // Read after mount: the server renders the stored values.
+  const draftKey = `settings:${weddingId}:${name}`;
+  useEffect(() => {
+    const draft = readDraft<T>(draftKey);
+    if (draft) queueMicrotask(() => setValue(draft));
+  }, [draftKey]);
+  const forget = useDraft(draftKey, value, dirty);
   const save = useMutation({
     meta: { silent: true },
     mutationFn: (next: T) =>
       api(`/weddings/${weddingId}/settings`, { method: 'PATCH', body: toBody(next) }),
     onSuccess: (_data, next) => {
       setSaved(next);
+      forget();
       toast({ message: common('saved') });
       router.refresh();
     },
@@ -99,6 +113,7 @@ export function WeddingSettings({
 
   const details = useSection(
     weddingId,
+    'details',
     {
       partner1Name: settings.partner1Name,
       partner2Name: settings.partner2Name,
@@ -109,12 +124,18 @@ export function WeddingSettings({
   );
   const languages = useSection(
     weddingId,
+    'languages',
     { locales: settings.locales, defaultLocale: settings.defaultLocale },
     (v) => v,
   );
-  const deadline = useSection(weddingId, { rsvpDeadline: settings.rsvpDeadline ?? '' }, (v) => ({
-    rsvpDeadline: v.rsvpDeadline || null,
-  }));
+  const deadline = useSection(
+    weddingId,
+    'deadline',
+    { rsvpDeadline: settings.rsvpDeadline ?? '' },
+    (v) => ({
+      rsvpDeadline: v.rsvpDeadline || null,
+    }),
+  );
 
   const [moving, setMoving] = useState(false);
   const [date, setDate] = useState(settings.date);

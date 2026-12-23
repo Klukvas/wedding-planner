@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { distance, findPeople, finderState, phoneticKeys } from '../src/finder/index.js';
+import {
+  distance,
+  findPeople,
+  finderState,
+  FUZZY_CELL_BUDGET,
+  phoneticKeys,
+} from '../src/finder/index.js';
 
 const people = [
   ['Олена', 'Щербак'],
@@ -89,6 +95,64 @@ describe('finding a guest', () => {
     const found = findPeople('Олена Мельник', [...many, exact], options);
     expect(found).toHaveLength(3);
     expect(found[0]!.person.id).toBe('x');
+  });
+
+  describe('a hostile guest list', () => {
+    const guests = (count: number, name: (i: number) => [string, string]) =>
+      Array.from({ length: count }, (_, i) => {
+        const [firstName, lastName] = name(i);
+        return { id: `h${i}`, firstName, lastName };
+      });
+    const letters = (i: number) =>
+      [...i.toString(26)].map((d) => 'abdefhiklmnoprstuvzabdefhi'[parseInt(d, 26)]).join('');
+
+    it('does not try every combination of the words of a long name', () => {
+      const long = 'a '.repeat(40).trim();
+      const meter = { cells: 0 };
+      const started = performance.now();
+      const people = guests(1500, () => [long, long]);
+      expect(findPeople('a a a xyz', people, { ...options, meter })).toEqual([]);
+      expect(performance.now() - started).toBeLessThan(2000);
+    }, 5000);
+
+    it('stops the fuzzy comparison at a fixed amount of work', () => {
+      // Every word is different and close enough to the query to be worth comparing.
+      const people = guests(1500, (i) => {
+        const words = Array.from(
+          { length: 8 },
+          (_, k) => `chrzchrzchrzchrz${letters(i * 8 + k)}`,
+        ).join(' ');
+        return [words.slice(0, 80), words.slice(-80)];
+      });
+      people.push({ id: 'exact', firstName: 'Олена', lastName: 'Щербак' });
+      const meter = { cells: 0 };
+      findPeople('chrzchrzchrzchrx chrzchrzchrzchry chrzchrx', people, { ...options, meter });
+      expect(meter.cells).toBeGreaterThan(0);
+      // One comparison may finish after the budget is reached, never more.
+      expect(meter.cells).toBeLessThan(FUZZY_CELL_BUDGET + 1000);
+      // Spending the budget costs typo tolerance only; an exact name is still found.
+      expect(findPeople('Щербак', people, options)[0]?.person.id).toBe('exact');
+    }, 20_000);
+
+    it('looks at the first words of a name only', () => {
+      const people = [{ id: 'w', firstName: 'Ab Cd Ef Gh Щербак', lastName: 'Мельник' }];
+      expect(findPeople('Мельник', people, options)).toHaveLength(1);
+      expect(findPeople('Щербак', people, options)).toEqual([]);
+    });
+
+    it('cuts a word that no name is that long', () => {
+      const word = 'абвгдежзиклмнопрстуфхцчшщ'.repeat(3);
+      const people = [{ id: 'l', firstName: 'Олена', lastName: word }];
+      expect(findPeople(word.slice(0, 30), people, options)).toHaveLength(1);
+    });
+  });
+
+  it('can be narrowed to whole names, without typos or beginnings', () => {
+    const exact = (query: string) => findPeople(query, people, { ...options, exactOnly: true });
+    for (const query of ['Щербак', 'Shcherbak', 'Олена Щербак']) {
+      expect(exact(query).map((m) => m.person.lastName)).toEqual(['Щербак']);
+    }
+    for (const query of ['щерб', 'Щербка', 'Коваленок']) expect(exact(query)).toEqual([]);
   });
 
   it('counts swapped letters once', () => {
