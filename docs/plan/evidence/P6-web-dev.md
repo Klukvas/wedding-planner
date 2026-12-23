@@ -79,3 +79,20 @@ then look at every file.
 - Checked at 360, 768 and 1440 in uk, pl and en: held payment (couple and studio), limit toast,
   studio limit links and the way back, two subscriptions, account deletion, consents. Lint,
   typecheck, unit and API tests and the build pass; axe reports nothing on those screens.
+
+## QA fix round 2 (P6-web-qa2.md)
+
+- N1-N10 and the F7 leftover fixed. Three-column plan tables stack the row names below 480 px.
+  The body keeps its 360 px minimum, so a 320 px window scrolls sideways as before.
+- A withdrawn consent is `field: 'dietary', to: 'withdrawn'` in the feed and history, seen only
+  with the dietary permission. The answer digest stays silent about dietary data. Exports turn
+  outdated through the `dietary.` activity entry.
+- Held studio payment: only the owner is told, since billing is the only source of it; members
+  still read that the subscription is not active.
+- Checked in the browser at 360, 768 and 1440 (seating banner and interval dialog at 1440); axe
+  reports nothing on the changed screens except the seating editor and the error page, which
+  were not scanned.
+
+Gap: no e-mail tells a studio owner about a disputed charge; there is no billing mail to build
+it on. The studio keeps its plan until the provider's subscription event, and the operator is
+alerted.

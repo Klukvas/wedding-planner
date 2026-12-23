@@ -13,7 +13,7 @@ import { STUDIO_NAV, visibleEntries } from '@/lib/nav';
 import { shellUser } from '@/lib/server/shell-user';
 
 export default async function StudioCabinetLayout({ children }: { children: ReactNode }) {
-  const { me, studio } = await requireStudio();
+  const { me, studio, held } = await requireStudio();
   const t = await getTranslations('studio');
   const brand = getBrand().name;
   // Where a payment is being checked, its notice speaks alone: "subscribe" would be wrong there.
@@ -39,7 +39,7 @@ export default async function StudioCabinetLayout({ children }: { children: Reac
       credit={
         <>
           <p className="mb-3 text-small">
-            {studio.plan ? t(`plan.${studio.plan.key}`) : t('plan.none')}
+            {studio.plan ? t(`plan.${studio.plan.key}`) : t(held ? 'held.plan' : 'plan.none')}
             {studio.plan ? (
               <span className="block text-caption text-text-muted">
                 {studio.plan.maxActiveWeddings === null
@@ -68,7 +68,12 @@ export default async function StudioCabinetLayout({ children }: { children: Reac
           <p>{t('seatLocked.body')}</p>
         </Notice>
       ) : null}
-      {studio.subscriptionActive ? null : studio.usage.activeWeddings === 0 ? (
+      {studio.subscriptionActive ? null : held ? (
+        <Notice tone="warn" role="status" className={planBanner} action={billingLink}>
+          <p className="font-medium">{t('held.title')}</p>
+          <p>{t('held.body')}</p>
+        </Notice>
+      ) : studio.usage.activeWeddings === 0 ? (
         // Nothing to lose yet: an explanation, not a warning.
         <Notice role="status" className={planBanner} action={billingLink}>
           <p className="font-medium">{t('noPlan.title')}</p>

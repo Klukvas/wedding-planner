@@ -69,7 +69,7 @@
       "subscription": "Cancel the subscription of this studio: {name}.",
       "studio_owner": "Hand this studio over to a colleague: {name}.",
       "sole_owner": "You are the only owner of the wedding {name}. Invite your partner or delete the wedding.",
-      "no_couple": "The wedding {name} has no couple yet, and your studio goes with the account. Invite the couple or delete the wedding."
+      "no_couple": "These weddings have no couple yet, and your studio disappears with the account. Invite the couple or delete the wedding:"
     },
     "open": {
       "subscription": "Open billing",

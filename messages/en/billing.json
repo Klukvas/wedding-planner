@@ -149,7 +149,9 @@
       "halls": "Hall templates are kept, but cannot be changed or applied.",
       "brand": "Couples and guests see the neutral look. Your brand settings are kept.",
       "fits": "Everything you have fits this plan.",
-      "confirm": "Switch to {plan}"
+      "confirm": "Switch to {plan}",
+      "yearTitle": "Switch to yearly billing?",
+      "monthTitle": "Switch to monthly billing?"
     },
     "cancel": {
       "button": "Cancel subscription",
@@ -168,7 +170,8 @@
     "held": "Your payment arrived: {price} was charged. It is being checked by hand, so the plan is not on yet. Nothing is lost. Do not pay again; write to {email}.",
     "heldNoSum": "Your payment arrived. It is being checked by hand, so the plan is not on yet. Nothing is lost. Do not pay again; write to {email}.",
     "after": "{plan} is already being paid for. Its limits take over after {date}.",
-    "nextBadge": "Next"
+    "nextBadge": "Next",
+    "current": "Your plan"
   },
   "test": {
     "pageTitle": "Test payment",

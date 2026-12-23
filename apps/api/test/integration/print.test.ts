@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ExportWorker } from '../../src/modules/print/export.worker.js';
 import { STORAGE, type StorageProvider } from '../../src/providers/storage/storage.js';
 import { PdfBrowser } from '../../src/print/browser.js';
+import { ok } from './fixtures.js';
 import { createScene } from './floor-fixtures.js';
 import { errorCode, startTestApp, type TestApp } from './harness.js';
 import { pdfFacts, strokedBoxes } from './pdf-reader.js';
@@ -269,6 +270,31 @@ describe('access and lifetime', () => {
     expect(single.body.outdated).toBe(true);
     const fresh = await exported(scene, { kind: 'seating_list', eventId: scene.eventId });
     expect(fresh.outdated).toBe(false);
+  }, 60_000);
+
+  it('marks a kitchen list as outdated once a consent is withdrawn', async () => {
+    const guestId = scene.guests[0]!;
+    await ok(
+      scene.client.request('PUT', `/weddings/${scene.weddingId}/guests/${guestId}/dietary`, {
+        text: 'без горіхів',
+        consentAttested: true,
+      }),
+      204,
+    );
+    const made = await exported(scene, { kind: 'kitchen_csv', dietary: true });
+    expect(made.outdated).toBe(false);
+    await ok(
+      scene.client.request('DELETE', `/weddings/${scene.weddingId}/guests/${guestId}/dietary`),
+      204,
+    );
+    const single = await scene.client.get<ExportDto>(`${url()}/${made.id}`);
+    expect(single.body.outdated).toBe(true);
+    const [latest] = await t.db.responseRevision.findMany({
+      where: { weddingId: scene.weddingId },
+      orderBy: { seq: 'desc' },
+      take: 1,
+    });
+    expect(latest!.changes).toEqual([expect.objectContaining({ to: 'withdrawn' })]);
   }, 60_000);
 
   it('says that a plan is too large to draw, instead of failing half way', async () => {

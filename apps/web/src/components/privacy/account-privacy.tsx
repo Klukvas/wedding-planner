@@ -145,24 +145,37 @@ function Blockers({ blockers }: { blockers: readonly AccountBlockerDto[] }) {
       : reason === 'subscription'
         ? '/studio/billing'
         : '/studio/team';
+  // A studio's wedding without a couple has no partner to invite. An organiser may have many,
+  // so they are explained once and listed.
+  const coupleless = blockers
+    .flatMap(({ reason, ids }) => (reason === 'sole_owner' ? ids : []))
+    .filter((id) => weddingOf(id)?.role === 'studio');
   return (
     <div className="grid w-full gap-2">
       <p className="font-medium">{t('blockedTitle')}</p>
       <ul className="border-t border-line">
         {blockers.flatMap(({ reason, ids }) =>
-          ids.map((id) => (
-            <li key={`${reason}-${id}`} className="border-b border-line py-2">
-              <p>
-                {/* A studio's wedding without a couple has no partner to invite. */}
-                {t(
-                  `blockers.${reason === 'sole_owner' && weddingOf(id)?.role === 'studio' ? 'no_couple' : reason}`,
-                  { name: nameOf(reason, id) },
-                )}
-              </p>
-              <TextLink href={href(reason, id)}>{t(`open.${reason}`)}</TextLink>
-            </li>
-          )),
+          ids
+            .filter((id) => !coupleless.includes(id))
+            .map((id) => (
+              <li key={`${reason}-${id}`} className="border-b border-line py-2">
+                <p>{t(`blockers.${reason}`, { name: nameOf(reason, id) })}</p>
+                <TextLink href={href(reason, id)}>{t(`open.${reason}`)}</TextLink>
+              </li>
+            )),
         )}
+        {coupleless.length > 0 ? (
+          <li className="border-b border-line py-2">
+            <p>{t('blockers.no_couple')}</p>
+            <ul>
+              {coupleless.map((id) => (
+                <li key={id} className="wrap-anywhere">
+                  <TextLink href={href('sole_owner', id)}>{nameOf('sole_owner', id)}</TextLink>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ) : null}
       </ul>
     </div>
   );

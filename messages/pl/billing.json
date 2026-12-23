@@ -149,7 +149,9 @@
       "halls": "Szablony sal zostają, ale nie można ich zmieniać ani stosować.",
       "brand": "Pary i goście zobaczą neutralny wygląd. Ustawienia marki zostają.",
       "fits": "Wszystko, co masz, mieści się w tym planie.",
-      "confirm": "Przejdź na {plan}"
+      "confirm": "Przejdź na {plan}",
+      "yearTitle": "Przejść na płatność roczną?",
+      "monthTitle": "Przejść na płatność miesięczną?"
     },
     "cancel": {
       "button": "Anuluj subskrypcję",
@@ -168,7 +170,8 @@
     "held": "Twoja płatność dotarła: pobrano {price}. Jest sprawdzana ręcznie, więc plan nie jest jeszcze włączony. Pieniądze nie przepadły. Nie płać drugi raz, tylko napisz na {email}.",
     "heldNoSum": "Twoja płatność dotarła. Jest sprawdzana ręcznie, więc plan nie jest jeszcze włączony. Pieniądze nie przepadły. Nie płać drugi raz, tylko napisz na {email}.",
     "after": "Plan {plan} jest już opłacany. Jego limity zaczną obowiązywać po {date}.",
-    "nextBadge": "Następny"
+    "nextBadge": "Następny",
+    "current": "Twój plan"
   },
   "test": {
     "pageTitle": "Płatność testowa",

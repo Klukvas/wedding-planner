@@ -217,6 +217,7 @@
     "plusOne": "Nowa osoba towarzysząca: {name}",
     "message": "Zostawili wam wiadomość",
     "dietary": "zaktualizowano dane o diecie",
+    "dietaryWithdrawn": "wycofano zgodę na dane o diecie. Przygotujcie listy dla kuchni od nowa",
     "renamed": "Teraz na liście: {name}",
     "ageGroup": "doprecyzowano wiek",
     "plusOneRemoved": "Usunięto osobę towarzyszącą: {name}"

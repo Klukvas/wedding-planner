@@ -7,6 +7,7 @@ import { todayIn } from '@wp/core/time';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { getLocale, getTranslations } from 'next-intl/server';
+import { DisputeNotice } from '@/components/billing/dispute-notice';
 import { eventName, localized } from '@/components/events/event-text';
 import { Checklist, type ChecklistKey, type ChecklistStep } from '@/components/overview/checklist';
 import { Latest } from '@/components/overview/latest';
@@ -157,6 +158,9 @@ export default async function OverviewPage({ params }: { params: Promise<{ id: s
         </h1>
       </header>
       {wedding.archived ? <Notice className="mt-6">{t('archived')}</Notice> : null}
+      {wedding.plan.key === 'couple_free' && wedding.access.billing ? (
+        <DisputeNotice weddingId={wedding.id} />
+      ) : null}
       {deadlineNear ? (
         <Notice
           tone={data.deadlinePassed ? 'warn' : 'info'}

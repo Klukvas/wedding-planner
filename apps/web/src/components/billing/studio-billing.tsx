@@ -222,6 +222,8 @@ export function StudioBilling({
         });
   const changes = target ? consequences(currentOffer, target, data.usage, brandingOn) : [];
   const nextPrice = target ? priceOf(target, interval, currency) : undefined;
+  // The plan stays and only how it is paid changes: a "move to Pro?" would say nothing.
+  const samePlan = target !== null && single?.planKey === target.key;
 
   return (
     <>
@@ -258,7 +260,7 @@ export function StudioBilling({
 
       <section aria-labelledby="current-title" className="mb-10 border-b border-line-strong pb-6">
         <h2 id="current-title" className="text-caption text-text-muted">
-          {t('current')}
+          {t('studio.current')}
         </h2>
         {sub ? (
           <>
@@ -419,8 +421,14 @@ export function StudioBilling({
                   {next && offer.key === sub?.planKey ? (
                     <Badge tone="ok">{t('studio.currentBadge')}</Badge>
                   ) : isCurrent ? (
-                    <Badge tone={next ? 'neutral' : 'ok'}>
-                      {t(next ? 'studio.nextBadge' : 'studio.currentBadge')}
+                    <Badge tone={heldUp ? 'warn' : next ? 'neutral' : 'ok'}>
+                      {t(
+                        heldUp
+                          ? 'history.status.held'
+                          : next
+                            ? 'studio.nextBadge'
+                            : 'studio.currentBadge',
+                      )}
                     </Badge>
                   ) : null}
                 </p>
@@ -477,7 +485,13 @@ export function StudioBilling({
       <Dialog
         open={target !== null}
         onOpenChange={(open) => !open && !change.isPending && setTarget(null)}
-        title={target ? t('studio.change.title', { plan: t(`plans.${target.key}`) }) : ''}
+        title={
+          !target
+            ? ''
+            : samePlan
+              ? t(`studio.change.${interval}Title`)
+              : t('studio.change.title', { plan: t(`plans.${target.key}`) })
+        }
         description={t('studio.change.now')}
         footer={
           <>
@@ -489,7 +503,11 @@ export function StudioBilling({
               loading={change.isPending}
               onClick={() => target && change.mutate(target.key)}
             >
-              {target ? t('studio.change.confirm', { plan: t(`plans.${target.key}`) }) : ''}
+              {!target
+                ? ''
+                : samePlan
+                  ? t('studio.switchInterval')
+                  : t('studio.change.confirm', { plan: t(`plans.${target.key}`) })}
             </Button>
           </>
         }

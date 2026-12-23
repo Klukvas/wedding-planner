@@ -98,7 +98,8 @@
     "undo": "Undo",
     "removedTitle": "You are no longer in this studio",
     "removedBody": "The owner removed you from the team, or your access changed. Your other spaces are still there.",
-    "removedAction": "Continue"
+    "removedAction": "Continue",
+    "emptyHeld": "New weddings can be created once the payment has been checked. A couple can also invite you to theirs."
   },
   "stage": {
     "overLimit": "Over the limit",
@@ -163,7 +164,8 @@
     "open": "Open the wedding",
     "back": "Back to weddings",
     "later": "Invite later",
-    "datePast": "This date is more than 30 days ago. Check the year."
+    "datePast": "This date is more than 30 days ago. Check the year.",
+    "held": "Your payment is being checked. You can create weddings once that is done."
   },
   "attention": {
     "title": "Needs attention",
@@ -329,7 +331,8 @@
     "invitedHelpers": "The person you are removing invited these helpers. They keep their access unless you take it away.",
     "revokeHelpers": "Take their access away too",
     "helpersRevoked": "Helper access removed: {count}",
-    "retry": "Try again"
+    "retry": "Try again",
+    "inviteHeld": "Your payment is being checked. You can invite people once that is done."
   },
   "start": {
     "title": "Your studio",
@@ -345,5 +348,10 @@
     "title": "You cannot open this page",
     "body": "Your access may have changed: you were removed from the team or unlinked from the wedding. Or the link is out of date.",
     "action": "To my spaces"
+  },
+  "held": {
+    "plan": "Plan being checked",
+    "title": "Your payment is being checked",
+    "body": "It is checked by hand, so the plan is not on yet. Nothing is lost. Do not pay again."
   }
 }

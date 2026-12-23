@@ -11,7 +11,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function TeamPage() {
-  const { studio } = await requireStudio();
+  const { studio, held } = await requireStudio();
   const data = await getTranslations('privacy.studio');
   return (
     <>
@@ -21,6 +21,7 @@ export default async function TeamPage() {
         initial={await apiGet<StudioTeamDto>(`/studios/${studio.id}/team`)}
         owner={studio.role === 'owner'}
         writable={studio.subscriptionActive && !studio.readOnly}
+        held={held}
       />
       {studio.role === 'owner' ? (
         <section className="mt-10 max-w-2xl border-t border-line pt-6">

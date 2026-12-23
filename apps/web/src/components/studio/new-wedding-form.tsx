@@ -95,7 +95,7 @@ export function NewWeddingForm({
   /** Empty when the plan has no templates. */
   halls: readonly HallDto[];
   quota: { used: number; limit: number } | null;
-  blocked: 'lapsed' | 'seat' | 'limit' | null;
+  blocked: 'held' | 'lapsed' | 'seat' | 'limit' | null;
 }) {
   const t = useTranslations('studio.newWedding');
   const events = useTranslations('events.kind');

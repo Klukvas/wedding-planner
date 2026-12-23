@@ -255,6 +255,12 @@ describe('dietary consent', () => {
     await expect(t.db.deletionRequest.findMany({ where: { guestId } })).resolves.toMatchObject([
       { kind: 'dietary_withdrawal', weddingId: f.weddingId },
     ]);
+    // The couple is told it was withdrawn, not merely that something changed, and never what.
+    const feed = feedSchema.parse(await ok(f.client.get(`${f.base}/feed`)));
+    expect(feed.entries[0]!.changes).toEqual([
+      expect.objectContaining({ guestId, field: 'dietary', from: null, to: 'withdrawn' }),
+    ]);
+    expect(JSON.stringify(feed)).not.toContain(SECRET);
     await ok(f.client.patch(`${f.base}/settings`, { rsvpDeadline: null }));
   });
 
