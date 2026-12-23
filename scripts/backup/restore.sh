@@ -53,7 +53,6 @@ plain() {
 psql() { compose exec -T postgres psql -U wedding -d postgres -v ON_ERROR_STOP=1 -qtA "$@" </dev/null; }
 password=$(env_value POSTGRES_PASSWORD)
 url() { printf 'postgresql://wedding:%s@postgres:5432/%s' "$password" "$1"; }
-server() { compose run --rm -T --no-deps "$@"; }
 cli=apps/api/dist/modules/privacy
 
 # Commands for a person to run, as this script would run them.
@@ -168,12 +167,13 @@ on_exit() {
     say "The database server does not answer: free its disk if that is full, then:" \
       "  $prefix up -d --wait postgres"
 }
-trap 'on_exit; [ -z "${log:-}" ] || [ "$log" = /dev/null ] || rm -f "$log"' EXIT
+trap 'on_exit; remove_runs; [ -z "${log:-}" ] || [ "$log" = /dev/null ] || rm -f "$log"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 trap 'exit 141' PIPE
 
+remove_unfinished_dumps
 psql -c 'SELECT 1' >/dev/null ||
   die "the database server does not answer; nothing was touched. Start it: $prefix up -d --wait postgres"
 # A full disk stops the database server, the live database with it: room for the copy first. The
@@ -190,24 +190,34 @@ for name in $left; do
 done
 
 echo "Checking the journal and the dump; the live database is not touched."
-server -e DATABASE_URL="$(url "$target")" worker node $cli/replay.cli.js check <"$journal" ||
+run_once -e DATABASE_URL="$(url "$target")" worker node $cli/replay.cli.js check <"$journal" ||
   die "the deletion journal cannot be read: $journal (or the deployed release is older than this script)"
 created=yes
 [ -z "$scratch" ] || drop "$target"
 psql -c "CREATE DATABASE \"$target\"" || die "no database could be created for the copy"
 plain "$dump" | compose exec -T postgres pg_restore -U wedding -d "$target" --no-owner --exit-on-error ||
   die "the dump cannot be restored: wrong BACKUP_KEY_FILE, a damaged file, not a dump, no space left or a stopped server"
-# Any other database would restore as well as ours does.
-[ "$(psql -d "$target" -c 'SELECT count(*) > 0 FROM "_prisma_migrations"')" = t ] ||
-  die "this is not a dump of the application"
-server -e DATABASE_URL="$(url "$target")" migrate </dev/null ||
+# Any other database would restore as well as ours does, another Prisma application's too: ours has
+# our first migration and core tables. Asked before our migrations touch the copy.
+unchecked="the restored copy could not be checked: does the database server answer? Nothing was touched"
+first_migration=20261223011521_init
+ours=$(psql -d "$target" -c "SELECT count(to_regclass(format('public.%I', name))) = 5
+  FROM unnest(ARRAY['_prisma_migrations', 'User', 'Wedding', 'Guest', 'DeletionRequest']) AS name") ||
+  die "$unchecked"
+if [ "$ours" = t ]; then
+  ours=$(psql -d "$target" -c "SELECT count(*) > 0 FROM \"_prisma_migrations\"
+    WHERE migration_name = '$first_migration' AND finished_at IS NOT NULL AND rolled_back_at IS NULL") ||
+    die "$unchecked"
+fi
+[ "$ours" = t ] || die "this is not a dump of this application; nothing was touched"
+run_once -e DATABASE_URL="$(url "$target")" migrate </dev/null ||
   die "the restored copy could not be migrated"
 
 import_and_replay="node $cli/journal.cli.js import && node $cli/replay.cli.js"
 
 if [ -n "$scratch" ]; then
   # A rehearsal must not touch the live files or queues.
-  server -e DATABASE_URL="$(url "$target")" -e STORAGE_DRIVER=fs -e STORAGE_DIR=/tmp/replay \
+  run_once -e DATABASE_URL="$(url "$target")" -e STORAGE_DRIVER=fs -e STORAGE_DIR=/tmp/replay \
     -e REDIS_URL=redis://redis:6379/15 worker sh -c "$import_and_replay" <"$journal" ||
     die "the deletion journal could not be replayed"
   echo "Restored into $scratch. The live database was not touched. Drop $scratch when done."
@@ -224,7 +234,7 @@ stopped=yes
 compose stop web api worker </dev/null || die "the application could not be stopped"
 # What the live system knows may be newer than any backup.
 exported=yes
-server worker node $cli/journal.cli.js export </dev/null >"$current" 2>"$notes" || exported=no
+run_once worker node $cli/journal.cli.js export </dev/null >"$current" 2>"$notes" || exported=no
 cat "$notes" >&2
 if [ "$exported" = no ] || grep -q '^Not synced' "$notes"; then
   # Going on would bring back what was deleted since the last copy of the journal. Unless the
@@ -236,16 +246,14 @@ if [ "$exported" = no ] || grep -q '^Not synced' "$notes"; then
 fi
 # It still holds everything erased since: encrypted like any dump, and pruned by backup.sh.
 saved=$(dump_database "$directory/before-restore-$stamp.dump" </dev/null) ||
-  die "the live database could not be saved (space in $directory? If there is no 'wedding' database, create an empty one first)"
-plain "$saved" | compose exec -T postgres pg_restore -f /dev/null ||
-  die "the copy of the live database cannot be read back: $saved"
+  die "the live database could not be saved and read back (space in $directory? If there is no 'wedding' database, create an empty one first)"
 
 echo "Saved $saved. Replaying the deletion journal on the restored copy."
 {
   cat "$journal"
   echo
   cat "$current"
-} | server -e DATABASE_URL="$(url "$target")" worker sh -c "$import_and_replay" || replay_status=$?
+} | run_once -e DATABASE_URL="$(url "$target")" worker sh -c "$import_and_replay" || replay_status=$?
 # 75: the database is done, only the storage did not confirm every removal.
 [ "$replay_status" = 0 ] || [ "$replay_status" = 75 ] ||
   die "the deletion journal could not be replayed (exit $replay_status)"
@@ -263,8 +271,22 @@ drop "$replaced" ||
 # withdrawal of a diet note would find them. Never in a rehearsal, whose database is not the one
 # the storage belongs to.
 reconciled=yes
-server worker node $cli/reconcile.cli.js </dev/null || reconciled=no
+run_once worker node $cli/reconcile.cli.js </dev/null || reconciled=no
 
+# A disk that filled after the swap stops the database: not to be taken for a storage failure.
+answers=yes
+psql -d wedding -c 'SELECT 1' >/dev/null || answers=no
+if [ "$answers" = no ]; then
+  finished=yes
+  also=
+  [ "$reconciled" = yes ] || also=" Whether the storage is failing too cannot be told."
+  [ "$replay_status" = 0 ] || also=" The storage did not confirm every removal either."
+  say "error: restored and started, but the database server no longer answers.$also" \
+    "Next, free its disk if that is full, then:" "  $prefix up -d --wait postgres" "  $start_command"
+  [ "$replay_status" = 0 ] || say "  $(run_command replay)"
+  [ "$replay_status" = 0 ] && [ "$reconciled" = yes ] || say "  $(run_command reconcile)"
+  exit 1
+fi
 if [ "$replay_status" != 0 ] || [ "$reconciled" = no ]; then
   finished=yes
   say "error: restored and started, but the storage did not confirm every removal." \

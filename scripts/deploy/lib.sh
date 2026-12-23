@@ -63,27 +63,56 @@ backup_dir() {
 }
 
 # dump_database <file>: dumps the live database to the file, or to <file>.enc when
-# BACKUP_KEY_FILE is set, and prints the name. Nothing unfinished or unencrypted stays behind.
-dump_database() {
-  local target=$1 key
+# BACKUP_KEY_FILE is set, and prints the name. The name is given only to a dump that was read back
+# whole; with a key no plain data reaches the disk. A subshell, so that the lock goes with it.
+dump_database() (
+  target=$1
   key=$(env_value BACKUP_KEY_FILE)
-  # A dump that cannot be listed cannot be restored either.
-  if ! compose exec -T postgres pg_dump -U wedding -Fc wedding >"$target.partial" ||
-    ! compose exec -T postgres pg_restore --list <"$target.partial" >/dev/null; then
-    rm -f "$target.partial"
-    return 1
-  fi
-  if [ -z "$key" ]; then
-    mv "$target.partial" "$target"
-  elif openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$key" \
-    -in "$target.partial" -out "$target.enc"; then
-    rm "$target.partial"
-    target=$target.enc
+  [ -z "$key" ] || target=$target.enc
+  partial=$target.partial
+  # Held while writing: see remove_unfinished_dumps.
+  exec 9>>"$(dirname "$target")/.dump.lock" && flock -s 9 || return 1
+  dump() { compose exec -T postgres pg_dump -U wedding -Fc wedding </dev/null; }
+  # A dump that cannot be read to the end cannot be restored either.
+  check() { compose exec -T postgres pg_restore -f /dev/null; }
+  if [ -n "$key" ]; then
+    dump | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass "file:$key" -out "$partial" &&
+      openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$key" -in "$partial" | check
   else
-    rm -f "$target.partial" "$target.enc"
+    dump >"$partial" && check <"$partial"
+  fi && mv "$partial" "$target" || {
+    rm -f "$partial"
     return 1
-  fi
+  }
   printf '%s' "$target"
+)
+
+# Removes what a killed run left of a dump: it may hold the data unencrypted. Writers hold the
+# lock shared, so whoever gets it whole knows that nobody is writing one.
+remove_unfinished_dumps() (
+  directory=$(backup_dir)
+  [ -d "$directory" ] && exec 9>>"$directory/.dump.lock" && flock -n 9 || return 0
+  for file in "$directory"/*.dump.partial "$directory"/*.dump.enc.partial; do
+    [ -e "$file" ] || continue
+    if rm -f "$file"; then
+      echo "warning: removed the unfinished dump of an interrupted run: $file" >&2
+    else
+      printf 'warning: an interrupted run left an unfinished dump, remove it: rm -f %q\n' "$file" >&2
+    fi
+  done
+)
+
+# One-off containers carry the run they belong to: an interrupted script removes its own, no others.
+run_label=wedding.script-run=$(date -u +%s)-$$
+run_once() { compose run --rm -T --no-deps --label "$run_label" "$@"; }
+# A run interrupted while its container was being created leaves it behind, stopped.
+remove_runs() {
+  local id
+  for id in $(docker ps -aq --filter "label=$run_label"); do
+    # --rm may be removing it at the same moment.
+    docker rm -f "$id" >/dev/null 2>&1 || ! docker inspect "$id" >/dev/null 2>&1 ||
+      echo "warning: a container of this run is left, remove it: docker rm -f $id" >&2
+  done
 }
 
 require_key_file() {
