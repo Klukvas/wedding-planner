@@ -19,9 +19,10 @@ import {
   type SubscriptionStatus,
 } from '@wp/core/entitlements';
 import { AppError } from '@wp/core/errors';
-import type { Payment, Prisma, StudioSubscription } from '@wp/db';
+import type { Db, Payment, Prisma, StudioSubscription } from '@wp/db';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
+import { DB } from '../../infra/tokens.js';
 import { lockWedding, type Tx } from '../../infra/transaction.js';
 import { parseFakeProductId } from '../../providers/payments/fake.js';
 import {
@@ -106,6 +107,7 @@ export class PaymentEffects implements OnModuleInit {
     private readonly plans: Plans,
     private readonly activity: ActivityLog,
     @Inject(PAYMENTS) private readonly provider: PaymentProvider,
+    @Inject(DB) private readonly db: Db,
   ) {}
 
   onModuleInit(): void {
@@ -117,8 +119,9 @@ export class PaymentEffects implements OnModuleInit {
     const { type, occurredAt, object } = event;
     if (type === 'checkout.completed') {
       const checkout = checkoutObject.safeParse(object);
-      if (checkout.success) await this.checkoutCompleted(checkout.data, occurredAt, tx, alert);
-      else unreadable();
+      if (checkout.success) {
+        await this.checkoutCompleted(checkout.data, occurredAt, tx, alert, defer);
+      } else unreadable();
     } else if (type === 'refund.created' || type === 'dispute.created') {
       const reversal = reversalObject.safeParse(object);
       const kind = type === 'refund.created' ? 'refund' : 'dispute';
@@ -132,7 +135,7 @@ export class PaymentEffects implements OnModuleInit {
       const status =
         name === 'paid' ? 'active' : (statusOf(name) ?? statusOf(subscription.data.status));
       if (status) {
-        await this.subscriptionChanged(subscription.data, status, occurredAt, tx, alert);
+        await this.subscriptionChanged(subscription.data, status, occurredAt, tx, alert, defer);
       }
     }
   }
@@ -214,7 +217,9 @@ export class PaymentEffects implements OnModuleInit {
       },
     });
     // A held one is already waiting for the operator and must not make this one look surplus.
-    const billed = others.filter((other) => other.status !== 'incomplete' && isBilled(other));
+    const billed = others.filter(
+      (other) => other.status !== 'incomplete' && !other.paymentHeld && isBilled(other),
+    );
     // Of two that arrived together the one judged second is the surplus one: a subscription
     // whose own payment is still to be judged does not count yet.
     const waiting = await tx.payment.count({
@@ -233,7 +238,13 @@ export class PaymentEffects implements OnModuleInit {
     return Math.min(amountMinor, today?.amountMinor ?? amountMinor);
   }
 
-  async checkoutCompleted(checkout: CheckoutObject, at: Date, tx: Tx, alert: Alert): Promise<void> {
+  async checkoutCompleted(
+    checkout: CheckoutObject,
+    at: Date,
+    tx: Tx,
+    alert: Alert,
+    defer: Defer,
+  ): Promise<void> {
     const provider = this.provider.name;
     const requestId = checkout.request_id ?? checkout.metadata.requestId;
     const found =
@@ -251,6 +262,9 @@ export class PaymentEffects implements OnModuleInit {
     if (!payment) return;
 
     const first = payment.status === 'pending' || payment.status === 'failed';
+    // A refund or dispute may arrive first; the money still has to be judged.
+    const takenBack = payment.status === 'refunded' || payment.status === 'disputed';
+    const unjudged = takenBack && payment.paidAt === null;
     // Judged once; a later event with fuller facts may lift a hold, never add one.
     const money = checkMoney(payment.currency, await this.priceFor(payment, tx), checkout.order);
     const problem =
@@ -261,7 +275,8 @@ export class PaymentEffects implements OnModuleInit {
           : money === 'exempt'
             ? null
             : money;
-    const judged = first || (payment.status === 'held' && problem === null);
+    const lifted = payment.status === 'held' && problem === null;
+    const judged = first || unjudged || lifted;
     const verdict = !judged
       ? null
       : (problem ??
@@ -274,9 +289,8 @@ export class PaymentEffects implements OnModuleInit {
       where: { id: payment.id },
       data: {
         // A refund or dispute that overtook this event stays in force.
-        ...(judged
-          ? { status: held ? 'held' : 'paid', refundDue: verdict, paidAt: payment.paidAt ?? at }
-          : {}),
+        ...(judged ? { refundDue: verdict, paidAt: payment.paidAt ?? at } : {}),
+        ...(judged && !unjudged ? { status: held ? 'held' : 'paid' } : {}),
         ...(charged === undefined
           ? {}
           : { paidAmountMinor: charged, paidCurrency: currency?.toUpperCase() ?? null }),
@@ -289,7 +303,8 @@ export class PaymentEffects implements OnModuleInit {
     if (money === 'exempt' && !held) {
       alert(`Payment accepted below the price, no tax was charged: payment ${updated.id}`);
     }
-    if (verdict) {
+    // Nothing is left to ask for when the money has already gone back.
+    if (verdict && !unjudged) {
       alert(
         `Payment needs a refund or a check (${verdict}): payment ${updated.id}, ` +
           `order ${updated.providerPaymentId ?? 'unknown'}`,
@@ -304,17 +319,32 @@ export class PaymentEffects implements OnModuleInit {
         studioId: updated.studioId,
       };
       const status = statusOf(sub.status) ?? 'active';
-      await this.subscriptionChanged({ ...sub, metadata }, status, at, tx, alert);
+      const own = { provider, providerSubscriptionId: sub.id };
+      // The event that lifts a hold may be older than what was heard of the subscription since:
+      // then it releases the plan and brings nothing else up to date.
+      const row = await tx.studioSubscription.findFirst({ where: own });
+      const newer = row?.paymentHeld && row.lastProviderEventAt;
+      if (lifted && newer && newer > at) {
+        await this.subscriptionChanged({ id: sub.id, metadata }, status, newer, tx, alert, defer);
+      } else {
+        await this.subscriptionChanged({ ...sub, metadata }, status, at, tx, alert, defer);
+      }
       // The subscription's own events may have come first: they are linked here, and a plan
       // they started is taken back.
-      const own = { provider, providerSubscriptionId: sub.id };
       await tx.studioSubscription.updateMany({
         where: own,
         data: { purchaseRequestId: updated.requestId },
       });
-      if (held) {
+      if (held && takenBack) {
+        await this.close(updated, tx, defer);
+      } else if (held) {
+        // One that is running out keeps its plan until the period ends: it ends now instead.
         await tx.studioSubscription.updateMany({
-          where: { ...own, status: { notIn: ['canceled', 'expired', 'scheduled_cancel'] } },
+          where: { ...own, status: 'scheduled_cancel' },
+          data: { status: 'canceled' },
+        });
+        await tx.studioSubscription.updateMany({
+          where: { ...own, status: { notIn: [...ENDED] } },
           data: { status: 'incomplete', paymentHeld: true },
         });
       }
@@ -333,6 +363,7 @@ export class PaymentEffects implements OnModuleInit {
     at: Date,
     tx: Tx,
     alert: Alert,
+    defer: Defer,
     { authoritative = false } = {},
   ): Promise<void> {
     const provider = this.provider.name;
@@ -359,12 +390,6 @@ export class PaymentEffects implements OnModuleInit {
         : takenBack || stopping
           ? 'canceled'
           : 'incomplete';
-    if (takenBack && !stopping) {
-      alert(
-        `Subscription ${incoming.id} is still charged at the provider although its held ` +
-          `payment was taken back: cancel it there`,
-      );
-    }
     const current = await tx.studioSubscription.findUnique({ where: id });
     const last = current?.lastProviderEventAt?.getTime();
     if (last !== undefined) {
@@ -372,6 +397,15 @@ export class PaymentEffects implements OnModuleInit {
       // Two events of one instant: the ending one wins.
       const tied = at.getTime() === last && !authoritative;
       if (tied && ENDED.includes(current!.status) && !ENDED.includes(status)) return;
+    }
+    // Stays set until the provider confirms the end, which keeps a second purchase and the
+    // deletion of the account blocked. A late event says nothing about a confirmed one.
+    const charging = takenBack && !stopping && (authoritative || !current || current.paymentHeld);
+    if (takenBack && !stopping) {
+      alert(
+        `Subscription ${incoming.id} is still charged at the provider although its held ` +
+          `payment was taken back: cancel it there`,
+      );
     }
     // Cancelled is final: a resent older event must not bring the subscription back.
     if (!authoritative && current?.status === 'canceled' && !ENDED.includes(status)) {
@@ -404,7 +438,7 @@ export class PaymentEffects implements OnModuleInit {
       currency: product.currency,
       status,
       purchaseRequestId: purchase?.requestId ?? current?.purchaseRequestId ?? null,
-      paymentHeld: held && status === 'incomplete',
+      paymentHeld: charging || (held && status === 'incomplete'),
       providerCustomerId: incoming.customer ?? current?.providerCustomerId ?? null,
       currentPeriodStart: incoming.current_period_start_date ?? current?.currentPeriodStart ?? null,
       currentPeriodEnd:
@@ -422,6 +456,7 @@ export class PaymentEffects implements OnModuleInit {
       create: { ...data, studioId, provider, providerSubscriptionId: incoming.id },
       update: data,
     });
+    if (charging) this.stopCharging(incoming.id, defer);
     if (isBilled(saved, now) && !(current && isBilled(current, now))) {
       const others = await tx.studioSubscription.findMany({
         where: { studioId, id: { not: saved.id } },
@@ -473,23 +508,34 @@ export class PaymentEffects implements OnModuleInit {
     if (first) await tx.payment.update({ where: { id: first.id }, data: { refundDue: null } });
   }
 
+  private stopCharging(providerSubscriptionId: string, defer: Defer): void {
+    defer(
+      async () => {
+        await this.provider.cancelSubscription(providerSubscriptionId);
+        await this.db.studioSubscription.updateMany({
+          where: { provider: this.provider.name, providerSubscriptionId, status: 'canceled' },
+          data: { paymentHeld: false },
+        });
+      },
+      `Subscription ${providerSubscriptionId} could not be cancelled at the provider: ` +
+        `cancel it by hand`,
+    );
+  }
+
   /**
    * The money of a held subscription went back, so it ends: here at once, and at the provider,
-   * which would otherwise charge again next period.
+   * which would otherwise charge again next period. Reconciliation retries a refused call.
    */
   private async close({ requestId }: Payment, tx: Tx, defer: Defer): Promise<void> {
     const where = { purchaseRequestId: requestId, status: { notIn: [...ENDED] } };
     const open = await tx.studioSubscription.findMany({ where });
-    await tx.studioSubscription.updateMany({
-      where,
-      data: { status: 'canceled', paymentHeld: false, canceledAt: new Date() },
-    });
-    for (const { status, providerSubscriptionId: id } of open) {
-      if (status === 'scheduled_cancel') continue;
-      defer(
-        () => this.provider.cancelSubscription(id),
-        `Subscription ${id} could not be cancelled at the provider: cancel it by hand`,
-      );
+    for (const { id, status, providerSubscriptionId } of open) {
+      const charging = status !== 'scheduled_cancel';
+      await tx.studioSubscription.update({
+        where: { id },
+        data: { status: 'canceled', paymentHeld: charging, canceledAt: new Date() },
+      });
+      if (charging) this.stopCharging(providerSubscriptionId, defer);
     }
   }
 
