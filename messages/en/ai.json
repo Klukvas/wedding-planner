@@ -28,7 +28,9 @@
     "stop": "Back to before",
     "apply": "Apply",
     "discard": "Discard",
-    "applied": "Design applied."
+    "applied": "Design applied.",
+    "undo": "Put it back",
+    "undone": "Your earlier version is back."
   },
   "image": {
     "title": "Paint a detail",

@@ -192,6 +192,7 @@
 
 .place a {
   display: inline-flex;
+  min-width: 44px;
   min-height: 44px;
   align-items: center;
   justify-self: start;
@@ -247,7 +248,6 @@
 .summary {
   display: grid;
   gap: 16px;
-  text-align: left;
 }
 
 .summary dt {
@@ -303,13 +303,16 @@
   text-align: center;
 }
 
-.signature a,
-.signature span {
+.signature > span {
   display: block;
   margin-top: 4px;
   font-family: var(--inv-text);
   font-size: 0.875rem;
   color: var(--inv-muted);
+}
+
+.signature > a {
+  display: flex;
 }
 
 @container invitation (min-width: 56.25rem) {
@@ -375,8 +378,25 @@
 @container invitation (min-width: 56.25rem) {
   .page[data-template='ticket'] .details {
     width: calc(100% - 48px);
-    margin-block: 24px;
+    /* The language switch sits on the surround: over the paper it would be cream on cream. */
+    margin-block: 60px 24px;
     padding: 56px clamp(32px, 4vw, 64px);
+  }
+
+  /* Half a screen is too narrow for a stub at the side, so the ticket stands upright. */
+  .page[data-template='ticket'] .split .stage > * {
+    width: min(100%, 500px);
+    max-height: 820px;
+    place-self: center;
+    height: 100%;
+  }
+}
+
+/* The cabinet preview draws its own 800px screen, so the window's height says nothing about it. */
+@container invitation (min-width: 56.25rem) {
+  :global([data-preview-screen]) .split .stage {
+    position: sticky;
+    top: 0;
   }
 }
 
@@ -388,21 +408,6 @@
       top: 0;
     }
   }
-}
-
-.brand {
-  padding-top: 12px;
-}
-
-.watermark {
-  min-height: 44px;
-  padding-top: 24px;
-  font-family: var(--font-ui);
-  font-size: 0.75rem;
-  color: var(--inv-muted);
-  text-decoration: underline;
-  text-decoration-color: var(--inv-rule);
-  text-underline-offset: 4px;
 }
 
 /* How each sheet continues below its card. */

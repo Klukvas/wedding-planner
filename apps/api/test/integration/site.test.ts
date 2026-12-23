@@ -2,6 +2,7 @@ import { siteEditorSchema, type SiteEditorDto } from '@wp/core/contracts/site';
 import { publicWeddingSchema } from '@wp/core/contracts/rsvp';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CronRegistry } from '../../src/infra/cron-registry.js';
 import {
   addHousehold,
   couple,
@@ -173,7 +174,7 @@ describe('pictures', () => {
     }
   });
 
-  it('shows guests only what the page shows, and deletes what was removed', async () => {
+  it('shows guests only what the page shows, and deletes what was removed a day later', async () => {
     const site = await editor();
     const picture = site.media.gallery[0]!;
     const path = `/api/v1/guest/${f.publicId}/media/${picture.id}/480.webp`;
@@ -185,8 +186,73 @@ describe('pictures', () => {
     await ok(publish(true));
 
     await ok(patch({ gallery: [] }));
+    expect((await fetchAs(guest.client, path)).status).toBe(404);
+    // A partner's tab may still be showing it, so the file outlives the reference for a while.
+    expect((await fetchAs(f.client, `${picture.src}/480.webp`)).status).toBe(200);
+    expect(errorCode(await patch({ gallery: [{ id: picture.id, alt: '' }] }))).toBe('not_found');
+
+    const cron = t.app.get(CronRegistry);
+    await cron.runAll();
+    expect((await fetchAs(f.client, `${picture.src}/480.webp`)).status).toBe(200);
+    await cron.runAll(new Date(Date.now() + 25 * 3_600_000));
     expect((await fetchAs(f.client, `${picture.src}/480.webp`)).status).toBe(404);
     expect(await t.db.storedFile.count({ where: { id: picture.id } })).toBe(0);
+  });
+
+  it('keeps what belongs to a switched-off section from guests', async () => {
+    const reply = await ok(
+      upload<SiteEditorDto>(t, f.client, `${f.base}/site/media`, await sidewaysPhoto(), {
+        target: 'gallery',
+      }),
+    );
+    const story = await ok(
+      upload<SiteEditorDto>(t, f.client, `${f.base}/site/media`, await sidewaysPhoto(), {
+        target: 'story',
+      }),
+    );
+    await ok(
+      patch({
+        content: {
+          uk: {
+            lead: 'Чекаємо',
+            storyTitle: 'Ми',
+            story: 'Таємна історія',
+            dressNote: 'Пастель',
+            transfer: 'Автобус',
+            lodging: 'Готель',
+            faq: [{ question: 'Коли?', answer: 'Влітку' }],
+            giftNote: 'Конверт',
+          },
+        },
+        dressColors: ['#556b2f'],
+        gift: { blikPhone: '512345678' },
+        photoAlbumUrl: 'https://photos.example.test/album',
+        sections: story.sections.map((section) => ({ ...section, enabled: false })),
+      }),
+    );
+    await ok(publish(true));
+    const { site } = await guest.view();
+    expect(site).toMatchObject({ dressColors: [], gift: null, photoAlbumUrl: null });
+    expect(site?.content.uk).toEqual({ lead: 'Чекаємо' });
+    expect(site?.media).toEqual({ slots: {}, gallery: [] });
+    for (const id of [reply.media.gallery.at(-1)!.id, story.media.slots.story!.id]) {
+      const path = `/api/v1/guest/${f.publicId}/media/${id}/480.webp`;
+      expect((await fetchAs(guest.client, path)).status).toBe(404);
+    }
+    await ok(patch({ sections: story.sections }));
+  });
+
+  it('refuses an album link that carries a password or points inside', async () => {
+    for (const photoAlbumUrl of [
+      'https://user:secret@photos.example.com/a',
+      'https://localhost/a',
+      'https://127.0.0.1/a',
+      'https://[::1]/a',
+      'https://nas.local/a',
+      'https://intranet/a',
+    ]) {
+      expect(errorCode(await patch({ photoAlbumUrl })), photoAlbumUrl).toBe('validation_failed');
+    }
   });
 
   it('does not let a slot point at a file of another wedding', async () => {

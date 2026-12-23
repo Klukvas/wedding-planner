@@ -1,5 +1,6 @@
 import { cookies } from 'next/headers';
 import { buildCardData } from '@/components/invitation/card-data';
+import { GuestCredit } from '@/components/invitation/guest-credit';
 import {
   guestLocale,
   loadGuest,
@@ -50,7 +51,13 @@ export default async function GuestPage({ params, searchParams }: Props) {
 
   const { view } = load;
   const locale = await guestLocale({ ...view.wedding, preferred: view.locale });
-  if (load.state === 'closed') return <StatusView reason="closed" locale={locale} />;
+  if (load.state === 'closed') {
+    return (
+      <StatusView reason="closed" locale={locale}>
+        <GuestCredit view={view} locale={locale} />
+      </StatusView>
+    );
+  }
 
   const site = siteOf(view);
   const card = await buildCardData({

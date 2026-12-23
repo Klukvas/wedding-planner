@@ -24,11 +24,12 @@
   outline-offset: -8px;
 }
 
+/* The branch grows out of the arch's inner line, 16px in from the padding, and stays inside. */
 .hang {
-  width: 118%;
+  width: calc(100% + 28px);
   height: auto;
   flex: none;
-  margin: 64px 0 0 -18%;
+  margin: 64px 0 0 -12px;
   color: var(--inv-accent);
 }
 
@@ -106,7 +107,7 @@
 @container (min-width: 460px) {
   .hang {
     width: min(90%, calc(var(--screen-h, 100svh) * 0.46));
-    margin: 40px 0 0 -24px;
+    margin: 40px 0 0 -14px;
     align-self: flex-start;
   }
 

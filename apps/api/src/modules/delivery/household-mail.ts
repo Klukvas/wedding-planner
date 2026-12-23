@@ -1,6 +1,8 @@
 /** What a household receives, by messenger or e-mail, in its own language. */
 import type { Locale } from '@wp/config/locales';
+import type { SiteContent } from '@wp/core/contracts/site';
 import { channelLinks, shareText, type SharePurpose } from '@wp/core/delivery';
+import { containsLink } from '@wp/core/site/moderation';
 import { fromDbDate, isDeadlinePassed, type LocalDate } from '@wp/core/time';
 import type { Household, InviteToken, Wedding } from '@wp/db';
 import type { AppConfig } from '../../config/env.js';
@@ -34,25 +36,36 @@ export const activeToken = <T extends Pick<InviteToken, 'revokedAt' | 'createdAt
     .filter((t) => !t.revokedAt)
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id))[0];
 
+/** What the couple wrote to travel with the invitation link, in this language. */
+const ownWords = (
+  texts: SiteContent | undefined,
+  purpose: SharePurpose,
+  locale: Locale,
+): string | undefined =>
+  purpose === 'invitation' ? texts?.[locale]?.shareText?.trim() || undefined : undefined;
+
 export function householdShare(
   wedding: Wedding,
   household: Pick<Household, 'preferredLocale' | 'phoneE164'>,
   url: string,
   purpose: SharePurpose,
+  texts?: SiteContent,
 ) {
   const locale = householdLocale(household, wedding);
   const templates = mailStrings(locale).share;
-  const text = shareText(
-    templates,
-    purpose,
-    {
-      partner1Name: wedding.partner1Name,
-      partner2Name: wedding.partner2Name,
-      weddingDate: fromDbDate(wedding.date),
-      deadline: openDeadline(wedding),
-    },
-    locale,
-  );
+  const text =
+    ownWords(texts, purpose, locale) ??
+    shareText(
+      templates,
+      purpose,
+      {
+        partner1Name: wedding.partner1Name,
+        partner2Name: wedding.partner2Name,
+        weddingDate: fromDbDate(wedding.date),
+        deadline: openDeadline(wedding),
+      },
+      locale,
+    );
   return { text, links: channelLinks({ url, text }, templates.title, household.phoneE164) };
 }
 
@@ -62,16 +75,21 @@ export function householdMessage(
   household: Household & { email: string },
   url: string,
   purpose: SharePurpose,
+  texts?: SiteContent,
 ): MailMessage {
+  const locale = householdLocale(household, wedding);
+  const own = ownWords(texts, purpose, locale);
   const unsubscribe = unsubscribeMail(config, {
     kind: 'household',
     householdId: household.id,
     email: household.email,
   });
   const rendered = householdEmail(
-    { locale: householdLocale(household, wedding), brandName: config.brand.name },
+    { locale, brandName: config.brand.name },
     {
       purpose,
+      // Our mail must not carry an address somebody typed into a text field.
+      message: own && !containsLink(own) ? own : undefined,
       partner1Name: wedding.partner1Name,
       partner2Name: wedding.partner2Name,
       weddingDate: fromDbDate(wedding.date),

@@ -1,11 +1,21 @@
 import type { Locale } from '@wp/config/locales';
 import { getTranslations } from 'next-intl/server';
+import type { ReactNode } from 'react';
 import { Sprig } from '@/components/botanical/olive-branch';
 
 export type StatusReason = 'revoked' | 'unknown' | 'busy' | 'closed' | 'unavailable';
 
 /** Calm dead ends of guest links. They carry no names, dates or any other data. */
-export async function StatusView({ reason, locale }: { reason: StatusReason; locale?: Locale }) {
+export async function StatusView({
+  reason,
+  locale,
+  children,
+}: {
+  reason: StatusReason;
+  locale?: Locale;
+  /** The signature under a page that still belongs to a known wedding. */
+  children?: ReactNode;
+}) {
   const t = await (locale
     ? getTranslations({ locale, namespace: 'invitation' })
     : getTranslations('invitation'));
@@ -17,6 +27,7 @@ export async function StatusView({ reason, locale }: { reason: StatusReason; loc
         <p className="mt-4 max-w-sm text-body-touch text-text-secondary">
           {t(`status.${reason}.body`)}
         </p>
+        {children}
       </div>
     </main>
   );

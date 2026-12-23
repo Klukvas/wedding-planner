@@ -10,8 +10,10 @@ import type { SectionLabels } from '@/components/site/labels';
 import { SiteSections } from '@/components/site/sections';
 import type { TemplateLook } from '@/templates/scope';
 import type { CardData, InvitationTemplate } from '@/templates/types';
+import { BrandCredit } from './brand-credit';
 import css from './invitation.module.css';
 import { Programme } from './programme';
+import { noWidow } from './text';
 import type { Translate } from './translator';
 
 export interface BodyProps {
@@ -58,7 +60,7 @@ export function InvitationBody(props: BodyProps) {
                 <span className={css.label}>{t('greetingLabel')}</span>
                 <span className={css.household}>{props.household}</span>
               </h2>
-              <p className={css.lead}>{texts?.lead || t('lead')}</p>
+              <p className={css.lead}>{noWidow(texts?.lead || t('lead'))}</p>
             </section>
           ) : null}
 
@@ -85,14 +87,12 @@ export function InvitationBody(props: BodyProps) {
           <footer className={css.signature}>
             {names}
             <span>{card.dateText}</span>
-            {site?.brand ? (
-              <span className={css.brand}>{st('brand', { name: site.brand.name })}</span>
-            ) : null}
-            {site?.watermark ? (
-              <a className={css.watermark} href="/" target="_blank" rel="noreferrer">
-                {st('watermark', { brand: props.brandName })}
-              </a>
-            ) : null}
+            <BrandCredit
+              brand={site?.brand}
+              watermark={site?.watermark ?? false}
+              product={props.brandName}
+              st={st}
+            />
           </footer>
         </div>
       </div>

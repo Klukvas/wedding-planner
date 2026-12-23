@@ -14,7 +14,8 @@
     "intro": "Together with our families\nwe invite you to our wedding",
     "connector": "&",
     "salutation": "Dear",
-    "guests": "guests"
+    "guests": "guests",
+    "salutationOne": "Dear"
   },
   "greetingLabel": "This invitation is for",
   "lead": "We would love to share this day with the people closest to us. Here is how it will go.",

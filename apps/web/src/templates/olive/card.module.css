@@ -30,7 +30,9 @@
   text-shadow: 0 1px 0 color-mix(in srgb, #fff 75%, transparent);
 }
 
+/* The drawings lean right of their own boxes; this puts their ink on the card's axis. */
 .branch {
+  translate: -4%;
   color: var(--inv-accent);
 }
 
@@ -44,6 +46,7 @@
 }
 
 .sprig {
+  translate: -4.5%;
   width: 44%;
   max-width: 220px;
   color: var(--inv-accent);

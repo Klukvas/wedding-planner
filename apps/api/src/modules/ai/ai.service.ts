@@ -36,6 +36,11 @@ export interface AiCaller {
   session: SessionContext;
 }
 
+const newestFirst = [
+  { createdAt: 'desc' },
+  { id: 'desc' },
+] satisfies Prisma.AiGenerationOrderByWithRelationInput[];
+
 const inputSchema = z.object({
   text: z.string(),
   templateKey: z.string(),
@@ -158,16 +163,29 @@ export class AiService implements OnModuleInit {
   async state({ context }: AiCaller): Promise<AiStateDto> {
     const weddingId = context.wedding.id;
     await this.releaseStale(new Date(), weddingId);
-    const [plan, used, spent, recent] = await Promise.all([
+    const [plan, used, spent, kept, ...failures] = await Promise.all([
       this.plans.forWedding(weddingId),
       this.used(weddingId, this.db),
       this.spent(weddingId, this.db),
       this.db.aiGeneration.findMany({
         where: { weddingId, status: { in: ['reserved', 'done'] } },
-        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        orderBy: newestFirst,
         take: 8,
       }),
+      // The last failure of each kind, so the page can say that an attempt came to nothing.
+      ...(['design', 'image'] as const).map((kind) =>
+        this.db.aiGeneration.findFirst({
+          where: { weddingId, kind, status: 'failed' },
+          orderBy: newestFirst,
+        }),
+      ),
     ]);
+    const readable = failures.filter(
+      (row) => row !== null && inputSchema.safeParse(row.input).success,
+    );
+    const recent = [...kept, ...(readable as AiGeneration[])].sort(
+      (a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id.localeCompare(a.id),
+    );
     const limit = plan.limits.aiGenerations;
     return {
       quota: { limit, used, remaining: limit === null ? null : Math.max(0, limit - used) },
