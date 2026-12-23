@@ -250,7 +250,7 @@ export function TopBar(props: TopBarProps) {
           {props.title}
         </h1>
         {eventSelect}
-        <SaveStatus className="max-md:hidden" />
+        <SaveStatus className="shrink-0 max-md:hidden" />
       </div>
 
       <div
