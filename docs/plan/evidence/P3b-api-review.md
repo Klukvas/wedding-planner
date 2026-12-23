@@ -9,3 +9,4 @@
 7. MEDIUM notifications/unsubscribe.service.ts:66: bind the token to an address hash.
 8. LOW digest.service.ts:114: count answers of a family split after answering.
 9. LOW digest.service.ts: snapshot the payload so a retry sends the same body under the same key.
+10. (from the guest UI worker) a saved plus-one cannot be removed by the guest: allow removing one's own plus-one until the deadline (soft delete, seat becomes free through the seating helper, history kept).
