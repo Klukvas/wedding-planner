@@ -1,0 +1,263 @@
+.overlay {
+  position: fixed;
+  z-index: 40;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background-color: var(--inv-bg);
+  color: var(--inv-ink);
+  touch-action: manipulation;
+}
+
+.scene {
+  display: grid;
+  justify-items: center;
+  gap: 40px;
+}
+
+.envelope {
+  position: relative;
+  width: min(84vw, 360px);
+  aspect-ratio: 10 / 7;
+  perspective: 900px;
+}
+
+.envelope > * {
+  position: absolute;
+  left: 0;
+  width: 100%;
+}
+
+.back {
+  inset: 0;
+  background: color-mix(in srgb, var(--inv-paper) 78%, var(--inv-rule));
+  box-shadow: var(--shadow-lift);
+}
+
+.letter {
+  top: 6%;
+  left: 5% !important;
+  display: grid;
+  width: 90% !important;
+  height: 88%;
+  padding: 18px 16px;
+  align-content: start;
+  justify-items: center;
+  border: 1px solid var(--inv-rule);
+  background: var(--inv-paper);
+  font-family: var(--inv-display);
+  font-size: 1.25rem;
+  line-height: 1.5rem;
+  text-align: center;
+}
+
+.pocket {
+  top: 0;
+  height: 100%;
+  overflow: visible;
+  fill: var(--inv-paper);
+  fill: color-mix(in srgb, var(--inv-paper) 86%, var(--inv-rule));
+  stroke: var(--inv-rule);
+  filter: drop-shadow(0 -1px 2px rgb(0 0 0 / 0.1));
+}
+
+.pocket path {
+  vector-effect: non-scaling-stroke;
+}
+
+.pocket .side {
+  fill: color-mix(in srgb, var(--inv-paper) 92%, var(--inv-rule));
+}
+
+.flap,
+.flapOpen {
+  height: 62.9%;
+  overflow: visible;
+  stroke: var(--inv-rule);
+}
+
+.flap path,
+.flapOpen path {
+  vector-effect: non-scaling-stroke;
+}
+
+.flap {
+  top: 0;
+  fill: var(--inv-paper);
+  fill: color-mix(in srgb, var(--inv-paper) 76%, var(--inv-rule));
+  filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.18));
+  transform-origin: top;
+}
+
+/* The inner side of the flap, shown once it has swung past upright; behind the letter. */
+.flapOpen {
+  bottom: 100%;
+  fill: color-mix(in srgb, var(--inv-paper) 70%, var(--inv-rule));
+  opacity: 0;
+  transform: rotateX(90deg);
+  transform-origin: bottom;
+}
+
+.seal {
+  top: 55%;
+  left: 50% !important;
+  display: grid;
+  width: 68px !important;
+  height: 68px;
+  margin: -34px 0 0 -34px;
+  place-items: center;
+  border-radius: 9999px;
+  background: var(--inv-accent);
+  box-shadow:
+    inset 0 0 0 4px color-mix(in srgb, var(--inv-accent) 82%, #000),
+    inset 0 0 0 5px color-mix(in srgb, var(--inv-paper) 40%, transparent),
+    0 2px 4px rgb(0 0 0 / 0.25);
+  color: var(--inv-paper);
+  font-family: var(--inv-display);
+  font-size: 1.25rem;
+}
+
+.seal i {
+  margin-inline: 2px;
+  font-style: normal;
+}
+
+.names {
+  max-width: min(84vw, 360px);
+  font-family: var(--inv-display);
+  font-size: 1.5rem;
+  line-height: 1.875rem;
+  text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+/* The whole sheet opens it; the words sit at the bottom. */
+.open {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: calc(40px + env(safe-area-inset-bottom));
+  font-family: var(--inv-text);
+  font-size: 1rem;
+  font-style: italic;
+}
+
+.open:focus-visible {
+  outline-offset: -8px;
+}
+
+.skip {
+  position: absolute;
+  z-index: 1;
+  top: env(safe-area-inset-top);
+  right: 8px;
+  display: flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 12px;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+:global(#start:target) ~ .overlay {
+  display: none;
+}
+
+:global(#invitation:target) .overlay {
+  animation: leave 0.45s ease-in 1.15s forwards;
+}
+
+:global(#invitation:target) .open,
+:global(#invitation:target) .skip,
+:global(#invitation:target) .names {
+  animation: hide 0.2s linear forwards;
+}
+
+:global(#invitation:target) .seal {
+  animation: seal 0.3s var(--ease-curve) forwards;
+}
+
+:global(#invitation:target) .flap {
+  animation: flap-front 0.3s ease-in 0.15s forwards;
+}
+
+:global(#invitation:target) .flapOpen {
+  animation: flap-back 0.3s ease-out 0.45s forwards;
+}
+
+:global(#invitation:target) .letter {
+  animation: rise 0.6s var(--ease-spring-sheet) 0.65s forwards;
+}
+
+@keyframes leave {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes hide {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes seal {
+  to {
+    opacity: 0;
+    transform: scale(1.25);
+  }
+}
+
+@keyframes flap-front {
+  0% {
+    opacity: 1;
+    transform: rotateX(0);
+  }
+  99% {
+    opacity: 1;
+    transform: rotateX(90deg);
+  }
+  100% {
+    opacity: 0;
+    transform: rotateX(90deg);
+  }
+}
+
+@keyframes flap-back {
+  0% {
+    opacity: 1;
+    transform: rotateX(90deg);
+  }
+  100% {
+    opacity: 1;
+    transform: rotateX(0);
+  }
+}
+
+@keyframes rise {
+  to {
+    transform: translateY(-52%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay {
+    display: none;
+  }
+}
+
+@media print {
+  .overlay {
+    display: none;
+  }
+}

@@ -1,0 +1,80 @@
+{
+  "card": {
+    "first": "Name",
+    "second": "Name",
+    "date": "Wedding date",
+    "city": "City",
+    "and": {
+      "uk": "і",
+      "pl": "i",
+      "en": "and"
+    },
+    "line": {
+      "uk": "запрошують на весілля",
+      "pl": "zapraszają na ślub",
+      "en": "invite you to their wedding"
+    }
+  },
+  "zone": {
+    "summary": "Time zone: {timezone} · currency: {currency}",
+    "change": "Change",
+    "timezone": "Time zone",
+    "timezoneHint": "Event times and reminders follow it.",
+    "currency": "Currency"
+  },
+  "wizard": {
+    "pageTitle": "New wedding",
+    "close": "Close and come back later",
+    "existing": {
+      "title": "You already have a wedding",
+      "body": "One account looks after one wedding at a time.",
+      "open": "Open the wedding"
+    },
+    "progress": "Step {step} of {total}",
+    "back": "Back",
+    "next": "Next",
+    "finish": "Create wedding",
+    "names": {
+      "title": "Who is getting married?",
+      "hint": "This is how guests will see your names.",
+      "first": "First name",
+      "second": "Second name",
+      "missing": "Add a name."
+    },
+    "date": {
+      "title": "When is the wedding?",
+      "hint": "If it changes, you can move it in settings.",
+      "label": "Wedding date",
+      "missing": "Choose a date.",
+      "past": "That date has passed."
+    },
+    "city": {
+      "title": "Which city?",
+      "hint": "We will set the time zone and currency.",
+      "label": "City",
+      "missing": "Add a city.",
+      "suggestions": "Quick city choice"
+    },
+    "events": {
+      "title": "What are you planning?",
+      "hint": "Guests reply to each event separately. Venues can wait.",
+      "time": "Starts",
+      "timeMissing": "Add a time.",
+      "venue": "Venue",
+      "address": "Address",
+      "about": {
+        "ceremony": "Registry or church",
+        "banquet": "Seated celebration dinner",
+        "afterparty": "Dancing for those who stay",
+        "second_day": "A gathering the next day"
+      }
+    },
+    "languages": {
+      "title": "Which languages will you invite in?",
+      "hint": "Each guest can switch language on their page.",
+      "label": "Invitation languages",
+      "main": "Main language",
+      "missing": "Keep at least one language."
+    }
+  }
+}

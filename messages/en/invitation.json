@@ -1,1 +1,79 @@
-{}
+{
+  "templates": {
+    "olive": "Olive",
+    "evening": "Evening caraway"
+  },
+  "card": {
+    "overline": "Wedding invitation",
+    "intro": "Together with our families\nwe invite you to our wedding",
+    "connector": "&"
+  },
+  "greetingLabel": "This invitation is for",
+  "lead": "We would love to share this day with the people closest to us. Here is how it will go.",
+  "programme": "Programme",
+  "events": {
+    "ceremony": "Ceremony",
+    "banquet": "Wedding dinner",
+    "afterparty": "After party",
+    "second_day": "Second day",
+    "other": "Gathering"
+  },
+  "until": "until {time}",
+  "dressCode": "Dress code",
+  "map": "Map",
+  "addToCalendar": "Add to calendar",
+  "googleCalendar": "Google Calendar",
+  "calendarSummary": "{event} · {first} & {second}",
+  "names": "{first} & {second}",
+  "meta": {
+    "description": "Wedding invitation, {date}"
+  },
+  "reply": {
+    "cta": "Reply for your household",
+    "ctaOne": "Reply to the invitation",
+    "change": "Change your reply",
+    "deadline": "Please reply by {date}",
+    "changeUntil": "You can change it until {date}",
+    "received": "We have your reply",
+    "closedTitle": "Replies have closed",
+    "closedBody": "To change something, please write to the couple who invited you."
+  },
+  "personal": {
+    "title": "Your personal link",
+    "body": "Opened inside a messenger? Copy the link to come back from any browser.",
+    "warning": "Keep it to yourselves: anyone with it can reply in your name.",
+    "copy": "Copy my link",
+    "copied": "Link copied",
+    "manual": "Select the link and copy it",
+    "failed": "The link could not be loaded. Please try again."
+  },
+  "envelope": {
+    "open": "Tap to open",
+    "skip": "Skip"
+  },
+  "neutral": {
+    "body": "To see your invitation, open the personal link in the message the couple sent you."
+  },
+  "status": {
+    "revoked": {
+      "title": "This link no longer works",
+      "body": "Please ask the people who invited you to send a new one."
+    },
+    "unknown": {
+      "title": "There is no such invitation",
+      "body": "The link may have been copied only in part. Open it again from the message."
+    },
+    "busy": {
+      "title": "Too many attempts",
+      "body": "Wait a few minutes, then open the link from your message again."
+    },
+    "closed": {
+      "title": "This wedding has taken place",
+      "body": "The invitation is closed. Thank you for being part of it."
+    },
+    "unavailable": {
+      "title": "The invitation cannot be opened right now",
+      "body": "In a minute, open the link from your message again."
+    }
+  }
+}

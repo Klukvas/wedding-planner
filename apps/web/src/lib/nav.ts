@@ -38,7 +38,7 @@ export interface NavEntry {
 
 export const WEDDING_NAV: readonly NavEntry[] = [
   { key: 'overview', path: 'overview', section: 'overview', ready: true, tab: 1 },
-  { key: 'guests', path: 'guests', section: 'guests', ready: false, tab: 2 },
+  { key: 'guests', path: 'guests', section: 'guests', ready: true, tab: 2 },
   { key: 'invitation', path: 'invitation', section: 'invitation', ready: false, tab: 3 },
   { key: 'send', path: 'send', section: 'invitation', ready: false },
   { key: 'seating', path: 'seating', section: 'seating', ready: false, tab: 4 },
@@ -57,7 +57,7 @@ export const STUDIO_NAV: readonly NavEntry[] = [
 ];
 
 export interface SettingsEntry {
-  key: 'account';
+  key: 'wedding' | 'events' | 'account';
   path: string;
   ready: boolean;
   section?: Section;
@@ -65,6 +65,8 @@ export interface SettingsEntry {
 
 /** One folder per entry under app/app/w/[id]/settings. */
 export const SETTINGS_NAV: readonly SettingsEntry[] = [
+  { key: 'wedding', path: 'wedding', section: 'settings', ready: true },
+  { key: 'events', path: 'events', section: 'settings', ready: true },
   { key: 'account', path: 'account', ready: true },
 ];
 

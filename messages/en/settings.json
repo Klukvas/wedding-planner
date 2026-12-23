@@ -20,5 +20,43 @@
     "session": "This device",
     "sessionHint": "Sign out of your account here.",
     "signOut": "Sign out"
+  },
+  "noAccess": "The couple has not opened this section to you.",
+  "events": {
+    "tab": "Events and menu"
+  },
+  "wedding": {
+    "tab": "Wedding",
+    "readOnly": "Wedding details can only be viewed for now.",
+    "couple": "Couple and city",
+    "first": "First name",
+    "second": "Second name",
+    "nameMissing": "Add a name.",
+    "city": "City",
+    "cityMissing": "Add a city.",
+    "save": "Save",
+    "dateTitle": "Date",
+    "zone": "Time zone: {timezone}",
+    "move": "Move the date",
+    "moved": "The wedding is now on {date}",
+    "moveTitle": "Move the wedding",
+    "moveConfirm": "Move",
+    "newDate": "New date",
+    "timezone": "Time zone",
+    "moves": {
+      "events": "These move with the date: {events}.",
+      "noEvents": "Nothing is planned on the wedding day, so nothing else moves.",
+      "others": "Events on other days keep their dates.",
+      "deadline": "The reply date stays {date}. Check it below.",
+      "links": "Guest links and replies stay as they are."
+    },
+    "deadlineTitle": "Guest replies",
+    "deadline": "Reply by",
+    "deadlineHint": "After this day guests can no longer change their reply themselves.",
+    "noDeadlineHint": "Without a date, replies stay open until the wedding is archived.",
+    "removeDeadline": "Remove date",
+    "languages": "Languages",
+    "languagesHint": "Languages of the invitation and guest pages",
+    "mainLanguage": "Main language"
   }
 }

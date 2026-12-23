@@ -7,6 +7,7 @@ export const NAMESPACES = [
   'budget',
   'common',
   'errors',
+  'events',
   'finder',
   'guest',
   'guests',
@@ -17,11 +18,13 @@ export const NAMESPACES = [
   'overview',
   'print',
   'privacy',
+  'rsvp',
   'seating',
   'send',
   'settings',
   'studio',
   'timeline',
+  'wedding',
 ] as const;
 
 export async function loadMessages(locale: Locale): Promise<Record<string, unknown>> {

@@ -1,0 +1,86 @@
+{
+  "title": "Your reply",
+  "hintUntil": "{names}. You can change your reply until {date}.",
+  "hintOpen": "{names}. You can change your reply later.",
+  "back": "Back to the invitation",
+  "yes": "Coming",
+  "no": "Not coming",
+  "answerFor": "{name}, {event}",
+  "allAttend": "Everyone is coming",
+  "sameAsCeremony": "Same as for the ceremony",
+  "sameAs": "Copy the answers: {event}",
+  "dish": "Dish",
+  "dishFor": "Dish for {name}",
+  "dishEmpty": "Choose a dish",
+  "childMenu": "Children’s: {dish}",
+  "ageFor": "Age of {name}",
+  "ages": {
+    "adult": "Adult",
+    "teen": "13–17 years",
+    "child": "4–12 years",
+    "infant": "0–3 years"
+  },
+  "companion": {
+    "add": "Add a plus-one",
+    "title": "Plus-one",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "remove": "Remove the plus-one",
+    "nameRequired": "Enter the plus-one’s first name."
+  },
+  "extras": {
+    "title": "A few more things",
+    "transfer": "We need a transfer",
+    "lodging": "We need a place to stay",
+    "who": "Who needs it"
+  },
+  "dietary": {
+    "add": "Add allergies or dietary needs",
+    "title": "Allergies, medical or religious dietary needs",
+    "placeholder": "For example: a nut allergy",
+    "consent": "I agree to this information being used to plan the food at this wedding. I am responsible for the people named, and they agree.",
+    "note": "The couple and those they authorise will see it. You can withdraw consent at any time on this page.",
+    "notSaved": "Without your consent this text will not be saved.",
+    "stored": "A note is saved. It is not shown here because links get forwarded.",
+    "replace": "New text replaces the saved note",
+    "withdraw": "Withdraw consent and delete",
+    "withdrawFor": "Withdraw consent and delete: {name}",
+    "question": "Withdraw consent? The allergy and dietary note will be deleted.",
+    "confirm": "Withdraw and delete",
+    "keep": "Keep it",
+    "withdrawn": "Your consent is withdrawn and the note is deleted. If the couple have already printed or downloaded lists, please tell them directly."
+  },
+  "message": "A few words for the couple",
+  "submit": "Send reply",
+  "submitChange": "Save changes",
+  "sending": "Sending…",
+  "nothing": "Choose “Coming” or “Not coming” for at least one person.",
+  "unanswered": "Still unanswered: {names}. You can add this later.",
+  "conflict": {
+    "title": "Someone in your household has just replied",
+    "body": "We loaded the new answers and kept your changes. Please check and send again.",
+    "changed": "Updated answers: {names}."
+  },
+  "kept": "Nothing is lost: your answers are still on this page.",
+  "closed": {
+    "title": "Replies have closed",
+    "body": "To change something, please write to the couple who invited you."
+  },
+  "thanks": {
+    "title": "Thank you",
+    "coming": "We have your reply. See you at the wedding.",
+    "declined": "We have your reply. Sorry you cannot make it, and thank you for letting us know.",
+    "edit": "Change your reply"
+  },
+  "summary": {
+    "attendingOne": "Coming: {names}",
+    "attendingMany": "Coming: {names}",
+    "declinedOne": "Not coming: {names}",
+    "declinedMany": "Not coming: {names}",
+    "pending": "No answer yet: {names}",
+    "transfer": "Transfer needed: {names}",
+    "lodging": "Place to stay needed: {names}",
+    "message": "Your words for the couple"
+  },
+  "changeUntil": "You can change it until {date}."
+}
