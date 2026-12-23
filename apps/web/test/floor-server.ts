@@ -169,32 +169,55 @@ export function server(initial: ElementDto[] = [element('t7'), element('t8', { x
     canWrite: true,
   });
 
+  let clock = 1_000_000;
   const editor = (by: string) => {
     let online = true;
     let loseReply = false;
     let held: Promise<void> | null = null;
     let release = () => {};
     const reconnect: (() => void)[] = [];
+    /** While set, every request meets this and nothing reaches the server. */
+    let down: (() => unknown) | null = null;
+    /** One request each; `applied` ones are done by the server before the reply is lost. */
+    const faults: { error: () => unknown; applied: boolean }[] = [];
+    const waits: number[] = [];
+    let writes = 0;
+    const open = () => {
+      if (!online) throw new ApiError('network', 0);
+      if (down) throw down();
+    };
     const reach = async () => {
       if (held) await held;
-      if (!online) throw new ApiError('network', 0);
+      open();
     };
     /** A write: the server may do it and the answer still be lost on the way back. */
     const write = async <T>(run: () => T): Promise<T> => {
+      writes += 1;
       await reach();
+      const fault = faults.shift();
+      if (fault && !fault.applied) throw fault.error();
       const result = accept(by, run);
+      if (fault) throw fault.error();
       if (loseReply) {
         loseReply = false;
         throw new ApiError('network', 0);
       }
       return result;
     };
+    const resume = () => {
+      for (const resolve of reconnect.splice(0)) resolve();
+    };
 
     const adapter: FloorAdapter = {
-      load: async () => payload(),
+      load: async () => {
+        open();
+        return payload();
+      },
       ensure: async () => payload(),
       changes: async (since) => {
         await reach();
+        const fault = faults[0];
+        if (fault && !fault.applied) throw faults.shift()!.error();
         return {
           revision,
           plan: { ...plan, revision },
@@ -207,7 +230,8 @@ export function server(initial: ElementDto[] = [element('t7'), element('t8', { x
       createElement: (body) =>
         write(() => {
           const known = elements.get(body.id);
-          if (known && !known.deleted) {
+          // A repeated create answers with what became of the element, as the API does.
+          if (known) {
             const previousRevision = revision;
             return { revision, previousRevision, element: { ...known }, assignments: [] };
           }
@@ -355,7 +379,12 @@ export function server(initial: ElementDto[] = [element('t7'), element('t8', { x
 
     const engine = new FloorEngine(adapter, payload(), {
       isOnline: () => online,
-      wait: () => (online ? Promise.resolve() : new Promise((resolve) => reconnect.push(resolve))),
+      now: () => clock,
+      wait: (_, atLeast = 0) => {
+        waits.push(atLeast);
+        if (online && !down) return tick();
+        return new Promise((resolve) => reconnect.push(resolve));
+      },
     });
     const notices: Notice[] = [];
     // "remote" only repaints; the others are what the person is told.
@@ -374,8 +403,20 @@ export function server(initial: ElementDto[] = [element('t7'), element('t8', { x
       offline: () => (online = false),
       online: () => {
         online = true;
-        for (const resolve of reconnect.splice(0)) resolve();
+        if (!down) resume();
       },
+      down: (error: () => unknown) => (down = error),
+      up: () => {
+        down = null;
+        if (online) resume();
+      },
+      fail: (error: () => unknown, { applied = false, times = 1 } = {}) => {
+        for (let i = 0; i < times; i += 1) faults.push({ error, applied });
+      },
+      pass: () => void faults.splice(0),
+      later: (ms: number) => (clock += ms),
+      writes: () => writes,
+      waits,
       loseNextReply: () => (loseReply = true),
       hold: () => {
         held ??= new Promise((resolve) => (release = resolve));
@@ -401,5 +442,16 @@ export function server(initial: ElementDto[] = [element('t7'), element('t8', { x
 export type Server = ReturnType<typeof server>;
 export type Editor = ReturnType<Server['editor']>;
 
+/** What a request can meet on the way, as the browser's API client would throw it. */
+export const FAULTS = {
+  s500: () => new ApiError('internal_error', 500),
+  s502: () => new ApiError('internal_error', 502),
+  s503: () => new ApiError('unavailable', 503),
+  s504: () => new ApiError('internal_error', 504),
+  timeout: () => new DOMException('timed out', 'TimeoutError'),
+  busy: () => new ApiError('rate_limited', 429, { retryAfter: 30 }),
+  signedOut: () => new ApiError('unauthenticated', 401),
+} as const;
+
 /** Lets queued requests run up to the next thing they wait for. */
-export const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+export const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));

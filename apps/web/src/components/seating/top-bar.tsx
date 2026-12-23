@@ -63,12 +63,22 @@ export interface TopBarProps {
 const EXTRA_TABLES: ElementType[] = ['t', 'u'];
 const FIXTURES: ElementType[] = ['stage', 'dance_floor', 'bar', 'column'];
 
+const LINK_STATE = {
+  offline: 'offline',
+  server: 'waiting',
+  busy: 'waiting',
+  signed_out: 'signedOut',
+  no_access: 'failed',
+} as const;
+
 export function SaveStatus({ className }: { className?: string }) {
   const t = useTranslations('seating.save');
   const pending = useEngine((s) => s.pending);
-  const offline = useEngine((s) => s.offline);
+  const link = useEngine((s) => s.link);
   const failed = useEngine((s) => s.failed);
-  const state = offline ? 'offline' : pending > 0 ? 'saving' : failed ? 'failed' : 'saved';
+  const state =
+    link !== 'ok' ? LINK_STATE[link] : pending > 0 ? 'saving' : failed ? 'failed' : 'saved';
+  const trouble = state !== 'saved' && state !== 'saving';
   return (
     <p
       role="status"
@@ -76,13 +86,13 @@ export function SaveStatus({ className }: { className?: string }) {
       data-state={state}
       className={cx(
         'flex min-w-0 items-center gap-1.5 text-caption whitespace-nowrap',
-        state === 'offline' || state === 'failed' ? 'text-danger' : 'text-text-muted',
+        trouble ? 'text-danger' : 'text-text-muted',
         className,
       )}
     >
       {state === 'saving' ? <Spinner /> : null}
       {state === 'saved' ? <Check size={14} aria-hidden="true" /> : null}
-      {state === 'offline' || state === 'failed' ? <CloudOff size={14} aria-hidden="true" /> : null}
+      {trouble ? <CloudOff size={14} aria-hidden="true" /> : null}
       <span className="truncate">{t(state)}</span>
     </p>
   );
@@ -134,7 +144,7 @@ export function TopBar(props: TopBarProps) {
   const t = useTranslations('seating');
   const pending = useEngine((s) => s.pending);
   const onNavigate: ComponentProps<typeof Link>['onNavigate'] = (event) => {
-    if (pending === 0) return;
+    if (pending === 0 && navigator.onLine) return;
     event.preventDefault();
     props.onBack();
   };
@@ -162,7 +172,7 @@ export function TopBar(props: TopBarProps) {
     props.events.length === 0 ? null : (
       <Select
         aria-label={t('event')}
-        className="w-36 shrink-0 max-md:w-32"
+        className="max-w-56 min-w-36 shrink-0"
         value={props.eventId}
         onValueChange={props.onEventChange}
         options={props.events.map((e) => ({ value: e.id, label: e.name }))}

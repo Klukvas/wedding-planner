@@ -325,6 +325,49 @@ try {
     await other.context.close();
   });
 
+  await step('a server that is away: one banner, and the edit is saved afterwards', async () => {
+    await openPlan(page, url);
+    const start = await tableAt('2');
+    await page.route(/\/floor/, (route) => route.fulfill({ status: 503, body: 'unavailable' }));
+    await drag(
+      page,
+      await screenPoint(page, start.x, start.y),
+      await screenPoint(page, start.x, start.y + 200),
+    );
+    await page.getByTestId('link-banner').waitFor();
+    // Longer than the retries of the first seconds: nothing is given up.
+    await page.waitForTimeout(5000);
+    await page.getByTestId('link-banner').waitFor();
+    assert.equal((await tableAt('2')).y, start.y);
+    await page.unroute(/\/floor/);
+    await page.getByTestId('link-banner').waitFor({ state: 'detached', timeout: 20_000 });
+    await saved(page);
+    assert.notEqual((await tableAt('2')).y, start.y);
+    // The browser's own report of the answers this step made up.
+    problems.splice(0, problems.length, ...problems.filter((text) => !text.includes('503')));
+  });
+
+  await step('tablet: what can be done with a table is on screen', async () => {
+    const tablet = await session(
+      browser,
+      { viewport: { width: 768, height: 1024 }, hasTouch: true, isMobile: true },
+      { register: false },
+    );
+    const medium = await tablet.context.newPage();
+    watch(medium);
+    await openPlan(medium, url);
+    const table = await tableAt('1');
+    const centre = await screenPoint(medium, table.x, table.y);
+    await medium.touchscreen.tap(centre.x, centre.y);
+    for (const name of ['Дублювати', 'Закріпити', 'Прибрати', 'Зняти вибір']) {
+      const button = medium.getByTestId('context-bar').getByRole('button', { name, exact: true });
+      const box = await button.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= 768, `${name} is off screen: ${box.x}`);
+      assert.ok(box.width >= 44 && box.height >= 44, `${name} is ${box.width}x${box.height}`);
+    }
+    await tablet.context.close();
+  });
+
   await step('phone: tap a chair, choose a guest in the sheet', async () => {
     const phone = await session(
       browser,

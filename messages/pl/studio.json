@@ -219,7 +219,7 @@
     "editor": {
       "phoneHint": "Salę wygodniej układać na tablecie lub komputerze. Tutaj można ją obejrzeć.",
       "canvasHelp": "Listę stołów otwiera się na górnym pasku. Znak zapytania pokazuje wszystkie skróty.",
-      "conflict": "Sala „{name}” została zmieniona gdzie indziej. Pokazujemy nową wersję, Twoja ostatnia zmiana nie została zapisana."
+      "conflict": "„{name}” zmieniono gdzie indziej. To najnowsza wersja; {count, plural, one {# Twoja zmiana nie została zapisana} few {# Twoje zmiany nie zostały zapisane} many {# Twoich zmian nie zostało zapisanych} other {# Twojej zmiany nie zostało zapisanych}}."
     },
     "rename": "Zmień nazwę",
     "renameTitle": "Nowa nazwa",

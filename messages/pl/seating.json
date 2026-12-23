@@ -6,7 +6,14 @@
   "seatedOf": "{seated} z {total} przy stołach",
   "canvasLabel": "Plan sali",
   "canvasHelp": "Aby usadzać z klawiatury, otwórzcie listę stołów na górnym pasku. Znak zapytania pokazuje wszystkie skróty.",
-  "offline": "Brak połączenia. Zapiszemy zmiany, gdy wróci.",
+  "link": {
+    "offline": "Brak połączenia. Zapiszemy zmiany, gdy wróci.",
+    "server": "Serwer nie odpowiada. Zmiany zostają na tej stronie i zapiszą się, gdy tylko odpowie.",
+    "busy": "Zbyt wiele żądań naraz. Zmiany zostają na tej stronie i zaraz się zapiszą.",
+    "signed_out": "Wylogowano Was. Zmiany zostają na tej stronie: zalogujcie się w nowej karcie, aby je zapisać.",
+    "no_access": "Nie macie już dostępu do tego planu. Zmiany się nie zapisują.",
+    "signIn": "Zaloguj się"
+  },
   "readOnly": "Tylko podgląd: planu nie można teraz zmieniać.",
   "viewOnlyHall": "Sala tylko do podglądu",
   "phoneHint": "Salę wygodniej układać na tablecie lub komputerze. Tutaj można usadzać gości.",
@@ -35,7 +42,9 @@
     "saved": "Zapisano",
     "saving": "Zapisywanie",
     "offline": "Offline",
-    "failed": "Nie zapisano"
+    "failed": "Nie zapisano",
+    "waiting": "Czekamy na serwer",
+    "signedOut": "Wylogowano"
   },
   "toolbar": {
     "back": "Wróć do wesela",
@@ -103,7 +112,9 @@
       "centerY": "Środka w pionie",
       "bottom": "Dołu"
     },
-    "repeatedOne": "Numer {number} ma też inny stół"
+    "repeatedOne": "Numer {number} ma też inny stół",
+    "more": "Pokaż pozostałe ustawienia",
+    "back": "Wróć do pierwszych ustawień"
   },
   "panel": {
     "label": "Goście",
@@ -271,7 +282,11 @@
     "replayConflict": "Nie zastosowano: druga osoba już to zmieniła.",
     "rulesConflict": "Druga osoba właśnie zmieniła zasadę. Lista odświeżona.",
     "removed": "Usunięto: {count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",
-    "dropNowhere": "Upuść gościa na miejsce lub stół."
+    "dropNowhere": "Upuść gościa na miejsce lub stół.",
+    "dropped": "Zmiany nie zapisano. {reason}",
+    "noAccess": "Zmiany nie zapisano: tego już nie ma albo zmienił się Wasz dostęp.",
+    "replayPartial": "Wykonano tylko częściowo: resztę druga osoba już zmieniła.",
+    "rejected": "Serwer nie przyjął tej zmiany i jej nie zapisał."
   },
   "shortcuts": {
     "title": "Skróty klawiszowe",
@@ -313,9 +328,11 @@
   "leaving": {
     "saving": "Zapisujemy zmiany…",
     "title": "Zmiany nie są jeszcze zapisane",
-    "body": "Bez połączenia inna strona się nie otworzy, a po zamknięciu karty zmiany przepadną. Możemy wyjść, gdy wszystko się zapisze.",
+    "body": "Zmiany nie są jeszcze zapisane, a po zamknięciu karty przepadną. Możecie wyjść, gdy wszystko się zapisze.",
     "go": "Wyjdź po zapisaniu",
     "stay": "Zostań",
-    "later": "Wyjdziemy po zapisaniu. Kolejna zmiana to anuluje."
+    "later": "Wyjdziemy po zapisaniu. Kolejna zmiana to anuluje.",
+    "offline": "Brak połączenia: inna strona teraz się nie otworzy.",
+    "unsaved": "Zmiany nie są jeszcze zapisane. Spróbujcie, gdy się zapiszą."
   }
 }

@@ -219,7 +219,7 @@
     "editor": {
       "phoneHint": "The hall is easier to build on a tablet or computer. Here you can look at it.",
       "canvasHelp": "The list of tables opens from the top bar. A question mark shows all shortcuts.",
-      "conflict": "“{name}” was changed elsewhere. This is the latest version; your last change was not saved."
+      "conflict": "“{name}” was changed elsewhere. This is the latest version; {count, plural, one {# of your changes was} other {# of your changes were}} not saved."
     },
     "rename": "Rename",
     "renameTitle": "Rename template",

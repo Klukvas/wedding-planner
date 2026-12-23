@@ -1,7 +1,8 @@
 import type { ElementResultDto, FloorPayloadDto, VersionDto } from '@wp/core/contracts/floor';
-import { api } from '../api/client';
+import { api, type ApiOptions } from '../api/client';
 import { ApiError } from '../api/error';
 import type { FloorAdapter } from './adapter';
+import { deadline } from './failure';
 
 /** The floor plan of one event of a wedding. */
 export function weddingFloorAdapter(
@@ -15,38 +16,41 @@ export function weddingFloorAdapter(
   const ifMatch = (revision: number) => ({ 'if-match': `"${revision}"` });
   const element = (id: string) => `${floor}/elements/${encodeURIComponent(id)}`;
   const rule = (id: string) => `${seating}/rules/${encodeURIComponent(id)}`;
+  /** Everything the editor waits on is given up after a while, so that it can be asked again. */
+  const call = <T>(path: string, options: ApiOptions = {}) =>
+    api<T>(path, { ...options, signal: deadline() });
   return {
     async load() {
       try {
-        return await api<FloorPayloadDto>(floor);
+        return await call<FloorPayloadDto>(floor);
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) return null;
         throw error;
       }
     },
-    ensure: (size) => api(floor, { method: 'PUT', body: size }),
-    changes: (since) => api(`${floor}/changes?since=${since}`),
-    createElement: (body) => api<ElementResultDto>(`${floor}/elements`, { method: 'POST', body }),
+    ensure: (size) => call(floor, { method: 'PUT', body: size }),
+    changes: (since) => call(`${floor}/changes?since=${since}`),
+    createElement: (body) => call<ElementResultDto>(`${floor}/elements`, { method: 'POST', body }),
     updateElement: (id, revision, body) =>
-      api(element(id), { method: 'PATCH', body, headers: ifMatch(revision), keepalive: true }),
+      call(element(id), { method: 'PATCH', body, headers: ifMatch(revision), keepalive: true }),
     removeElement: (id, revision) =>
-      api(element(id), { method: 'DELETE', headers: ifMatch(revision), keepalive: true }),
+      call(element(id), { method: 'DELETE', headers: ifMatch(revision), keepalive: true }),
     restoreElement: (id, revision) =>
-      api(`${element(id)}/restore`, { method: 'POST', headers: ifMatch(revision) }),
+      call(`${element(id)}/restore`, { method: 'POST', headers: ifMatch(revision) }),
     moveElements: (moves) =>
-      api(`${floor}/elements/bulk`, { method: 'POST', body: { moves }, keepalive: true }),
+      call(`${floor}/elements/bulk`, { method: 'POST', body: { moves }, keepalive: true }),
     updatePlan: (revision, body) =>
-      api(floor, { method: 'PATCH', body, headers: ifMatch(revision) }),
+      call(floor, { method: 'PATCH', body, headers: ifMatch(revision) }),
     seating: {
       batch: (ops, expectedRevision) =>
-        api(`${seating}/batch`, { method: 'POST', body: { ops, expectedRevision } }),
+        call(`${seating}/batch`, { method: 'POST', body: { ops, expectedRevision } }),
       autoseat: (reseat) => api(`${seating}/autoseat`, { method: 'POST', body: { reseat } }),
-      releaseDeclined: () => api(`${seating}/release-declined`, { method: 'POST', body: {} }),
-      createRule: (body) => api(`${seating}/rules`, { method: 'POST', body }),
+      releaseDeclined: () => call(`${seating}/release-declined`, { method: 'POST', body: {} }),
+      createRule: (body) => call(`${seating}/rules`, { method: 'POST', body }),
       updateRule: (ruleId, revision, body) =>
-        api(rule(ruleId), { method: 'PATCH', body, headers: ifMatch(revision) }),
+        call(rule(ruleId), { method: 'PATCH', body, headers: ifMatch(revision) }),
       removeRule: (ruleId, revision) =>
-        api(rule(ruleId), { method: 'DELETE', headers: ifMatch(revision) }),
+        call(rule(ruleId), { method: 'DELETE', headers: ifMatch(revision) }),
     },
     versions: options.versions
       ? {

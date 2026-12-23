@@ -40,6 +40,7 @@ export function SeatingPage({
   );
   const [payload, setPayload] = useState(initial);
   const [failure, setFailure] = useState<unknown>(null);
+  const [cutOff, setCutOff] = useState(false);
   const engine = useMemo(
     () => (payload ? new FloorEngine(adapter, payload) : null),
     [adapter, payload],
@@ -66,9 +67,13 @@ export function SeatingPage({
     return disconnect;
   }, [engine]);
 
+  useEffect(() => engine?.store.subscribe((s) => setCutOff(s.link !== 'ok')), [engine]);
+
   // Replies do not move the plan's revision, so a new one reads the guests again. The poll
   // goes first: it drops undo steps a co-editor has made stale.
-  useLiveFeed(weddingId, () => void engine?.poll().then(() => engine.reload()), live);
+  // Nothing is asked while the plan cannot reach the server: an ended session answered to the
+  // feed would send the page to sign in, away from the edits still waiting on it.
+  useLiveFeed(weddingId, () => void engine?.poll().then(() => engine.reload()), live && !cutOff);
 
   if (engine) {
     const base = `/app/w/${weddingId}`;

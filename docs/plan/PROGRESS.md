@@ -8,7 +8,7 @@
 | P1 сервер | merged | feat/initial-build | review: 13 исправлены |
 | P1 интерфейс пары и гостя, P3b рассылка | принят; H1–H4 проверены | feat/initial-build | unit 965, e2e 6 из 6 |
 | P2 ядро и сервер зала | merged | feat/initial-build | review: 13 исправлены |
-| P2 редактор | fix 3 (последний круг) | fix/p2-editor-3 | R1 высокий, 3 средних (P2-P4-qa3.md); скорость перемерить |
+| P2 редактор | приёмка после круга 3 | feat/initial-build | unit 1039, e2e 7 из 7; перетаскивание p95 16,8 мс (цель 20), готовность 1,57 с (цель 1,5) |
 | P3a шаблоны, редактор сайта, ИИ | приёмка после круга 3 | feat/initial-build | unit 984, api 515, e2e 7 из 7 |
 | P3b сервер рассылки и уведомлений | merged | feat/initial-build | review: 14 исправлены, api 261 |
 | P4 сервер студий | merged | feat/initial-build | review: 14 исправлены |

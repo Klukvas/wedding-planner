@@ -8,6 +8,7 @@ import type { HallDto, HallElement } from '@wp/core/contracts/halls';
 import { DEFAULT_PARAMS, isTableType } from '@wp/core/floor';
 import { ApiError } from '../../../lib/api/error';
 import type { FloorAdapter } from '../../../lib/floor/adapter';
+import { classify } from '../../../lib/floor/failure';
 
 export interface TemplateBody {
   widthCm: number;
@@ -31,8 +32,9 @@ const canonical = (value: unknown): string =>
       : item,
   );
 
-const holds = ({ widthCm, heightCm, gridCm, elements }: HallDto, body: TemplateBody) =>
-  canonical({ widthCm, heightCm, gridCm, elements }) === canonical(body);
+/** What of a hall or of a save tells one from another. */
+const shapeOf = ({ widthCm, heightCm, gridCm, elements }: TemplateBody) =>
+  canonical({ widthCm, heightCm, gridCm, elements });
 
 const hallNow = (error: unknown): HallDto | undefined =>
   error instanceof ApiError && error.code === 'stale_version'
@@ -87,9 +89,12 @@ export function templateFloorAdapter(
   let failures = 0;
   let failure: unknown;
   let saved = hall.revision;
-  /** Sent, and never answered: it may have arrived. */
-  let unanswered: TemplateBody | null = null;
+  /** Sent, and never answered: any of them may have arrived. */
+  const unanswered = new Set<string>();
   let outdated = false;
+  /** Set once the hall is no longer the person's to read. */
+  let denied: unknown = null;
+  let writable = canWrite;
 
   const send = async (body: TemplateBody): Promise<void> => {
     if (outdated) return;
@@ -98,22 +103,27 @@ export function templateFloorAdapter(
     } catch (error) {
       const theirs = hallNow(error);
       if (!theirs) {
-        if (error instanceof ApiError && error.code === 'network') unanswered = body;
+        const failure = classify(error);
+        if (failure.kind === 'retry' && failure.maybeApplied) unanswered.add(shapeOf(body));
+        if (failure.kind === 'no_access') {
+          if (failure.readOnly) writable = false;
+          else denied = error;
+        }
         throw error;
       }
       // Our own earlier request arrived and only its reply was lost.
-      if (unanswered && holds(theirs, unanswered)) {
-        unanswered = null;
+      if (unanswered.has(shapeOf(theirs))) {
+        unanswered.clear();
         saved = theirs.revision;
         return send(body);
       }
-      if (holds(theirs, body)) saved = theirs.revision;
+      if (shapeOf(theirs) === shapeOf(body)) saved = theirs.revision;
       else {
         outdated = true;
         onConflict(theirs);
       }
     }
-    unanswered = null;
+    unanswered.clear();
   };
 
   /** Saves in turn; changes made while one is on its way share the next. */
@@ -176,22 +186,30 @@ export function templateFloorAdapter(
         seatingRules: false,
         autoseat: false,
       },
-      canWrite,
+      canWrite: writable,
     };
+  };
+
+  const read = () => {
+    if (denied) throw denied;
+    return payload();
   };
 
   return {
     initial: payload(),
-    load: async () => payload(),
-    ensure: async () => payload(),
-    changes: async () => ({
-      revision: current.plan.revision,
-      plan: current.plan,
-      elements: [],
-      assignments: [],
-      rules: [],
-      declinedSeated: [],
-    }),
+    load: async () => read(),
+    ensure: async () => read(),
+    changes: async () => {
+      const { plan } = read();
+      return {
+        revision: plan.revision,
+        plan,
+        elements: [],
+        assignments: [],
+        rules: [],
+        declinedSeated: [],
+      };
+    },
     createElement: async (body) => {
       current.elements.set(body.id, {
         rotation: 0,
