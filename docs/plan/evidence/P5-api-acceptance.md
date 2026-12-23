@@ -63,3 +63,13 @@ The round the owner allowed is used; these stay open:
 - Seen once, not reproduced in 24 repeats: an orphaned `pg_restore` held the lock for 10 minutes, which delays the removal of leftovers.
 
 Not covered: real S3, power loss, large databases, a dump newer than the release, parallel restores, non-root users, an image build inside `deploy.sh`.
+
+# Backup scripts: acceptance after round 6
+
+Verdict: PASS at 709e858. R1: 171 interrupted runs, no false success, no bad dump; R2: 15 overlapping pairs, no clash; R3: 10 stops around the swap, the printed commands bring the site back with the data the message names; R4: 8 foreign dumps named as foreign.
+
+- README now says that the monitor must also alarm on silence, the only sign after `kill -9` or a power cut.
+- Open, Low. `lib.sh:95`: a journal export killed by `kill -9` leaves `journal-*.jsonl.partial` (ids and times) until the 30-day pruning. README says so.
+- A signal in the first 10 ms, before the traps are set, reports nothing. A monitor that hangs keeps the run open for about 90 s.
+
+Not covered: real S3, a real reboot, large databases, non-root users, an image build inside `deploy.sh`.
