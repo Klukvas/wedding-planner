@@ -9,7 +9,11 @@ import './globals.css';
 
 const WORDS = { uk, pl, en };
 
-export default function GlobalError({ retry }: { error: unknown; retry: () => void }) {
+export default function GlobalError({ error, retry }: { error: unknown; retry: () => void }) {
+  // Gone from the bundle unless reporting was built in; the reporter drops repeats.
+  if (process.env.WEB_ERROR_REPORTING) {
+    void import('@/lib/reporting/browser').then(({ reportError }) => reportError(error));
+  }
   const chosen = typeof document === 'undefined' ? 'uk' : document.documentElement.lang;
   const locale = chosen === 'pl' || chosen === 'en' ? chosen : 'uk';
   const words = WORDS[locale];

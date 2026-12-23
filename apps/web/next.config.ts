@@ -12,6 +12,8 @@ const config: NextConfig = {
   turbopack: { root },
   poweredByHeader: false,
   reactStrictMode: true,
+  // Browser reporting is built in only when a DSN is set at build time.
+  env: { WEB_ERROR_REPORTING: process.env.SENTRY_DSN ? '1' : '' },
   // Link tokens are part of these paths and must not reach the request log.
   logging: {
     incomingRequests: { ignore: [/^\/(i|t|find|unsubscribe|consent|verify|reset|join)\b/] },

@@ -9,6 +9,7 @@ import { useStore } from 'zustand';
 import type { ElementDto } from '@wp/core/contracts/floor';
 import { isTableType, type ElementType, type Point } from '@wp/core/floor';
 import type { SeatRef } from '@wp/core/seating';
+import { usePlanAction } from '@/components/billing/plan-link';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { IconButton } from '@/components/ui/icon-button';
@@ -191,14 +192,16 @@ export function Editor(props: EditorProps) {
     [engine, t, toast],
   );
 
+  const upgrade = usePlanAction('seating');
   const limitReached = useCallback(
     () =>
       toast({
         id: 'table-limit',
         tone: 'error',
         message: t('limit.tables', { count: engine.state.limits.maxTables ?? 0 }),
+        action: upgrade,
       }),
-    [engine, t, toast],
+    [engine, t, toast, upgrade],
   );
 
   const actions = useMemo<EditorActions>(() => {
@@ -571,7 +574,7 @@ export function Editor(props: EditorProps) {
 
   const autoseat = async () => {
     if (!engine.state.limits.autoseat) {
-      toast({ id: 'upsell', message: t('autoseat.upsell') });
+      toast({ id: 'upsell', message: t('autoseat.upsell'), action: upgrade });
       return;
     }
     setAutoseatBusy(true);

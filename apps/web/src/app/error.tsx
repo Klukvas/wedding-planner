@@ -6,6 +6,10 @@ import { StatusSheet } from '@/components/landing/status-sheet';
 import { Button, ButtonLink } from '@/components/ui/button';
 
 export default function ErrorPage({ error, retry }: { error: unknown; retry: () => void }) {
+  // Gone from the bundle unless reporting was built in; the reporter drops repeats.
+  if (process.env.WEB_ERROR_REPORTING) {
+    void import('@/lib/reporting/browser').then(({ reportError }) => reportError(error));
+  }
   const t = useTranslations('common');
   const digest = (error as { digest?: string } | null)?.digest;
   useEffect(() => {

@@ -3,7 +3,17 @@
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
 
-export default function SharedTimelineError({ reset }: { reset: () => void }) {
+export default function SharedTimelineError({
+  error,
+  reset,
+}: {
+  error: unknown;
+  reset: () => void;
+}) {
+  // Gone from the bundle unless reporting was built in; the reporter drops repeats.
+  if (process.env.WEB_ERROR_REPORTING) {
+    void import('@/lib/reporting/browser').then(({ reportError }) => reportError(error));
+  }
   const t = useTranslations('common');
   return (
     <main className="flex min-h-dvh items-center justify-center px-6 py-12">

@@ -1,4 +1,5 @@
 /** The sections of the home page, in order. The product is shown by itself: real screens and cards. */
+import { LIMITS } from '@wp/config/limits';
 import type { Locale } from '@wp/config/locales';
 import { CORE_TEMPLATES, TEMPLATE_KEYS } from '@wp/core/contracts/site';
 import { ArrowRight } from 'lucide-react';
@@ -12,6 +13,7 @@ import { sampleCard, SampleCard } from './sample-card';
 import { Screen } from './screen';
 import { SHOTS } from './shots';
 import { features, freeLabel, pagePath, plan, priceLabel } from './site';
+import { soldPlans } from './sold';
 
 const words = (locale: Locale) => getTranslations({ locale, namespace: 'landing' });
 
@@ -122,7 +124,9 @@ export async function Invitations({ locale }: { locale: Locale }) {
 export async function Hall({ locale }: { locale: Locale }) {
   const t = await words(locale);
   const shots = SHOTS[locale];
-  const paid = plan('couple_free').features.seatingRules ? undefined : t('day.full');
+  const paid = plan('couple_free', await soldPlans()).features.seatingRules
+    ? undefined
+    : t('day.full');
   const points: Term[] = [
     { key: 'family', term: t('hall.points.family.term'), text: t('hall.points.family.text') },
     {
@@ -260,7 +264,7 @@ export async function Paths({ locale }: { locale: Locale }) {
 export async function TheDay({ locale }: { locale: Locale }) {
   const t = await words(locale);
   const on = features();
-  const free = plan('couple_free').features;
+  const free = plan('couple_free', await soldPlans()).features;
   const item = (key: 'print' | 'finder' | 'budget' | 'timeline', included: boolean): Term => ({
     key,
     term: t(`day.items.${key}.term`),
@@ -285,24 +289,28 @@ export async function TheDay({ locale }: { locale: Locale }) {
 
 export async function PricingTeaser({ locale }: { locale: Locale }) {
   const t = await getTranslations({ locale, namespace: 'landing.pricing' });
+  const sold = await soldPlans();
   const rows = [
     {
       key: 'free',
       name: t('free'),
-      text: t('freeText', { tables: plan('couple_free').limits.maxTables ?? 0 }),
+      text: t('freeText', {
+        tables: plan('couple_free', sold).limits.maxTables ?? 0,
+        guests: LIMITS.maxGuestsPerWedding,
+      }),
       price: freeLabel(locale),
     },
     {
       key: 'full',
       name: t('full'),
       text: t('fullText'),
-      price: priceLabel(locale, 'couple_full', 'once'),
+      price: priceLabel(locale, 'couple_full', 'once', sold),
     },
     {
       key: 'studio',
       name: t('studio'),
       text: t('studioText'),
-      price: t('from', { price: priceLabel(locale, 'studio_start', 'month') ?? '' }),
+      price: t('from', { price: priceLabel(locale, 'studio_start', 'month', sold) ?? '' }),
     },
   ];
   return (

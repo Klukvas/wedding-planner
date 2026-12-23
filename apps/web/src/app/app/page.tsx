@@ -4,6 +4,7 @@ import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import { Sprig } from '@/components/botanical/olive-branch';
+import { AccountDeletionBanner } from '@/components/privacy/banners';
 import { SimpleShell } from '@/components/shell/simple-shell';
 import { ButtonLink } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -33,6 +34,7 @@ export default async function AppHome() {
   );
   return (
     <SimpleShell brandName={getBrand().name} user={shellUser(me)}>
+      <AccountDeletionBanner />
       {weddings.length === 0 ? (
         <EmptyState
           title={t('emptyTitle')}

@@ -4,6 +4,7 @@ import { Pencil, Trash2, TriangleAlert, Users, X } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import type { RuleMember, RuleType } from '@wp/core/seating';
+import { UpgradeLink } from '@/components/billing/plan-link';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { SearchInput } from '@/components/ui/input';
@@ -189,6 +190,7 @@ export function RulesTab() {
       <div className="grid gap-2 px-2 py-3">
         <p className="font-display text-display-s">{t('upsellTitle')}</p>
         <p className="text-small text-text-secondary">{t('upsellBody')}</p>
+        <UpgradeLink from="seating" />
       </div>
     );
   }

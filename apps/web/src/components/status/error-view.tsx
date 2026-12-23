@@ -10,7 +10,11 @@ export default function ErrorView({ error, retry }: { error: unknown; retry: () 
   const digest = (error as { digest?: string } | null)?.digest;
   useEffect(() => {
     console.error(error);
-  }, [error]);
+    // A digest means the server failed, and it has reported that itself.
+    if (process.env.WEB_ERROR_REPORTING && !digest) {
+      void import('@/lib/reporting/browser').then(({ reportError }) => reportError(error));
+    }
+  }, [error, digest]);
   return (
     <StatusPage
       title={t('errorTitle')}

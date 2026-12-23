@@ -45,6 +45,7 @@ export const WEDDING_NAV: readonly NavEntry[] = [
   { key: 'budget', path: 'budget', section: 'budget', feature: 'budget', ready: true },
   { key: 'timeline', path: 'timeline', section: 'timeline', feature: 'timeline', ready: true },
   { key: 'print', path: 'print', section: 'print', ready: true },
+  { key: 'billing', path: 'billing', section: 'billing', ready: true, foot: true },
   { key: 'settings', path: 'settings', ready: true, foot: true },
 ];
 
@@ -53,7 +54,7 @@ export const STUDIO_NAV: readonly NavEntry[] = [
   { key: 'halls', path: 'halls', ready: true, tab: 2 },
   { key: 'brand', path: 'brand', feature: 'studioBranding', ready: true, tab: 3 },
   { key: 'team', path: 'team', ready: true, tab: 4 },
-  { key: 'billing', path: 'billing', ready: false },
+  { key: 'billing', path: 'billing', ready: true },
 ];
 
 export interface SettingsEntry {

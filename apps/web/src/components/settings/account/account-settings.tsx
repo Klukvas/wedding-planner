@@ -6,6 +6,7 @@ import type { UserDto } from '@wp/core/contracts/auth';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
+import { AccountPrivacy } from '@/components/privacy/account-privacy';
 import { useSwitchLocale } from '@/components/shell/use-switch-locale';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -104,6 +105,7 @@ export function AccountSettings({ user }: { user: UserDto }) {
 
       <PasswordBlock email={user.email} />
       <SessionsBlock />
+      <AccountPrivacy />
     </div>
   );
 }
