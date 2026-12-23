@@ -5,6 +5,7 @@ import { Copy, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { StudioPlanLink } from '@/components/billing/studio-plan-link';
 import { useProblemText } from '@/components/access/problem-text';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
@@ -79,7 +80,11 @@ export function HallsScreen({
         description={t('description')}
         actions={halls.length > 0 ? actions : undefined}
       />
-      {included || !writable ? null : <Notice className="mb-6 max-w-2xl">{t('planNotice')}</Notice>}
+      {included || !writable ? null : (
+        <Notice className="mb-6 max-w-2xl" action={<StudioPlanLink from="halls" />}>
+          {t('planNotice')}
+        </Notice>
+      )}
 
       {halls.length === 0 ? (
         can ? (

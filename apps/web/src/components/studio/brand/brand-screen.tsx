@@ -12,6 +12,7 @@ import { Upload } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { StudioPlanLink } from '@/components/billing/studio-plan-link';
 import { useProblemText } from '@/components/access/problem-text';
 import { Section } from '@/components/access/section';
 import { Button } from '@/components/ui/button';
@@ -161,7 +162,9 @@ export function BrandScreen({
     <>
       <PageHeader title={t('title')} description={t('description')} />
       {!brand.available && writable ? (
-        <Notice className="mb-6 max-w-2xl">{t('planNotice')}</Notice>
+        <Notice className="mb-6 max-w-2xl" action={<StudioPlanLink from="brand" />}>
+          {t('planNotice')}
+        </Notice>
       ) : null}
       {!owner ? <Notice className="mb-6 max-w-2xl">{t('ownerOnly')}</Notice> : null}
 

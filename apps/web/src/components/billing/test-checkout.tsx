@@ -10,7 +10,7 @@ import { useProblemText } from '@/components/access/problem-text';
 import { Button } from '@/components/ui/button';
 import { InlineError, Notice } from '@/components/ui/inline-error';
 import { api } from '@/lib/api/client';
-import { formatPrice } from './money';
+import { formatAmount } from '@/lib/format';
 
 const LATE_MS = 15_000;
 // The outcomes are sentences: they wrap instead of widening a phone's page.
@@ -104,7 +104,7 @@ export function TestCheckout({
         <div className="flex justify-between gap-4 border-b border-line py-2.5">
           <dt>{t('test.amount')}</dt>
           <dd className="text-right tabular-nums">
-            {formatPrice(locale, checkout.amountMinor, checkout.currency)}
+            {formatAmount(checkout.amountMinor, checkout.currency, locale)}
             <span className="block text-caption text-text-muted">
               {t(`test.${checkout.interval}`)}
             </span>

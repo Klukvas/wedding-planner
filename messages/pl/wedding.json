@@ -2,7 +2,7 @@
   "card": {
     "first": "Imię",
     "second": "Imię",
-    "date": "Data ślubu",
+    "date": "Data wesela",
     "city": "Miasto",
     "and": {
       "uk": "і",
@@ -23,17 +23,17 @@
     "currency": "Waluta"
   },
   "wizard": {
-    "pageTitle": "Nowy ślub",
+    "pageTitle": "Nowe wesele",
     "close": "Zamknij i wróć później",
     "existing": {
-      "title": "Macie już ślub",
-      "body": "Jedno konto prowadzi jeden ślub naraz.",
-      "open": "Otwórz ślub"
+      "title": "Macie już wesele",
+      "body": "Jedno konto prowadzi jedno wesele naraz.",
+      "open": "Otwórz wesele"
     },
     "progress": "Krok {step} z {total}",
     "back": "Wstecz",
     "next": "Dalej",
-    "finish": "Utwórz ślub",
+    "finish": "Utwórz wesele",
     "names": {
       "title": "Kto bierze ślub?",
       "hint": "Tak wasze imiona zobaczą goście.",
@@ -42,9 +42,9 @@
       "missing": "Wpiszcie imię."
     },
     "date": {
-      "title": "Kiedy ślub?",
+      "title": "Kiedy wesele?",
       "hint": "Jeśli coś się zmieni, przesuniecie datę w ustawieniach.",
-      "label": "Data ślubu",
+      "label": "Data wesela",
       "missing": "Wybierzcie datę.",
       "past": "Ta data już minęła."
     },

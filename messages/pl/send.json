@@ -4,7 +4,7 @@
   "noAccess": "Wysyłkę widzą para i osoby z dostępem do zaproszeń.",
   "readOnly": "Wysyłać może ktoś z prawem edycji zaproszeń.",
   "emptyTitle": "Nie ma jeszcze komu wysyłać",
-  "empty": "Dodaj gości albo zaimportuj listę — każda rodzina dostanie swój link.",
+  "empty": "Dodajcie gości albo zaimportujcie listę — każda rodzina dostanie swój link.",
   "toGuests": "Do gości",
   "tabs": {
     "label": "Co wysłać",
@@ -56,7 +56,7 @@
     "question": "{name}: wysłane?",
     "yes": "Tak, oznacz",
     "no": "Nie",
-    "copied": "Skopiowano razem z linkiem. Wklej do wiadomości."
+    "copied": "Skopiowano razem z linkiem. Wklejcie do wiadomości."
   },
   "emailAll": "E-mail do wszystkich niewysłanych · {count}",
   "confirmEmail": {
@@ -117,8 +117,8 @@
     "allReminded": "E-mail z przypomnieniem dotarł do: {count, plural, one {# rodziny} few {# rodzin} many {# rodzin} other {# rodziny}}.",
     "toList": "Do zaproszeń",
     "reason": {
-      "no_email": "Brak e-maila — napisz samodzielnie",
-      "opted_out": "Zrezygnowali z e-maili — napisz samodzielnie",
+      "no_email": "Brak e-maila — napiszcie sami",
+      "opted_out": "Zrezygnowali z e-maili — napiszcie sami",
       "email_failed": "E-mail nie dotarł",
       "not_emailed": "Jeszcze bez przypomnienia e-mailem"
     }
@@ -145,7 +145,7 @@
     },
     "done": {
       "title": "E-maile wyłączone",
-      "household": "Nie napiszemy już na ten adres w sprawie zaproszenia. Twój link działa jak dawniej.",
+      "household": "Nie napiszemy już na ten adres w sprawie zaproszenia. Wasz link działa jak dawniej.",
       "all": "Nieobowiązkowe e-maile nie będą już przychodzić.",
       "digest": "Zestawienia odpowiedzi nie będą już przychodzić.",
       "deadline": "Przypomnienia o terminie nie będą już przychodzić.",

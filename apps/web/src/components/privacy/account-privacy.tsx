@@ -8,6 +8,7 @@ import type { AccountBlockerDto, AccountPrivacyDto } from '@wp/core/contracts/pr
 import type { WeddingSummaryDto } from '@wp/core/contracts/wedding';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
+import { studiosGoing } from './studios-going';
 import { Block } from '@/components/settings/account/block';
 import { Button, TextLink } from '@/components/ui/button';
 import { InlineError, Notice } from '@/components/ui/inline-error';
@@ -38,6 +39,14 @@ export function AccountPrivacy() {
     void client.invalidateQueries({ queryKey: ['privacy', 'account'] });
     router.refresh();
   };
+  const me = useQuery({
+    queryKey: ['auth', 'me'],
+    queryFn: ({ signal }) => api<MeResponse>('/auth/me', { signal }),
+  });
+  const going = studiosGoing(me.data?.studios ?? [], state.data?.blockers ?? []);
+  const studioToo = going.length
+    ? t('account.studioToo', { names: going.map((studio) => studio.name).join(', ') })
+    : null;
   const keep = useMutation({
     mutationFn: () => api(`${PATH}/deletion`, { method: 'DELETE' }),
     onSuccess: () => {
@@ -82,6 +91,7 @@ export function AccountPrivacy() {
             <p className="text-text-secondary">
               {t('account.body', { days: LIMITS.deletionGraceDays })}
             </p>
+            {studioToo ? <Notice tone="warn">{studioToo}</Notice> : null}
             {state.data.blockers.length > 0 ? (
               <Blockers blockers={state.data.blockers} />
             ) : (
@@ -89,7 +99,12 @@ export function AccountPrivacy() {
                 path={`${PATH}/deletion`}
                 trigger={t('account.button')}
                 title={t('account.dialogTitle')}
-                description={t('account.dialogBody', { days: LIMITS.deletionGraceDays })}
+                description={[
+                  studioToo,
+                  t('account.dialogBody', { days: LIMITS.deletionGraceDays }),
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
                 confirmLabel={t('account.confirm')}
                 onDone={changed}
                 onRefused={changed}
@@ -114,9 +129,10 @@ function Blockers({ blockers }: { blockers: readonly AccountBlockerDto[] }) {
     queryKey: ['weddings'],
     queryFn: ({ signal }) => api<{ weddings: WeddingSummaryDto[] }>('/weddings', { signal }),
   });
+  const weddingOf = (id: string) => weddings.data?.weddings.find((w) => w.id === id);
   const nameOf = (reason: AccountBlockerDto['reason'], id: string) => {
     if (reason === 'sole_owner') {
-      const wedding = weddings.data?.weddings.find((w) => w.id === id);
+      const wedding = weddingOf(id);
       return wedding
         ? `${wedding.partner1Name} ${common('and')} ${wedding.partner2Name}`
         : t('unnamed');
@@ -136,7 +152,13 @@ function Blockers({ blockers }: { blockers: readonly AccountBlockerDto[] }) {
         {blockers.flatMap(({ reason, ids }) =>
           ids.map((id) => (
             <li key={`${reason}-${id}`} className="border-b border-line py-2">
-              <p>{t(`blockers.${reason}`, { name: nameOf(reason, id) })}</p>
+              <p>
+                {/* A studio's wedding without a couple has no partner to invite. */}
+                {t(
+                  `blockers.${reason === 'sole_owner' && weddingOf(id)?.role === 'studio' ? 'no_couple' : reason}`,
+                  { name: nameOf(reason, id) },
+                )}
+              </p>
               <TextLink href={href(reason, id)}>{t(`open.${reason}`)}</TextLink>
             </li>
           )),
