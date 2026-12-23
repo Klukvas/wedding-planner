@@ -1,0 +1,212 @@
+'use client';
+
+import { ChevronsUpDown, CircleUserRound, Menu as MenuIcon } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { useState, type ReactNode } from 'react';
+import { Monogram } from '@/components/ui/avatar';
+import { cx } from '@/components/ui/cx';
+import { IconButton } from '@/components/ui/icon-button';
+import { Sheet } from '@/components/ui/sheet';
+import { Wordmark } from '@/components/ui/wordmark';
+import { splitTabs, type NavKey } from '@/lib/nav';
+import { GuardedLink } from '@/lib/unsaved';
+import { AccountMenu, type ShellUser } from './account-menu';
+import { NAV_ICONS } from './nav-icons';
+import { VerifyBanner } from './verify-banner';
+
+export interface ShellItem {
+  key: NavKey;
+  href: string;
+  tab?: number;
+  foot?: boolean;
+}
+
+/** Whose cabinet this is: a wedding (two names, ring) or a studio (square). */
+export interface ShellIdentity {
+  title: string;
+  subtitle: string;
+  names: readonly [string] | readonly [string, string];
+  shape?: 'round' | 'square';
+  href: string;
+}
+
+export interface CabinetShellProps {
+  brandName: string;
+  identity: ShellIdentity;
+  items: readonly ShellItem[];
+  user: ShellUser;
+  children: ReactNode;
+}
+
+// Short forms for the narrow tab bar.
+const SHORT = { seating: 'seatingShort', halls: 'hallsShort' } as const;
+
+export function CabinetShell({ brandName, identity, items, user, children }: CabinetShellProps) {
+  const t = useTranslations('nav');
+  const common = useTranslations('common');
+  const pathname = usePathname();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const isCurrent = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
+  const { tabs, more } = splitTabs(items);
+  const short = (key: NavKey) => t(key in SHORT ? SHORT[key as keyof typeof SHORT] : key);
+
+  const sideLink = (item: ShellItem) => {
+    const Icon = NAV_ICONS[item.key];
+    return (
+      <li key={item.key}>
+        <GuardedLink
+          href={item.href}
+          aria-current={isCurrent(item.href) ? 'page' : undefined}
+          className="flex h-9 items-center gap-3 rounded-m px-2.5 text-text-secondary transition-colors hover:bg-surface-sunken aria-[current=page]:bg-surface aria-[current=page]:font-medium aria-[current=page]:text-text aria-[current=page]:shadow-[0_0_0_1px_var(--color-line)]"
+        >
+          <Icon size={18} aria-hidden="true" />
+          {t(item.key)}
+        </GuardedLink>
+      </li>
+    );
+  };
+
+  const identityLink = (className: string, subtitle: boolean) => (
+    <GuardedLink
+      href={identity.href}
+      className={cx('flex min-w-0 items-center gap-3 rounded-m', className)}
+    >
+      <Monogram names={identity.names} connector={common('and')} shape={identity.shape} />
+      <span className="min-w-0">
+        <span className="line-clamp-2 font-medium break-words max-md:text-body-touch">
+          {identity.title}
+        </span>
+        {subtitle ? (
+          <span className="block text-caption text-text-muted tabular-nums">
+            {identity.subtitle}
+          </span>
+        ) : null}
+      </span>
+    </GuardedLink>
+  );
+
+  const tabClass =
+    'flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 text-micro text-text-muted -outline-offset-4 aria-[current=page]:font-medium aria-[current=page]:text-text';
+
+  return (
+    <div className="md:grid md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]">
+      <a
+        href="#content"
+        className="sr-only z-50 rounded-m bg-text px-4 py-3 text-text-on-ink focus:not-sr-only focus:fixed focus:top-2 focus:left-2"
+      >
+        {common('skipToContent')}
+      </a>
+
+      <header className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r border-line px-3 py-4 md:flex">
+        {identityLink('mb-5 px-1', true)}
+        <nav aria-label={t('main')} className="flex flex-1 flex-col">
+          <ul className="grid gap-0.5">{items.filter((item) => !item.foot).map(sideLink)}</ul>
+          <ul className="mt-auto grid gap-0.5 pt-4">
+            {items.filter((item) => item.foot).map(sideLink)}
+          </ul>
+        </nav>
+        <AccountMenu
+          user={user}
+          side="top"
+          align="start"
+          trigger={
+            <button
+              type="button"
+              aria-label={`${t('accountMenu')}: ${user.name}`}
+              className="mt-0.5 flex h-11 w-full items-center gap-3 rounded-m px-2.5 text-left text-text-secondary hover:bg-surface-sunken"
+            >
+              <CircleUserRound size={18} aria-hidden="true" />
+              <span className="min-w-0 flex-1 truncate">{user.name}</span>
+              <ChevronsUpDown size={14} aria-hidden="true" className="text-text-muted" />
+            </button>
+          }
+        />
+        <div className="mt-4 border-t border-line px-2.5 pt-4">
+          <Wordmark name={brandName} small className="text-text-muted" />
+        </div>
+      </header>
+
+      <div className="min-w-0">
+        <header className="flex h-14 items-center justify-between gap-3 border-b border-line pr-2 pl-4 md:hidden">
+          {identityLink('flex-1', false)}
+          <AccountMenu
+            user={user}
+            trigger={<IconButton icon={CircleUserRound} label={t('accountMenu')} />}
+          />
+        </header>
+        <main
+          id="content"
+          tabIndex={-1}
+          className="px-4 pt-5 pb-[calc(var(--tabbar-height)+32px+env(safe-area-inset-bottom))] outline-none md:px-10 md:pt-8 md:pb-12"
+        >
+          {user.emailVerified ? null : <VerifyBanner email={user.email} />}
+          {children}
+        </main>
+      </div>
+
+      <nav
+        aria-label={t('main')}
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-line-strong bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+      >
+        <ul className="mx-auto flex h-(--tabbar-height) max-w-140 justify-around">
+          {tabs.map((item) => {
+            const Icon = NAV_ICONS[item.key];
+            return (
+              <li key={item.key} className="flex max-w-28 min-w-0 flex-1">
+                <GuardedLink
+                  href={item.href}
+                  aria-current={isCurrent(item.href) ? 'page' : undefined}
+                  className={tabClass}
+                >
+                  <Icon size={20} aria-hidden="true" />
+                  <span className="max-w-full truncate">{short(item.key)}</span>
+                </GuardedLink>
+              </li>
+            );
+          })}
+          {more.length > 0 ? (
+            <li className="flex max-w-28 min-w-0 flex-1">
+              <Sheet
+                title={t('more')}
+                open={moreOpen}
+                onOpenChange={setMoreOpen}
+                trigger={
+                  <button
+                    type="button"
+                    aria-current={more.some((i) => isCurrent(i.href)) ? 'page' : undefined}
+                    className={tabClass}
+                  >
+                    <MenuIcon size={20} aria-hidden="true" />
+                    {t('more')}
+                  </button>
+                }
+              >
+                <nav aria-label={t('more')}>
+                  <ul>
+                    {more.map((item) => {
+                      const Icon = NAV_ICONS[item.key];
+                      return (
+                        <li key={item.key} className="border-t border-line first:border-t-0">
+                          <GuardedLink
+                            href={item.href}
+                            onClick={() => setMoreOpen(false)}
+                            aria-current={isCurrent(item.href) ? 'page' : undefined}
+                            className="flex h-12 items-center gap-3 text-body-touch text-text-secondary aria-[current=page]:font-medium aria-[current=page]:text-text"
+                          >
+                            <Icon size={20} aria-hidden="true" />
+                            {t(item.key)}
+                          </GuardedLink>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </nav>
+              </Sheet>
+            </li>
+          ) : null}
+        </ul>
+      </nav>
+    </div>
+  );
+}

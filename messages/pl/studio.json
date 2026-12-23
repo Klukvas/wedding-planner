@@ -1,1 +1,11 @@
-{}
+{
+  "role": {
+    "owner": "Właściciel studia",
+    "member": "Członek studia"
+  },
+  "weddings": {
+    "title": "Wesela",
+    "emptyTitle": "Tu pojawią się wesela studia",
+    "emptyBody": "Gdy studio przyjmie wesele, zobaczysz jego datę, parę i odpowiedzi."
+  }
+}

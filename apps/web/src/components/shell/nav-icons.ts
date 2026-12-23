@@ -1,0 +1,35 @@
+import {
+  Armchair,
+  CalendarHeart,
+  Clock,
+  CreditCard,
+  House,
+  LayoutTemplate,
+  Mail,
+  Palette,
+  Printer,
+  Send,
+  Settings,
+  Users,
+  UsersRound,
+  Wallet,
+  type LucideIcon,
+} from 'lucide-react';
+import type { NavKey } from '@/lib/nav';
+
+export const NAV_ICONS: Record<NavKey, LucideIcon> = {
+  overview: House,
+  guests: Users,
+  invitation: Mail,
+  send: Send,
+  seating: Armchair,
+  budget: Wallet,
+  timeline: Clock,
+  print: Printer,
+  settings: Settings,
+  weddings: CalendarHeart,
+  halls: LayoutTemplate,
+  brand: Palette,
+  team: UsersRound,
+  billing: CreditCard,
+};

@@ -1,1 +1,11 @@
-{}
+{
+  "role": {
+    "owner": "Studio owner",
+    "member": "Studio member"
+  },
+  "weddings": {
+    "title": "Weddings",
+    "emptyTitle": "Studio weddings will appear here",
+    "emptyBody": "Once the studio takes on a wedding, you will see its date, the couple and the replies."
+  }
+}

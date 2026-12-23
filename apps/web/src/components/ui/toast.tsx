@@ -1,0 +1,91 @@
+'use client';
+
+import * as Radix from '@radix-ui/react-toast';
+import { X } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+
+export interface ToastInput {
+  message: ReactNode;
+  /** Errors stay until closed and are announced at once. */
+  tone?: 'neutral' | 'error';
+  action?: { label: string; onClick: () => void };
+  /** A toast with the same id replaces the earlier one instead of piling up. */
+  id?: string;
+}
+
+interface Toast extends ToastInput {
+  id: string;
+  open: boolean;
+}
+
+const ToastContext = createContext<((toast: ToastInput) => void) | null>(null);
+
+export function useToast(): (toast: ToastInput) => void {
+  const show = useContext(ToastContext);
+  if (!show) throw new Error('useToast needs a ToastProvider');
+  return show;
+}
+
+let sequence = 0;
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const t = useTranslations('common');
+  const [toasts, setToasts] = useState<Toast[]>([]);
+  const show = useCallback((input: ToastInput) => {
+    const id = input.id ?? `toast-${++sequence}`;
+    setToasts((list) => [...list.filter((item) => item.id !== id), { ...input, id, open: true }]);
+  }, []);
+  const close = (id: string) => {
+    setToasts((list) => list.map((item) => (item.id === id ? { ...item, open: false } : item)));
+    // Leave time for the exit animation before the element goes.
+    setTimeout(() => setToasts((list) => list.filter((item) => item.id !== id || item.open)), 200);
+  };
+  const value = useMemo(() => show, [show]);
+
+  return (
+    <ToastContext.Provider value={value}>
+      <Radix.Provider duration={5000} label={t('notification')}>
+        {children}
+        {toasts.map((toast) => (
+          <Radix.Root
+            key={toast.id}
+            open={toast.open}
+            onOpenChange={(open) => !open && close(toast.id)}
+            type={toast.tone === 'error' ? 'foreground' : 'background'}
+            duration={toast.tone === 'error' ? Infinity : undefined}
+            className="anim-toast pointer-events-auto flex items-center gap-3 rounded-m bg-text py-2 pr-2 pl-4 text-body text-text-on-ink shadow-lift"
+          >
+            <Radix.Description
+              role={toast.tone === 'error' ? 'alert' : undefined}
+              className="min-w-0 flex-1 py-1"
+            >
+              {toast.message}
+            </Radix.Description>
+            {toast.action ? (
+              <Radix.Action altText={toast.action.label} asChild>
+                <button
+                  type="button"
+                  onClick={toast.action.onClick}
+                  className="min-h-8 shrink-0 rounded-s px-2 font-medium underline underline-offset-3 outline-text-on-ink max-md:min-h-11"
+                >
+                  {toast.action.label}
+                </button>
+              </Radix.Action>
+            ) : null}
+            <Radix.Close
+              aria-label={t('close')}
+              className="flex size-8 shrink-0 items-center justify-center rounded-s outline-text-on-ink hover:bg-ink-hover max-md:size-11"
+            >
+              <X size={16} aria-hidden="true" />
+            </Radix.Close>
+          </Radix.Root>
+        ))}
+        <Radix.Viewport
+          label={t('notifications')}
+          className="pointer-events-none fixed inset-x-4 bottom-[calc(var(--tabbar-height)+12px+env(safe-area-inset-bottom))] z-60 m-0 flex list-none flex-col gap-2 p-0 md:right-6 md:bottom-6 md:left-auto md:w-90"
+        />
+      </Radix.Provider>
+    </ToastContext.Provider>
+  );
+}

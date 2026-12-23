@@ -1,1 +1,24 @@
-{}
+{
+  "title": "Settings",
+  "sections": "Settings sections",
+  "account": {
+    "tab": "Account",
+    "profile": "Profile",
+    "name": "Your name",
+    "nameHint": "This is how your partner and helpers see you.",
+    "save": "Save name",
+    "email": "E-mail",
+    "verified": "Confirmed",
+    "unverified": "Not confirmed",
+    "resend": "Send the message again",
+    "language": "Language",
+    "languageHint": "Guests choose the language of their pages separately.",
+    "password": "Password",
+    "passwordHint": "We will send a link to {email} to set a new password. After the change every device has to sign in again.",
+    "sendPasswordLink": "Send the link",
+    "passwordSent": "Link sent. Check your inbox.",
+    "session": "This device",
+    "sessionHint": "Sign out of your account here.",
+    "signOut": "Sign out"
+  }
+}

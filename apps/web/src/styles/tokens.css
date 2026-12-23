@@ -1,0 +1,164 @@
+/*
+ * Design tokens of direction 1 (design/system.md). Components use these names only, never raw
+ * values; another direction or a studio accent replaces values here or on a subtree.
+ */
+@theme static {
+  --color-*: initial;
+  --color-bg: #f4f0e7;
+  --color-surface: #fcfaf5;
+  --color-surface-sunken: #ece7da;
+  --color-surface-group: #f7f4ec;
+  --color-paper: #faf7ef;
+  --color-mat: #e7e1d2;
+  --color-canvas: #eeeadf;
+  --color-canvas-dot: #bdb6a4;
+  --color-wall: #fbf9f3;
+  --color-table: #fffefa;
+  --color-table-line: #8f8877;
+  --color-text: #22201c;
+  --color-text-secondary: #46423a;
+  --color-text-muted: #68635a;
+  --color-text-on-ink: #fcfaf5;
+  --color-ink-hover: #38352f;
+  --color-ink-active: #141310;
+  --color-line: #e2dccd;
+  --color-line-soft: #eee9dd;
+  --color-line-strong: #cbc3b0;
+  --color-control: #8b8473;
+  --color-accent: #47573b;
+  --color-accent-soft: #e5e8d9;
+  --color-accent-soft-text: #33422a;
+  --color-danger: #95321f;
+  --color-danger-hover: #7d2a1a;
+  --color-danger-soft: #f4e2dc;
+  --color-warn: #74500c;
+  --color-warn-soft: #f2e7cc;
+  --color-guide: #b3471f;
+  --color-scrim: rgb(34 32 28 / 0.4);
+
+  --font-*: initial;
+  --font-ui: 'Golos Text', 'Golos Text Fallback', system-ui, sans-serif;
+  --font-display: 'Cormorant Garamond', 'Cormorant Garamond Fallback', serif;
+
+  --text-*: initial;
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 0.875rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.125rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.25rem;
+  --text-body-touch: 0.9375rem;
+  --text-body-touch--line-height: 1.375rem;
+  --text-input: 1rem;
+  --text-input--line-height: 1.375rem;
+  --text-wordmark: 1.1875rem;
+  --text-wordmark--line-height: 1.5rem;
+  --text-display-s: 1.5rem;
+  --text-display-s--line-height: 1.75rem;
+  --text-display-m: 1.625rem;
+  --text-display-m--line-height: 1.875rem;
+  --text-display-l: 2.5rem;
+  --text-display-l--line-height: 2.75rem;
+  --text-display-xl: 3.5rem;
+  --text-display-xl--line-height: 3.75rem;
+  --text-display-xl-mobile: 2.25rem;
+  --text-display-xl-mobile--line-height: 2.5rem;
+  --text-marketing-h1: 4.75rem;
+  --text-marketing-h1--line-height: 4.625rem;
+  --text-marketing-h1-mobile: 3rem;
+  --text-marketing-h1-mobile--line-height: 3rem;
+  --text-marketing-h2: 3rem;
+  --text-marketing-h2--line-height: 3.25rem;
+  --text-marketing-h2-mobile: 2.25rem;
+  --text-marketing-h2-mobile--line-height: 2.5rem;
+
+  --radius-*: initial;
+  --radius-xs: 3px;
+  --radius-s: 4px;
+  --radius-m: 6px;
+  --radius-l: 8px;
+  --radius-sheet: 16px;
+  --radius-pill: 22px;
+  --radius-full: 9999px;
+
+  --shadow-*: initial;
+  --shadow-none: none;
+  --shadow-lift: 0 1px 2px rgb(34 32 28 / 0.06), 0 16px 40px -12px rgb(34 32 28 / 0.16);
+  --shadow-sheet: 0 -8px 24px -12px rgb(34 32 28 / 0.18);
+
+  /* Under 900px is mobile, 900-1279 narrow desktop, 1280+ full. */
+  --breakpoint-*: initial;
+  --breakpoint-md: 56.25rem;
+  --breakpoint-lg: 80rem;
+
+  /* Springs of design/system.md (mass 1) sampled over their CSS durations. */
+  --ease-*: initial;
+  --ease-curve: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring-press: linear(
+    0,
+    0.039,
+    0.13,
+    0.245,
+    0.366,
+    0.48,
+    0.584,
+    0.673,
+    0.748,
+    0.809,
+    0.858,
+    0.897,
+    0.926,
+    0.949,
+    0.965,
+    0.977,
+    1
+  );
+  --ease-spring-standard: linear(
+    0,
+    0.045,
+    0.147,
+    0.27,
+    0.395,
+    0.51,
+    0.612,
+    0.697,
+    0.767,
+    0.823,
+    0.867,
+    0.901,
+    0.927,
+    0.947,
+    0.962,
+    0.973,
+    1
+  );
+  --ease-spring-sheet: linear(
+    0,
+    0.057,
+    0.18,
+    0.324,
+    0.462,
+    0.584,
+    0.685,
+    0.767,
+    0.83,
+    0.878,
+    0.914,
+    0.94,
+    0.958,
+    0.972,
+    0.981,
+    0.988,
+    1
+  );
+}
+
+:root {
+  --duration-press: 200ms;
+  --duration-standard: 260ms;
+  --duration-sheet: 340ms;
+  --sidebar-width: 232px;
+  --tabbar-height: 64px;
+}

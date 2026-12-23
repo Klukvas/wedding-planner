@@ -1,1 +1,23 @@
-{}
+{
+  "countdown": "Do ślubu {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}",
+  "today": "Dziś Wasz ślub",
+  "past": "Gratulacje z okazji ślubu",
+  "archived": "Wesele jest w archiwum: tylko do odczytu.",
+  "list": {
+    "title": "Wasze wesela",
+    "emptyTitle": "Zacznijcie od wesela",
+    "emptyBody": "Podajcie datę, miasto i wydarzenia, a potem dodawajcie gości.",
+    "create": "Utwórz wesele",
+    "daysLeft": "za {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}",
+    "today": "dzisiaj",
+    "past": "już po ślubie",
+    "couple": "Para",
+    "helper": "Pomocnik",
+    "studio": "Studio"
+  },
+  "newWedding": {
+    "title": "Nowe wesele",
+    "body": "Tu pojawi się kreator: data, miasto, wydarzenia. Nie jest jeszcze gotowy.",
+    "back": "Wróć do listy"
+  }
+}

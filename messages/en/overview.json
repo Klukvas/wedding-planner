@@ -1,1 +1,23 @@
-{}
+{
+  "countdown": "{days, plural, one {# day} other {# days}} until the wedding",
+  "today": "Today is your wedding",
+  "past": "Congratulations on your wedding",
+  "archived": "This wedding is archived: view only.",
+  "list": {
+    "title": "Your weddings",
+    "emptyTitle": "Start with the wedding",
+    "emptyBody": "Set the date, city and events, then add your guests.",
+    "create": "Create a wedding",
+    "daysLeft": "in {days, plural, one {# day} other {# days}}",
+    "today": "today",
+    "past": "took place",
+    "couple": "Couple",
+    "helper": "Helper",
+    "studio": "Studio"
+  },
+  "newWedding": {
+    "title": "New wedding",
+    "body": "The setup steps will live here: date, city, events. They are not ready yet.",
+    "back": "Back to the list"
+  }
+}

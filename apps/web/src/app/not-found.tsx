@@ -1,10 +1,14 @@
 import { getTranslations } from 'next-intl/server';
+import { StatusPage } from '@/components/status/status-page';
+import { ButtonLink } from '@/components/ui/button';
 
 export default async function NotFound() {
-  const t = await getTranslations('errors');
+  const t = await getTranslations('common');
   return (
-    <main className="mx-auto flex min-h-dvh max-w-md items-center px-6">
-      <p>{t('not_found')}</p>
-    </main>
+    <StatusPage title={t('notFoundTitle')} body={t('notFoundBody')}>
+      <ButtonLink href="/" variant="primary">
+        {t('home')}
+      </ButtonLink>
+    </StatusPage>
   );
 }

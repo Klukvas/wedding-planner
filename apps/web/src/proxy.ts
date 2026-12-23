@@ -1,10 +1,15 @@
 import { isLocale } from '@wp/config/locales';
 import { apiInternalUrl, webOrigin } from '@wp/config/runtime';
-import { LOCALE_COOKIE } from '@wp/core/http';
+import { LOCALE_COOKIE, SESSION_COOKIE } from '@wp/core/http';
 import { NextResponse, type NextRequest } from 'next/server';
 import { LOCALE_HEADER, negotiateLocale } from './i18n/locale';
 import { internalHeaders } from './lib/security/forwarding';
-import { contentSecurityPolicy, pageHeaders } from './lib/security/headers';
+import {
+  contentSecurityPolicy,
+  needsSession,
+  pageHeaders,
+  PATH_HEADER,
+} from './lib/security/headers';
 
 export function proxy(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
@@ -37,6 +42,19 @@ export function proxy(request: NextRequest): NextResponse {
     return NextResponse.redirect(target, 307);
   }
 
+  // An early, real redirect: once a loading screen has streamed there is no status left to set.
+  // Whether the session is still valid is checked when the page renders.
+  if (
+    needsSession(pathname) &&
+    !request.cookies.has(SESSION_COOKIE) &&
+    !request.cookies.has(`__Host-${SESSION_COOKIE}`)
+  ) {
+    const target = request.nextUrl.clone();
+    target.pathname = '/login';
+    target.search = `?next=${encodeURIComponent(pathname + search)}`;
+    return NextResponse.redirect(target, 307);
+  }
+
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const csp = contentSecurityPolicy({
     nonce,
@@ -47,6 +65,7 @@ export function proxy(request: NextRequest): NextResponse {
   requestHeaders.set('content-security-policy', csp);
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set(LOCALE_HEADER, locale);
+  requestHeaders.set(PATH_HEADER, pathname + search);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy', csp);

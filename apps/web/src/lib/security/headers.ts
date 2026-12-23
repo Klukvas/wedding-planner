@@ -1,6 +1,12 @@
 /** Paths whose URL carries a secret or personal content: never indexed, never sent as referrer. */
 const PRIVATE_PATHS = /^\/(i|g|find|t|unsubscribe|consent|verify|reset|join)(\/|$)/;
 
+/** Request header through which the proxy tells rendering which page was asked for. */
+export const PATH_HEADER = 'x-wp-path';
+
+/** The signed-in area. Without a session cookie the proxy sends visitors to sign in. */
+export const needsSession = (pathname: string) => /^\/(app|studio)(\/|$)/.test(pathname);
+
 export const isPrivatePath = (pathname: string) => PRIVATE_PATHS.test(pathname);
 
 export function contentSecurityPolicy(options: {
