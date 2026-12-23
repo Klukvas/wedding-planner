@@ -11,7 +11,7 @@
   "emptyBody": "Add the getting ready, ceremony, dinner and cake. The photographer and host see the same plan through a link.",
   "addItem": "Add an item",
   "listLabel": "Plan: {event}",
-  "nextDay": "next day",
+  "nextDay": "after midnight",
   "duration": "{hours, plural, =0 {} other {# h }}{minutes, plural, =0 {} other {# min}}",
   "overlap": "Overlaps with “{title}”",
   "overlapSame": "Overlaps with “{title}”, with the same person responsible",

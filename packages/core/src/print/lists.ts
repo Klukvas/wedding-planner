@@ -38,30 +38,39 @@ export function entranceList(guests: readonly ListGuest[], locale: Locale): List
 
 /**
  * Splits rows into pages of columns. A letter never closes a column, and a column that starts
- * inside a letter repeats it.
+ * inside a letter repeats it. `perColumn` counts single rows; `sizeOf` says how many of them a
+ * taller row takes.
  */
 export function paginateList(
   rows: readonly ListRow[],
   perColumn: number,
   columns = 2,
+  sizeOf: (row: ListRow) => number = () => 1,
 ): ListRow[][][] {
   const all: ListRow[][] = [];
   let column: ListRow[] = [];
+  let used = 0;
   let letter: ListRow | null = null;
   const close = () => {
     all.push(column);
     column = [];
+    used = 0;
   };
-  for (const row of rows) {
+  const push = (row: ListRow) => {
+    column.push(row);
+    used += sizeOf(row);
+  };
+  rows.forEach((row, i) => {
     if (row.kind === 'letter') {
       letter = row;
-      if (column.length >= perColumn - 1) close();
-    } else if (column.length >= perColumn) {
+      const next = rows[i + 1];
+      if (column.length > 0 && used + sizeOf(row) + (next ? sizeOf(next) : 0) > perColumn) close();
+    } else if (used + sizeOf(row) > perColumn) {
       close();
-      if (letter) column.push(letter);
+      if (letter) push(letter);
     }
-    column.push(row);
-  }
+    push(row);
+  });
   if (column.length > 0) close();
   const pages: ListRow[][][] = [];
   for (let i = 0; i < all.length; i += columns) pages.push(all.slice(i, i + columns));

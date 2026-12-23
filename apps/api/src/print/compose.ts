@@ -230,7 +230,7 @@ export function composeHtml(
   context: DocumentContext,
 ): string | null {
   const parts = composeParts(kind, data, options, context);
-  return parts.length ? htmlDocument(context, parts) : null;
+  return parts.length ? htmlDocument(context, parts, { numbered: kind === 'print_package' }) : null;
 }
 
 /** The kitchen summary as a spreadsheet: one row per dish or note of a table. */

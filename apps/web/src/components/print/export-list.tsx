@@ -10,6 +10,7 @@ import { Button, buttonClass } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { IconButton } from '@/components/ui/icon-button';
 import { momentIn } from '@/lib/format';
+import { replaced } from './replaced';
 
 const TONES: Record<string, BadgeTone> = {
   queued: 'neutral',
@@ -74,7 +75,9 @@ export function ExportList({
           const state = item.expired ? 'expired' : item.status;
           const busy = state === 'queued' || state === 'running';
           const outdated = state === 'done' && item.outdated;
+          const superseded = replaced(item, exports);
           const again =
+            !superseded &&
             (state === 'failed' || state === 'expired' || outdated) &&
             (!locked || item.kind === 'kitchen_csv') &&
             (!item.containsSensitive || dietaryAllowed);
@@ -118,10 +121,10 @@ export function ExportList({
                 {state === 'failed' ? (
                   <p className="mt-1 text-small text-danger">{t(`failure.${failure}`)}</p>
                 ) : null}
-                {outdated ? (
+                {outdated && !superseded ? (
                   <p className="mt-1 text-small text-text-secondary">{t('outdatedHint')}</p>
                 ) : null}
-                {state === 'expired' ? (
+                {state === 'expired' && !superseded ? (
                   <p className="mt-1 text-small text-text-muted">{t('expiredHint')}</p>
                 ) : null}
               </div>

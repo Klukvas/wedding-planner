@@ -11,7 +11,7 @@
   "emptyBody": "Dodajcie przygotowania, ceremonię, kolację i tort. Fotograf i wodzirej zobaczą ten sam plan po kliknięciu w link.",
   "addItem": "Dodaj punkt",
   "listLabel": "Plan: {event}",
-  "nextDay": "następny dzień",
+  "nextDay": "po północy",
   "duration": "{hours, plural, =0 {} other {# godz. }}{minutes, plural, =0 {} other {# min}}",
   "overlap": "Nakłada się na „{title}”",
   "overlapSame": "Nakłada się na „{title}”, a osoba odpowiedzialna jest ta sama",
