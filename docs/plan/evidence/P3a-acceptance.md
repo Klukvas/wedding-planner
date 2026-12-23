@@ -38,3 +38,17 @@ Verdict: FAIL on H1, an older defect of the answer form. Tested at 8af3cb6. Q1 t
 - L4 Low. The e2e step "after typing" uses Cyrillic, which fires no `keyup` in Playwright, so it does not test the moved bar.
 
 Not checked: real devices, on-screen keyboards, screen reader, N1 to N5 as a separate pass, preview images with alternative fonts.
+
+# Acceptance after round 6
+
+Verdict: PASS at 0aa1205, Chromium and WebKit. H1 fixed: 100 storms of taps through the moment of take-over, no mismatch between the screen and the request; reload and back agree. 38 other routes work as before the change. M1, L1 (17,340 layouts, no split), L2, L3 and L4 pass. e2e 14 of 14.
+
+The round the owner allowed is used; these stay open:
+
+- B1 Medium, older than this round. WebKit restores old values on browser Back after a full page load, and React does not know: on the print page the screen shows A4 and allergies on, the request has A3 and allergies off, so the kitchen file lacks them (3 of 4 tries). Also the source choice of the guest import and the languages in the wedding settings. `ui/radio-group.tsx:45`, `ui/checkbox.tsx:43`, `ui/segmented.tsx:50`. Remedy: `autoComplete="off"` there and a WebKit back test. The claim in P3a-dev.md that settings agree after Back is wrong.
+- B2 Low. If a script file fails to load, the answer form says "still loading" for ever. Remedy: offer a reload after about 15 s.
+- B3 Low. A first name of 40 unbroken letters with transfer ticked widens the thank-you page (`rsvp-form.tsx:323`).
+- B4 Cosmetic. Household checkboxes on the send page are pale until ready.
+- axe, only while loading: a scroll area without keyboard access on guests and timeline.
+
+Not checked: real devices and keyboards, screen reader, unsubscribe page, read-only roles, dialogs in WebKit beyond e2e.
