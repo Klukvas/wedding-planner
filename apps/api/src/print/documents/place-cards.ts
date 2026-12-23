@@ -6,7 +6,8 @@ import { fill } from '../strings.js';
 export interface PlaceCard {
   firstName: string;
   lastName: string;
-  table: string;
+  /** null at a table nobody numbered: the card then carries the name alone. */
+  table: string | null;
 }
 
 const SIZE = 90;
@@ -39,7 +40,7 @@ function half(card: PlaceCard, side: 'front' | 'back', context: DocumentContext)
   const size = lines.length === 1 ? (script ? 28 : 23) : script ? 25 : 19;
   return `<div class="place-half ${side}"><div class="place-frame"></div>
 <div class="place-name display" style="font-size:${size}pt" data-fit="11 ${script ? 21 : 14}">${lines.map((l) => `<span>${esc(l)}</span>`).join('')}</div>
-<div class="place-table accent">${esc(fill(strings.tableShort, { table: card.table }))}</div></div>`;
+${card.table === null ? '' : `<div class="place-table accent">${esc(fill(strings.tableShort, { table: card.table }))}</div>`}</div>`;
 }
 
 export function placeCardsDocument(
