@@ -89,12 +89,12 @@ export function MiniStrip(props: MiniCardProps) {
   return (
     <div aria-hidden="true" lang={props.locale} className="paper border border-line-strong p-1">
       <div className="border border-line px-3 py-2 text-center">
-        <p className="truncate font-display text-display-s">
+        <p className="font-display text-display-s text-balance wrap-anywhere">
           <span className={faded(Boolean(props.partner1))}>{card.first}</span>
           <span className="px-1.5 text-text-muted italic">{card.and}</span>
           <span className={faded(Boolean(props.partner2))}>{card.second}</span>
         </p>
-        <p className="truncate text-caption text-text-muted tabular-nums">
+        <p className="text-caption text-text-muted tabular-nums wrap-anywhere">
           {card.date} · {card.city}
         </p>
       </div>

@@ -1,1 +1,163 @@
-{}
+{
+  "title": "Wysyłka",
+  "description": "Każda rodzina dostaje własny link i wiadomość w swoim języku.",
+  "noAccess": "Wysyłkę widzą para i osoby z dostępem do zaproszeń.",
+  "readOnly": "Wysyłać może ktoś z prawem edycji zaproszeń.",
+  "emptyTitle": "Nie ma jeszcze komu wysyłać",
+  "empty": "Dodaj gości albo zaimportuj listę — każda rodzina dostanie swój link.",
+  "toGuests": "Do gości",
+  "tabs": {
+    "label": "Co wysłać",
+    "invitation": "Zaproszenia",
+    "reminder": "Przypomnij · {count}"
+  },
+  "progress": "Wysłane: {sent} z {total}",
+  "filters": {
+    "label": "Stan",
+    "all": "Wszyscy",
+    "not_sent": "Niewysłane",
+    "sent": "Wysłane",
+    "opened": "Otworzyli",
+    "answered": "Odpowiedzieli"
+  },
+  "search": "Szukaj rodziny",
+  "noMatch": "Nikogo nie znaleziono.",
+  "select": "Zaznacz: {name}",
+  "quick": "Wyślij: {name}",
+  "stage": {
+    "none": "Jeszcze niewysłane",
+    "sent": "Wysłane",
+    "opened": "Otwarte",
+    "answered": "Odpowiedzieli",
+    "revoked": "Link wyłączony",
+    "queued": "E-mail w kolejce",
+    "emailFailed": "e-mail nie dotarł"
+  },
+  "share": "Udostępnij",
+  "copyMessage": "Kopiuj",
+  "copyFailed": "Nie udało się skopiować.",
+  "copyText": "Skopiuj tekst",
+  "viberMissing": "Viber nie otworzył się na tym urządzeniu.",
+  "preview": "Co zobaczy rodzina",
+  "editText": "Zmień tekst",
+  "revoked": "Link jest wyłączony: stara wiadomość już się nie otworzy.",
+  "emailFailed": "Ostatni e-mail nie dotarł. Sprawdź adres albo wyślij inaczej.",
+  "createLink": "Utwórz link",
+  "newLink": "Utwórz nowy link",
+  "last": {
+    "marked": "Ostatnio: {channel}, {date}",
+    "sent": "E-mail wysłany: {date}",
+    "queued": "E-mail w kolejce od {date}",
+    "failed": "E-mail nie dotarł: {date}"
+  },
+  "marked": "Oznaczono {count, plural, one {# rodzinę} few {# rodziny} many {# rodzin} other {# rodziny}}",
+  "markSkipped": "Pominięto z wyłączonym linkiem: {count, plural, one {# rodzinę} few {# rodziny} many {# rodzin} other {# rodziny}}.",
+  "pending": {
+    "question": "{name}: wysłane?",
+    "yes": "Tak, oznacz",
+    "no": "Nie",
+    "copied": "Skopiowano razem z linkiem. Wklej do wiadomości."
+  },
+  "emailAll": "E-mail do wszystkich niewysłanych · {count}",
+  "confirmEmail": {
+    "title": "Wysłać {count, plural, one {# e-mail} few {# e-maile} many {# e-maili} other {# e-maila}}?",
+    "invitation": "Każda rodzina dostanie zaproszenie ze swoim linkiem w swoim języku.",
+    "reminder": "Każda rodzina dostanie krótkie przypomnienie ze swoim linkiem.",
+    "confirm": "Wyślij"
+  },
+  "batch": {
+    "progress": "E-maile: wysłano {done} z {total}",
+    "queued": "{count, plural, one {# e-mail w kolejce} few {# e-maile w kolejce} many {# e-maili w kolejce} other {# e-maila w kolejce}}",
+    "dismiss": "Ukryj"
+  },
+  "skip": {
+    "no_email": "Brak e-maila",
+    "opted_out": "Zrezygnowali z e-maili",
+    "revoked": "Link wyłączony",
+    "already_queued": "E-mail wysłano przed chwilą",
+    "answered": "Już odpowiedzieli",
+    "deadline_passed": "Termin odpowiedzi minął"
+  },
+  "toAccount": "Do konta",
+  "bulk": {
+    "label": "Działania na zaznaczonych",
+    "clear": "Odznacz",
+    "selected": "Zaznaczone: {count}",
+    "mark": "Oznacz",
+    "email": "E-mail"
+  },
+  "next": {
+    "start": "Wysyłaj po kolei · {count}",
+    "title": "Po kolei",
+    "progress": "{index} z {total}",
+    "asked": "Wysłane?",
+    "yes": "Tak, dalej",
+    "again": "Jeszcze nie",
+    "skip": "Pomiń",
+    "doneTitle": "To wszystko",
+    "done": "Oznaczone jako wysłane: {count}",
+    "back": "Do listy"
+  },
+  "schedule": {
+    "none": "Termin odpowiedzi nie jest ustawiony, więc przypomnienia nie wyjdą same.",
+    "set": "Ustaw termin",
+    "deadline": "Odpowiedź do {date}",
+    "label": "Automatyczne przypomnienia e-mailem",
+    "step": "{date} · {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} przed",
+    "passed": " — minęło"
+  },
+  "remind": {
+    "summary": "Bez odpowiedzi: {count}. Przypomnienie e-mailem dostało już: {emailed}.",
+    "emailAll": "Przypomnij e-mailem · {count}",
+    "quick": "Przypomnij: {name}",
+    "reminded": "Przypomniano {date}",
+    "nobodyTitle": "Nie ma komu przypominać",
+    "nobody": "Wszyscy z zaproszeniem odpowiedzieli. Albo zaproszenia jeszcze nie wyszły.",
+    "allRemindedTitle": "Wszyscy mają przypomnienie",
+    "allReminded": "E-mail z przypomnieniem dotarł do: {count, plural, one {# rodziny} few {# rodzin} many {# rodzin} other {# rodziny}}.",
+    "toList": "Do zaproszeń",
+    "reason": {
+      "no_email": "Brak e-maila — napisz samodzielnie",
+      "opted_out": "Zrezygnowali z e-maili — napisz samodzielnie",
+      "email_failed": "E-mail nie dotarł",
+      "not_emailed": "Jeszcze bez przypomnienia e-mailem"
+    }
+  },
+  "text": {
+    "title": "Treść wiadomości",
+    "intro": "Wysyłana razem z linkiem w komunikatorach i widoczna w podglądzie linku.",
+    "language": "Język",
+    "label": "Twój tekst",
+    "hint": "Do {max} znaków. Puste pole — użyjemy naszego tekstu."
+  },
+  "unsubscribe": {
+    "tab": "E-maile",
+    "home": "Strona główna",
+    "confirm": "Zrezygnuj",
+    "resubscribe": "Chcę znów dostawać",
+    "ask": {
+      "title": "Zrezygnować z e-maili?",
+      "household": "Nie będziemy wysyłać na Wasz adres zaproszeń ani przypomnień. Na zaproszenie nadal można odpowiedzieć przez link.",
+      "all": "Nie będą przychodzić zestawienia, przypomnienia ani inne nieobowiązkowe e-maile.",
+      "digest": "Nie będą już przychodzić zestawienia odpowiedzi.",
+      "deadline": "Nie będą już przychodzić przypomnienia o terminie odpowiedzi.",
+      "payments": "Nie będą już przychodzić e-maile o płatnościach."
+    },
+    "done": {
+      "title": "E-maile wyłączone",
+      "household": "Nie napiszemy już na ten adres w sprawie zaproszenia. Twój link działa jak dawniej.",
+      "all": "Nieobowiązkowe e-maile nie będą już przychodzić.",
+      "digest": "Zestawienia odpowiedzi nie będą już przychodzić.",
+      "deadline": "Przypomnienia o terminie nie będą już przychodzić.",
+      "payments": "E-maile o płatnościach nie będą już przychodzić."
+    },
+    "invalid": {
+      "title": "Link nie zadziałał",
+      "body": "Otwórz link prosto z e-maila. Jeśli się nie uda, napisz do osób, które Cię zaprosiły."
+    },
+    "limited": {
+      "title": "Za dużo prób",
+      "body": "Poczekaj chwilę i otwórz link jeszcze raz."
+    }
+  }
+}

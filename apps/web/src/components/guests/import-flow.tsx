@@ -118,8 +118,13 @@ export function ImportFlow({
     void read({ importId: preview.importId, mapping, hasHeader });
   };
 
+  // A double click arrives before the button has turned into its busy state.
+  const sending = useRef(false);
   const commit = useMutation({
     meta: { silent: true },
+    onError: () => {
+      sending.current = false;
+    },
     mutationFn: () => {
       const file = preview!.source !== 'text';
       const body: ImportCommitInput = {
@@ -413,7 +418,11 @@ export function ImportFlow({
                   block
                   loading={commit.isPending}
                   disabled={adding <= 0 || reading || done}
-                  onClick={() => commit.mutate()}
+                  onClick={() => {
+                    if (sending.current) return;
+                    sending.current = true;
+                    commit.mutate();
+                  }}
                 >
                   {adding > 0 ? t('commit', { count: adding }) : t('nothing')}
                 </Button>

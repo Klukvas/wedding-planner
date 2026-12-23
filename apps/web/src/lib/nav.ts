@@ -40,7 +40,7 @@ export const WEDDING_NAV: readonly NavEntry[] = [
   { key: 'overview', path: 'overview', section: 'overview', ready: true, tab: 1 },
   { key: 'guests', path: 'guests', section: 'guests', ready: true, tab: 2 },
   { key: 'invitation', path: 'invitation', section: 'invitation', ready: true, tab: 3 },
-  { key: 'send', path: 'send', section: 'invitation', ready: false },
+  { key: 'send', path: 'send', section: 'invitation', ready: true },
   { key: 'seating', path: 'seating', section: 'seating', ready: true, tab: 4 },
   { key: 'budget', path: 'budget', section: 'budget', feature: 'budget', ready: false },
   { key: 'timeline', path: 'timeline', section: 'timeline', feature: 'timeline', ready: false },
@@ -50,14 +50,14 @@ export const WEDDING_NAV: readonly NavEntry[] = [
 
 export const STUDIO_NAV: readonly NavEntry[] = [
   { key: 'weddings', path: 'weddings', ready: true, tab: 1 },
-  { key: 'halls', path: 'halls', ready: false, tab: 2 },
-  { key: 'brand', path: 'brand', feature: 'studioBranding', ready: false, tab: 3 },
-  { key: 'team', path: 'team', ready: false, tab: 4 },
+  { key: 'halls', path: 'halls', ready: true, tab: 2 },
+  { key: 'brand', path: 'brand', feature: 'studioBranding', ready: true, tab: 3 },
+  { key: 'team', path: 'team', ready: true, tab: 4 },
   { key: 'billing', path: 'billing', ready: false },
 ];
 
 export interface SettingsEntry {
-  key: 'wedding' | 'events' | 'account';
+  key: 'wedding' | 'events' | 'access' | 'account';
   path: string;
   ready: boolean;
   section?: Section;
@@ -67,6 +67,8 @@ export interface SettingsEntry {
 export const SETTINGS_NAV: readonly SettingsEntry[] = [
   { key: 'wedding', path: 'wedding', section: 'settings', ready: true },
   { key: 'events', path: 'events', section: 'settings', ready: true },
+  // No section: a helper has nothing to manage here but must be able to leave.
+  { key: 'access', path: 'access', ready: true },
   { key: 'account', path: 'account', ready: true },
 ];
 

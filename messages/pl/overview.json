@@ -79,6 +79,8 @@
     "title": "Ostatnie zmiany",
     "empty": "Tu będą się pojawiać nowe odpowiedzi i zmiany.",
     "more": "i jeszcze {count, plural, one {# zmiana} few {# zmiany} many {# zmian} other {# zmiany}}",
-    "byTeam": "wpisane ręcznie"
+    "byTeam": "wpisane ręcznie",
+    "all": "Wszystkie zmiany",
+    "unread": "{count, plural, one {# nowa} few {# nowe} many {# nowych} other {# nowe}}"
   }
 }

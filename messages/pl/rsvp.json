@@ -26,7 +26,11 @@
     "firstName": "Imię",
     "lastName": "Nazwisko",
     "remove": "Usuń osobę towarzyszącą",
-    "nameRequired": "Wpiszcie imię osoby towarzyszącej."
+    "nameRequired": "Wpiszcie imię osoby towarzyszącej.",
+    "question": "Usunąć osobę towarzyszącą „{name}”?",
+    "confirm": "Tak, usuń",
+    "keep": "Zostaw",
+    "removed": "Osoba towarzysząca została usunięta z zaproszenia."
   },
   "extras": {
     "title": "Jeszcze kilka rzeczy",
@@ -82,5 +86,16 @@
     "lodging": "Potrzebny nocleg: {names}",
     "message": "Wasze słowa dla pary młodej"
   },
-  "changeUntil": "Odpowiedź można zmienić do {date}."
+  "changeUntil": "Odpowiedź można zmienić do {date}.",
+  "restored": "Przywróciliśmy to, co nie zostało jeszcze wysłane. Sprawdź i wyślij.",
+  "otherFamily": {
+    "title": "Otwarto tu inne zaproszenie",
+    "body": "Po tej stronie w tej przeglądarce otwarto zaproszenie innej rodziny. Aby odpowiedzieć za swoją, otwórz ponownie swój link: to, co wpisano tutaj, zachowamy na tym urządzeniu.",
+    "reload": "Pokaż drugie zaproszenie"
+  },
+  "unsent": {
+    "title": "To nie zostało wysłane",
+    "body": "Termin minął w trakcie wypełniania. Prześlij, proszę, te odpowiedzi osobom, które Cię zaprosiły.",
+    "saved": "A to jest zapisane teraz:"
+  }
 }

@@ -1,0 +1,30 @@
+{
+  "title": "Wszystkie zmiany",
+  "description": "Odpowiedzi gości i poprawki Waszego zespołu, od najnowszych.",
+  "noAccess": "Zmiany widzą osoby z dostępem do listy gości.",
+  "back": "Do przeglądu",
+  "emptyTitle": "Na razie cisza",
+  "empty": "Gdy ktoś odpowie na zaproszenie, pojawi się to tutaj.",
+  "noMatch": "Wśród wczytanych nie ma takich.",
+  "search": "Szukaj po imieniu",
+  "older": "Pokaż starsze",
+  "failed": "Nie udało się wczytać starszych zmian.",
+  "new": "nowe",
+  "byTeam": "wprowadził zespół",
+  "found": "Wpisy: {count}",
+  "author": {
+    "label": "Kto zmienił",
+    "all": "Wszyscy",
+    "guest": "Goście",
+    "team": "Zespół"
+  },
+  "topic": {
+    "label": "Co się zmieniło",
+    "all": "Wszystkie zmiany",
+    "replies": "Odpowiedzi i dania",
+    "people": "Osoby towarzyszące i imiona",
+    "logistics": "Transport i nocleg",
+    "dietary": "Alergie i dieta",
+    "message": "Wiadomości"
+  }
+}

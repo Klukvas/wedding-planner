@@ -37,6 +37,14 @@ import {
 } from './draft';
 import { MiniCard, MiniStrip, type MiniCardProps } from './mini-card';
 
+const STEP = 'wpStep';
+const withStep = (step: number) => ({
+  ...(window.history.state as object | null),
+  [STEP]: step,
+});
+const stepInHistory = (): number | null =>
+  (window.history.state as { wpStep?: number } | null)?.[STEP] ?? null;
+
 /** Dates further back than this would create a wedding that is already in the archive. */
 const earliestDate = () => new Date(Date.now() - 29 * 86_400_000).toISOString().slice(0, 10);
 
@@ -81,6 +89,20 @@ function Wizard({ userId }: { userId: string }) {
     }
   }, [draft, userId, created]);
 
+  const pushed = useRef(0);
+  const firstStep = useRef(step);
+  useEffect(() => {
+    window.history.replaceState(withStep(firstStep.current), '');
+    const onPop = () => {
+      const at = stepInHistory();
+      if (at === null) return;
+      setTried(false);
+      setDraft((current) => ({ ...current, step: at }));
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   // With a keyboard the cursor follows the question; a phone keyboard stays down until asked.
   useEffect(() => {
     if (!window.matchMedia('(pointer: fine)').matches) return;
@@ -123,11 +145,25 @@ function Wizard({ userId }: { userId: string }) {
   const name = STEPS[step]!;
   const last = step === STEPS.length - 1;
 
-  const go = (next: number) => {
+  const show = (next: number) => {
     setTried(false);
     create.reset();
     set('step', next);
     window.scrollTo({ top: 0 });
+  };
+  const go = (next: number) => {
+    // Each step is its own history entry, so the phone's back button walks the questions.
+    pushed.current += 1;
+    window.history.pushState(withStep(next), '');
+    show(next);
+  };
+  const back = () => {
+    // A restored draft can start past the first question with no entry to go back to.
+    if (stepInHistory() === step && pushed.current > 0) window.history.back();
+    else {
+      window.history.replaceState(withStep(step - 1), '');
+      show(step - 1);
+    }
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -360,7 +396,7 @@ function Wizard({ userId }: { userId: string }) {
 
           <div className="fixed inset-x-0 bottom-0 z-10 flex gap-2 border-t border-line bg-bg px-4 pt-3 pb-[max(12px,env(safe-area-inset-bottom))] md:static md:mt-8 md:border-0 md:p-0">
             {step > 0 ? (
-              <Button size="lg" icon={ArrowLeft} onClick={() => go(step - 1)}>
+              <Button size="lg" icon={ArrowLeft} onClick={back}>
                 {t('back')}
               </Button>
             ) : null}

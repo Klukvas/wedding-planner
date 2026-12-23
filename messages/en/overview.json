@@ -58,7 +58,7 @@
       "title": "Collect replies",
       "action": "View",
       "empty": "Once there are guests",
-      "progress": "{count} of {total} families replied"
+      "progress": "{count} of {total, plural, one {# family} other {# families}} replied"
     },
     "seating": {
       "title": "Seat your guests",
@@ -79,6 +79,8 @@
     "title": "Latest changes",
     "empty": "New replies and changes will appear here.",
     "more": "and {count, plural, one {# more change} other {# more changes}}",
-    "byTeam": "entered by hand"
+    "byTeam": "entered by hand",
+    "all": "All changes",
+    "unread": "{count} new"
   }
 }

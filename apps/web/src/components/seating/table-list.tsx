@@ -50,12 +50,16 @@ export function TableList() {
     <section
       aria-labelledby="table-list-title"
       data-testid="table-list"
+      // With no button inside, the keyboard needs the list itself to scroll it.
+      tabIndex={canSeat ? undefined : 0}
       className="absolute inset-0 overflow-y-auto bg-bg px-4 py-4 md:px-6"
     >
       <h2 id="table-list-title" className="font-display text-display-s">
         {t('title')}
       </h2>
-      <p className="mt-1 max-w-xl text-small text-text-muted">{t('hint')}</p>
+      {engine.adapter.seating ? (
+        <p className="mt-1 max-w-xl text-small text-text-muted">{t('hint')}</p>
+      ) : null}
       {carry ? (
         <div className="sticky top-0 z-10 mt-3 max-w-xl">
           <CarryBanner />
