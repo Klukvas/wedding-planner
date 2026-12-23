@@ -52,3 +52,11 @@ The round the owner allowed is used; these stay open:
 - axe, only while loading: a scroll area without keyboard access on guests and timeline.
 
 Not checked: real devices and keyboards, screen reader, unsubscribe page, read-only roles, dialogs in WebKit beyond e2e.
+
+# Acceptance after round 7
+
+Verdict: PASS at b0683a8, WebKit and Chromium, no new defect. B1: about 730 runs over 30 routes (reload, Back, Forward), no mismatch between the screen and the state; 16 real kitchen files, the allergy is in all 8 made with it and in none of the other 8. B2, B3 and B4 pass. e2e 16 of 16, axe 40 runs without findings.
+
+- Known limit, Low: in headless WebKit 1 of 11 scripts, once failed, stays failed after the reload link; a new tab works. Real Safari unknown. A hint to open the link again would help (`rsvp-form.tsx`, `stuck`).
+
+Not checked: back/forward cache (never triggered), real Safari and devices, password managers, screen reader, the send request after Back, unsubscribe page, seating dialogs.
