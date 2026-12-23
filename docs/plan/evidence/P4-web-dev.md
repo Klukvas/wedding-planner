@@ -73,28 +73,63 @@ feature. Loaded elements get ids from their position, so the server and browser 
 
 Screenshots and scripts: session scratchpad `p4web/` (not committed).
 
+## Fix round 1 (QA `P4-qa.md`)
+
+Branch `fix/p4-web`, slot 6 databases recreated. Each fix started from a failing test or a browser
+reproduction. Finding 6 (billing) and the guest pages of finding 3 belong to other packages.
+
+| Finding | Change |
+|---|---|
+| 1, 2 | `HallTemplate.revision`; `PATCH` and `DELETE` need `If-Match` under a row lock (`stale_version` with the current hall). The editor loads the hall in the browser after the departing editor's saves settle; on 409 it says so and reloads |
+| 3 | Public payload covered by tests (logo readable by guests, name, colour, no watermark); the preview shows the neutral look when the plan or a lapse hides the brand |
+| 4 | Creating a wedding invalidates the dashboard list |
+| 5 | `ui/dialog.tsx`: focus goes back to the opener, else to `main`, and follows an opener removed later |
+| 7 | Filters start from the address |
+| 8 | Long names wrap on the dashboard, attention list, hall names and studio mark |
+| 9 | `POST S/weddings/archive {ids, archived}`, row and bulk actions, undo |
+| 10 | Studio subdomain: studio mark and name on all sign-in pages; product credit only if `poweredBy` |
+| 12 | Row padding, 44 px identity link |
+| 13 | Blocked "new wedding" shows no form; past date error on its field; a removed member is told why |
+| 14 | A `localhost` brand domain accepts `*.localhost` origins on the web port |
+| 15 | `GET S/brand/availability`; `GET S/halls?elements=true&limit=`; the view-only notice names lapse, team size or plan limit |
+
+Migration `20261224090000_hall_revision_studio_archive` only adds columns
+(`HallTemplate.revision`, `WeddingStudioLink.archivedAt`).
+
+Decisions:
+
+- Manual archive is filing only: it frees no plan place and changes nobody's access. Weddings
+  archived by date cannot be restored by hand.
+- The revision rules apply to the template API as a whole, so rename and delete from the list
+  refuse a stale list too.
+
+Needed outside this package:
+
+- Finding 11, `components/seating/top-bar.tsx`: a long title squeezes the save state. Pass
+  `className="shrink-0 max-md:hidden"` to `<SaveStatus>`.
+- `ui/sheet.tsx` does not use the new focus return.
+- The couple's overview widens at 360 px with a long unbroken city name.
+
+Finding 12, clipped tab label: not reproduced at 360. The settings tab strip scrolls sideways by
+design. Still 18 px high: the hall size inputs of the seating editor at 768 px.
+
+Checked: `pnpm lint`, `pnpm typecheck`, `pnpm test` (526), `pnpm test:api` (401), `pnpm build`;
+Chromium at 360, 768 and 1440 with axe (only `region` on open dropdown menus). Screenshots and
+scripts: session scratchpad `p4fix/`. The access matrix has no probes for the two new routes;
+`studios` and `brand` tests cover them. WebKit, screen readers and switching between two studios
+remain unverified.
+
 ## Gaps in the API
 
-- No subdomain availability endpoint. The form reports "taken" only for a subdomain that already
-  shows a brand; anything else is confirmed on save.
-- The hall list has no elements, so thumbnails read every template (N+1, up to 100).
-- A hall template has no revision: of two people editing the same one, the last save wins.
-- `WeddingDto` does not say why a studio can only view (lapsed, team size or plan limit), so the
-  wedding notice points to the studio cabinet.
 - Dashboard rows have no venue and no seated count, which the render shows; the table has city,
   unseated and not sent.
-- No manual archive and no bulk actions beyond CSV export.
 - No way to tell a studio that never subscribed from a lapsed one; the web treats "no plan and
   no active weddings" as never subscribed.
 
 ## Left open
 
-- The auth layout (not owned) still shows the product wordmark and card on a studio subdomain,
-  including for the Brand plan, which drops "powered by".
 - Studio brand on guest pages belongs to the guest package; only its preview is here.
 - No billing link until that page exists.
-- The shell's identity link is 40 px high on phones (existing component, under the 44 px rule);
-  so are the hall size fields of the seating editor at 768 px (18 px inputs inside their label).
 - The template editor's shortcuts dialog still lists the seating shortcuts.
 
 ## Not verified
@@ -102,5 +137,4 @@ Screenshots and scripts: session scratchpad `p4web/` (not committed).
 - WebKit and real phones; screen reader pass.
 - Leave studio, transfer confirmation and helper section editing were not submitted.
 - Plan limit and rate limit refusals; a second studio in the switcher.
-- Not seen in the browser: the unlinked-places line and the `before_template` label. The last two
-  edits (unlink title wording, helper query key after removal) were built but not re-screenshotted.
+- Not seen in the browser: the unlinked-places line and the `before_template` label.

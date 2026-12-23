@@ -138,6 +138,23 @@ describe('the subdomain', () => {
     expect(await publicBrand('nobody')).toMatchObject({ source: 'neutral', poweredBy: true });
   });
 
+  it('can be asked about before saving, a lapsed holder included', async () => {
+    const holder = await studio(t);
+    const s = await studio(t);
+    await ok(patchBrand(holder, { subdomain: 'taken-one' }));
+    const ask = (who: Studio, name: string) =>
+      ok(who.client.get(`${who.base}/brand/availability?subdomain=${name}`));
+    expect(await ask(s, 'free-one')).toEqual({ available: true, reason: null });
+    expect(await ask(holder, 'taken-one')).toEqual({ available: true, reason: null });
+    expect(await ask(s, 'admin')).toEqual({ available: false, reason: 'subdomain_reserved' });
+    expect(await ask(s, 'x--y')).toEqual({ available: false, reason: 'subdomain_format' });
+    // Its brand is hidden, but the address is still its own.
+    await lapse(t, holder.studioId);
+    expect(await ask(s, 'Taken-One')).toEqual({ available: false, reason: 'subdomain_taken' });
+    const stranger = await s.client.get(`${holder.base}/brand/availability?subdomain=free-one`);
+    expect(errorCode(stranger)).toBe('not_found');
+  });
+
   it('is part of the Brand plan', async () => {
     const s = await studio(t, 'studio_pro');
     expect(errorCode(await patchBrand(s, { subdomain: 'proplan' }))).toBe('feature_unavailable');
@@ -191,6 +208,15 @@ describe('the brand of a wedding', () => {
       expect(brand).toMatchObject({ ...branded, poweredBy: false });
       expect(brand.logoUrl).toContain('/public/brand-logos/');
     }
+
+    // Everything a guest page needs to wear the brand, without anybody signed in.
+    const served = await fetchLogo((await guest.view()).brand.logoUrl!);
+    expect([served.status, served.headers.get('content-type')]).toEqual([200, 'image/png']);
+    expect((await guest.view()).site?.watermark).toBe(false);
+    const shared = publicWeddingSchema.parse(
+      await ok(t.client().get(`/public/weddings/${publicId}`)),
+    );
+    expect(shared.site?.watermark).toBe(false);
 
     await subscribe(t, s.studioId, 'studio_pro');
     for (const brand of Object.values(await seen())) expect(brand.source).toBe('neutral');

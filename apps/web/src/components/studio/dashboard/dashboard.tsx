@@ -2,9 +2,9 @@
 
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { HallDto } from '@wp/core/contracts/halls';
-import type { StudioWeddingRow } from '@wp/core/contracts/studio';
-import { Download, Plus } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import type { ArchiveWeddingsDto, StudioWeddingRow } from '@wp/core/contracts/studio';
+import { Archive, ArchiveRestore, Download, Plus } from 'lucide-react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useProblemText } from '@/components/access/problem-text';
@@ -20,12 +20,14 @@ import { SelectionBar } from '@/components/ui/table';
 import { Tab, TabList, TabPanel, Tabs } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
+import { ApiError } from '@/lib/api/error';
 import { HallThumbnail } from '../halls/thumbnail';
 import { AttentionList } from './attention';
 import { DuplicateDialog, InviteCoupleDialog } from './dialogs';
 import {
   DEFAULT_FILTERS,
   listPath,
+  parseFilters,
   queryOf,
   SORTS,
   type Filters,
@@ -69,13 +71,16 @@ export function Dashboard({
   const client = useQueryClient();
   const toast = useToast();
   const problem = useProblemText();
-  const [filters, setFilters] = useState(initialFilters);
-  const [search, setSearch] = useState(initialFilters.q);
+  // The address, not the server's props: after "back" the props may be those of the first visit.
+  const params = useSearchParams();
+  const [filters, setFilters] = useState(() => parseFilters(Object.fromEntries(params)));
+  const [search, setSearch] = useState(filters.q);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [inviting, setInviting] = useState<StudioWeddingRow | null>(null);
   const [copying, setCopying] = useState<StudioWeddingRow | null>(null);
   const [exporting, setExporting] = useState(false);
   const searchBox = useRef<HTMLDivElement>(null);
+  const tabs = useRef<HTMLDivElement>(null);
   const initialKey = useMemo(() => queryOf(initialFilters), [initialFilters]);
 
   const list = useQuery({
@@ -143,6 +148,33 @@ export function Dashboard({
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ['studio', studioId, 'weddings'] });
   };
+  const setArchived = async (ids: readonly string[], archived: boolean) => {
+    try {
+      const { changed } = await api<ArchiveWeddingsDto>(`/studios/${studioId}/weddings/archive`, {
+        method: 'POST',
+        body: { ids, archived },
+      });
+      setSelected(new Set());
+      const left = ids.length - changed;
+      toast({
+        id: 'wedding-archive',
+        message: archived
+          ? t('putAway', { count: changed })
+          : left > 0
+            ? t('restoredSome', { count: changed, left })
+            : t('restored', { count: changed }),
+        action:
+          archived && changed > 0
+            ? { label: t('undo'), onClick: () => void setArchived(ids, false) }
+            : undefined,
+      });
+      refresh();
+      // The rows and the bar that had focus are about to leave the list.
+      tabs.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
+    } catch (error) {
+      toast({ tone: 'error', message: problem(error) });
+    }
+  };
   const sort = (next: Sort) =>
     change({
       sort: next,
@@ -165,6 +197,9 @@ export function Dashboard({
     onSelect: select,
     onInvite: setInviting,
     onDuplicate: active && !blocked ? setCopying : undefined,
+    onArchive: active
+      ? (row: StudioWeddingRow, archived: boolean) => void setArchived([row.id], archived)
+      : undefined,
     onExport: (ids: readonly string[]) => void exportRows(ids),
   };
   const create = blocked ? null : (
@@ -173,6 +208,26 @@ export function Dashboard({
     </ButtonLink>
   );
   const pages = Math.ceil(data.total / data.pageSize);
+
+  // A tab left open by somebody who has since been taken off the team.
+  if (list.error instanceof ApiError && list.error.code === 'not_found') {
+    return (
+      <EmptyState
+        level={1}
+        title={t('removedTitle')}
+        description={t('removedBody')}
+        action={
+          <Button
+            variant="primary"
+            // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load drops cached studio data
+            onClick={() => window.location.assign('/app')}
+          >
+            {t('removedAction')}
+          </Button>
+        }
+      />
+    );
+  }
 
   return (
     <>
@@ -221,7 +276,7 @@ export function Dashboard({
             change({ status: status as Filters['status'] });
           }}
         >
-          <TabList aria-label={t('views')}>
+          <TabList ref={tabs} aria-label={t('views')}>
             <Tab value="current" count={current}>
               {t('current')}
             </Tab>
@@ -264,6 +319,15 @@ export function Dashboard({
                 <Button size="sm" onClick={() => void exportRows([...selected])}>
                   {t('exportSelected')}
                 </Button>
+                {active ? (
+                  <Button
+                    size="sm"
+                    icon={filters.status === 'archived' ? ArchiveRestore : Archive}
+                    onClick={() => void setArchived([...selected], filters.status !== 'archived')}
+                  >
+                    {t(filters.status === 'archived' ? 'restoreSelected' : 'archiveSelected')}
+                  </Button>
+                ) : null}
                 <Button size="sm" variant="quiet" onClick={() => setSelected(new Set())}>
                   {t('clearSelection')}
                 </Button>
@@ -360,11 +424,11 @@ export function Dashboard({
             ) : (
               <ul className="grid grid-cols-[repeat(auto-fill,minmax(17rem,1fr))] gap-6">
                 {halls.map((hall) => (
-                  <li key={hall.id}>
+                  <li key={hall.id} className="min-w-0">
                     <div className="h-46 border border-line bg-surface p-2">
                       <HallThumbnail {...hall} label={hallText('planOf', { name: hall.name })} />
                     </div>
-                    <p className="mt-2 font-medium break-words">{hall.name}</p>
+                    <p className="mt-2 font-medium wrap-anywhere">{hall.name}</p>
                     <p className="text-caption text-text-muted tabular-nums">
                       {hallText('counts', { tables: hall.tables, seats: hall.seats })}
                     </p>

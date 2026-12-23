@@ -4,6 +4,7 @@ import {
   applyHallSchema,
   createHallSchema,
   hallFromPlanSchema,
+  hallListQuerySchema,
   hallParamsSchema,
   updateHallSchema,
   type ApplyHallDto,
@@ -15,6 +16,7 @@ import type { z } from 'zod';
 import { CurrentSession, CurrentStudio, StudioAccess } from '../../access/decorators.js';
 import type { SessionContext, StudioContext } from '../../access/types.js';
 import { ZodBody, ZodParams, ZodQuery } from '../../common/zod.js';
+import { IfMatch } from '../floor/if-match.js';
 import { HallsService } from './halls.service.js';
 
 type HallParams = z.output<typeof hallParamsSchema>;
@@ -28,8 +30,9 @@ export class HallsController {
   list(
     @ZodParams(studioParamsSchema) _params: unknown,
     @CurrentStudio() studio: StudioContext,
-  ): Promise<{ halls: HallSummaryDto[] }> {
-    return this.halls.list(studio.studioId);
+    @ZodQuery(hallListQuerySchema) query: z.output<typeof hallListQuerySchema>,
+  ): Promise<{ halls: (HallSummaryDto | HallDto)[] }> {
+    return this.halls.list(studio.studioId, query);
   }
 
   @StudioAccess('member', 'halls', 'write')
@@ -69,9 +72,10 @@ export class HallsController {
     @ZodParams(hallParamsSchema) params: HallParams,
     @CurrentStudio() studio: StudioContext,
     @CurrentSession() { user }: SessionContext,
+    @IfMatch() ifMatch: number,
     @ZodBody(updateHallSchema) body: z.output<typeof updateHallSchema>,
   ): Promise<HallDto> {
-    return this.halls.update(studio, user, params.hallId, body);
+    return this.halls.update(studio, user, params.hallId, ifMatch, body);
   }
 
   @StudioAccess('member', 'halls', 'delete')
@@ -81,8 +85,9 @@ export class HallsController {
     @ZodParams(hallParamsSchema) params: HallParams,
     @CurrentStudio() studio: StudioContext,
     @CurrentSession() { user }: SessionContext,
+    @IfMatch() ifMatch: number,
   ): Promise<void> {
-    return this.halls.remove(studio, user, params.hallId);
+    return this.halls.remove(studio, user, params.hallId, ifMatch);
   }
 
   @StudioAccess('member', 'halls', 'write')

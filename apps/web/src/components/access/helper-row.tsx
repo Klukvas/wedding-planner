@@ -3,7 +3,7 @@
 import type { WeddingMemberDto } from '@wp/core/contracts/team';
 import type { HelperSection } from '@wp/core/policy';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { SectionChecks } from './section-checks';
@@ -25,13 +25,26 @@ export function HelperRow({
   const common = useTranslations('common');
   const [draft, setDraft] = useState<HelperSection[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const edit = useRef<HTMLButtonElement>(null);
+  const closed = useRef(false);
+
+  // Save and Cancel leave with the choices: focus goes back to what opened them.
+  useEffect(() => {
+    if (draft || !closed.current) return;
+    closed.current = false;
+    edit.current?.focus();
+  }, [draft]);
+  const close = () => {
+    closed.current = true;
+    setDraft(null);
+  };
 
   const save = async () => {
     if (!draft || !onSave) return;
     setBusy(true);
     try {
       await onSave(draft);
-      setDraft(null);
+      close();
     } catch {
       // Reported by the caller; the choice stays for another try.
     } finally {
@@ -55,6 +68,7 @@ export function HelperRow({
         <div className="flex flex-wrap gap-2">
           {onSave && !draft ? (
             <Button
+              ref={edit}
               size="sm"
               onClick={() => setDraft(member.sections)}
               aria-label={t('helpers.editFor', { name: member.name })}
@@ -93,7 +107,7 @@ export function HelperRow({
             <Button size="sm" variant="primary" loading={busy} onClick={() => void save()}>
               {common('save')}
             </Button>
-            <Button size="sm" variant="quiet" disabled={busy} onClick={() => setDraft(null)}>
+            <Button size="sm" variant="quiet" disabled={busy} onClick={close}>
               {common('cancel')}
             </Button>
           </div>

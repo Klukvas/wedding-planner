@@ -11,7 +11,7 @@ import type {
 import type { HelperSection } from '@wp/core/policy';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
@@ -51,6 +51,14 @@ export function AccessScreen({
   const problem = useProblemText();
   const [sections, setSections] = useState<HelperSection[]>([]);
   const [inviting, setInviting] = useState(false);
+  const addHelper = useRef<HTMLButtonElement>(null);
+  const sent = useRef(false);
+  // The form leaves once the invitation is sent: focus goes back to what opened it.
+  useEffect(() => {
+    if (inviting || !sent.current) return;
+    sent.current = false;
+    addHelper.current?.focus();
+  }, [inviting]);
   const queryKey = ['wedding', weddingId, 'team'];
   const base = `/weddings/${weddingId}/team`;
 
@@ -218,6 +226,7 @@ export function AccessScreen({
             onSubmit={async (email) => {
               await invite({ kind: 'helper', email, sections });
               setSections([]);
+              sent.current = true;
               setInviting(false);
             }}
           >
@@ -225,7 +234,9 @@ export function AccessScreen({
           </EmailForm>
         ) : (
           <div>
-            <Button onClick={() => setInviting(true)}>{t('helpers.add')}</Button>
+            <Button ref={addHelper} onClick={() => setInviting(true)}>
+              {t('helpers.add')}
+            </Button>
           </div>
         )}
       </Section>
@@ -251,6 +262,7 @@ export function AccessScreen({
                   weddingId={weddingId}
                   byStudio={asStudio}
                   onUnlinked={(reissued) => {
+                    void client.invalidateQueries({ queryKey: ['studio'] });
                     // The studio has just given up its own access to this page.
                     if (asStudio) router.push('/studio/weddings');
                     else {

@@ -77,7 +77,7 @@ export function CabinetShell(props: CabinetShellProps) {
   const identityLink = (className: string, subtitle: boolean) => (
     <GuardedLink
       href={identity.href}
-      className={cx('flex min-w-0 items-center gap-3 rounded-m', className)}
+      className={cx('flex min-h-11 min-w-0 items-center gap-3 rounded-m', className)}
     >
       <Monogram names={identity.names} connector={common('and')} shape={identity.shape} />
       <span className="min-w-0">
