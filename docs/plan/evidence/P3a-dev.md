@@ -194,3 +194,25 @@ template tabs; 935 unit and web tests, 488 API tests, 7 browser scenarios (phone
 Guest scripts, gzip: 172294 bytes before and after; with the answer form 184099 before and after.
 
 Not covered: real devices, a screen reader, load time.
+
+## Fix round 4 (acceptance N1 to N5, the last one)
+
+- N1: the poster's date is one word (`nowrap`) and is capped by the width it has (`--date-room`,
+  2.55em for the widest "DD.MM" of the two faces). Other templates: only Лимонна арка wraps at
+  320px, a long written date between month and year; left as it is.
+- N2: the send bar leaves the bottom edge while anything outside it has `:focus-visible`. CSS only,
+  so a message of any height cannot cover a control. Keyboard users reach the button at the end.
+- N3: `sheetColors` derives surfaces, tints and text colours from the saved palette; the answer
+  page sets them on the server. `apps/api/test/unit/sheet-contrast.test.ts` tries the built-in
+  palettes and 8000 random ones. Of the built-in colours only the error colour of Лимонна арка's
+  terracotta changed.
+- N4: fields and the person pills of the answer form are edged in `--color-control`, 3:1.
+- N5: the offer is a notice above the editor's tabs (`site/editor/restore-offer.ts`), no longer a
+  toast. It lasts as long as the editor page is open; a reload forgets it.
+
+Checked on slot 1: `e2e/guest-pages.spec.ts` (all 366 dates; Tab and Shift+Tab at 320, 390, 768,
+1280 with and without a message; contrast and field edges measured in the eight templates and on
+middle-toned papers; the offer). Poster swept from 320 to 1920px in 8px steps at three shapes.
+Guest scripts, gzip: 172312 bytes before and after; with the answer form 184099 before, 184090 after.
+
+Not covered: WebKit for the answer form's keyboard order, real devices, a screen reader.

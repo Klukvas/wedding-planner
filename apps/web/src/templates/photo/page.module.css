@@ -48,7 +48,7 @@
 
 .page [data-part='plan'] {
   padding: 40px var(--gutter) 16px;
-  background: color-mix(in srgb, var(--inv-accent) 8%, var(--inv-paper));
+  background: var(--inv-tint, var(--inv-paper));
   gap: 8px;
 }
 

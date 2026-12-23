@@ -41,7 +41,7 @@ export function Need({
           {people.map((person) => (
             <label
               key={person.key}
-              className="inline-flex min-h-11 cursor-pointer items-center rounded-pill border border-line-strong bg-surface px-4 text-body has-checked:border-text has-checked:bg-text has-checked:text-text-on-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
+              className="inline-flex min-h-11 cursor-pointer items-center rounded-pill border border-control bg-surface px-4 text-body has-checked:border-text has-checked:bg-text has-checked:text-text-on-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
             >
               <input
                 type="checkbox"

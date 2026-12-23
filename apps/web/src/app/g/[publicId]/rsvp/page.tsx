@@ -11,7 +11,7 @@ import paper from '@/components/rsvp/paper.module.css';
 import { RsvpForm } from '@/components/rsvp/rsvp-form';
 import { longDate } from '@/lib/format';
 import { getTemplate } from '@/templates/registry';
-import { templateLook, TemplateScope } from '@/templates/scope';
+import { sheetStyle, templateLook, TemplateScope } from '@/templates/scope';
 
 export default async function RsvpPage({ params }: { params: Promise<{ publicId: string }> }) {
   const { publicId } = await params;
@@ -46,6 +46,7 @@ export default async function RsvpPage({ params }: { params: Promise<{ publicId:
         <main
           lang={locale}
           className={paper.sheet}
+          style={sheetStyle(look.tokens)}
           data-dark={isDarkPaper(look.tokens.paper) || undefined}
         >
           <RsvpForm

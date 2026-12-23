@@ -11,7 +11,7 @@
   min-height: 44px;
   align-items: center;
   justify-content: center;
-  opacity: 0.78;
+  opacity: var(--inv-fade, 0.78);
 }
 
 .switch a[aria-current] {
