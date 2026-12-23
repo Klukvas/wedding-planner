@@ -20,5 +20,43 @@
     "session": "To urządzenie",
     "sessionHint": "Wyloguj się z konta na tym urządzeniu.",
     "signOut": "Wyloguj się"
+  },
+  "noAccess": "Para nie udostępniła wam tej części.",
+  "events": {
+    "tab": "Wydarzenia i menu"
+  },
+  "wedding": {
+    "tab": "Ślub",
+    "readOnly": "Dane ślubu można teraz tylko przeglądać.",
+    "couple": "Para i miasto",
+    "first": "Pierwsze imię",
+    "second": "Drugie imię",
+    "nameMissing": "Wpiszcie imię.",
+    "city": "Miasto",
+    "cityMissing": "Wpiszcie miasto.",
+    "save": "Zapisz",
+    "dateTitle": "Data",
+    "zone": "Strefa czasowa: {timezone}",
+    "move": "Przesuń datę",
+    "moved": "Nowa data ślubu: {date}",
+    "moveTitle": "Przesunąć ślub",
+    "moveConfirm": "Przesuń",
+    "newDate": "Nowa data",
+    "timezone": "Strefa czasowa",
+    "moves": {
+      "events": "Razem z datą przeniosą się: {events}.",
+      "noEvents": "W dniu ślubu nie ma wydarzeń, więc nic się nie przeniesie.",
+      "others": "Wydarzenia w inne dni zostaną przy swoich datach.",
+      "deadline": "Termin odpowiedzi zostaje: {date}. Sprawdźcie go niżej.",
+      "links": "Linki gości i ich odpowiedzi się nie zmienią."
+    },
+    "deadlineTitle": "Odpowiedzi gości",
+    "deadline": "Odpowiedź do",
+    "deadlineHint": "Po tym dniu goście nie zmienią już odpowiedzi sami.",
+    "noDeadlineHint": "Bez daty odpowiedzi przyjmujemy, dopóki ślub nie trafi do archiwum.",
+    "removeDeadline": "Usuń datę",
+    "languages": "Języki",
+    "languagesHint": "Języki zaproszenia i stron gości",
+    "mainLanguage": "Język główny"
   }
 }
