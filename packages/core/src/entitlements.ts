@@ -1,6 +1,7 @@
-import type { PlanKey, PlanLimits } from '@wp/config/plans';
+import type { Locale } from '@wp/config/locales';
+import type { PlanKey, PlanLimits, PriceCurrency } from '@wp/config/plans';
 import { LIMITS } from '@wp/config/limits';
-import { addDays, todayIn, type LocalDate } from './time.js';
+import { addDays, addMonths, todayIn, type LocalDate } from './time.js';
 
 export const SUBSCRIPTION_STATUSES = [
   'incomplete',
@@ -126,4 +127,35 @@ export function fitsLimit(limit: number | null, used: number, add = 1): boolean 
 export function remaining(limits: PlanLimits, key: keyof PlanLimits, used: number): number | null {
   const limit = limits[key];
   return limit === null ? null : Math.max(0, limit - used);
+}
+
+const LOCALE_CURRENCY: Record<Locale, PriceCurrency> = { uk: 'UAH', pl: 'PLN', en: 'USD' };
+
+/**
+ * The currency a price list opens in: the chosen one, else the wedding's, else the one of the
+ * language. A currency nothing is sold in falls through, so EUR weddings are not offered EUR.
+ */
+export function defaultPriceCurrency(
+  available: readonly PriceCurrency[],
+  prefer: { currency?: PriceCurrency; weddingCurrency?: PriceCurrency; locale?: Locale },
+): PriceCurrency {
+  const wishes = [
+    prefer.currency,
+    prefer.weddingCurrency,
+    prefer.locale && LOCALE_CURRENCY[prefer.locale],
+    'USD' as const,
+  ];
+  return wishes.find((c) => c && available.includes(c)) ?? available[0] ?? 'USD';
+}
+
+export interface RetentionDates {
+  /** First day on which contacts and dietary notes may be removed. */
+  purgeOn: LocalDate;
+  /** First day on which the couple is told about it. */
+  noticeOn: LocalDate;
+}
+
+export function retentionDates(weddingDate: LocalDate): RetentionDates {
+  const purgeOn = addMonths(weddingDate, LIMITS.retentionMonths);
+  return { purgeOn, noticeOn: addDays(purgeOn, -LIMITS.retentionNoticeDaysBefore) };
 }

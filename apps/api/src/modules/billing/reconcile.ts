@@ -1,0 +1,133 @@
+/**
+ * Once a day the provider is asked what it knows, and lost webhooks are made up for: completed
+ * checkouts, subscription states, refunds and disputes. Both providers are read the same way.
+ */
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import { SUBSCRIPTION_STATUSES } from '@wp/core/entitlements';
+import type { Db } from '@wp/db';
+import type { Logger } from '../../common/logger.js';
+import { CronRegistry } from '../../infra/cron-registry.js';
+import { NotificationLease } from '../../infra/notification-lease.js';
+import { DB, LOGGER } from '../../infra/tokens.js';
+import { transact } from '../../infra/transaction.js';
+import { PAYMENTS, type PaymentProvider } from '../../providers/payments/payments.js';
+import { PaymentEffects } from './effects.js';
+import {
+  checkoutObject,
+  reversalObject,
+  subscriptionObject,
+  transactionObject,
+} from './objects.js';
+
+/** A checkout nobody finished for this long is given up. */
+const PENDING_DAYS = 7;
+const TRANSACTIONS_READ = 1000;
+const DAY_MS = 86_400_000;
+
+@Injectable()
+export class Reconciliation implements OnModuleInit {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(PAYMENTS) private readonly provider: PaymentProvider,
+    @Inject(LOGGER) private readonly logger: Logger,
+    private readonly effects: PaymentEffects,
+    private readonly lease: NotificationLease,
+    private readonly cron: CronRegistry,
+  ) {}
+
+  onModuleInit(): void {
+    this.cron.register('billing-reconcile', async (now) => {
+      const day = now.toISOString().slice(0, 10);
+      await this.lease.runOnce(
+        { key: `billing-reconcile:${day}`, kind: 'billing_reconcile' },
+        () => this.run(now),
+        600,
+      );
+    });
+  }
+
+  async run(now: Date): Promise<void> {
+    await this.checkouts(now);
+    await this.subscriptions();
+    await this.reversals();
+  }
+
+  /** One bad record must not keep the others from being checked. */
+  private async each<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
+    for (const item of items) {
+      try {
+        await work(item);
+      } catch (error) {
+        this.logger.error({ err: error }, 'Reconciliation of one record failed');
+      }
+    }
+  }
+
+  private async checkouts(now: Date): Promise<void> {
+    const pending = await this.db.payment.findMany({
+      where: { provider: this.provider.name, status: 'pending' },
+      select: { id: true, providerCheckoutId: true, createdAt: true },
+    });
+    await this.each(pending, async (payment) => {
+      const read = new Date();
+      const raw = payment.providerCheckoutId
+        ? await this.provider.getCheckout(payment.providerCheckoutId)
+        : null;
+      const checkout = raw ? checkoutObject.safeParse(raw) : null;
+      if (checkout?.success && checkout.data.status === 'completed') {
+        await transact(this.db, (tx) => this.effects.checkoutCompleted(checkout.data, read, tx));
+      } else if (now.getTime() - payment.createdAt.getTime() > PENDING_DAYS * DAY_MS) {
+        // Should it still be paid later, the webhook revives it.
+        await this.db.payment.updateMany({
+          where: { id: payment.id, status: 'pending' },
+          data: { status: 'failed' },
+        });
+      }
+    });
+  }
+
+  private async subscriptions(): Promise<void> {
+    // The answer is true as of the request, so later webhooks still count.
+    const read = new Date();
+    const list = await this.provider.listSubscriptions();
+    await this.each(list, async (raw) => {
+      const parsed = subscriptionObject.safeParse(raw);
+      if (!parsed.success) return;
+      const status = SUBSCRIPTION_STATUSES.find((s) => s === parsed.data.status);
+      if (!status) return;
+      await transact(this.db, async (tx) => {
+        await this.effects.subscriptionChanged(parsed.data, status, read, tx);
+        await tx.studioSubscription.updateMany({
+          where: { provider: this.provider.name, providerSubscriptionId: parsed.data.id },
+          data: { reconciledAt: read },
+        });
+      });
+    });
+  }
+
+  private async reversals(): Promise<void> {
+    const list = await this.provider.listTransactions(TRANSACTIONS_READ);
+    await this.each(list, async (raw) => {
+      const parsed = transactionObject.safeParse(raw);
+      if (!parsed.success) return;
+      const { status, order } = parsed.data;
+      const kind =
+        status === 'refunded'
+          ? 'refund'
+          : status === 'chargedBack' || status === 'chargeback'
+            ? 'dispute'
+            : null;
+      if (!kind || !order) return;
+      const applies = await this.db.payment.findFirst({
+        where: {
+          provider: this.provider.name,
+          providerPaymentId: order,
+          status: kind === 'refund' ? { not: 'refunded' } : 'paid',
+        },
+      });
+      if (!applies) return;
+      const reversal = reversalObject.parse({ transaction: parsed.data, order });
+      await transact(this.db, (tx) => this.effects.reversed(reversal, kind, tx));
+    });
+  }
+}

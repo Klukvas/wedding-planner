@@ -30,10 +30,14 @@ export interface PaymentProvider {
   createCheckout(request: CheckoutRequest): Promise<CheckoutSession>;
   /** Verifies the signature over the raw bytes; throws AppError token_invalid otherwise. */
   parseWebhook(rawBody: Buffer, headers: Record<string, unknown>): ProviderEvent;
+  /** Ends the subscription with the paid period; the outcome arrives as a webhook. */
   cancelSubscription(subscriptionId: string): Promise<void>;
+  /** Moves the subscription to another product; the outcome arrives as a webhook. */
+  changeSubscription(subscriptionId: string, productId: string): Promise<void>;
   customerPortalUrl(customerId: string): Promise<string>;
-  /** For the daily reconciliation. */
-  listSubscriptions(status?: string): Promise<Record<string, unknown>[]>;
+  /** The three reads below serve the daily reconciliation. */
+  getCheckout(checkoutId: string): Promise<Record<string, unknown> | null>;
+  listSubscriptions(): Promise<Record<string, unknown>[]>;
   listTransactions(limit: number): Promise<Record<string, unknown>[]>;
 }
 

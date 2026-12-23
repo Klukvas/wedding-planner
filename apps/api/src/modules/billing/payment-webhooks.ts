@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { Db, Prisma } from '@wp/db';
 import { DB } from '../../infra/tokens.js';
+import { transact } from '../../infra/transaction.js';
 import {
   PAYMENTS,
   type PaymentProvider,
@@ -8,6 +9,22 @@ import {
 } from '../../providers/payments/payments.js';
 
 export type PaymentEffect = (event: ProviderEvent, tx: Prisma.TransactionClient) => Promise<void>;
+
+/** Buyer details we have no use for; the merchant of record keeps them. */
+const PERSONAL = new Set(['email', 'customer_email', 'custom_fields', 'billing_address']);
+const PERSONAL_OF_CUSTOMER = new Set(['name', 'country']);
+
+export function withoutBuyer(value: unknown, parent = ''): unknown {
+  if (Array.isArray(value)) return value.map((item) => withoutBuyer(item, parent));
+  if (typeof value !== 'object' || value === null) return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(
+        ([key]) => !PERSONAL.has(key) && !(parent === 'customer' && PERSONAL_OF_CUSTOMER.has(key)),
+      )
+      .map(([key, item]) => [key, withoutBuyer(item, key)]),
+  );
+}
 
 /**
  * Verifies and records provider events. The event row and its effects commit together, so a
@@ -32,13 +49,13 @@ export class PaymentWebhooks {
     headers: Record<string, unknown>,
   ): Promise<'processed' | 'stored' | 'duplicate'> {
     const event = this.provider.parseWebhook(rawBody, headers);
-    return this.db.$transaction(async (tx) => {
+    return transact(this.db, async (tx) => {
       const inserted = await tx.webhookEvent.createMany({
         data: {
           provider: this.provider.name,
           eventId: event.id,
           eventType: event.type,
-          payload: event.object as Prisma.InputJsonValue,
+          payload: withoutBuyer(event.object) as Prisma.InputJsonValue,
           occurredAt: event.occurredAt,
           processedAt: this.effects.length > 0 ? new Date() : null,
         },

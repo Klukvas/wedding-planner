@@ -1,0 +1,158 @@
+/**
+ * The removals themselves, inside the caller's transaction. Each is harmless when repeated,
+ * because a restored backup gets the deletion journal replayed over it. Storage objects are
+ * the caller's job after commit: the functions return what to remove.
+ */
+import type { Plans } from '../../infra/plans.js';
+import { lockHouseholds, lockWedding, type Tx } from '../../infra/transaction.js';
+import { lockStudioRow } from '../billing/effects.js';
+import { releaseGuestSeats } from '../seating/release.js';
+
+export interface StorageCleanup {
+  keys: string[];
+  prefixes: string[];
+}
+
+export const nothing = (): StorageCleanup => ({ keys: [], prefixes: [] });
+
+export async function eraseWedding(tx: Tx, weddingId: string): Promise<StorageCleanup> {
+  await lockWedding(tx, weddingId);
+  const files = await tx.storedFile.findMany({
+    where: { weddingId },
+    select: { storageKey: true },
+  });
+  await tx.wedding.deleteMany({ where: { id: weddingId } });
+  return { keys: files.map((f) => f.storageKey), prefixes: [`weddings/${weddingId}`] };
+}
+
+interface Change {
+  guestId: string | null;
+}
+
+/** Takes the person out of the history of their household. */
+async function scrubHistory(tx: Tx, householdId: string, guestId: string): Promise<void> {
+  const rows = await tx.responseRevision.findMany({ where: { householdId } });
+  for (const row of rows) {
+    const changes = row.changes as unknown as Change[];
+    const kept = changes.filter((change) => change.guestId !== guestId);
+    if (kept.length === changes.length) continue;
+    if (kept.length === 0) await tx.responseRevision.delete({ where: { id: row.id } });
+    else {
+      await tx.responseRevision.update({
+        where: { id: row.id },
+        data: { changes: kept as object[] },
+      });
+    }
+  }
+}
+
+/** Names stay in the activity log as the label of a guest who answered; take those out. */
+const unname = (tx: Tx, weddingId: string, label: string) =>
+  tx.activityLog.updateMany({
+    where: { weddingId, actorType: 'guest', actorLabel: label },
+    data: { actorLabel: null },
+  });
+
+/** Removes one person entirely; a household left empty goes with them. */
+export async function eraseGuest(tx: Tx, weddingId: string, guestId: string): Promise<boolean> {
+  await lockWedding(tx, weddingId);
+  const found = await tx.guest.findFirst({ where: { id: guestId, weddingId } });
+  if (!found) return false;
+  await lockHouseholds(tx, [found.householdId]);
+  const household = await tx.household.findUniqueOrThrow({
+    where: { id: found.householdId },
+    include: { guests: { orderBy: { position: 'asc' } } },
+  });
+  await releaseGuestSeats(tx, weddingId, [guestId]);
+  await tx.guest.delete({ where: { id: guestId } });
+
+  const others = household.guests.filter((g) => g.id !== guestId);
+  const named = [found.firstName, found.lastName].some(
+    (part) => part && household.name.includes(part),
+  );
+  if (others.length === 0) {
+    await tx.household.delete({ where: { id: household.id } });
+    await unname(tx, weddingId, household.name);
+    return true;
+  }
+  await scrubHistory(tx, household.id, guestId);
+  if (named) {
+    const name = others.map((g) => g.firstName).join(', ');
+    await tx.household.update({
+      where: { id: household.id },
+      data: { name, version: { increment: 1 } },
+    });
+    await unname(tx, weddingId, household.name);
+  }
+  return true;
+}
+
+export async function withdrawNote(tx: Tx, guestId: string, at: Date): Promise<void> {
+  // A consent given after the withdrawal is a new one and stays.
+  await tx.dietaryNote.updateMany({
+    where: { guestId, text: { not: null }, consentAt: { lte: at } },
+    data: { text: null, withdrawnAt: at },
+  });
+}
+
+/**
+ * What retention removes some months after the wedding: special-category notes, contacts,
+ * messages and exported files. Names and answers stay with the couple.
+ */
+export async function purgeWedding(
+  tx: Tx,
+  weddingId: string,
+  before: Date,
+): Promise<StorageCleanup> {
+  await lockWedding(tx, weddingId);
+  const old = { weddingId, createdAt: { lte: before } };
+  await tx.dietaryNote.deleteMany({ where: old });
+  await tx.household.updateMany({
+    where: old,
+    data: { phoneE164: null, email: null, note: null },
+  });
+  await tx.guest.updateMany({ where: old, data: { logisticsNote: null } });
+  await tx.householdMessage.deleteMany({ where: old });
+  await tx.exportJob.deleteMany({ where: old });
+  const exports = { ...old, purpose: 'export' as const };
+  const files = await tx.storedFile.findMany({ where: exports, select: { storageKey: true } });
+  await tx.storedFile.deleteMany({ where: exports });
+  await tx.wedding.updateMany({ where: { id: weddingId }, data: { purgedAt: before } });
+  return { keys: files.map((f) => f.storageKey), prefixes: [] };
+}
+
+/** Ends the links, keeping what the couples are entitled to, and removes the studio. */
+export async function eraseStudio(
+  tx: Tx,
+  plans: Plans,
+  studioId: string,
+  at: Date,
+): Promise<StorageCleanup> {
+  await lockStudioRow(tx, studioId);
+  await plans.recordStudioCover(at, studioId, tx);
+  const links = await tx.weddingStudioLink.findMany({
+    where: { studioId, unlinkedAt: null },
+    select: { id: true, fullProvidedAt: true, wedding: { select: { date: true } } },
+  });
+  for (const link of links) {
+    await tx.weddingStudioLink.update({
+      where: { id: link.id },
+      data: {
+        unlinkedAt: at,
+        dateAtUnlink: link.wedding.date,
+        fullAccessAtUnlink: link.fullProvidedAt !== null,
+      },
+    });
+  }
+  await tx.studio.deleteMany({ where: { id: studioId } });
+  return { keys: [], prefixes: [`studios/${studioId}`] };
+}
+
+/** The user row and everything that names the person; memberships and sessions cascade. */
+export async function eraseUser(tx: Tx, userId: string): Promise<void> {
+  const user = await tx.user.findUnique({ where: { id: userId } });
+  if (!user) return;
+  await tx.teamInvite.deleteMany({ where: { email: user.email } });
+  await tx.activityLog.updateMany({ where: { actorUserId: userId }, data: { actorLabel: null } });
+  await tx.user.delete({ where: { id: userId } });
+}
