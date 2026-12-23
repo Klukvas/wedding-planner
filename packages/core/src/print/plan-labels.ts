@@ -1,7 +1,7 @@
 /**
- * Which guest names fit on the hall plan. Every table is written one way: all full names, all
- * "First L.", smaller, and when that still collides with a neighbour, the stage or a wall, all
- * its seats get numbers and the names go to a legend. No two names ever overlap.
+ * Guest names on the hall plan. A plan is written one way throughout: all full names, else all
+ * "First L.", never below 6 pt on paper; when one table has no room for that, no names at all,
+ * and the drawing numbers the seats for a legend instead. No two names ever overlap.
  */
 import {
   boundsOf,
@@ -22,8 +22,13 @@ import {
 import { compareTables } from './lists.js';
 import type { Box, PlanScale } from './paper.js';
 
-/** Names are written on the drawing only where they stay readable. */
-export const PLAN_NAMES_UP_TO: PlanScale = 100;
+/** The smallest type the plan uses, in points on paper. */
+export const PLAN_MIN_TEXT_PT = 6;
+const NAME_PT = 7;
+
+/** Points on paper as centimetres of the hall at a scale. */
+export const planTextCm = (points: number, scale: PlanScale): number =>
+  (((points * 25.4) / 72) * scale) / 10;
 
 /** The hall together with whatever stands outside its walls, in centimetres. */
 export function planBox({
@@ -55,8 +60,11 @@ export function planBox({
 
 /** Sizes of the names at a scale: given on paper, returned in plan centimetres. */
 export function planLabelSizes(scale: PlanScale) {
-  const cm = (mm: number) => (mm * scale) / 10;
-  return { fontSize: cm(1.75), minFontSize: cm(1.55), maxWidth: cm(24) };
+  return {
+    fontSize: planTextCm(NAME_PT, scale),
+    minFontSize: planTextCm(PLAN_MIN_TEXT_PT, scale),
+    maxWidth: (24 * scale) / 10,
+  };
 }
 
 /** Advance widths of Golos Text in em, rounded up by groups of similar letters. */
@@ -109,9 +117,9 @@ export interface PlanLabelOptions {
 }
 
 export interface PlanLabels {
+  /** `numbers`: no name is written and every seat carries its number instead. */
+  mode: 'names' | 'numbers';
   labels: PlanLabel[];
-  /** Tables whose seats are numbered instead of named. */
-  numbered: Set<string>;
 }
 
 /** Room between a chair and its name, and around a name, in plan centimetres. */
@@ -154,12 +162,9 @@ export function placePlanLabels(
         : [{ x: -element.w / 2, y: -element.h / 2, w: element.w, h: element.h }]
     ).map((p) => rectangle(p.x, p.y, p.w, p.h).map((corner) => toPlan(element, corner))),
   }));
-  const taken: Point[][] = [];
-  const result: PlanLabels = { labels: [], numbered: new Set() };
-
   const inside = (p: Point) => p.x >= 0 && p.y >= 0 && p.x <= hall.widthCm && p.y <= hall.heightCm;
 
-  const free = (box: Point[], table: PlanLabelElement, seatIndex: number) =>
+  const free = (box: Point[], taken: Point[][], table: PlanLabelElement, seatIndex: number) =>
     // A table standing outside the walls has no wall to respect.
     (!inside(table) || box.every(inside)) &&
     !taken.some((other) => polygonsOverlap(box, other)) &&
@@ -180,20 +185,16 @@ export function placePlanLabels(
       (a, b) => compareTables(a.tableLabel ?? '', b.tableLabel ?? '') || (a.id < b.id ? -1 : 1),
     );
 
-  const forms = [
-    { write: fullName, size: fontSize },
-    { write: shortName, size: fontSize },
-    { write: shortName, size: minFontSize },
-  ];
-
-  for (const table of tables) {
-    const names = seats.get(table.id)!;
-    const around = seatsOf(table).filter((seat) => names.has(seat.index));
-    const written = forms.some(({ write, size }) => {
-      const labels: PlanLabel[] = [];
-      const before = taken.length;
-      for (const seat of around) {
-        const text = write(names.get(seat.index)!);
+  /** Every name of the plan written one way, or null as soon as one has no room. */
+  const attempt = (write: (name: PersonName) => string, size: number): PlanLabel[] | null => {
+    const labels: PlanLabel[] = [];
+    const taken: Point[][] = [];
+    for (const table of tables) {
+      const names = seats.get(table.id)!;
+      for (const seat of seatsOf(table)) {
+        const name = names.get(seat.index);
+        if (!name) continue;
+        const text = write(name);
         const width = printTextWidth(text, size);
         const step = rotatePoint({ x: CHAIR_SIZE_CM / 2 + GAP, y: 0 }, seat.angle);
         const leftwards = Math.cos((seat.angle * Math.PI) / 180) < -1e-6;
@@ -211,17 +212,21 @@ export function placePlanLabels(
           fontSize: size,
         };
         const box = planLabelOutline(label);
-        if (width > maxWidth || !free(box, table, seat.index)) {
-          taken.length = before;
-          return false;
-        }
+        if (width > maxWidth || !free(box, taken, table, seat.index)) return null;
         taken.push(box);
         labels.push(label);
       }
-      result.labels.push(...labels);
-      return true;
-    });
-    if (!written) result.numbered.add(table.id);
+    }
+    return labels;
+  };
+
+  for (const [write, size] of [
+    [fullName, fontSize],
+    [shortName, fontSize],
+    [shortName, minFontSize],
+  ] as const) {
+    const labels = attempt(write, size);
+    if (labels) return { mode: 'names', labels };
   }
-  return result;
+  return { mode: 'numbers', labels: [] };
 }

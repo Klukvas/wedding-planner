@@ -1,5 +1,6 @@
 import { getFeatures } from '@wp/config/features';
 import type { EventListDto } from '@wp/core/contracts/events';
+import type { FinderSettingsDto } from '@wp/core/contracts/finder';
 import type { FloorPayloadDto } from '@wp/core/contracts/floor';
 import type { ExportListDto } from '@wp/core/contracts/print';
 import type { SiteEditorDto } from '@wp/core/contracts/site';
@@ -33,15 +34,17 @@ export default async function PrintPage({ params }: { params: Promise<{ id: stri
   const base = `/weddings/${wedding.id}`;
   const withTimeline = Boolean(timeline) && getFeatures().timeline;
   const locale = (await getLocale()) as Locale;
-  const [exports, events, site, weddingSettings, plan, templates, kinds] = await Promise.all([
-    apiGet<ExportListDto>(`${base}/exports`),
-    apiGet<EventListDto>(`${base}/events`),
-    invitation ? apiGet<SiteEditorDto>(`${base}/site`) : null,
-    settings ? apiGet<WeddingSettingsDto>(`${base}/settings`) : null,
-    withTimeline ? apiGet<TimelineDto>(`${base}/timeline`) : null,
-    getTranslations('invitation.templates'),
-    getTranslations('events.kind'),
-  ]);
+  const [exports, events, site, weddingSettings, finder, plan, templates, kinds] =
+    await Promise.all([
+      apiGet<ExportListDto>(`${base}/exports`),
+      apiGet<EventListDto>(`${base}/events`),
+      invitation ? apiGet<SiteEditorDto>(`${base}/site`) : null,
+      settings ? apiGet<WeddingSettingsDto>(`${base}/settings`) : null,
+      settings ? apiGet<FinderSettingsDto>(`${base}/finder`) : null,
+      withTimeline ? apiGet<TimelineDto>(`${base}/timeline`) : null,
+      getTranslations('invitation.templates'),
+      getTranslations('events.kind'),
+    ]);
   const floors = seating
     ? await Promise.all(events.events.map((e) => floorOf(`${base}/events/${e.id}/floor`)))
     : [];
@@ -72,6 +75,7 @@ export default async function PrintPage({ params }: { params: Promise<{ id: stri
             }
           : null
       }
+      tableWarnings={finder?.tableWarnings ?? []}
       finder={
         weddingSettings
           ? {

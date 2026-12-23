@@ -82,5 +82,6 @@
     "busyBody": "Wait a minute and reload the page.",
     "notFoundTitle": "No such plan",
     "notFoundBody": "Check the link: it may have been copied only in part."
-  }
+  },
+  "deleteConfirm": "Delete item"
 }

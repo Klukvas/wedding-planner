@@ -7,6 +7,7 @@ import {
   sortSchedule,
   timeOfMinute,
   type ScheduledItem,
+  defaultDayOffset,
 } from '../src/timeline/index.js';
 
 const item = (
@@ -66,5 +67,19 @@ describe('schedule', () => {
     expect(times(['b', 'a', 'c'])).toEqual(['b 10:00/0', 'a 10:00/0', 'c 12:45/0']);
     // The order it already has stays as it is, overlap included.
     expect(times(['a', 'b', 'c'])).toEqual(['a 10:00/0', 'b 10:10/0', 'c 12:00/0']);
+  });
+});
+
+describe('day a new item falls on', () => {
+  it('is the night after the event for a small hour before its start', () => {
+    expect(defaultDayOffset('01:00', '16:00')).toBe(1);
+    expect(defaultDayOffset('00:30', '23:30')).toBe(1);
+  });
+
+  it('is the event day for preparations in the morning and for later times', () => {
+    expect(defaultDayOffset('09:00', '14:00')).toBe(0);
+    expect(defaultDayOffset('17:00', '16:00')).toBe(0);
+    expect(defaultDayOffset('05:00', '04:00')).toBe(0);
+    expect(defaultDayOffset('', '16:00')).toBe(0);
   });
 });

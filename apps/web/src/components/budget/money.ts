@@ -1,13 +1,13 @@
 'use client';
 
-import { formatMoney, type Currency } from '@wp/core/money';
+import type { Locale } from '@wp/config/locales';
+import type { Currency } from '@wp/core/money';
 import { useLocale } from 'next-intl';
-
-const TAGS: Record<string, string> = { uk: 'uk-UA', pl: 'pl-PL', en: 'en-GB' };
+import { formatAmount } from '@/lib/format';
 
 export function useMoney(currency: Currency): (amountMinor: number) => string {
-  const locale = useLocale();
-  return (amountMinor) => formatMoney({ amountMinor, currency }, TAGS[locale] ?? locale);
+  const locale = useLocale() as Locale;
+  return (amountMinor) => formatAmount(amountMinor, currency, locale);
 }
 
 /** What goes back into a field: figures only, so it parses to the same amount. */

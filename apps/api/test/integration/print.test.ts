@@ -295,6 +295,41 @@ describe('access and lifetime', () => {
     expect(cards.status).toBe('done');
   }, 60_000);
 
+  it('makes one export of a double submit, and says what each was made with', async () => {
+    const body = { kind: 'floor_plan', eventId: scene.eventId, paper: 'a4', names: true };
+    const count = () => t.db.exportJob.count({ where: { weddingId: scene.weddingId } });
+    const before = await count();
+    const replies = await Promise.all([
+      scene.client.post<ExportDto>(url(), body),
+      scene.client.post<ExportDto>(url(), body),
+    ]);
+    expect(replies.map((r) => r.status)).toEqual([202, 202]);
+    expect(replies[1]!.body.id).toBe(replies[0]!.body.id);
+    expect(await count()).toBe(before + 1);
+    expect(replies[0]!.body).toMatchObject({
+      paper: 'a4',
+      names: true,
+      locale: 'uk',
+      containsSensitive: false,
+      allergyNames: false,
+    });
+    // Other options are another document.
+    const other = await scene.client.post<ExportDto>(url(), { ...body, paper: 'a3' });
+    expect(other.body.id).not.toBe(replies[0]!.body.id);
+    for (const made of [replies[0]!.body, other.body]) {
+      await vi.waitFor(
+        async () => {
+          const now = await scene.client.get<ExportDto>(`${url()}/${made.id}`);
+          expect(now.body.status).toBe('done');
+        },
+        { timeout: 30_000, interval: 200 },
+      );
+    }
+    // A finished one does not stand in for a new request.
+    const again = await scene.client.post<ExportDto>(url(), body);
+    expect(again.body.id).not.toBe(replies[0]!.body.id);
+  }, 60_000);
+
   it('holds back a fourth export while three are waiting', async () => {
     await t.db.exportJob.createMany({
       data: [0, 1, 2].map(() => ({

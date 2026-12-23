@@ -82,5 +82,6 @@
     "busyBody": "Odczekajcie minutę i odświeżcie stronę.",
     "notFoundTitle": "Nie ma takiego planu",
     "notFoundBody": "Sprawdźcie link: mógł zostać skopiowany nie w całości."
-  }
+  },
+  "deleteConfirm": "Usuń punkt"
 }
