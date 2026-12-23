@@ -45,6 +45,10 @@ model StoredFile {
   sizeBytes         Int
   width             Int?
   height            Int?
+  /// The point of a picture every crop keeps in view, as shares of its width and height.
+  /// Both null until somebody chooses one.
+  focalX            Float?
+  focalY            Float?
   originalName      String?
   containsSensitive Boolean     @default(false)
   createdAt         DateTime    @default(now()) @db.Timestamptz(3)

@@ -4,6 +4,7 @@ import { LOCALES } from '@wp/config/locales';
 import type { GuestSiteDto, InvitationTexts, SectionKey } from '@wp/core/contracts/site';
 import { ArrowUpRight, ChevronDown, Images } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { noWidow } from '@/components/invitation/text';
 import type { Translate } from '@/components/invitation/translator';
 import { Picture } from '@/templates/picture';
 import { CopyButton } from './copy-button';
@@ -32,17 +33,24 @@ const paragraphs = (text: string) =>
     .filter((part) => part.trim())
     .map((part, i) => (
       <p key={i} className={css.paragraph}>
-        {part}
+        {noWidow(part)}
       </p>
     ));
 
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
-    <section className={css.section} aria-labelledby={`site-${id}`}>
-      <h2 id={`site-${id}`} className={css.title}>
+    <section
+      className={css.section}
+      data-part="section"
+      data-section={id}
+      aria-labelledby={`site-${id}`}
+    >
+      <h2 id={`site-${id}`} className={css.title} data-part="heading">
         {title}
       </h2>
-      {children}
+      <div className={css.body} data-part="body">
+        {children}
+      </div>
     </section>
   );
 }
@@ -155,7 +163,7 @@ export function SiteSections({
     album: () =>
       site.photoAlbumUrl ? (
         <Section id="album" title={t('album.title')}>
-          <p className={css.paragraph}>{t('album.body')}</p>
+          <p className={css.paragraph}>{noWidow(t('album.body'))}</p>
           <a className={css.button} href={site.photoAlbumUrl} {...external}>
             <Images size={18} aria-hidden="true" />
             {t('album.open')}
@@ -208,7 +216,7 @@ export function SiteSections({
               ) : null,
             )}
           </dl>
-          <p className={css.fine}>{t('gift.direct')}</p>
+          <p className={css.fine}>{noWidow(t('gift.direct'))}</p>
         </Section>
       );
     },

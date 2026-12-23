@@ -1,0 +1,101 @@
+/* The letter goes on: the same ruled margin, hours noted in it, headings written by hand. */
+.page {
+  --section-title-size: 2.125rem;
+  --button-radius: 4px;
+  --cta-width: auto;
+  --rule-at: 62px;
+}
+
+.page [data-part='stage'] + [data-part='details'] {
+  position: relative;
+  gap: 56px;
+  padding-inline: 84px 20px;
+}
+
+.page [data-part='details']::before {
+  position: absolute;
+  top: 48px;
+  bottom: 0;
+  left: var(--rule-at);
+  width: 4px;
+  border-inline: 1px solid var(--inv-accent);
+  content: '';
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.page [data-part='heading'] {
+  color: var(--inv-accent);
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  line-height: 1.25;
+}
+
+.page [data-part='events'] > li {
+  position: relative;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.page [data-part='events'] > li > * {
+  grid-area: auto;
+}
+
+/* A note in the margin, left of the rule. */
+.page [data-part='time'] {
+  position: absolute;
+  top: 2px;
+  right: calc(100% + 30px);
+  width: 50px;
+  font-family: var(--inv-text);
+  font-size: 1.0625rem;
+  font-style: italic;
+  line-height: 1.5rem;
+  text-align: right;
+}
+
+.page [data-part='until'] {
+  font-size: 0.75rem;
+  line-height: 1.125rem;
+}
+
+.page [data-part='title'] {
+  font-family: var(--inv-text);
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+}
+
+.page [data-part='place'] {
+  font-style: italic;
+}
+
+.page [data-part='actions'] {
+  font-family: var(--inv-text);
+  font-size: 1rem;
+  font-style: italic;
+}
+
+.page [data-section='gallery'] li button {
+  padding: 6px 6px 16px;
+  background: var(--inv-paper);
+  box-shadow: var(--shadow-lift);
+}
+
+/* Signed by hand, as the card is. */
+.page [data-part='signature'] {
+  text-align: right;
+}
+
+.page [data-part='names'] {
+  color: var(--inv-accent);
+  font-size: 2rem;
+  line-height: 2.5rem;
+  rotate: -2deg;
+}
+
+.page [data-part='signature'] > a {
+  justify-content: flex-end;
+}
+
+.page [data-part='signature'] > span {
+  font-style: italic;
+}

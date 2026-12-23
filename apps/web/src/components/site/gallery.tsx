@@ -51,7 +51,7 @@ export function Gallery({
         {images.map((image, i) => (
           <li key={image.id}>
             <button type="button" onClick={() => open(i)} aria-label={names[i]}>
-              <Picture image={image} sizes="(min-width: 900px) 220px, 46vw" alt="" />
+              <Picture image={image} sizes="(min-width: 900px) 440px, 92vw" alt="" />
             </button>
           </li>
         ))}

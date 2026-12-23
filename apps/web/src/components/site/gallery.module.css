@@ -23,6 +23,21 @@
   background: var(--inv-rule);
 }
 
+/*
+ * No holes, whatever the number. Two to a row: an odd one out leads across the full width.
+ */
+.grid li:first-child:nth-last-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.grid li:first-child:nth-last-child(odd) img {
+  aspect-ratio: 4 / 3;
+}
+
+.grid li:first-child:only-child img {
+  aspect-ratio: 4 / 5;
+}
+
 .viewer {
   width: 100vw;
   max-width: 100vw;
@@ -112,8 +127,38 @@
   pointer-events: none;
 }
 
+/* Three to a row: one left over leads alone, two left over lead as halves. */
 @container invitation (min-width: 56.25rem) {
   .grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .grid li {
+    grid-column: span 2;
+  }
+
+  .grid li:first-child:nth-last-child(odd) {
+    grid-column: span 2;
+  }
+
+  .grid li:first-child:nth-last-child(odd) img {
+    aspect-ratio: 4 / 5;
+  }
+
+  .grid li:first-child:nth-last-child(3n + 1) {
+    grid-column: 1 / -1;
+  }
+
+  .grid li:first-child:nth-last-child(3n + 1) img {
+    aspect-ratio: 3 / 2;
+  }
+
+  .grid li:first-child:only-child img {
+    aspect-ratio: 4 / 5;
+  }
+
+  .grid li:first-child:nth-last-child(3n + 2),
+  .grid li:first-child:nth-last-child(3n + 2) + li {
+    grid-column: span 3;
   }
 }

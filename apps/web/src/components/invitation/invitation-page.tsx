@@ -18,7 +18,7 @@ import { LanguageSwitch } from './language-switch';
 import { OpenedBeacon } from './opened-beacon';
 import { PersonalLink } from './personal-link';
 import { SummaryList } from './summary-list';
-import { dayMonth, nameList, shortNames } from './text';
+import { dayMonth, nameList, noWidow, shortNames } from './text';
 
 const initial = (name: string) => (Array.from(name.trim())[0] ?? '').toLocaleUpperCase();
 
@@ -102,7 +102,7 @@ export async function InvitationPage({
       ) : null}
       {!open ? (
         <>
-          <p>{contact || t('reply.closedBody')}</p>
+          <p>{noWidow(contact || t('reply.closedBody'))}</p>
           {view.guests.some((g) => g.hasDietary) ? (
             // Withdrawing consent must stay possible after the deadline.
             <Link href={rsvpHref} className={css.secondary}>
@@ -116,7 +116,7 @@ export async function InvitationPage({
 
   return (
     <TemplateScope look={look} template={template} className={css.page}>
-      <main id="invitation" tabIndex={-1} lang={locale} className={css.main}>
+      <main data-guest id="invitation" tabIndex={-1} lang={locale} className={css.main}>
         <span id="start" className={css.start} />
         {envelope && (site?.envelope ?? true) ? (
           <Envelope
@@ -152,8 +152,8 @@ export async function InvitationPage({
               publicId={view.publicId}
               labels={{
                 title: t('personal.title'),
-                body: t('personal.body'),
-                warning: t('personal.warning'),
+                body: noWidow(t('personal.body')),
+                warning: noWidow(t('personal.warning')),
                 copy: t('personal.copy'),
                 copied: t('personal.copied'),
                 manual: t('personal.manual'),

@@ -5,7 +5,10 @@ import { idealSize } from '../names';
 import type { CardProps } from '../types';
 import css from './card.module.css';
 
-/** A ticket with a tear-off stub: the pair on the main part, the day as a timetable. */
+/**
+ * A ticket with a tear-off stub: the pair on the main part, the day as a timetable. It stands
+ * upright on a phone and lies flat, stub to the side, once there is room.
+ */
 export function TicketCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
   const [first, second] = data.partners;
   const [year, month, day] = data.date.split('-');
@@ -23,17 +26,19 @@ export function TicketCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
           <Names
             className={css.names}
             style={{
-              fontSize: fitFontSize(data.partners, face, {
-                ideal: idealSize(data.partners, 15, 4.5),
-                room: 'var(--room)',
-              }),
+              // The names are set in capitals at 0.82 of this size, so both are measured so.
+              fontSize: fitFontSize(
+                data.partners.map((name) => name.toLocaleUpperCase()),
+                face,
+                { ideal: idealSize(data.partners, 15, 6.5), room: '(var(--room)) / 0.82' },
+              ),
             }}
           >
             <span>{first}</span> <em>{data.connector}</em> <span>{second}</span>
           </Names>
           <p className={css.intro}>{data.intro}</p>
           <dl className={css.facts}>
-            <div>
+            <div data-part="card-date">
               <dt aria-hidden="true">{data.weekday}</dt>
               <dd>
                 <span aria-hidden="true">{`${day}.${month}.${year}`}</span>
@@ -50,6 +55,10 @@ export function TicketCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
         </div>
         <div className={css.perforation} aria-hidden="true" />
         <div className={css.stub}>
+          <p className={css.tear} aria-hidden="true">
+            <b>{`${day}.${month}`}</b>
+            <span>{year}</span>
+          </p>
           {data.events.length ? (
             <ol className={css.timetable}>
               {data.events.slice(0, 5).map((event, index) => (

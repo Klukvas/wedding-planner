@@ -162,7 +162,12 @@
       "later": "Później: zdjęcie {n}",
       "removeOne": "Usuń zdjęcie {n}",
       "uploading": "Przesyłamy zdjęcia…",
-      "formats": "JPG, PNG, WebP lub HEIC, do 10 MB. Dane o miejscu zdjęcia usuwamy."
+      "formats": "JPG, PNG, WebP lub HEIC, do 10 MB. Dane o miejscu zdjęcia usuwamy.",
+      "galleryPhoto": "zdjęcie {n}",
+      "focusOpen": "Wybierz najważniejsze miejsce: {name}",
+      "focusHint": "Dotknij twarzy: przycięte zdjęcie zachowa to miejsce. Z klawiatury przesuwaj strzałkami.",
+      "focusArea": "Najważniejsze miejsce: {x}% od lewej, {y}% od góry. Strzałki przesuwają.",
+      "focusDone": "Gotowe"
     },
     "sections": {
       "legend": "Sekcje strony i ich kolejność",

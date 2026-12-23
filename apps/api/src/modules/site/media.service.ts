@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { SiteImage } from '@wp/core/contracts/site';
 import { AppError } from '@wp/core/errors';
-import { IMAGE_FORMATS, SITE_FILE_LIMIT, widthsFor, type ImageFormat } from '@wp/core/site/media';
+import {
+  focusOf,
+  IMAGE_FORMATS,
+  SITE_FILE_LIMIT,
+  widthsFor,
+  type ImageFormat,
+} from '@wp/core/site/media';
 import type { Db, FilePurpose, StoredFile } from '@wp/db';
 import sharp from 'sharp';
 import type { Logger } from '../../common/logger.js';
@@ -153,13 +159,17 @@ export class SiteMedia implements OnModuleInit {
 
   describe(file: StoredFile, base: string, alt = ''): SiteImage {
     const width = file.width ?? 0;
+    const height = file.height ?? 0;
+    const { focalX: x, focalY: y } = file;
     return {
       id: file.id,
       src: `${base}/${file.id}`,
       width,
-      height: file.height ?? 0,
+      height,
       widths: widthsFor(width),
       alt,
+      // The default is worked out here, so no page has to carry the rule.
+      focus: focusOf({ width, height, ...(x === null || y === null ? null : { focus: { x, y } }) }),
     };
   }
 

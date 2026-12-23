@@ -35,7 +35,7 @@ export default async function RsvpPage({ params }: { params: Promise<{ publicId:
 
   return (
     <NextIntlClientProvider locale={locale} messages={messages}>
-      <main lang={locale} className="mx-auto min-h-dvh max-w-[32.5rem]">
+      <main data-guest lang={locale} className="mx-auto min-h-dvh max-w-[32.5rem]">
         <RsvpForm
           initial={view}
           locale={locale}

@@ -58,9 +58,11 @@ export interface CardData {
   events: readonly CardEvent[];
   /** Salutation of a written layout, and whom it addresses. */
   salutation: string;
-  /** What closes the addressees' line in a letter. */
-  greetingEnd: ',' | '';
   addressees: string;
+  /** One guest with the built-in wording: the name comes first and the salutation under it. */
+  solo: boolean;
+  /** The reader is one person, so the page does not label their name. */
+  single: boolean;
   /** Pictures by slot; layouts without a slot ignore it. */
   photos?: Partial<Record<MediaSlot, SiteImage>>;
 }
@@ -84,7 +86,9 @@ export interface InvitationTemplate {
   fontPairs: readonly number[];
   /** Picture slots the layout can show. */
   slots: readonly MediaSlot[];
-  /** Desktop composition: a card beside the details, or the card filling half the screen. */
-  layout: 'beside' | 'split';
+  /** Desktop composition: a card beside the details, filling half the screen, or above them. */
+  layout: 'beside' | 'split' | 'banner';
+  /** Sets everything under the card in the template's own manner. */
+  pageClass: string | undefined;
   Card: (props: CardProps) => ReactNode;
 }

@@ -1,0 +1,97 @@
+/* Small settings at opposite corners, each block signed with the two initials. */
+.page {
+  --section-align: center;
+  --section-justify: center;
+  --section-title-size: 0.875rem;
+  --section-title-case: uppercase;
+  --section-title-spacing: 0.24em;
+  --button-radius: 2px;
+  --swatch-radius: 2px;
+  --lead-margin: auto;
+  --cta-width: auto;
+  --cta-bg: var(--inv-accent);
+  --cta-border: var(--inv-accent);
+}
+
+.page [data-part='stage'] + [data-part='details'] {
+  gap: 80px;
+}
+
+.page [data-part='household'] {
+  font-style: italic;
+}
+
+.page [data-part='heading'] {
+  font-family: var(--inv-text);
+  line-height: 1.5;
+}
+
+.page [data-part='heading']::before {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--inv-accent);
+  content: var(--inv-monogram) / '';
+  font-family: var(--inv-display);
+  font-size: 1.75rem;
+  font-weight: var(--inv-display-weight);
+  letter-spacing: 0;
+  line-height: 1.2;
+  text-transform: none;
+}
+
+.page [data-part='events'] {
+  gap: 0;
+  border-bottom: 1px solid var(--inv-rule);
+}
+
+/* The hour in one corner, the words in the other; the next event mirrors them. */
+.page [data-part='events'] > li {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 24px;
+  padding-block: 24px 12px;
+  border-top: 1px solid var(--inv-rule);
+  text-align: right;
+}
+
+.page [data-part='events'] > li:nth-child(even) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  text-align: left;
+}
+
+.page [data-part='time'] {
+  color: var(--inv-accent);
+  font-family: var(--inv-display);
+  font-size: 2.5rem;
+  line-height: 2.75rem;
+  text-align: left;
+}
+
+.page [data-part='events'] > li:nth-child(even) [data-part='time'] {
+  grid-column: 2;
+  text-align: right;
+}
+
+.page [data-part='events'] > li:nth-child(even) > :is([data-part='what'], [data-part='actions']) {
+  grid-column: 1;
+}
+
+.page [data-part='actions'],
+.page [data-part='actions'] :is(summary, ul) {
+  justify-content: flex-end;
+}
+
+.page [data-part='events'] > li:nth-child(even) [data-part='actions'],
+.page [data-part='events'] > li:nth-child(even) [data-part='actions'] :is(summary, ul) {
+  justify-content: flex-start;
+}
+
+/* The two letters once more, pressed blind above the names. */
+.page [data-part='names']::before {
+  display: block;
+  margin-bottom: 12px;
+  color: color-mix(in srgb, var(--inv-ink) 20%, var(--inv-paper));
+  content: var(--inv-monogram) / '';
+  font-family: var(--inv-display);
+  font-size: 4.5rem;
+  line-height: 1;
+}

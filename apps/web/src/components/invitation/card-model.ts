@@ -26,8 +26,9 @@ export function cardModel(source: CardSource): CardData {
   const title = (event: SiteEventDto) => eventTitle(event, locale, fallback, t);
   // The card carries the wedding's date, so a gathering on another day must not lend it a place.
   const first = events.find((event) => event.date === wedding.date) ?? events[0];
-  // "Дорогі наші Василь" is no sentence: one guest alone gets a name line instead.
-  const personal = !texts?.greeting && addressees.length === 1;
+  // "Дорогі наші Василь" is no sentence, and a label above a name reads like a form: one guest
+  // alone is named first, on a line of their own, with the sentence under it.
+  const solo = !texts?.greeting && addressees.length === 1;
   return {
     locale,
     partners: [wedding.partner1Name, wedding.partner2Name],
@@ -46,8 +47,9 @@ export function cardModel(source: CardSource): CardData {
       venue: event.venueName,
       day: event.date === wedding.date ? null : dayMonth(event.date, locale),
     })),
-    salutation: texts?.greeting || t(personal ? 'card.salutationOne' : 'card.salutation'),
-    greetingEnd: personal && locale !== 'en' ? '' : ',',
+    salutation: texts?.greeting || t(solo ? 'card.salutationOne' : 'card.salutation'),
+    solo,
+    single: addressees.length === 1,
     addressees: addressees.length ? nameList(addressees, locale) : t('card.guests'),
     photos: media?.slots,
   };

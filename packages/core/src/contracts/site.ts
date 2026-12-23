@@ -183,6 +183,12 @@ export const giftSchema = z.strictObject({
 });
 export type Gift = z.infer<typeof giftSchema>;
 
+const share = z.number().min(0).max(1);
+
+/** A point of a picture: shares of its width from the left and of its height from the top. */
+export const focusSchema = z.strictObject({ x: share, y: share });
+export type Focus = z.infer<typeof focusSchema>;
+
 export const siteImageSchema = z.strictObject({
   id: z.string(),
   /** Address without the size: append "/{width}.{format}". */
@@ -191,6 +197,8 @@ export const siteImageSchema = z.strictObject({
   height: z.number(),
   widths: z.array(z.number()),
   alt: z.string(),
+  /** Chosen by the couple; without it `focusOf` picks a default. */
+  focus: focusSchema.optional(),
 });
 export type SiteImage = z.infer<typeof siteImageSchema>;
 
@@ -263,6 +271,8 @@ export const siteUploadSchema = z.object({
   /** "gallery" adds to the gallery; a slot name replaces what the slot shows. */
   target: z.enum([...MEDIA_SLOTS, 'gallery']),
 });
+
+export const siteFileParamsSchema = z.object({ fileId: idSchema });
 
 export const siteMediaParamsSchema = z.object({
   fileId: idSchema,

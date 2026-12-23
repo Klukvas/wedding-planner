@@ -4,5 +4,6 @@ import '@/styles/fonts/caveat.css';
 import '@/styles/fonts/piazzolla.css';
 import { defineTemplate } from '../define';
 import { LetterCard } from './card';
+import page from './page.module.css';
 
-export const letter = defineTemplate('letter', 'beside', LetterCard);
+export const letter = defineTemplate('letter', 'beside', LetterCard, page);

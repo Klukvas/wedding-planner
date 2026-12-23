@@ -21,7 +21,11 @@
   color: color-mix(in srgb, var(--inv-ink) 9%, var(--inv-paper));
   font-family: var(--inv-display);
   font-size: 18rem;
-  font-size: min(108cqi, calc(var(--screen-h, 100svh) * 0.56));
+  font-size: min(
+    108cqi,
+    calc(var(--screen-h, 100svh) * 0.56),
+    calc((100cqi - 24px) / (var(--glyph) * 1.08))
+  );
   font-weight: var(--inv-display-weight);
   line-height: 0.8;
   text-shadow:
@@ -36,11 +40,11 @@
 
 .initials span:first-child {
   top: 11%;
-  left: -0.02em;
+  left: 14px;
 }
 
 .initials span:last-child {
-  right: -0.02em;
+  right: 22px;
   bottom: 9%;
 }
 

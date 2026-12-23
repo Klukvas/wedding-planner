@@ -16,7 +16,7 @@ export default function SharedTimelineError({
   }
   const t = useTranslations('common');
   return (
-    <main className="flex min-h-dvh items-center justify-center px-6 py-12">
+    <main data-guest className="flex min-h-dvh items-center justify-center px-6 py-12">
       <div className="grid max-w-md justify-items-center gap-4 text-center">
         <h1 className="font-display text-display-l">{t('errorTitle')}</h1>
         <p className="text-body-touch text-text-secondary">{t('errorBody')}</p>

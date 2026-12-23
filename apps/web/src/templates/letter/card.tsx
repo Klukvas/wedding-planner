@@ -1,7 +1,7 @@
 import { fitFontSize } from '@/lib/fit';
 import art from '../art.module.css';
 import { Picture } from '../picture';
-import { idealSize } from '../names';
+import { hasLongName, idealSize } from '../names';
 import type { CardProps } from '../types';
 import css from './card.module.css';
 
@@ -9,12 +9,12 @@ import css from './card.module.css';
 export function LetterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
   const [first, second] = data.partners;
   return (
-    <article className={css.card}>
+    <article className={hasLongName(data.partners) ? `${css.card} ${css.long}` : css.card}>
       {data.photos?.background ? (
         <Picture image={data.photos.background} sizes="540px" alt="" className={art.wash} />
       ) : null}
       <div className={css.sheet}>
-        <p className={css.date}>
+        <p className={css.date} data-part="card-date">
           {data.city ? <span>{data.city},</span> : null}
           <span>{data.dateText}</span>
         </p>
@@ -26,12 +26,18 @@ export function LetterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
             className={`${art.emblem} ${css.vignette}`}
           />
         ) : null}
-        <p className={css.salutation}>
-          {data.salutation}
-          <br />
-          {data.addressees}
-          {data.greetingEnd}
-        </p>
+        {data.solo ? (
+          <p className={css.salutation}>
+            {data.addressees}
+            <span className={css.dedication}>{data.salutation}</span>
+          </p>
+        ) : (
+          <p className={css.salutation}>
+            {data.salutation}
+            <br />
+            {data.addressees},
+          </p>
+        )}
         <p className={css.body}>{data.intro}</p>
         {data.venue || data.firstEvent ? (
           <p className={css.body}>
@@ -43,7 +49,8 @@ export function LetterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
           className={css.names}
           style={{
             fontSize: fitFontSize(data.partners, face, {
-              ideal: idealSize(data.partners, 17, 5),
+              // A long signature is set smaller still, as a hand writing a long name would.
+              ideal: idealSize(data.partners, 17, hasLongName(data.partners) ? 4.25 : 5),
               room: '100cqi - 92px',
             }),
           }}

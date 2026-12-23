@@ -15,7 +15,7 @@
     "connector": "та",
     "salutation": "Дорогі наші",
     "guests": "гості",
-    "salutationOne": "Особисте запрошення"
+    "salutationOne": "Це запрошення особисто для вас."
   },
   "greetingLabel": "У цьому запрошенні",
   "lead": "Цей день ми хочемо провести з найближчими. Ось як він пройде.",
@@ -31,6 +31,7 @@
   "dressCode": "Дрес-код",
   "map": "Мапа",
   "addToCalendar": "У календар",
+  "calendarFile": "Apple або Outlook",
   "googleCalendar": "Google Календар",
   "calendarSummary": "{event} · {first} і {second}",
   "names": "{first} і {second}",

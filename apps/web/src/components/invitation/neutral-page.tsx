@@ -10,6 +10,7 @@ import { buildCardData, invitationTranslator, siteTranslator } from './card-data
 import { InvitationBody } from './invitation-body';
 import css from './invitation.module.css';
 import { LanguageSwitch } from './language-switch';
+import { noWidow } from './text';
 
 /** Without a personal link: the wedding-wide card and how to find one's own invitation. */
 export async function NeutralPage({
@@ -41,7 +42,7 @@ export async function NeutralPage({
   });
   return (
     <TemplateScope look={look} template={template} className={css.page}>
-      <main lang={locale} className={css.main}>
+      <main data-guest lang={locale} className={css.main}>
         <InvitationBody
           template={template}
           look={look}
@@ -60,7 +61,7 @@ export async function NeutralPage({
               label={c('language')}
             />
           }
-          reply={<p className={`${css.lead} ${css.center}`}>{t('neutral.body')}</p>}
+          reply={<p className={css.lead}>{noWidow(t('neutral.body'))}</p>}
           t={t}
           st={st}
           brandName={getBrand().name}
