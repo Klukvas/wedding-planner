@@ -76,6 +76,7 @@
     "title": "Payments",
     "empty": "There have been no payments yet.",
     "charged": "charged {amount}",
+    "returned": "refunded {amount}",
     "status": {
       "pending": "Waiting for payment",
       "paid": "Paid",

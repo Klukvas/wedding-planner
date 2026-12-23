@@ -54,6 +54,14 @@
   font-size: 1.25rem;
   line-height: 1.5rem;
   text-align: center;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+[data-long-names] .letter {
+  padding: 12px 24px;
+  font-size: min(0.9375rem, 4.2cqi);
+  line-height: 1.25;
 }
 
 .pocket {

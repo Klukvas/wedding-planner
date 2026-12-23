@@ -1,0 +1,56 @@
+/*
+ * The answer pages on the invitation's stock: the design tokens are given the template's colours
+ * and faces for this subtree, so the same controls are drawn in ink on its paper. Fields stay
+ * plain, in the reading face.
+ */
+.ground {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--inv-bg);
+}
+
+.sheet {
+  --color-bg: var(--inv-paper);
+  --color-surface: color-mix(in srgb, var(--inv-paper) 55%, #fff);
+  --color-surface-sunken: color-mix(in srgb, var(--inv-paper) 92%, var(--inv-ink));
+  --color-text: var(--inv-ink);
+  --color-text-secondary: color-mix(in srgb, var(--inv-ink) 88%, var(--inv-paper));
+  --color-text-muted: var(--inv-muted);
+  --color-text-on-ink: var(--inv-paper);
+  --color-ink-hover: color-mix(in srgb, var(--inv-ink) 86%, var(--inv-paper));
+  --color-ink-active: var(--inv-ink);
+  --color-line: color-mix(in srgb, var(--inv-rule) 65%, var(--inv-paper));
+  --color-line-soft: color-mix(in srgb, var(--inv-rule) 45%, var(--inv-paper));
+  --color-line-strong: var(--inv-rule);
+  /* A field's edge has to be seen: 3:1 against the paper. */
+  --color-control: color-mix(in srgb, var(--inv-ink) 58%, var(--inv-paper));
+  --color-accent: var(--inv-accent);
+  --color-accent-soft: color-mix(in srgb, var(--inv-accent) 12%, var(--inv-paper));
+  --color-accent-soft-text: var(--inv-ink);
+  --font-display: var(--inv-heading);
+
+  min-height: inherit;
+  max-width: 32.5rem;
+  margin-inline: auto;
+  background: var(--inv-paper);
+  color: var(--inv-ink);
+}
+
+.sheet[data-dark] {
+  --color-surface: color-mix(in srgb, var(--inv-paper) 94%, var(--inv-ink));
+  --color-danger: #f3a593;
+  --color-danger-hover: #f7bcae;
+  --color-danger-soft: color-mix(in srgb, #f3a593 12%, var(--inv-paper));
+  --color-warn: #e8c67e;
+  --color-warn-soft: color-mix(in srgb, #e8c67e 12%, var(--inv-paper));
+
+  color-scheme: dark;
+}
+
+/* The couple's names in the face the card set them in. */
+.names {
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  line-height: calc(var(--inv-display-leading) * 1.15);
+  color: var(--inv-accent);
+}

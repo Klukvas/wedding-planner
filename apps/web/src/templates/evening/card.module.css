@@ -5,7 +5,7 @@
   min-width: 0;
   flex-direction: column;
   container-type: inline-size;
-  padding: 40px 28px;
+  padding: min(40px, calc(var(--screen-h, 100svh) * 0.05)) 28px;
   background: var(--inv-paper);
   color: var(--inv-ink);
   overflow-wrap: break-word;
@@ -14,7 +14,7 @@
 /* Flexible, so long names shorten the drawing instead of pushing the date off the screen. */
 .sky {
   position: relative;
-  min-height: 130px;
+  min-height: min(130px, calc(var(--screen-h, 100svh) * 0.15));
   flex: 1 1 0;
 }
 
@@ -66,8 +66,8 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-items: end;
   gap: 24px;
-  margin-top: 32px;
-  padding-top: 24px;
+  margin-top: min(32px, calc(var(--screen-h, 100svh) * 0.038));
+  padding-top: min(24px, calc(var(--screen-h, 100svh) * 0.03));
   border-top: 1px solid var(--inv-rule);
 }
 

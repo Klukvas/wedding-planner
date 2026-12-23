@@ -12,8 +12,6 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { LIMITS } from '@wp/config/limits';
 import {
-  focusSchema,
-  siteFileParamsSchema,
   siteMediaParamsSchema,
   sitePublishSchema,
   siteUpdateSchema,
@@ -97,17 +95,6 @@ export class SiteController {
     ]);
     if (!file) throw new AppError('unsupported_file', 'No file');
     return this.site.upload({ context, session }, body.target, file);
-  }
-
-  @WeddingAccess('invitation', 'write')
-  @Put('media/:fileId/focus')
-  focus(
-    @CurrentWedding() context: WeddingContext,
-    @CurrentSession() session: SessionContext,
-    @ZodParams(siteFileParamsSchema) params: z.output<typeof siteFileParamsSchema>,
-    @ZodBody(focusSchema) body: z.output<typeof focusSchema>,
-  ): Promise<SiteEditorDto> {
-    return this.site.setFocus({ context, session }, params.fileId, body);
   }
 
   @WeddingAccess('invitation', 'read')

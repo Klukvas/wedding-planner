@@ -9,8 +9,11 @@ import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Button, buttonClass } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { IconButton } from '@/components/ui/icon-button';
+import { useToast } from '@/components/ui/toast';
+import { downloadFile } from '@/components/privacy/download';
+import { useErrorText } from '@/lib/query/use-error-text';
 import { momentIn } from '@/lib/format';
-import { replaced } from './replaced';
+import { removalHint, replaced } from './replaced';
 
 const TONES: Record<string, BadgeTone> = {
   queued: 'neutral',
@@ -33,6 +36,7 @@ export function ExportList({
   dietaryAllowed,
   onRetry,
   onRemove,
+  onGone,
 }: {
   exports: ExportDto[];
   eventNames: ReadonlyMap<string, string>;
@@ -43,10 +47,23 @@ export function ExportList({
   dietaryAllowed: boolean;
   onRetry: (item: ExportDto, clicks: number) => void;
   onRemove: (item: ExportDto) => Promise<unknown>;
+  /** A download was refused: the list is behind. */
+  onGone: () => void;
 }) {
   const t = useTranslations('print');
   const locale = useLocale() as Locale;
+  const toast = useToast();
+  const errorText = useErrorText();
   const [removing, setRemoving] = useState<ExportDto | null>(null);
+  // A diet note can be withdrawn while this page lies open: ask first, so that the answer to a
+  // file that is gone is this list and not a saved file of error text.
+  const download = (item: ExportDto, url: string) =>
+    downloadFile(url.replace(/^\/api\/v1/, ''), item.fileName ?? 'export').catch(
+      (error: unknown) => {
+        toast({ id: `download-${item.id}`, tone: 'error', message: errorText(error) });
+        onGone();
+      },
+    );
   // Times are the viewer's own: these files were made while they sat here.
   const moment = (iso: string) =>
     momentIn(iso, locale, Intl.DateTimeFormat().resolvedOptions().timeZone);
@@ -72,7 +89,8 @@ export function ExportList({
       <ul className="divide-y divide-line border-y border-line">
         {exports.map((item) => {
           const name = nameOf(item);
-          const state = item.expired ? 'expired' : item.status;
+          const gone = removalHint(item, dietaryAllowed);
+          const state = item.expired || gone ? 'expired' : item.status;
           const busy = state === 'queued' || state === 'running';
           const outdated = state === 'done' && item.outdated;
           const superseded = replaced(item, exports);
@@ -124,15 +142,20 @@ export function ExportList({
                 {outdated && !superseded ? (
                   <p className="mt-1 text-small text-text-secondary">{t('outdatedHint')}</p>
                 ) : null}
-                {state === 'expired' && !superseded ? (
+                {gone ? <p className="mt-1 text-small text-text-secondary">{t(gone)}</p> : null}
+                {state === 'expired' && !gone && !superseded ? (
                   <p className="mt-1 text-small text-text-muted">{t('expiredHint')}</p>
                 ) : null}
               </div>
-              <div className="ml-auto flex items-center gap-1">
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
                 {state === 'done' && item.downloadUrl ? (
                   <a
                     href={item.downloadUrl}
                     download={item.fileName ?? true}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      void download(item, item.downloadUrl!);
+                    }}
                     className={buttonClass({
                       variant: outdated ? 'secondary' : 'primary',
                       size: 'sm',

@@ -1,3 +1,4 @@
+import { focusOf } from '@wp/core/site/media';
 import { fitFontSize } from '@/lib/fit';
 import { Picture } from '../picture';
 import { hasLongName, idealSize } from '../names';
@@ -14,7 +15,12 @@ export function PosterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
   const photo = data.photos?.hero;
   return (
     <article
-      className={[css.card, photo && css.pictured, hasLongName(data.partners) && css.long]
+      className={[
+        css.card,
+        photo && css.pictured,
+        hasLongName(data.partners) && css.long,
+        photo && photo.width > photo.height && css.wide,
+      ]
         .filter(Boolean)
         .join(' ')}
     >
@@ -28,6 +34,7 @@ export function PosterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
           image={photo}
           sizes="(min-width: 900px) 50vw, 100vw"
           className={css.photo}
+          focus={focusOf(photo)}
           priority
         />
       ) : null}
@@ -38,7 +45,8 @@ export function PosterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
             fontSize: fitFontSize(data.partners, face, {
               // Beside a photograph the names give it room, and the faces stay whole.
               ideal: !photo
-                ? idealSize(data.partners, 24, 9)
+                ? // The names are the poster: a long one may take more of the screen than elsewhere.
+                  idealSize(data.partners, 24, 9, 0.054)
                 : hasLongName(data.partners)
                   ? idealSize(data.partners, 11, 4.5)
                   : idealSize(data.partners, 14, 6),

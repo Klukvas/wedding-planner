@@ -2,12 +2,10 @@
 
 import type { Focus, SiteImage } from '@wp/core/contracts/site';
 import { focusOf } from '@wp/core/site/media';
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import { Picture } from '@/templates/picture';
 
 const STEP = 0.05;
-/** Arrow keys arrive in bursts; one request is sent once they stop. */
-const SAVE_AFTER = 600;
 
 const clamp = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 1000) / 1000;
 
@@ -22,55 +20,30 @@ const MOVES: Record<string, readonly [number, number]> = {
 export function FocusPicker({
   image,
   label,
-  onSave,
+  onChange,
 }: {
   image: SiteImage;
   /** Accessible name carrying the current position, in per cent. */
   label: (x: number, y: number) => string;
-  onSave: (focus: Focus) => void;
+  /** The point is part of the editor's draft: saved, retried and reported with the rest of it. */
+  onChange: (focus: Focus) => void;
 }) {
-  const [point, setPoint] = useState(() => focusOf(image));
-  const waiting = useRef<{ timer: ReturnType<typeof setTimeout>; send: () => void } | null>(null);
-
-  const flush = () => {
-    if (!waiting.current) return;
-    clearTimeout(waiting.current.timer);
-    waiting.current.send();
-  };
-  // Closing the picker must not lose the last move.
-  const last = useRef(flush);
-  useEffect(() => {
-    last.current = flush;
-  });
-  useEffect(() => () => last.current(), []);
-
-  const choose = (next: Focus, delay: number) => {
-    setPoint(next);
-    if (waiting.current) clearTimeout(waiting.current.timer);
-    const send = () => {
-      waiting.current = null;
-      onSave(next);
-    };
-    waiting.current = { send, timer: setTimeout(send, delay) };
-  };
+  const point = focusOf(image);
 
   const tap = (event: MouseEvent<HTMLButtonElement>) => {
     // A click made by Enter or Space has no position.
     if (event.detail === 0) return;
     const box = event.currentTarget.getBoundingClientRect();
-    choose(
-      {
-        x: clamp((event.clientX - box.left) / box.width),
-        y: clamp((event.clientY - box.top) / box.height),
-      },
-      0,
-    );
+    onChange({
+      x: clamp((event.clientX - box.left) / box.width),
+      y: clamp((event.clientY - box.top) / box.height),
+    });
   };
   const keys = (event: KeyboardEvent) => {
     const move = MOVES[event.key];
     if (!move) return;
     event.preventDefault();
-    choose({ x: clamp(point.x + move[0]), y: clamp(point.y + move[1]) }, SAVE_AFTER);
+    onChange({ x: clamp(point.x + move[0]), y: clamp(point.y + move[1]) });
   };
 
   const x = Math.round(point.x * 100);
@@ -81,7 +54,6 @@ export function FocusPicker({
         type="button"
         onClick={tap}
         onKeyDown={keys}
-        onBlur={flush}
         aria-label={label(x, y)}
         className="relative block w-full cursor-crosshair overflow-hidden rounded-m bg-surface-sunken"
         // As tall as 360px at most, and always exactly the shape of the photograph.

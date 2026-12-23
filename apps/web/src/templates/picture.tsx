@@ -1,5 +1,7 @@
-import type { SiteImage } from '@wp/core/contracts/site';
+import type { Focus, SiteImage } from '@wp/core/contracts/site';
+import type { CSSProperties } from 'react';
 import { preload } from 'react-dom';
+import '@/components/site/crop.css';
 
 const sources = (image: SiteImage, format: string) =>
   image.widths.map((width) => `${image.src}/${width}.${format} ${width}w`).join(', ');
@@ -9,12 +11,15 @@ export function Picture({
   image,
   sizes,
   className,
+  focus,
   priority = false,
   alt = image.alt,
 }: {
   image: SiteImage;
   sizes: string;
   className?: string;
+  /** Fills a frame the layout sizes, keeping this point in view (`focusOf` the picture). */
+  focus?: Focus;
   priority?: boolean;
   alt?: string;
 }) {
@@ -28,9 +33,19 @@ export function Picture({
       fetchPriority: 'high',
     });
   }
-  const { focus } = image;
   return (
-    <picture className={className}>
+    <picture
+      className={className}
+      // The stylesheet knows a cropped frame by these properties.
+      style={
+        focus &&
+        ({
+          '--fx': focus.x,
+          '--fy': focus.y,
+          '--ar': image.width / image.height,
+        } as CSSProperties)
+      }
+    >
       <source type="image/avif" srcSet={sources(image, 'avif')} sizes={sizes} />
       <img
         src={`${image.src}/${image.widths.at(-1)}.webp`}
@@ -39,8 +54,6 @@ export function Picture({
         width={image.width}
         height={image.height}
         alt={alt}
-        // Every crop (object-fit: cover) keeps this point of the photograph in view.
-        style={focus && { objectPosition: `${focus.x * 100}% ${focus.y * 100}%` }}
         loading={priority ? 'eager' : 'lazy'}
         fetchPriority={priority ? 'high' : undefined}
         decoding={priority ? 'sync' : 'async'}

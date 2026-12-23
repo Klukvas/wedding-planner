@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { TEMPLATE_KEYS } from '@wp/core/contracts/site';
 import { printTheme } from '@wp/core/print';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -89,6 +90,103 @@ const ROWS = `[...document.querySelectorAll('.list-row')].map((row) => {
   };
 })`;
 
+/** Surnames of exactly `length` letters, without a place to break. */
+const ALPHABETS = {
+  cyrillic: 'Щаширожденственськийжмуфюмовська',
+  latin: 'Wmaszczykiewiczmwandzwiedzowskaw',
+};
+const word = (alphabet: string, length: number) =>
+  Array.from({ length }, (_, i) =>
+    i === 0 ? alphabet[0] : alphabet[1 + ((i - 1) % (alphabet.length - 1))],
+  ).join('');
+
+/** Tables of 1 to 60 seats; surnames run through 1 to 60 letters, first names too. */
+function crowd(alphabet: string): PrintData {
+  const base = data(1);
+  const event = base.events[0]!;
+  const hall = event.hall!;
+  const guests: typeof event.guests = [];
+  const elements: typeof hall.elements = [];
+  const seats: typeof hall.seats = [];
+  for (let size = 1; size <= 60; size += 1) {
+    const id = `t${size}`;
+    elements.push({ ...hall.elements[0]!, id, seatCount: size, tableLabel: String(size) });
+    for (let seat = 0; seat < size; seat += 1) {
+      const n = guests.length;
+      const guestId = `g${n}`;
+      guests.push({
+        ...event.guests[0]!,
+        id: guestId,
+        firstName: word(alphabet, 1 + ((n * 7) % (n % 5 === 0 ? 60 : 12))),
+        lastName: word(alphabet, 1 + (n % 60)),
+      });
+      seats.push({ guestId, elementId: id, seatIndex: seat });
+    }
+  }
+  return { ...base, events: [{ ...event, guests, hall: { ...hall, elements, seats } }] };
+}
+
+/** Run in the page: what is wrong with the table cards, one line each. */
+const CARD_FAULTS = `(() => {
+  const faults = [];
+  const inside = (a, b) =>
+    a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
+  const textRects = (node, from = 0, to = node.textContent.length) => {
+    const range = document.createRange();
+    range.setStart(node.firstChild, from);
+    range.setEnd(node.firstChild, to);
+    return [...range.getClientRects()].filter((r) => r.width > 0);
+  };
+  [...document.querySelectorAll('.card')].forEach((card, at) => {
+    const say = (what) => faults.push('card ' + at + ': ' + what);
+    const outer = card.getBoundingClientRect();
+    const blocks = [...card.querySelectorAll(
+      '.card-kicker, .card-number, .card-inner > svg, .card-names, .card-couple, .card-qr, .card-find',
+    )].map((el) => [el.getAttribute('class'), el.getBoundingClientRect()]);
+    blocks.forEach(([name, box], i) => {
+      if (!inside(box, outer)) say(name + ' leaves the card');
+      if (i && box.top < blocks[i - 1][1].bottom - 1) say(name + ' overlaps ' + blocks[i - 1][0]);
+    });
+    for (const el of card.querySelectorAll('.card-couple, .card-kicker')) {
+      if (el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+        say(el.getAttribute('class') + ' is cut');
+    }
+    const list = card.querySelector('.card-names');
+    const area = list.getBoundingClientRect();
+    const rows = [...list.children];
+    rows.forEach((row, i) => {
+      const box = row.getBoundingClientRect();
+      const text = row.textContent;
+      if (!inside(box, area)) say('name box leaves the list: ' + text);
+      if (!textRects(row).every((r) => r.left >= box.left - 1 && r.right <= box.right + 1))
+        say('text leaves its column: ' + text);
+      for (const m of text.matchAll(/[^ -]+/g)) {
+        const lines = new Set(textRects(row, m.index, m.index + m[0].length).map((r) => Math.round(r.top)));
+        if (m[0].length <= 30 && lines.size > 1) say('word broken: ' + m[0]);
+      }
+      const next = rows[i + 1]?.getBoundingClientRect();
+      if (next && Math.abs(next.left - box.left) < 1 && next.top - box.bottom < 3)
+        say('no gap after: ' + text);
+    });
+    if (parseFloat(getComputedStyle(list).fontSize) * 0.75 < 7.99) say('names under 8 pt');
+    // The arch narrows towards the top: the inner line, in millimetres of the card.
+    if (card.querySelector(':scope > svg path[d*="C"]')) {
+      const mm = outer.width / 95;
+      for (const el of [...rows, ...card.querySelectorAll('.card-kicker, .card-number, .card-couple')]) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        for (const r of range.getClientRects()) {
+          const y = (r.top - outer.top) / mm + 0.8;
+          const half = 38.9 * (y >= 46 ? 1 : Math.sqrt(Math.max(0, 1 - ((46 - y) / 38.4) ** 2)));
+          const reach = Math.max(47.5 - (r.left - outer.left) / mm, (r.right - outer.left) / mm - 47.5);
+          if (reach > half) say('crosses the arch: ' + el.textContent);
+        }
+      }
+    }
+  });
+  return faults;
+})()`;
+
 function hasBrowser(): boolean {
   try {
     browserPath();
@@ -148,6 +246,72 @@ describe.skipIf(!hasBrowser())('printed layout with long names', () => {
     },
     60_000,
   );
+
+  it.each(TEMPLATE_KEYS)(
+    'keeps every name of every table of 1 to 60 inside its box (%s)',
+    async (template) => {
+      for (const alphabet of Object.values(ALPHABETS)) {
+        const many = crowd(alphabet);
+        const long = {
+          ...context('uk', template),
+          couple: ['Олександра', 'Святослав'] as [string, string],
+        };
+        const html = composeHtml('table_cards', many, options, long)!;
+        expect((await prepared(html)).overflow).toBe(0);
+        const faults = (await page.evaluate(CARD_FAULTS)) as string[];
+        expect(faults.slice(0, 5)).toEqual([]);
+        expect(await page.locator('.card-names > div').count()).toBe(1830);
+      }
+    },
+    120_000,
+  );
+
+  it.each(TEMPLATE_KEYS)(
+    'keeps a name of 1 to 60 letters on its place card (%s)',
+    async (template) => {
+      for (const alphabet of Object.values(ALPHABETS)) {
+        const many = crowd(alphabet);
+        many.events[0]!.guests.length = 120;
+        many.events[0]!.hall!.seats.length = 120;
+        const html = composeHtml('place_cards', many, options, context('uk', template))!;
+        expect((await prepared(html)).overflow).toBe(0);
+        const out =
+          await page.evaluate(`[...document.querySelectorAll('.place-name')].filter((box) => {
+          const area = box.getBoundingClientRect();
+          return [...box.children].some((line) => {
+            const range = document.createRange();
+            range.selectNodeContents(line);
+            return [...range.getClientRects()].some((r) =>
+              r.left < area.left - 2 || r.right > area.right + 2);
+          }) || box.scrollHeight > box.clientHeight + 1;
+        }).map((box) => box.textContent)`);
+        expect(out).toEqual([]);
+      }
+    },
+    120_000,
+  );
+
+  it.each(TEMPLATE_KEYS)(
+    'keeps a couple of two 60-letter names inside the card (%s)',
+    async (template) => {
+      const couple = Object.values(ALPHABETS).map((a) => word(a, 60)) as [string, string];
+      const html = composeHtml('table_cards', data(24), options, {
+        ...context('uk', template),
+        couple,
+      })!;
+      expect((await prepared(html)).overflow).toBe(0);
+      expect(await page.evaluate(CARD_FAULTS)).toEqual([]);
+    },
+    60_000,
+  );
+
+  it('says which part of a table a card holds', async () => {
+    const html = composeHtml('table_cards', data(60), options, context('uk'))!;
+    await prepared(html);
+    const kickers = await page.locator('.card-kicker').allTextContents();
+    expect(kickers.length).toBeGreaterThan(1);
+    expect(kickers).toEqual(kickers.map((_, i) => `Стіл · ${i + 1}/${kickers.length}`));
+  }, 60_000);
 
   const hasPdftotext = (() => {
     try {

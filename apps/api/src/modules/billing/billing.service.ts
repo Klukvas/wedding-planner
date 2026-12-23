@@ -62,6 +62,13 @@ const paymentDto = (payment: Payment): PaymentDto => ({
           amountMinor: payment.paidAmountMinor,
           currency: payment.paidCurrency ?? payment.currency,
         },
+  refunded:
+    payment.refundedAmountMinor === null
+      ? null
+      : {
+          amountMinor: payment.refundedAmountMinor,
+          currency: payment.paidCurrency ?? payment.currency,
+        },
   refundDue:
     payment.status === 'paid' || payment.status === 'held'
       ? (payment.refundDue as RefundReason | null)

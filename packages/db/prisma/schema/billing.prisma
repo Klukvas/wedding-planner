@@ -113,6 +113,8 @@ model Payment {
   /// Why the operator has to look at this payment and probably refund it.
   refundDue          String?
   refundedAt         DateTime?     @db.Timestamptz(3)
+  /// What has gone back so far, in the charged currency; never above the sum paid.
+  refundedAmountMinor Int?
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
 

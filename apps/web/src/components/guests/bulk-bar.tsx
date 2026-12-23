@@ -6,7 +6,7 @@ import type { EventDto } from '@wp/core/contracts/events';
 import type { BulkGuestsInput, BulkResultDto, HouseholdDto } from '@wp/core/contracts/guests';
 import { CalendarPlus, Check, Combine, Split, Tags, Trash2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
@@ -17,8 +17,10 @@ import { Menu, MenuItem } from '@/components/ui/menu';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/error';
+import { isTyping } from './focus';
 import { CHANNELS, type Channel } from './model';
-import { useRefreshGuests, weddingPath } from './queries';
+import { useReadGuests, useRefreshGuests, weddingPath } from './queries';
+import { deleteOnce, once, restoreMissing } from './removal';
 import { parseTags } from './tags';
 import { useEventLabel } from './toolbar';
 
@@ -29,6 +31,8 @@ export function BulkBar({
   canDelete,
   canSend,
   onClear,
+  onRestored,
+  onReselect,
   onSplit,
   onMerge,
 }: {
@@ -38,7 +42,12 @@ export function BulkBar({
   events: readonly EventDto[];
   canDelete: boolean;
   canSend: boolean;
-  onClear: () => void;
+  /** The bar goes away; `gone` names the households that were deleted with it. */
+  onClear: (gone?: string[]) => void;
+  /** A bulk deletion was undone. */
+  onRestored: (ids: string[]) => void;
+  /** Ticks these again, to repeat an action on them. */
+  onReselect: (ids: string[]) => void;
   /** Present when the selection can be split or merged. */
   onSplit?: () => void;
   onMerge?: () => void;
@@ -48,6 +57,7 @@ export function BulkBar({
   const label = useEventLabel();
   const toast = useToast();
   const refresh = useRefreshGuests(weddingId);
+  const readList = useReadGuests(weddingId);
   const householdIds = households.map((h) => h.id);
   const count = households.length;
 
@@ -55,43 +65,108 @@ export function BulkBar({
   const [eventIds, setEventIds] = useState<string[]>([]);
   const [add, setAdd] = useState('');
   const [remove, setRemove] = useState<string[]>([]);
-  const [confirm, setConfirm] = useState<{ kind: 'delete' | 'uninvite'; seats: number } | null>(
-    null,
-  );
+  const [confirm, setConfirm] = useState<{
+    kind: 'delete' | 'uninvite';
+    seats: number;
+    /** Those the question was asked about, whatever is ticked by then. */
+    ids: string[];
+  } | null>(null);
+  /** What is ticked now; null once the bar is gone. */
+  const ticked = useRef<string | null>(null);
+  useEffect(() => {
+    ticked.current = householdIds.join();
+    return () => {
+      ticked.current = null;
+    };
+  });
   const known = [...new Set(households.flatMap((h) => h.guests.flatMap((g) => g.tags)))].sort();
 
   const send = (body: BulkGuestsInput) =>
     api<BulkResultDto>(`${weddingPath(weddingId)}/guests/bulk`, { method: 'POST', body });
 
+  const restoring = useRef(false);
+  // Not the mutation's own flag: a double click arrives before it is rendered.
+  const sending = useRef(false);
+  const undo = async (ids: string[]) => {
+    if (restoring.current) return;
+    restoring.current = true;
+    const id = `bulk-${ids.join()}`;
+    try {
+      await restoreMissing(
+        ids,
+        (missing) => send({ action: 'restore', householdIds: [...missing] }),
+        readList,
+      );
+    } catch {
+      toast({
+        id,
+        tone: 'error',
+        message: t('bulk.failed'),
+        action: { label: t('retry'), onClick: once(() => void undo(ids)) },
+      });
+      return;
+    } finally {
+      restoring.current = false;
+    }
+    await refresh();
+    toast({ id, message: common('saved') });
+    onRestored(ids);
+  };
+
   const bulk = useMutation({
-    mutationFn: send,
+    mutationFn: async (body: BulkGuestsInput) => {
+      if (body.action !== 'delete') return void (await send(body));
+      await deleteOnce(body.householdIds ?? [], () => send(body), readList);
+    },
     meta: { silent: true },
+    onSettled: () => {
+      sending.current = false;
+    },
     onSuccess: async (_result, body) => {
       await refresh();
-      setDialog(null);
       if (body.action === 'delete') {
         const ids = body.householdIds ?? [];
-        onClear();
+        onClear(ids);
         toast({
+          id: `bulk-${ids.join()}`,
           message: t('bulk.deleted', { count: ids.length }),
-          action: {
-            label: t('undo'),
-            onClick: () =>
-              void send({ action: 'restore', householdIds: ids }).then(() => refresh()),
-          },
+          action: { label: t('undo'), onClick: once(() => void undo(ids)) },
         });
-      } else toast({ message: common('saved') });
+      } else {
+        setDialog(null);
+        toast({ message: common('saved') });
+      }
     },
     onError: (error, body) => {
+      const ids = body.householdIds ?? [];
       if (error instanceof ApiError && error.code === 'confirmation_required') {
         const seats = (error.details as { seats?: number } | undefined)?.seats ?? 0;
+        const kind = body.action === 'delete' ? 'delete' : 'uninvite';
+        // A late question must not break in on whatever the person went on to.
+        const movedOn =
+          kind === 'delete' &&
+          (ticked.current !== ids.join() ||
+            isTyping(document.activeElement) ||
+            document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !==
+              null);
+        if (movedOn) {
+          toast({
+            id: `bulk-${ids.join()}`,
+            tone: 'error',
+            message: t('bulk.held'),
+            action: { label: t('bulk.reselect'), onClick: once(() => onReselect(ids)) },
+          });
+          return;
+        }
         setDialog(null);
-        setConfirm({ kind: body.action === 'delete' ? 'delete' : 'uninvite', seats });
+        setConfirm({ kind, seats, ids });
         return;
       }
-      toast({ tone: 'error', message: t('bulk.failed') });
+      toast({ id: `bulk-${ids.join()}`, tone: 'error', message: t('bulk.failed') });
     },
   });
+  // Until it is answered, nothing else is started on households that may be going.
+  const deleting = bulk.isPending && bulk.variables?.action === 'delete';
 
   const mark = useMutation({
     mutationFn: (channel: Channel) =>
@@ -127,7 +202,7 @@ export function BulkBar({
         aria-label={t('bulk.label')}
         className="fixed inset-x-2 bottom-[calc(var(--tabbar-height)+8px+env(safe-area-inset-bottom))] z-20 flex flex-wrap items-center gap-1 rounded-l border border-line-strong bg-accent-soft p-2 shadow-lift md:sticky md:inset-x-auto md:top-2 md:bottom-auto md:mb-3 md:gap-2 md:px-3 md:shadow-none"
       >
-        <IconButton icon={X} label={t('bulk.clear')} onClick={onClear} size="sm" />
+        <IconButton icon={X} label={t('bulk.clear')} onClick={() => onClear()} size="sm" />
         <span className="mr-auto text-small tabular-nums" aria-live="polite">
           {t('bulk.selected', { count })}
         </span>
@@ -139,6 +214,7 @@ export function BulkBar({
             label={t('split.open')}
             className="order-3 md:order-none"
             onClick={onSplit}
+            disabled={deleting}
             size="sm"
           />
         ) : null}
@@ -148,6 +224,7 @@ export function BulkBar({
             label={t('merge.open')}
             className="order-3 md:order-none"
             onClick={onMerge}
+            disabled={deleting}
             size="sm"
           />
         ) : null}
@@ -159,6 +236,7 @@ export function BulkBar({
                 size="sm"
                 icon={Check}
                 loading={mark.isPending}
+                disabled={deleting}
                 className="order-3 max-md:flex-1 md:order-none"
               >
                 {t('bulk.markSent')}
@@ -176,6 +254,7 @@ export function BulkBar({
           <IconButton
             icon={CalendarPlus}
             label={t('bulk.events')}
+            disabled={deleting}
             className="order-3 md:order-none"
             onClick={() => {
               setEventIds([]);
@@ -187,6 +266,7 @@ export function BulkBar({
         <IconButton
           icon={Tags}
           label={t('bulk.tags')}
+          disabled={deleting}
           className="order-3 md:order-none"
           onClick={() => {
             setAdd('');
@@ -201,8 +281,12 @@ export function BulkBar({
             label={t('bulk.delete')}
             size="sm"
             className="order-1 text-danger md:order-none"
-            loading={bulk.isPending && bulk.variables?.action === 'delete'}
-            onClick={() => bulk.mutate({ action: 'delete', householdIds })}
+            loading={deleting}
+            onClick={() => {
+              if (sending.current) return;
+              sending.current = true;
+              bulk.mutate({ action: 'delete', householdIds });
+            }}
           />
         ) : null}
       </div>
@@ -294,8 +378,8 @@ export function BulkBar({
         onConfirm={() =>
           bulk.mutateAsync(
             confirm?.kind === 'uninvite'
-              ? { action: 'uninvite', householdIds, eventIds, confirm: true }
-              : { action: 'delete', householdIds, confirm: true },
+              ? { action: 'uninvite', householdIds: confirm.ids, eventIds, confirm: true }
+              : { action: 'delete', householdIds: confirm!.ids, confirm: true },
           )
         }
       />

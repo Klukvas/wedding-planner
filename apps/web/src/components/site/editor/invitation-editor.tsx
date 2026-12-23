@@ -1,11 +1,11 @@
 'use client';
 
 import type { Locale } from '@wp/config/locales';
-import type { SiteEditorDto } from '@wp/core/contracts/site';
+import type { SiteEditorDto, TemplateKey } from '@wp/core/contracts/site';
 import { Eye, Globe, Mail } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AiPanel, type Trial } from '@/components/studio-ai/ai-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -131,6 +131,30 @@ export function InvitationEditor({
     draft.change(undoPatch(draft.state, applied.before, applied.patch));
     setApplied(null);
     toast({ id: 'ai-applied', message: ai('undone') });
+  };
+
+  // A toast outlives the render that raised it; its button has to act on the draft of now.
+  const latest = useRef(draft);
+  useEffect(() => {
+    latest.current = draft;
+  });
+  /** Colours and faces belong to a template, so a new one starts with its own, and says so. */
+  const chooseTemplate = (templateKey: TemplateKey) => {
+    const before = draft.state;
+    const patch: Patch = { templateKey, tokens: {} };
+    draft.change(patch);
+    if (!Object.keys(before.tokens).length) return;
+    toast({
+      id: 'template-style',
+      message: t('template.styleReset'),
+      action: {
+        label: t('template.restore'),
+        onClick: () => {
+          const now = latest.current;
+          now.change(undoPatch(now.state, before, patch));
+        },
+      },
+    });
   };
 
   const openAsGuest = () =>
@@ -261,7 +285,9 @@ export function InvitationEditor({
             {tabs.map((tab) => (
               <TabPanel key={tab} value={tab} className="pt-4">
                 <fieldset disabled={!canWrite} className="min-w-0">
-                  {tab === 'template' ? <TemplatePanel {...panel} /> : null}
+                  {tab === 'template' ? (
+                    <TemplatePanel {...panel} onChoose={chooseTemplate} />
+                  ) : null}
                   {tab === 'style' ? <StylePanel {...panel} /> : null}
                   {tab === 'texts' ? <TextsPanel {...panel} faq={faq} /> : null}
                   {tab === 'photos' ? <PhotosPanel {...panel} /> : null}

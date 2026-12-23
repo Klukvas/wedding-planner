@@ -83,7 +83,7 @@ then look at every file.
 ## QA fix round 2 (P6-web-qa2.md)
 
 - N1-N10 and the F7 leftover fixed. Three-column plan tables stack the row names below 480 px.
-  The body keeps its 360 px minimum, so a 320 px window scrolls sideways as before.
+  The body kept its 360 px minimum here; round 3 removes it.
 - A withdrawn consent is `field: 'dietary', to: 'withdrawn'` in the feed and history, seen only
   with the dietary permission. The answer digest stays silent about dietary data. Exports turn
   outdated through the `dietary.` activity entry.
@@ -96,3 +96,36 @@ then look at every file.
 Gap: no e-mail tells a studio owner about a disputed charge; there is no billing mail to build
 it on. The studio keeps its plan until the provider's subscription event, and the operator is
 alerted.
+
+## QA fix round 3 (P6-web-qa3.md)
+
+G1. A diet or allergy note that goes away takes every stored file that can contain it (D17).
+
+| How the note goes                                       | Stored diet files    |
+| ------------------------------------------------------- | -------------------- |
+| guest withdraws; couple clears it                       | deleted at once      |
+| guest, household or companion removed; bulk delete      | deleted at once      |
+| retention; guest erasure; journal replay after restore  | deleted at once      |
+| note left behind by an earlier household deletion       | deleted by retention |
+| household edit, split, merge; import (it only adds)     | kept                 |
+
+- Files: kitchen summary, kitchen CSV (the caterer's lists), restaurant package. Guest CSV/XLSX
+  and the wedding and account data archives are streamed, never stored; the archive leaves out
+  files that are marked. An export still being made checks its notes, locked, before storing and
+  fails with `data_removed`. A storage refusal does not fail the removal: the row is expired at
+  once and the cleanup scan retries.
+- The print page says why a file is gone and offers a new one; a page left open gets a message
+  instead of a file.
+
+G2. The minimum width is gone. Every route was measured at 320 px in uk, pl and en, with menus
+and dialogs open: no page scrolls sideways. Fixed: plan names in the price table, the password
+reset link, the two role cards at registration, the buttons of an out-of-date export. Left as
+they are: tab rows and the template shelf scroll in their own area; negative margins of link
+buttons; the decorative art inside the invitation preview, which is clipped.
+
+G3. `Payment.refundedAmountMinor` (migration 20261224160000) follows the transaction's total, or
+adds the refund when an event brings no transaction, once per event id, never above the sum
+paid. Renewal charges have no purchase row and are left out. Payments refunded before this
+migration show no sum. A refund event without a transaction still counts as a full reversal, as
+before.
+

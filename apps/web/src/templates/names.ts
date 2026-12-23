@@ -1,6 +1,9 @@
 /** From here on a name takes several lines, and the design size would push the card apart. */
 const LONG_NAME = 24;
 const SHRINK = 0.6;
+/** Share of the window's height one line of a name may take. Long names take many lines. */
+const LINE = 0.13;
+const LONG_LINE = 0.048;
 
 export const hasLongName = (partners: readonly string[]) =>
   partners.some((name) => name.length > LONG_NAME);
@@ -9,7 +12,21 @@ export const hasLongName = (partners: readonly string[]) =>
  * The design size of the names on a card: smaller for very long ones, and on a short window so
  * a card filling half a desktop screen is not cut off.
  */
-export function idealSize(partners: readonly string[], cqi: number, rem: number): string {
-  const k = hasLongName(partners) ? SHRINK : 1;
-  return `min(${cqi * k}cqi, ${rem * k}rem, calc(var(--screen-h, 100svh) * ${0.13 * k}))`;
+export function idealSize(
+  partners: readonly string[],
+  cqi: number,
+  rem: number,
+  longLine = LONG_LINE,
+): string {
+  const long = hasLongName(partners);
+  const k = long ? SHRINK : 1;
+  const line = long ? longLine : LINE;
+  return `min(${cqi * k}cqi, ${rem * k}rem, calc(var(--screen-h, 100svh) * ${line}))`;
 }
+
+/**
+ * The envelope's pocket falls towards the sides, so names this long need a smaller hand there. The
+ * element around the envelope says so, which keeps the rule out of the guest's script.
+ */
+export const longInEnvelope = (first: string, second: string): true | undefined =>
+  first.length + second.length > 33 || undefined;

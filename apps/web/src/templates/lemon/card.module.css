@@ -28,10 +28,10 @@
 .bough {
   position: relative;
   width: calc(100% + 28px);
-  min-height: 120px;
+  min-height: min(120px, calc(var(--screen-h, 100svh) * 0.125));
   flex: 1 1 0;
   align-self: flex-start;
-  margin: 64px 0 0 -12px;
+  margin: min(64px, calc(var(--screen-h, 100svh) * 0.06)) 0 0 -12px;
 }
 
 .hang {
@@ -59,7 +59,7 @@
 
 .intro {
   max-width: 24ch;
-  padding-top: 24px;
+  padding-top: min(24px, calc(var(--screen-h, 100svh) * 0.028));
   font-family: var(--inv-text);
   font-size: 1.125rem;
   font-style: italic;
@@ -74,7 +74,8 @@
   max-width: 100%;
   flex-direction: column;
   align-items: center;
-  margin-block: 20px 28px;
+  margin-block: min(20px, calc(var(--screen-h, 100svh) * 0.022))
+    min(28px, calc(var(--screen-h, 100svh) * 0.03));
   font-family: var(--inv-display);
   font-weight: var(--inv-display-weight);
   line-height: calc(var(--inv-display-leading) * 1.08);
@@ -115,8 +116,9 @@
 @container (min-width: 460px) {
   .bough {
     width: 90%;
-    min-height: 96px;
-    margin: 40px 0 0 -14px;
+    /* Below this the drawing is a scrap in the curve of the arch. */
+    min-height: min(34cqi, calc(var(--screen-h, 100svh) * 0.2));
+    margin: min(40px, calc(var(--screen-h, 100svh) * 0.044)) 0 0 -14px;
   }
 
   .names {

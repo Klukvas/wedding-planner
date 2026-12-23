@@ -95,7 +95,9 @@
         "ticket": "A ticket with a stub and timetable",
         "monogram": "Grand initials, much air",
         "photo": "Your photograph first"
-      }
+      },
+      "styleReset": "Colours and fonts are now the new template’s own. Your custom settings were removed.",
+      "restore": "Bring back the previous look"
     },
     "style": {
       "palette": "Palette",
@@ -167,7 +169,8 @@
       "focusOpen": "Choose what to keep in view: {name}",
       "focusHint": "Tap a face: the photograph is cropped around that point. On a keyboard, use the arrow keys.",
       "focusArea": "Kept in view: {x}% from the left, {y}% from the top. Arrow keys move it.",
-      "focusDone": "Done"
+      "focusDone": "Done",
+      "small": "This photo is small ({width}×{height}) and will look blurred on screen. Choose a larger file, ideally 1200 pixels or more on the shorter side."
     },
     "sections": {
       "legend": "Sections and their order",

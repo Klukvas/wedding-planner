@@ -13,6 +13,7 @@ import { DB, LOGGER } from '../../infra/tokens.js';
 import { transact } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
 import { DeletionService, deletionState } from './deletion.service.js';
+import { DietExports } from './diet-exports.js';
 import { eraseGuest } from './erase.js';
 import {
   accountData,
@@ -39,6 +40,7 @@ export class PrivacyService {
     @Inject(LOGGER) private readonly logger: Logger,
     private readonly activity: ActivityLog,
     private readonly deletions: DeletionService,
+    private readonly dietExports: DietExports,
   ) {}
 
   async wedding(wedding: Wedding): Promise<WeddingPrivacyDto> {
@@ -194,6 +196,7 @@ export class PrivacyService {
       return files;
     });
     // The person is erased; a file that cannot be removed now goes with the cleanup scan.
+    await this.dietExports.removeDropped(weddingId);
     await this.deletions
       .cleanup(cleanup)
       .catch((error: unknown) => this.logger.error({ err: error }, 'Export removal failed'));

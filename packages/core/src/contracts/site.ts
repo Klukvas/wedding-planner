@@ -264,12 +264,14 @@ export const siteUpdateSchema = z.strictObject({
   gallery: z
     .array(
       z
-        // The editor hands a picture back as it read it. The point has its own request: taken
+        // The editor hands a picture back as it read it. The point travels in `focus`: taken
         // from here, a screen that had not seen a partner's choice would undo it.
         .strictObject({ id: idSchema, alt: textSchema(160), focus: focusSchema.optional() })
         .transform(({ id, alt }) => ({ id, alt })),
     )
     .optional(),
+  /** The chosen point of photographs the site shows, by file id. Those not named keep theirs. */
+  focus: z.record(idSchema, focusSchema).optional(),
 });
 export type SiteUpdateInput = z.input<typeof siteUpdateSchema>;
 
@@ -279,8 +281,6 @@ export const siteUploadSchema = z.object({
   /** "gallery" adds to the gallery; a slot name replaces what the slot shows. */
   target: z.enum([...MEDIA_SLOTS, 'gallery']),
 });
-
-export const siteFileParamsSchema = z.object({ fileId: idSchema });
 
 export const siteMediaParamsSchema = z.object({
   fileId: idSchema,
