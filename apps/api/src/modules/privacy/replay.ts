@@ -8,6 +8,7 @@ import { Plans } from '../../infra/plans.js';
 import { DB } from '../../infra/tokens.js';
 import { transact, type Tx } from '../../infra/transaction.js';
 import { DeletionService } from './deletion.service.js';
+import { DietExports } from './diet-exports.js';
 import {
   eraseGuest,
   eraseStudio,
@@ -32,6 +33,7 @@ export class Replay {
     private readonly plans: Plans,
     private readonly journal: DeletionJournal,
     private readonly deletions: DeletionService,
+    private readonly dietExports: DietExports,
   ) {}
 
   async run(): Promise<ReplayResult> {
@@ -45,6 +47,7 @@ export class Replay {
       .sort((a, b) => a.executedAt!.getTime() - b.executedAt!.getTime());
     for (const entry of done) {
       const cleanup = await transact(this.db, (tx) => this.apply(tx, entry));
+      if (entry.weddingId) await this.dietExports.removeDropped(entry.weddingId);
       await this.deletions.cleanup(cleanup);
       result.executed += 1;
     }
@@ -75,7 +78,9 @@ export class Replay {
     if (kind === 'guest' && weddingId && guestId) {
       return (await eraseGuest(tx, weddingId, guestId)) ?? nothing();
     }
-    if (kind === 'dietary_withdrawal' && guestId) await withdrawNote(tx, guestId, at);
+    if (kind === 'dietary_withdrawal' && weddingId && guestId) {
+      return withdrawNote(tx, weddingId, guestId, at);
+    }
     return nothing();
   }
 }

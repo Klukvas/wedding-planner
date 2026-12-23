@@ -8,7 +8,7 @@ import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { LIMITS } from '@wp/config/limits';
 import { retentionDates } from '@wp/core/entitlements';
 import { addDays, addMonths, fromDbDate, toDbDate, todayIn } from '@wp/core/time';
-import type { Db } from '@wp/db';
+import type { Db, Prisma } from '@wp/db';
 import type { Logger } from '../../common/logger.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
 import { NotificationLease } from '../../infra/notification-lease.js';
@@ -16,6 +16,7 @@ import { DB, LOGGER, REPORTER } from '../../infra/tokens.js';
 import { transact } from '../../infra/transaction.js';
 import { OperatorAlert, type ErrorReporter } from '../../providers/sentry.js';
 import { DeletionService } from './deletion.service.js';
+import { dropDietExports, DietExports } from './diet-exports.js';
 import { purgeWedding } from './erase.js';
 import { formatDate, PrivacyMail } from './privacy-mail.js';
 
@@ -58,6 +59,7 @@ export class Retention implements OnModuleInit {
     private readonly deletions: DeletionService,
     private readonly cron: CronRegistry,
     @Inject(REPORTER) private readonly reporter: ErrorReporter,
+    private readonly dietExports: DietExports,
   ) {}
 
   onModuleInit(): void {
@@ -113,11 +115,25 @@ export class Retention implements OnModuleInit {
       },
       data: { phoneE164: null, email: null, note: null },
     });
-    await this.db.dietaryNote.deleteMany({ where: { guest: gone } });
+    await this.forgetDeletedNotes({ guest: gone });
     await this.db.guest.updateMany({
       where: { ...gone, logisticsNote: { not: null } },
       data: { logisticsNote: null },
     });
+  }
+
+  /** Deleting a guest already withdraws the note; one that still has its text takes the files. */
+  private async forgetDeletedNotes(where: Prisma.DietaryNoteWhereInput): Promise<void> {
+    const held = await this.db.dietaryNote.findMany({
+      where: { ...where, text: { not: null } },
+      select: { weddingId: true },
+      distinct: ['weddingId'],
+    });
+    await transact(this.db, async (tx) => {
+      await tx.dietaryNote.deleteMany({ where });
+      for (const { weddingId } of held) await dropDietExports(tx, weddingId);
+    });
+    for (const { weddingId } of held) await this.dietExports.removeDropped(weddingId);
   }
 
   private async notify(wedding: Candidate, now: Date): Promise<void> {
@@ -188,6 +204,7 @@ export class Retention implements OnModuleInit {
         new OperatorAlert(`Data removed without a delivered notice: ${weddingId}`),
       );
     }
+    await this.dietExports.removeDropped(weddingId);
     await this.deletions.cleanup(cleanup);
   }
 }

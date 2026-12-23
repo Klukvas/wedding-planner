@@ -76,6 +76,7 @@
     "title": "Платежі",
     "empty": "Платежів ще не було.",
     "charged": "списано {amount}",
+    "returned": "повернено {amount}",
     "status": {
       "pending": "Чекає оплати",
       "paid": "Сплачено",

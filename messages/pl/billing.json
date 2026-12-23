@@ -76,6 +76,7 @@
     "title": "Płatności",
     "empty": "Nie było jeszcze płatności.",
     "charged": "pobrano {amount}",
+    "returned": "zwrócono {amount}",
     "status": {
       "pending": "Czeka na zapłatę",
       "paid": "Zapłacono",

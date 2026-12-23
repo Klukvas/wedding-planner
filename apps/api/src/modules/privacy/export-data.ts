@@ -78,8 +78,13 @@ export async function weddingData(
     payments: options.payments ? await db.payment.findMany({ where }) : [],
   };
   const files = await db.storedFile.findMany({
-    // A removed file has no object left: it would arrive as an empty entry.
-    where: { ...where, deletedAt: null },
+    // A removed file has no object left: it would arrive as an empty entry. One past its time
+    // may still have one, and must not leave with it.
+    where: {
+      ...where,
+      deletedAt: null,
+      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+    },
     select: { id: true, storageKey: true },
     orderBy: { id: 'asc' },
   });

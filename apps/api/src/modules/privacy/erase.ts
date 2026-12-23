@@ -7,6 +7,7 @@ import type { Plans } from '../../infra/plans.js';
 import { lockHouseholds, lockWedding, type Tx } from '../../infra/transaction.js';
 import { lockStudioRow } from '../billing/effects.js';
 import { releaseGuestSeats } from '../seating/release.js';
+import { DATA_REMOVED, dropDietExports } from './diet-exports.js';
 
 export interface StorageCleanup {
   keys: string[];
@@ -71,7 +72,11 @@ async function dropExports(tx: Tx, weddingId: string): Promise<StorageCleanup> {
   await tx.exportJob.deleteMany({
     where: {
       weddingId,
-      OR: [{ fileId: { not: null } }, { status: { in: ['queued', 'running'] } }],
+      OR: [
+        // Those that held diet notes stay in the list, to say why their file is gone.
+        { fileId: { not: null }, containsSensitive: false },
+        { status: { in: ['queued', 'running'] } },
+      ],
     },
   });
   return { keys: files.map((f) => f.storageKey), prefixes: [] };
@@ -86,6 +91,7 @@ export async function eraseGuest(
   await lockWedding(tx, weddingId);
   const found = await tx.guest.findFirst({ where: { id: guestId, weddingId } });
   if (!found) return null;
+  await dropDietExports(tx, weddingId);
   const exports = await dropExports(tx, weddingId);
   await lockHouseholds(tx, [found.householdId]);
   const household = await tx.household.findUniqueOrThrow({
@@ -116,12 +122,18 @@ export async function eraseGuest(
   return exports;
 }
 
-export async function withdrawNote(tx: Tx, guestId: string, at: Date): Promise<void> {
+export async function withdrawNote(
+  tx: Tx,
+  weddingId: string,
+  guestId: string,
+  at: Date,
+): Promise<StorageCleanup> {
   // A consent given after the withdrawal is a new one and stays.
   await tx.dietaryNote.updateMany({
     where: { guestId, text: { not: null }, consentAt: { lte: at } },
     data: { text: null, withdrawnAt: at },
   });
+  return { keys: await dropDietExports(tx, weddingId, at), prefixes: [] };
 }
 
 /**
@@ -142,12 +154,16 @@ export async function purgeWedding(
   });
   await tx.guest.updateMany({ where: old, data: { logisticsNote: null } });
   await tx.householdMessage.deleteMany({ where: old });
-  await tx.exportJob.deleteMany({ where: old });
-  const exports = { ...old, purpose: 'export' as const };
+  const dropped = await dropDietExports(tx, weddingId, before);
+  await tx.exportJob.deleteMany({
+    where: { ...old, OR: [{ errorCode: null }, { errorCode: { not: DATA_REMOVED } }] },
+  });
+  // Rows of files with diet notes stay until the storage let go of them.
+  const exports = { ...old, purpose: 'export' as const, containsSensitive: false };
   const files = await tx.storedFile.findMany({ where: exports, select: { storageKey: true } });
   await tx.storedFile.deleteMany({ where: exports });
   await tx.wedding.updateMany({ where: { id: weddingId }, data: { purgedAt: before } });
-  return { keys: files.map((f) => f.storageKey), prefixes: [] };
+  return { keys: [...dropped, ...files.map((f) => f.storageKey)], prefixes: [] };
 }
 
 /** Ends the links, keeping what the couples are entitled to, and removes the studio. */
