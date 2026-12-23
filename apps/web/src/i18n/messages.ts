@@ -17,6 +17,7 @@ export const NAMESPACES = [
   'overview',
   'print',
   'privacy',
+  'rsvp',
   'seating',
   'send',
   'settings',
