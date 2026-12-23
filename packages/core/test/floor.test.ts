@@ -414,7 +414,7 @@ const measure = (text: string, size: number) => [...text].length * size * 0.55;
 
 function corners(label: SeatLabel, fontSize: number): Point[] {
   const half = (fontSize * 1.15) / 2;
-  const from = label.align === 'start' ? 0 : -label.width;
+  const from = { start: 0, center: -label.width / 2, end: -label.width }[label.align];
   return [
     { x: from, y: -half },
     { x: from + label.width, y: -half },
@@ -466,6 +466,20 @@ describe('name labels', () => {
         });
       }
     }
+  });
+
+  it('writes the long sides of a head table inside it, each name in its own place', () => {
+    const head = { ...table('rect', 360, 100, 6), x: 500, y: 300 };
+    const labels = layoutSeatLabels(head, namesFor(6), { fontSize: 14, measure });
+    expect(labels.every((l) => l.align === 'center' && !l.hidden && l.rotation === 0)).toBe(true);
+    expect(labels.every((l) => Math.abs(l.y - head.y) > 18)).toBe(true);
+    const turned = layoutSeatLabels({ ...head, rotation: 90 }, namesFor(6), {
+      fontSize: 14,
+      measure,
+    });
+    expect(turned.every((l) => l.rotation === 90 && Math.abs(l.x - head.x) > 18)).toBe(true);
+    const shallow = layoutSeatLabels({ ...head, h: 60 }, namesFor(6), { fontSize: 14, measure });
+    expect(shallow.every((l) => l.placement === 'outside')).toBe(true);
   });
 
   it('writes inside a roomy round table and outside a dense one', () => {

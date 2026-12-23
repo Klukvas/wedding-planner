@@ -1,0 +1,558 @@
+/**
+ * Pointer, wheel and pinch on the plan. Hit testing is pure geometry from core, so no canvas
+ * node listens to anything, and nothing goes through React while the pointer moves.
+ */
+import type { ElementDto } from '@wp/core/contracts/floor';
+import {
+  boundsOf,
+  collisionBetween,
+  createSnapIndex,
+  createSpatialGrid,
+  hitTest,
+  seatsOf,
+  snapMove,
+  unionBox,
+  type Box,
+  type ElementType,
+  type Point,
+  type SnapIndex,
+} from '@wp/core/floor';
+import type { SeatRef } from '@wp/core/seating';
+import type { FloorEngine } from '@/lib/floor/engine';
+import {
+  handlePoints,
+  resized,
+  RESIZE_HANDLES,
+  rotationTowards,
+  type HandleKind,
+} from '@/lib/floor/handles';
+import { ROTATE_STEM_PX, type Painter } from '@/lib/floor/painter';
+import type { UiStore } from '@/lib/floor/ui-store';
+import { toPlanPoint, zoomAt, type View } from '@/lib/floor/view';
+
+export interface SeatHit extends SeatRef {
+  guestId: string | null;
+}
+
+export interface GestureHooks {
+  /** Moving and reshaping elements. */
+  canBuild: () => boolean;
+  canSeat: () => boolean;
+  paintBase: () => void;
+  paintTop: () => void;
+  viewSettled: (view: View) => void;
+  hover: (hit: SeatHit | null) => void;
+  chooseSeat: (seat: SeatRef) => void;
+  tapTable: (elementId: string) => void;
+  place: (type: ElementType, at: Point) => void;
+  dragGuest: (hit: SeatHit, event: PointerEvent) => void;
+  guestAt: (seat: SeatRef) => string | null;
+}
+
+interface Pointer {
+  x: number;
+  y: number;
+}
+
+type Mode =
+  | { kind: 'idle' }
+  | {
+      kind: 'press';
+      at: Pointer;
+      view: View;
+      element: ElementDto | null;
+      seat: SeatHit | null;
+      shift: boolean;
+    }
+  | { kind: 'pan'; at: Pointer; view: View }
+  | { kind: 'pinch'; middle: Pointer; distance: number; view: View }
+  | {
+      kind: 'move';
+      from: Point;
+      items: ElementDto[];
+      box: Box;
+      index: SnapIndex;
+      grid: ReturnType<typeof createSpatialGrid>;
+      others: Map<string, ElementDto>;
+      delta: Point;
+    }
+  | { kind: 'resize'; element: ElementDto; handle: Exclude<HandleKind, 'rotate'> }
+  | { kind: 'rotate'; element: ElementDto }
+  | { kind: 'marquee'; from: Point; base: string[] };
+
+const SETTLE_MS = 160;
+/** A chair smaller than this on screen cannot be hit; the tap then means the table. */
+const MIN_SEAT_PX = 13;
+
+export class Gestures {
+  private mode: Mode = { kind: 'idle' };
+  private readonly pointers = new Map<number, Pointer>();
+  private settle: ReturnType<typeof setTimeout> | undefined;
+  private coarse = false;
+  spaceHeld = false;
+
+  constructor(
+    private readonly surface: HTMLElement,
+    private readonly painter: Painter,
+    private readonly engine: FloorEngine,
+    private readonly ui: UiStore,
+    private readonly hooks: GestureHooks,
+  ) {
+    surface.addEventListener('pointerdown', this.down);
+    surface.addEventListener('pointermove', this.move);
+    surface.addEventListener('pointerup', this.up);
+    surface.addEventListener('pointercancel', this.cancel);
+    surface.addEventListener('pointerleave', this.leave);
+    surface.addEventListener('wheel', this.wheel, { passive: false });
+    surface.addEventListener('contextmenu', this.menu);
+  }
+
+  destroy(): void {
+    clearTimeout(this.settle);
+    const s = this.surface;
+    s.removeEventListener('pointerdown', this.down);
+    s.removeEventListener('pointermove', this.move);
+    s.removeEventListener('pointerup', this.up);
+    s.removeEventListener('pointercancel', this.cancel);
+    s.removeEventListener('pointerleave', this.leave);
+    s.removeEventListener('wheel', this.wheel);
+    s.removeEventListener('contextmenu', this.menu);
+  }
+
+  /** Escape: forget what is being dragged. */
+  abort(): boolean {
+    const busy = this.mode.kind !== 'idle' && this.mode.kind !== 'press';
+    this.mode = { kind: 'idle' };
+    this.painter.drag = null;
+    this.painter.marks.marquee = null;
+    this.hooks.paintBase();
+    this.hooks.paintTop();
+    return busy;
+  }
+
+  setView(view: View, gesture = false): void {
+    this.painter.view = view;
+    this.painter.gesture = gesture;
+    this.hooks.paintBase();
+    this.hooks.paintTop();
+    clearTimeout(this.settle);
+    if (!gesture) return this.hooks.viewSettled(view);
+    this.settle = setTimeout(() => {
+      this.painter.gesture = false;
+      this.hooks.paintBase();
+      this.hooks.paintTop();
+      this.hooks.viewSettled(this.painter.view);
+    }, SETTLE_MS);
+  }
+
+  local(event: { clientX: number; clientY: number }): Pointer {
+    const box = this.surface.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+
+  /** What lies under a screen point; chairs win over table tops of their neighbours. */
+  hit(at: Pointer): { element: ElementDto | null; seat: SeatHit | null } {
+    const scene = this.painter.scene;
+    if (!scene) return { element: null, seat: null };
+    const point = toPlanPoint(this.painter.view, at);
+    const { scale } = this.painter.view;
+    const reachable = 40 * scale >= MIN_SEAT_PX;
+    // Fingers get a 44 px target.
+    const padding = this.coarse ? Math.max(0, 22 / scale - 20) : 2;
+    const ordered = [...scene.elements].reverse();
+    if (reachable) {
+      let best: { element: ElementDto; index: number; distance: number } | null = null;
+      for (const element of ordered) {
+        if (Math.hypot(element.x - point.x, element.y - point.y) > element.w + element.h + 200) {
+          continue;
+        }
+        for (const seat of seatsOf(element)) {
+          const distance = Math.hypot(seat.x - point.x, seat.y - point.y);
+          if (distance <= 20 + padding && (!best || distance < best.distance)) {
+            best = { element, index: seat.index, distance };
+          }
+        }
+      }
+      if (best) {
+        const ref = { elementId: best.element.id, seatIndex: best.index };
+        return { element: best.element, seat: { ...ref, guestId: this.hooks.guestAt(ref) } };
+      }
+    }
+    for (const element of ordered) {
+      if (hitTest({ ...element, seatCount: 0 }, point, 4)) return { element, seat: null };
+    }
+    return { element: null, seat: null };
+  }
+
+  private handleUnder(at: Pointer): { element: ElementDto; handle: HandleKind } | null {
+    const scene = this.painter.scene;
+    const { selection } = this.ui.getState();
+    if (!scene || !this.hooks.canBuild() || selection.length !== 1) return null;
+    const element = scene.elements.find((e) => e.id === selection[0]);
+    if (!element || element.locked) return null;
+    const { view } = this.painter;
+    const points = handlePoints(element, ROTATE_STEM_PX / view.scale);
+    const radius = this.coarse ? 22 : 9;
+    for (const handle of ['rotate', ...RESIZE_HANDLES] as HandleKind[]) {
+      const p = points[handle];
+      const x = p.x * view.scale + view.x;
+      const y = p.y * view.scale + view.y;
+      if (Math.hypot(at.x - x, at.y - y) <= radius) return { element, handle };
+    }
+    return null;
+  }
+
+  private readonly menu = (event: Event) => event.preventDefault();
+
+  private readonly down = (event: PointerEvent) => {
+    this.coarse = event.pointerType !== 'mouse';
+    const at = this.local(event);
+    this.pointers.set(event.pointerId, at);
+    this.surface.setPointerCapture(event.pointerId);
+    this.surface.focus({ preventScroll: true });
+    this.hooks.hover(null);
+    if (this.pointers.size === 2) {
+      this.abort();
+      const [a, b] = [...this.pointers.values()];
+      this.mode = {
+        kind: 'pinch',
+        middle: { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 },
+        distance: Math.max(1, Math.hypot(a!.x - b!.x, a!.y - b!.y)),
+        view: this.painter.view,
+      };
+      return;
+    }
+    if (this.pointers.size > 2) return;
+    const view = this.painter.view;
+    const { tool, selection } = this.ui.getState();
+    if (event.button === 1 || tool === 'hand' || this.spaceHeld) {
+      this.mode = { kind: 'pan', at, view };
+      return;
+    }
+    if (event.button !== 0) return;
+    if (tool !== 'select') {
+      this.mode = { kind: 'press', at, view, element: null, seat: null, shift: false };
+      return;
+    }
+    const grabbed = this.handleUnder(at);
+    if (grabbed) {
+      this.mode =
+        grabbed.handle === 'rotate'
+          ? { kind: 'rotate', element: grabbed.element }
+          : { kind: 'resize', element: grabbed.element, handle: grabbed.handle };
+      return;
+    }
+    const { element, seat } = this.hit(at);
+    const shift = event.shiftKey;
+    // A mouse selects as it presses, so one gesture picks up and moves; a finger only on release.
+    if (element && !seat && !this.coarse && this.hooks.canBuild()) {
+      if (!selection.includes(element.id) && !shift) this.ui.setState({ selection: [element.id] });
+    }
+    this.mode = { kind: 'press', at, view, element, seat, shift };
+  };
+
+  private readonly move = (event: PointerEvent) => {
+    const at = this.local(event);
+    if (!this.pointers.has(event.pointerId)) {
+      if (event.pointerType === 'mouse') this.hover(at);
+      return;
+    }
+    this.pointers.set(event.pointerId, at);
+    const mode = this.mode;
+    if (mode.kind === 'pinch') {
+      if (this.pointers.size < 2) return;
+      const [a, b] = [...this.pointers.values()];
+      const middle = { x: (a!.x + b!.x) / 2, y: (a!.y + b!.y) / 2 };
+      const distance = Math.hypot(a!.x - b!.x, a!.y - b!.y);
+      const zoomed = zoomAt(mode.view, mode.middle, (mode.view.scale * distance) / mode.distance);
+      this.setView(
+        {
+          scale: zoomed.scale,
+          x: zoomed.x + middle.x - mode.middle.x,
+          y: zoomed.y + middle.y - mode.middle.y,
+        },
+        true,
+      );
+    } else if (mode.kind === 'pan') {
+      this.setView(
+        { ...mode.view, x: mode.view.x + at.x - mode.at.x, y: mode.view.y + at.y - mode.at.y },
+        true,
+      );
+    } else if (mode.kind === 'press') {
+      if (Math.hypot(at.x - mode.at.x, at.y - mode.at.y) < (this.coarse ? 9 : 4)) return;
+      this.begin(mode, event);
+    } else if (mode.kind === 'move') {
+      this.drag(mode, toPlanPoint(this.painter.view, at), event.altKey);
+    } else if (mode.kind === 'resize') {
+      const point = toPlanPoint(this.painter.view, at);
+      const step = this.ui.getState().snap ? (this.painter.scene?.plan.gridCm ?? 10) : 5;
+      this.reshape({ ...mode.element, ...resized(mode.element, mode.handle, point, step) });
+    } else if (mode.kind === 'rotate') {
+      const point = toPlanPoint(this.painter.view, at);
+      this.reshape({
+        ...mode.element,
+        rotation: rotationTowards(mode.element, point, event.shiftKey),
+      });
+    } else if (mode.kind === 'marquee') {
+      this.marquee(mode, toPlanPoint(this.painter.view, at));
+    }
+  };
+
+  /** The pointer has travelled: decide what this press was the start of. */
+  private begin(mode: Extract<Mode, { kind: 'press' }>, event: PointerEvent): void {
+    const { tool, selection } = this.ui.getState();
+    const pan = () => (this.mode = { kind: 'pan', at: mode.at, view: mode.view });
+    if (tool !== 'select') return void pan();
+    const from = toPlanPoint(mode.view, mode.at);
+    if (mode.seat?.guestId && this.hooks.canSeat() && !this.coarse) {
+      this.mode = { kind: 'idle' };
+      this.pointers.delete(event.pointerId);
+      this.surface.releasePointerCapture(event.pointerId);
+      this.hooks.dragGuest(mode.seat, event);
+      return;
+    }
+    const element = mode.element;
+    const movable =
+      element &&
+      this.hooks.canBuild() &&
+      !element.locked &&
+      (!this.coarse || selection.includes(element.id));
+    if (element && movable) {
+      const ids = selection.includes(element.id) ? selection : [element.id];
+      if (!selection.includes(element.id)) this.ui.setState({ selection: ids });
+      this.startMove(ids, from);
+      return;
+    }
+    if (!element && !this.coarse) {
+      this.mode = { kind: 'marquee', from, base: mode.shift ? selection : [] };
+      return;
+    }
+    pan();
+  }
+
+  private startMove(ids: readonly string[], from: Point): void {
+    const scene = this.painter.scene!;
+    const chosen = new Set(ids);
+    const items = scene.elements.filter((e) => chosen.has(e.id) && !e.locked);
+    if (items.length === 0) return;
+    const rest = scene.elements.filter((e) => !chosen.has(e.id) || e.locked);
+    this.mode = {
+      kind: 'move',
+      from,
+      items,
+      box: items.map((e) => boundsOf(e, { seats: false })).reduce(unionBox),
+      index: createSnapIndex(
+        rest.map((e) => ({ id: e.id, box: boundsOf(e, { seats: false }) })),
+        scene.plan,
+      ),
+      grid: createSpatialGrid(rest.map((e) => ({ id: e.id, box: boundsOf(e) }))),
+      others: new Map(rest.map((e) => [e.id, e])),
+      delta: { x: 0, y: 0 },
+    };
+    this.painter.drag = {
+      elements: items,
+      guides: [],
+      distances: [],
+      collisions: [],
+      reshaping: false,
+    };
+    // Draw the moving bitmaps once before they leave the lower layer.
+    this.hooks.paintBase();
+    this.hooks.paintTop();
+  }
+
+  private drag(mode: Extract<Mode, { kind: 'move' }>, to: Point, free: boolean): void {
+    const scene = this.painter.scene!;
+    let dx = to.x - mode.from.x;
+    let dy = to.y - mode.from.y;
+    let guides: ReturnType<typeof snapMove> | null = null;
+    if (this.ui.getState().snap && !free) {
+      const box = {
+        minX: mode.box.minX + dx,
+        maxX: mode.box.maxX + dx,
+        minY: mode.box.minY + dy,
+        maxY: mode.box.maxY + dy,
+      };
+      guides = snapMove(mode.index, box, {
+        grid: scene.plan.gridCm,
+        threshold: 7 / this.painter.view.scale,
+      });
+      dx += guides.dx;
+      dy += guides.dy;
+    } else {
+      dx = Math.round(dx);
+      dy = Math.round(dy);
+    }
+    mode.delta = { x: dx, y: dy };
+    const elements = mode.items.map((e) => ({ ...e, x: e.x + dx, y: e.y + dy }));
+    const collisions: Box[] = [];
+    for (const element of elements) {
+      if (element.type === 'dance_floor') continue;
+      for (const id of mode.grid.query(boundsOf(element))) {
+        const other = mode.others.get(id)!;
+        if (other.type !== 'dance_floor' && collisionBetween(element, other) === 'overlap') {
+          collisions.push(boundsOf(other));
+        }
+      }
+    }
+    this.painter.drag = {
+      elements,
+      guides: guides?.guides ?? [],
+      distances: guides?.distances ?? [],
+      collisions,
+      reshaping: false,
+    };
+    this.hooks.paintTop();
+  }
+
+  private reshape(element: ElementDto): void {
+    const starting = !this.painter.drag;
+    this.painter.drag = {
+      elements: [element],
+      guides: [],
+      distances: [],
+      collisions: [],
+      reshaping: true,
+    };
+    if (starting) this.hooks.paintBase();
+    this.hooks.paintTop();
+  }
+
+  private marquee(mode: Extract<Mode, { kind: 'marquee' }>, to: Point): void {
+    const box = {
+      minX: Math.min(mode.from.x, to.x),
+      minY: Math.min(mode.from.y, to.y),
+      maxX: Math.max(mode.from.x, to.x),
+      maxY: Math.max(mode.from.y, to.y),
+    };
+    this.painter.marks.marquee = box;
+    const inside = (this.painter.scene?.elements ?? [])
+      .filter((e) => e.x >= box.minX && e.x <= box.maxX && e.y >= box.minY && e.y <= box.maxY)
+      .map((e) => e.id);
+    const next = [...new Set([...mode.base, ...inside])];
+    if (next.join() !== this.ui.getState().selection.join()) this.ui.setState({ selection: next });
+    else this.hooks.paintTop();
+  }
+
+  private readonly up = (event: PointerEvent) => {
+    if (!this.pointers.delete(event.pointerId)) return;
+    const mode = this.mode;
+    if (mode.kind === 'pinch') {
+      if (this.pointers.size < 2) {
+        const [rest] = [...this.pointers.values()];
+        this.mode = rest ? { kind: 'pan', at: rest, view: this.painter.view } : { kind: 'idle' };
+      }
+      return;
+    }
+    this.mode = { kind: 'idle' };
+    if (mode.kind === 'press') this.tap(mode);
+    else if (mode.kind === 'move') {
+      const { delta, items } = mode;
+      this.painter.drag = null;
+      this.engine.change((doc) => {
+        for (const item of items) {
+          const element = doc.elements[item.id];
+          if (!element) continue;
+          element.x = Math.round((item.x + delta.x) * 100) / 100;
+          element.y = Math.round((item.y + delta.y) * 100) / 100;
+        }
+      });
+      this.hooks.paintBase();
+      this.hooks.paintTop();
+    } else if (mode.kind === 'resize' || mode.kind === 'rotate') {
+      const next = this.painter.drag?.elements[0];
+      this.painter.drag = null;
+      if (next) {
+        this.engine.change((doc) => {
+          const element = doc.elements[next.id];
+          if (!element) return;
+          element.w = next.w;
+          element.h = next.h;
+          element.seatCount = next.seatCount;
+          element.rotation = next.rotation;
+        });
+      }
+      this.hooks.paintBase();
+      this.hooks.paintTop();
+    } else if (mode.kind === 'marquee') {
+      this.painter.marks.marquee = null;
+      this.hooks.paintTop();
+    }
+  };
+
+  private tap(mode: Extract<Mode, { kind: 'press' }>): void {
+    const { tool, carry, selection } = this.ui.getState();
+    if (tool !== 'select' && tool !== 'hand') {
+      this.hooks.place(tool, toPlanPoint(mode.view, mode.at));
+      return;
+    }
+    const { element, seat } = mode;
+    if (seat && (this.hooks.canSeat() || carry)) {
+      this.hooks.chooseSeat({ elementId: seat.elementId, seatIndex: seat.seatIndex });
+      return;
+    }
+    if (element && carry) return this.hooks.tapTable(element.id);
+    if (!element) {
+      if (!mode.shift) this.ui.setState({ selection: [], seat: null });
+      return;
+    }
+    if (mode.shift) {
+      this.ui.setState({
+        selection: selection.includes(element.id)
+          ? selection.filter((id) => id !== element.id)
+          : [...selection, element.id],
+      });
+      return;
+    }
+    this.ui.setState({ selection: [element.id], seat: null });
+    this.hooks.tapTable(element.id);
+  }
+
+  private readonly cancel = (event: PointerEvent) => {
+    this.pointers.delete(event.pointerId);
+    this.abort();
+  };
+
+  private readonly leave = () => {
+    this.hooks.hover(null);
+  };
+
+  private hover(at: Pointer): void {
+    if (this.ui.getState().tool !== 'select' || this.spaceHeld) {
+      this.surface.style.cursor =
+        this.ui.getState().tool === 'hand' || this.spaceHeld ? 'grab' : 'crosshair';
+      return this.hooks.hover(null);
+    }
+    const grabbed = this.handleUnder(at);
+    if (grabbed) {
+      this.surface.style.cursor = grabbed.handle === 'rotate' ? 'grab' : 'nwse-resize';
+      return this.hooks.hover(null);
+    }
+    const { element, seat } = this.hit(at);
+    this.surface.style.cursor = seat
+      ? 'pointer'
+      : element
+        ? this.hooks.canBuild() && !element.locked
+          ? 'move'
+          : 'pointer'
+        : 'default';
+    this.hooks.hover(seat);
+  }
+
+  private readonly wheel = (event: WheelEvent) => {
+    event.preventDefault();
+    const at = this.local(event);
+    const view = this.painter.view;
+    // A mouse wheel steps in whole lines without sideways movement; a trackpad scrolls finely.
+    const notch =
+      event.deltaMode !== 0 ||
+      (event.deltaX === 0 && Math.abs(event.deltaY) >= 50 && Number.isInteger(event.deltaY));
+    if (event.ctrlKey || event.metaKey || notch) {
+      const rate = event.ctrlKey && !notch ? 0.01 : 0.0015;
+      const delta = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaY;
+      this.setView(zoomAt(view, at, view.scale * Math.exp(-delta * rate)), true);
+      return;
+    }
+    this.setView({ ...view, x: view.x - event.deltaX, y: view.y - event.deltaY }, true);
+  };
+}
