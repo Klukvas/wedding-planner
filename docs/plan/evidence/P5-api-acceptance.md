@@ -13,3 +13,18 @@ New findings, all for round 3:
 7. Low. `contracts.service.ts:169`: removal racing a replacement leaves live contracts no vendor names (3 of 25).
 
 Not covered: clocks over 15 minutes apart with a late upload, real S3, `restore.sh` itself (its steps were run by hand), HEIC.
+
+# Acceptance after round 3
+
+Verdict: PASS. Findings 1 to 7 fixed, checked live; J1 and J2 hold (9 `kill -9` cases clean, withdrawals 25 to 44 ms, whole bucket equals the table). `restore.sh` was run for real with encrypted dumps on both drivers: a rehearsal changed nothing, photos, contracts and logos were untouched, 45 exports made during a reconcile were all kept.
+
+Three rounds are used; these stay open:
+
+- A Medium. `restore.sh:62`: with a wrong key the live database is dropped before the dump is read, leaving it empty and the app down. A failed safety copy only warns (line 59). Remedy: check the dump first, stop if the copy fails.
+- B Medium. `restore.sh:74`: when storage refuses deletes during the replay, the script exits with the app down and no next step; README says it starts.
+- C Low. `contracts.service.ts:141,186`, `budget.service.ts:338`: removing a contract while storage hangs takes 15 s instead of 2.
+- D Low. `cron-registry.ts:43`: two worker processes overlap on one scan. Production runs one.
+- E Low. `.env.example:130`: `RESTORE_DB` in the settings file is ignored; with `--yes` the live database would be replaced.
+- By reading: a wrong `DATABASE_URL`, or one bucket for two installations, would delete exports in use. Only the first is documented.
+
+Not covered: real S3, HEIC, AI pictures, clock skew, `kill -9` with retention, browser screens.
