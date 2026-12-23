@@ -14,6 +14,7 @@ const production = {
   PAYMENTS_DRIVER: 'creem',
   CREEM_API_KEY: 'key',
   CREEM_WEBHOOK_SECRET: 'whsec',
+  CREEM_API_BASE: 'https://api.creem.io/v1',
   MAIL_DRIVER: 'resend',
   RESEND_API_KEY: 'key',
 };
@@ -28,6 +29,15 @@ const problems = (env: Record<string, string>): string[] => {
 };
 
 describe('configuration', () => {
+  it('never falls back to the test payment API in production', () => {
+    const { CREEM_API_BASE: _unset, ...env } = production;
+    expect(problems(env)).toEqual(['CREEM_API_BASE is required with PAYMENTS_DRIVER=creem']);
+    expect(
+      loadConfig({ PAYMENTS_DRIVER: 'creem', CREEM_API_KEY: 'k', CREEM_WEBHOOK_SECRET: 's' })
+        .payments,
+    ).toMatchObject({ apiBase: 'https://test-api.creem.io/v1' });
+  });
+
   it('starts with no variables at all, on local providers', () => {
     const config = loadConfig({});
     expect(config).toMatchObject({

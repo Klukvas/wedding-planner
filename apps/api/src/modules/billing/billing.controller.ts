@@ -86,7 +86,10 @@ export class BillingController {
   private async ownCheckout(checkoutId: string, session: SessionContext) {
     const fake = this.fake();
     const checkout = await fake.findCheckout(checkoutId);
-    if (checkout.metadata.userId !== session.user.id) throw new AppError('not_found');
+    const buyer = checkout.metadata.userId === session.user.id;
+    if (!buyer && !(await this.billing.mayPay(checkout.requestId, session.user.id))) {
+      throw new AppError('not_found');
+    }
     return { fake, checkout };
   }
 
@@ -163,7 +166,7 @@ export class WeddingBillingController {
     @CurrentSession() session: SessionContext,
     @ZodBody(coupleCheckoutSchema) body: z.output<typeof coupleCheckoutSchema>,
   ): Promise<CheckoutDto> {
-    return this.billing.coupleCheckout(context, session.user, body.currency);
+    return this.billing.coupleCheckout(context, session.user, body);
   }
 }
 

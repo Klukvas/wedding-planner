@@ -27,6 +27,9 @@ else
   [ "$confirmed" = yes ] || die "this replaces the live database: add --yes"
 fi
 
+use_release api worker web migrate
+require_key_file
+
 plain() {
   if [[ $dump == *.enc ]]; then
     key=$(env_value BACKUP_KEY_FILE)
@@ -44,13 +47,15 @@ current=
 if [ -z "$scratch" ]; then
   compose stop web api worker
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  directory=$(backup_dir)
+  mkdir -p "$directory"
   current=$(mktemp)
-  trap 'rm -f "$current"' EXIT
+  trap 'rm -f "$current" "$directory"/*"$stamp"*.partial' EXIT
   # What the live system knows may be newer than any backup; it may also be broken.
   compose run --rm -T --no-deps worker node $cli/journal.cli.js export >"$current" ||
     echo "warning: the current journal could not be read" >&2
-  compose exec -T postgres pg_dump -U wedding -Fc wedding \
-    >"$(dirname "$dump")/before-restore-$stamp.dump" ||
+  # It still holds everything erased since: encrypted like any dump, and pruned by backup.sh.
+  dump_database "$directory/before-restore-$stamp.dump" >/dev/null ||
     echo "warning: the current database could not be saved" >&2
 fi
 
@@ -71,6 +76,6 @@ cat "$journal" ${current:+"$current"} |
 if [ -n "$scratch" ]; then
   echo "Restored into $scratch. Drop it when done."
 else
-  compose up -d --wait
+  compose up -d --wait --no-build
   echo "Restored and started. Run scripts/smoke/smoke.sh."
 fi

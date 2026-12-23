@@ -28,7 +28,7 @@ export interface ProviderEvent {
 export interface PaymentProvider {
   readonly name: 'fake' | 'creem';
   createCheckout(request: CheckoutRequest): Promise<CheckoutSession>;
-  /** Verifies the signature over the raw bytes; throws AppError token_invalid otherwise. */
+  /** Verifies the signature over the raw bytes; throws AppError unauthenticated otherwise. */
   parseWebhook(rawBody: Buffer, headers: Record<string, unknown>): ProviderEvent;
   /** Ends the subscription with the paid period; the outcome arrives as a webhook. */
   cancelSubscription(subscriptionId: string): Promise<void>;

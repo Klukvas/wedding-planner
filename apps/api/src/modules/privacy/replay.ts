@@ -72,7 +72,9 @@ export class Replay {
       return exists ? purgeWedding(tx, weddingId, at) : nothing();
     }
     if (kind === 'account' && userId) await eraseUser(tx, userId);
-    if (kind === 'guest' && weddingId && guestId) await eraseGuest(tx, weddingId, guestId);
+    if (kind === 'guest' && weddingId && guestId) {
+      return (await eraseGuest(tx, weddingId, guestId)) ?? nothing();
+    }
     if (kind === 'dietary_withdrawal' && guestId) await withdrawNote(tx, guestId, at);
     return nothing();
   }

@@ -1,6 +1,7 @@
 import { Inject, Module, type OnModuleInit } from '@nestjs/common';
 import { FakePayments } from '../../providers/payments/fake.js';
 import { PAYMENTS, type PaymentProvider } from '../../providers/payments/payments.js';
+import { BillingAlerts } from './alerts.js';
 import {
   BillingController,
   StudioBillingController,
@@ -13,7 +14,7 @@ import { Reconciliation } from './reconcile.js';
 
 @Module({
   controllers: [BillingController, WeddingBillingController, StudioBillingController],
-  providers: [BillingService, PaymentEffects, PaymentWebhooks, Reconciliation],
+  providers: [BillingAlerts, BillingService, PaymentEffects, PaymentWebhooks, Reconciliation],
   exports: [PaymentWebhooks, Reconciliation],
 })
 export class BillingModule implements OnModuleInit {
