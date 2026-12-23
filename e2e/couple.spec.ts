@@ -417,7 +417,5 @@ test('the unseated list has one order on the server and in a Ukrainian browser',
   await seatingReady(page);
   const names = page.getByRole('complementary', { name: 'Гості' }).getByTitle(/^Anna /);
   await expect(names).toHaveCount(2);
-  // Marked here, not at the top, so that a broken set-up still fails the run.
-  test.fail();
   expect(await names.allInnerTexts()).toEqual(fromServer);
 });
