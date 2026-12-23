@@ -1,0 +1,30 @@
+{
+  "title": "All changes",
+  "description": "Replies from guests and edits by your team, newest first.",
+  "noAccess": "Changes are visible to people with access to the guest list.",
+  "back": "Back to the overview",
+  "emptyTitle": "Quiet so far",
+  "empty": "As soon as somebody replies to the invitation, it will show here.",
+  "noMatch": "Nothing like that among the loaded changes.",
+  "search": "Search by name",
+  "older": "Show older",
+  "failed": "We could not load older changes.",
+  "new": "new",
+  "byTeam": "entered by the team",
+  "found": "Entries: {count}",
+  "author": {
+    "label": "Who changed it",
+    "all": "Everyone",
+    "guest": "Guests",
+    "team": "Team"
+  },
+  "topic": {
+    "label": "What changed",
+    "all": "Any change",
+    "replies": "Replies and dishes",
+    "people": "Companions and names",
+    "logistics": "Transfer and lodging",
+    "dietary": "Allergies and diet",
+    "message": "Messages"
+  }
+}

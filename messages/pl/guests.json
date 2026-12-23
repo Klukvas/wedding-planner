@@ -128,7 +128,8 @@
     "uninvite": "Usuń z zaproszenia",
     "tagsTitle": "Etykiety dla {count, plural, one {# rodziny} few {# rodzin} many {# rodzin} other {# rodzin}}",
     "addTags": "Dodaj etykiety",
-    "removeTags": "Usuń etykiety"
+    "removeTags": "Usuń etykiety",
+    "skippedRevoked": "Bez oznaczenia z powodu wyłączonego linku: {count, plural, one {# rodzina} few {# rodziny} many {# rodzin} other {# rodziny}}."
   },
   "link": {
     "title": "Link z zaproszeniem",
@@ -187,13 +188,15 @@
     "replies": "Odpowiedzi",
     "enterReplies": "Wpisz odpowiedzi",
     "dietary": "Dieta: {text}",
-    "plusOnes": "Można jeszcze dodać: {count, plural, one {# osobę towarzyszącą} few {# osoby towarzyszące} many {# osób towarzyszących} other {# osoby towarzyszące}}",
+    "plusOnes": "Można dodać jeszcze: {count, plural, one {# osobę towarzyszącą} few {# osoby towarzyszące} many {# osób towarzyszących} other {# osoby towarzyszącej}}",
     "contacts": "Kontakt",
     "noContacts": "Nie ma jeszcze telefonu ani e-maila.",
     "language": "Język gości: {language}",
-    "history": "Historia odpowiedzi",
+    "history": "Historia rodziny",
     "showAll": "Pokaż wszystkie ({count})",
-    "people": "{count, plural, one {# osoba} few {# osoby} many {# osób} other {# osoby}}"
+    "people": "{count, plural, one {# osoba} few {# osoby} many {# osób} other {# osoby}}",
+    "household": "Skład rodziny",
+    "plusOnesNone": "Wszystkie osoby towarzyszące mają już imiona"
   },
   "actor": {
     "user": "wpisane ręcznie",
@@ -214,7 +217,8 @@
     "message": "Zostawili wam wiadomość",
     "dietary": "zaktualizowano dane o diecie",
     "renamed": "Teraz na liście: {name}",
-    "ageGroup": "doprecyzowano wiek"
+    "ageGroup": "doprecyzowano wiek",
+    "plusOneRemoved": "Usunięto osobę towarzyszącą: {name}"
   },
   "answers": {
     "title": "Wpisz odpowiedzi",
@@ -256,7 +260,9 @@
     "languageAuto": "Główny język ślubu",
     "name": "Nazwa rodziny",
     "nameHint": "Można pominąć: ułożymy ją z imion.",
-    "note": "Notatka"
+    "note": "Notatka",
+    "restoredDraft": "Przywróciliśmy to, czego nie udało się zapisać.",
+    "discardDraft": "Odrzuć"
   },
   "import": {
     "open": "Import",
@@ -327,5 +333,101 @@
     "children": "Dzieci przyjdzie",
     "of": "{count} z {total}",
     "noDish": "Bez dania"
+  },
+  "remote": {
+    "title": "W trakcie edycji coś się zmieniło",
+    "body": "Twoje zmiany zostały. Sprawdź i zapisz jeszcze raz.",
+    "added": "Teraz w rodzinie: {name}",
+    "removed": "Już nie w rodzinie: {name}",
+    "dish": "{event} — inne danie",
+    "household": "Rodzina: {fields}",
+    "field": {
+      "name": "zmienione imię",
+      "age": "poprawiony wiek",
+      "transfer": "zmieniony transport",
+      "lodging": "zmieniony nocleg",
+      "other": "inne dane",
+      "contacts": "kontakty",
+      "plusOnes": "liczba osób towarzyszących",
+      "events": "zaproszenie na wydarzenia",
+      "message": "nowa wiadomość"
+    }
+  },
+  "historyLog": {
+    "empty": "Na razie nic się nie wydarzyło.",
+    "failed": "Nie udało się pokazać historii.",
+    "older": "Pokaż starsze",
+    "sent": "Wysłane zaproszenie · {channel}",
+    "reminded": "Wysłane przypomnienie · {channel}",
+    "queued": "Zaproszenie w kolejce · {channel}",
+    "reminderQueued": "Przypomnienie w kolejce · {channel}",
+    "failedSend": "Zaproszenie nie dotarło · {channel}",
+    "reminderFailed": "Przypomnienie nie dotarło · {channel}",
+    "link": {
+      "issued": "Utworzono link",
+      "revoked": "Link wyłączony",
+      "opened": "Pierwsze otwarcie zaproszenia"
+    }
+  },
+  "split": {
+    "open": "Podziel rodzinę",
+    "title": "Podział: {name}",
+    "intro": "Zaznacz osoby, które dostaną osobne zaproszenie.",
+    "who": "Kto przechodzi do nowej rodziny",
+    "keepOne": "Co najmniej jedna osoba musi zostać.",
+    "newName": "Nazwa nowej rodziny",
+    "sameLanguage": "Taki sam",
+    "preview": "Co się stanie",
+    "staying": "Zostają w „{name}”",
+    "leaving": "Przechodzą do nowej rodziny",
+    "answers": "Odpowiedzi każdej osoby przejdą razem z nią.",
+    "linkBoth": "Stary link zostaje u tych, którzy zostają. Nowej rodzinie utworzymy własny — wyślij go.",
+    "linkNone": "Link dla nowej rodziny utworzysz przy wysyłce.",
+    "seats": "Miejsca przy stołach i zasady usadzenia zostaną.",
+    "confirm": "Podziel",
+    "done": "Utworzono rodzinę „{name}”"
+  },
+  "merge": {
+    "open": "Połącz z inną",
+    "title": "Połączenie rodzin",
+    "choose": "Kogo dołączyć do „{name}”?",
+    "search": "Szukaj rodziny",
+    "narrow": "Doprecyzuj, aby zobaczyć innych.",
+    "nobody": "Nikogo nie znaleziono.",
+    "stays": "Zostaje",
+    "joins": "Dołącza",
+    "swap": "Zamień miejscami",
+    "preview": "Co się stanie",
+    "result": "„{name}”: {count, plural, one {# osoba} few {# osoby} many {# osób} other {# osoby}}",
+    "answers": "Odpowiedzi każdej osoby zostaną.",
+    "links": "Oba działające linki poprowadzą do wspólnej rodziny.",
+    "invited": "{name}: dojdzie zaproszenie — {events}",
+    "rulesRewritten": "Zasady usadzenia przejdą na wspólną rodzinę.",
+    "rulesRemoved": "Zasada między tymi dwiema rodzinami zniknie.",
+    "confirm": "Połącz",
+    "done": "To już jedna rodzina: „{name}”",
+    "conflict": {
+      "phone": "Zostanie telefon {kept}, nie {dropped}.",
+      "email": "Zostanie e-mail {kept}, nie {dropped}.",
+      "locale": "Zostanie język zaproszenia pierwszej rodziny.",
+      "note": "Notatki zostaną połączone albo zostanie pierwsza: sprawdź potem.",
+      "message": "Zostanie wiadomość pierwszej rodziny.",
+      "opted_out": "Jedna z rodzin zrezygnowała z e-maili: na ten adres nie napiszemy.",
+      "link_revoked": "Link tej rodziny jest wyłączony: wspólną otworzy link drugiej.",
+      "plus_ones_capped": "Osób towarzyszących nie będzie więcej niż dozwolone maksimum.",
+      "too_large": "Razem to za dużo osób na jedną rodzinę."
+    }
+  },
+  "export": {
+    "open": "Eksport",
+    "title": "Lista gości w pliku",
+    "intro": "Wszyscy goście z kontaktami i odpowiedziami na każde wydarzenie.",
+    "format": "Format",
+    "xlsx": "Arkusz Excel (XLSX)",
+    "csv": "CSV",
+    "dietary": "Dodaj alergie i wymagania żywieniowe",
+    "dietaryHint": "Bez zaznaczenia nie trafią do pliku.",
+    "dietaryWarning": "To dane wrażliwe. Przekaż plik tylko tym, którym są naprawdę potrzebne, i usuń go po weselu.",
+    "download": "Pobierz"
   }
 }

@@ -216,7 +216,7 @@ describe('payment webhooks', () => {
     expect((await stranger.post(url)).status).toBe(404);
     const first = await buyer.post<{ status: string }>(url);
     const second = await buyer.post<{ status: string }>(url);
-    expect([first.body.status, second.body.status]).toEqual(['stored', 'duplicate']);
+    expect([first.body.status, second.body.status]).toEqual(['processed', 'duplicate']);
     expect(await t.db.webhookEvent.count()).toBe(1);
   });
 
@@ -230,7 +230,7 @@ describe('payment webhooks', () => {
       });
     expect(errorCode(await send('0'.repeat(64)))).toBe('token_invalid');
     const ok = await send(signed.headers['creem-signature']!);
-    expect([ok.status, ok.body]).toEqual([200, { status: 'stored' }]);
+    expect([ok.status, ok.body]).toEqual([200, { status: 'processed' }]);
     expect((await machine.post('/billing/webhooks/creem', {})).status).toBe(404);
   });
 });

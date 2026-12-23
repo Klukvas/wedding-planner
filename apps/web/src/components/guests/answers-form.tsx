@@ -6,7 +6,7 @@ import type { EventDto } from '@wp/core/contracts/events';
 import type { HouseholdDto } from '@wp/core/contracts/guests';
 import type { SetResponsesInput } from '@wp/core/contracts/rsvp';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { localized } from '@/components/events/event-text';
 import { Button } from '@/components/ui/button';
 import { InlineError } from '@/components/ui/inline-error';
@@ -14,9 +14,13 @@ import { Segmented } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
+import { ApiError } from '@/lib/api/error';
+import { readDraft, useDraft } from '@/lib/query/draft';
 import { useErrorText } from '@/lib/query/use-error-text';
+import { remoteChanges, same, type RemoteChange } from './draft';
 import { guestName } from './model';
 import { useRefreshGuests, useStoreHousehold, weddingPath } from './queries';
+import { RemoteNotice } from './remote-notice';
 import { useEventLabel } from './toolbar';
 
 type Status = 'pending' | 'attending' | 'declined';
@@ -25,6 +29,24 @@ interface Answer {
   dish: string;
 }
 const NO_DISH = 'none';
+interface Saved {
+  base: HouseholdDto;
+  answers: Record<string, Answer>;
+}
+
+function answersOf(household: HouseholdDto, events: readonly EventDto[]): Record<string, Answer> {
+  const map: Record<string, Answer> = {};
+  for (const guest of household.guests) {
+    for (const event of events.filter((e) => household.eventIds.includes(e.id))) {
+      const response = guest.responses.find((r) => r.eventId === event.id);
+      map[`${guest.id}/${event.id}`] = {
+        status: response?.status ?? 'pending',
+        dish: response?.menuOptionId ?? NO_DISH,
+      };
+    }
+  }
+  return map;
+}
 
 /** Replies the couple heard by phone or in person, entered for the household. */
 export function AnswersForm({
@@ -48,36 +70,30 @@ export function AnswersForm({
   const store = useStoreHousehold(weddingId);
   const refresh = useRefreshGuests(weddingId);
   const errorText = useErrorText();
-  const invited = events.filter((e) => household.eventIds.includes(e.id));
+  const draftKey = `answers:${weddingId}:${household.id}`;
+  const [restored] = useState(() => readDraft<Saved>(draftKey));
+  // The household the answers were read from; its version travels with the save.
+  const [base, setBase] = useState<HouseholdDto>(restored?.base ?? household);
+  const invited = events.filter((e) => base.eventIds.includes(e.id));
+  const initial = useMemo(() => answersOf(base, events), [base, events]);
+  const [answers, setAnswers] = useState(() => ({ ...initial, ...restored?.answers }));
+  const [remote, setRemote] = useState<RemoteChange[] | null>(null);
+  const notice = useRef<HTMLDivElement>(null);
+  const dirty = !same(answers, initial);
+  const copy = useMemo(() => ({ base, answers }), [base, answers]);
+  const forget = useDraft(draftKey, copy, dirty);
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
-  const [initial] = useState(() => {
-    const map: Record<string, Answer> = {};
-    for (const guest of household.guests) {
-      for (const event of invited) {
-        const response = guest.responses.find((r) => r.eventId === event.id);
-        map[`${guest.id}/${event.id}`] = {
-          status: response?.status ?? 'pending',
-          dish: response?.menuOptionId ?? NO_DISH,
-        };
-      }
-    }
-    return map;
-  });
-  const [answers, setAnswers] = useState(initial);
-
-  const change = (next: Record<string, Answer>) => {
-    setAnswers(next);
-    onDirty(JSON.stringify(next) !== JSON.stringify(initial));
-  };
+  const change = setAnswers;
   const set = (key: string, patch: Partial<Answer>) =>
     change({ ...answers, [key]: { ...answers[key]!, ...patch } });
 
-  const changed = household.guests.flatMap((guest) => {
+  const changed = base.guests.flatMap((guest) => {
     const responses = invited.flatMap((event) => {
       const key = `${guest.id}/${event.id}`;
       const answer = answers[key]!;
       const before = initial[key]!;
-      if (answer.status === before.status && answer.dish === before.dish) return [];
+      if (same(answer, before)) return [];
       return [
         {
           eventId: event.id,
@@ -90,36 +106,64 @@ export function AnswersForm({
     return responses.length > 0 ? [{ guestId: guest.id, responses }] : [];
   });
 
+  /** The family answered meanwhile: untouched answers take theirs, the rest stay as entered. */
+  const catchUp = async (error: ApiError) => {
+    const theirs =
+      (error.details as { household?: HouseholdDto } | undefined)?.household ??
+      (await api<HouseholdDto>(`${weddingPath(weddingId)}/households/${base.id}`));
+    const next = answersOf(theirs, events);
+    setRemote(remoteChanges(base, theirs));
+    setAnswers((mine) =>
+      Object.fromEntries(
+        Object.entries(next).map(([key, value]) => [
+          key,
+          initial[key] && mine[key] && !same(mine[key], initial[key]) ? mine[key] : value,
+        ]),
+      ),
+    );
+    setBase(theirs);
+    requestAnimationFrame(() => notice.current?.focus());
+  };
+
   const save = useMutation({
     meta: { silent: true },
     mutationFn: () =>
-      api<HouseholdDto>(`${weddingPath(weddingId)}/households/${household.id}/responses`, {
+      api<HouseholdDto>(`${weddingPath(weddingId)}/households/${base.id}/responses`, {
         method: 'PUT',
-        body: {
-          householdVersion: household.version,
-          guests: changed,
-        } satisfies SetResponsesInput & {
-          householdVersion: number;
-        },
+        body: { householdVersion: base.version, guests: changed } satisfies SetResponsesInput,
       }),
+    onMutate: () => setRemote(null),
     onSuccess: (next) => {
       store(next);
+      forget();
       onDirty(false);
       toast({ message: common('saved') });
       onDone();
     },
-    onError: () => void refresh(),
+    onError: async (error) => {
+      void refresh();
+      if (error instanceof ApiError && error.code === 'stale_version') {
+        await catchUp(error).catch(() => undefined);
+      }
+    },
   });
+  const failed =
+    save.error && !(save.error instanceof ApiError && save.error.code === 'stale_version');
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (save.isPending) return;
     if (changed.length > 0) save.mutate();
-    else onDone();
+    else {
+      forget();
+      onDone();
+    }
   };
 
   return (
     <form id="answers-form" onSubmit={submit} method="post" className="grid gap-5">
-      {save.error ? <InlineError>{errorText(save.error)}</InlineError> : null}
+      {remote ? <RemoteNotice changes={remote} events={events} ref={notice} /> : null}
+      {failed ? <InlineError>{errorText(save.error)}</InlineError> : null}
       <Button
         className="justify-self-start"
         size="sm"
@@ -133,7 +177,7 @@ export function AnswersForm({
       >
         {t('answers.everyone')}
       </Button>
-      {household.guests.map((guest) => (
+      {base.guests.map((guest) => (
         <fieldset key={guest.id} className="min-w-0 border-t border-line pt-3">
           <legend className="float-left mb-1 w-full font-medium">{guestName(guest)}</legend>
           <div className="clear-both grid gap-3">

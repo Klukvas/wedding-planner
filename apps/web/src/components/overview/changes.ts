@@ -39,7 +39,10 @@ export function describeChanges(entry: FeedEntryDto, t: Translate, names: Change
     } else if (field === 'lodging') {
       push(change, t(to === 'true' ? 'lodgingYes' : 'lodgingNo'));
     } else if (field === 'plusOne') {
-      lines.push(t('plusOne', { name: to ?? '' }));
+      // No new name means the companion was taken off the invitation.
+      lines.push(
+        to ? t('plusOne', { name: to }) : t('plusOneRemoved', { name: change.from ?? '' }),
+      );
     } else if (field === 'message') {
       lines.push(t('message'));
     } else if (field === 'dietary') {

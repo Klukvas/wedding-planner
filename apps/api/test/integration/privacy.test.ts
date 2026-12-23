@@ -1,0 +1,403 @@
+/** Deletion, retention, exports and the replay after a restore, with real files. */
+import { inflateRawSync } from 'node:zlib';
+import type {
+  AccountPrivacyDto,
+  DeletionStateDto,
+  WeddingPrivacyDto,
+} from '@wp/core/contracts/privacy';
+import type { SiteEditorDto } from '@wp/core/contracts/site';
+import { addDays, addMonths, toDbDate, todayIn } from '@wp/core/time';
+import sharp from 'sharp';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CronRegistry } from '../../src/infra/cron-registry.js';
+import { DeletionService } from '../../src/modules/privacy/deletion.service.js';
+import { DeletionJournal } from '../../src/modules/privacy/journal.js';
+import { Replay } from '../../src/modules/privacy/replay.js';
+import { Retention } from '../../src/modules/privacy/retention.js';
+import { readFileMail } from '../../src/providers/mail/file.js';
+import { STORAGE, type StorageProvider } from '../../src/providers/storage/storage.js';
+import { addHousehold, couple, linkOf, ok, openLink, upload, type Fixture } from './fixtures.js';
+import { errorCode, startTestApp, type Client, type Reply, type TestApp } from './harness.js';
+import { join as joinTeam, person, studio, weddingTeam } from './studio-fixtures.js';
+
+let t: TestApp;
+let storage: StorageProvider;
+beforeAll(async () => {
+  t = await startTestApp();
+  storage = t.app.get<StorageProvider>(STORAGE);
+});
+afterAll(() => t.close());
+
+const DAY = 86_400_000;
+const PASSWORD = 'correct-horse-battery';
+const later = (days: number) => new Date(Date.now() + days * DAY);
+let serial = 0;
+
+const newCouple = () => {
+  serial += 1;
+  return couple(t, `privacy${serial}@example.test`);
+};
+
+const run = (now = new Date()) => t.app.get(DeletionService).executeDue(now);
+const journal = () => t.app.get(DeletionJournal);
+const emailOf = (userId: string) =>
+  t.db.user.findUniqueOrThrow({ where: { id: userId } }).then((u) => u.email);
+
+/** A household with every kind of personal data and one stored file. */
+async function populate(f: Fixture) {
+  const household = await addHousehold(f, {
+    name: 'Шевчук Марія',
+    phone: '+380671234567',
+    email: 'family@example.test',
+    note: 'друзі з університету',
+    guests: [{ firstName: 'Марія', lastName: 'Шевчук' }, { firstName: 'Петро' }],
+    events: [f.events.ceremony, f.events.banquet],
+  });
+  const guest = await openLink(t, await linkOf(f, household.id));
+  const view = await guest.view();
+  await ok(
+    guest.client.request('PUT', `/guest/${guest.publicId}/rsvp`, {
+      householdPublicId: view.householdPublicId,
+      householdVersion: view.householdVersion,
+      locale: 'uk',
+      idempotencyKey: `key-${household.id}`,
+      message: 'Чекаємо на свято',
+      guests: [
+        {
+          guestId: view.guests[0]!.id,
+          responses: [{ eventId: f.events.banquet, status: 'attending' }],
+          dietary: { text: 'арахіс', consent: true },
+        },
+      ],
+    }),
+  );
+  const photo = await sharp({
+    create: { width: 600, height: 400, channels: 3, background: '#556677' },
+  })
+    .jpeg()
+    .toBuffer();
+  await ok(upload<SiteEditorDto>(t, f.client, `${f.base}/site/media`, photo, { target: 'hero' }));
+  const file = await t.db.storedFile.findFirstOrThrow({ where: { weddingId: f.weddingId } });
+  const guestId = view.guests[0]!.id;
+  return { household, guest, guestId, otherId: view.guests[1]!.id, key: file.storageKey };
+}
+
+async function download(client: Client, path: string) {
+  const response = await fetch(`${t.url}/api/v1${path}`, {
+    headers: { cookie: [...client.cookies].map(([k, v]) => `${k}=${v}`).join('; ') },
+  });
+  return { status: response.status, headers: response.headers, body: await response.arrayBuffer() };
+}
+
+/** Reads the entries through the central directory, as unzip programs do. */
+function unzip(bytes: Buffer): Map<string, Buffer> {
+  const end = bytes.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const entries = new Map<string, Buffer>();
+  let offset = bytes.readUInt32LE(end + 16);
+  for (let i = 0; i < bytes.readUInt16LE(end + 10); i += 1) {
+    const size = bytes.readUInt32LE(offset + 20);
+    const nameLength = bytes.readUInt16LE(offset + 28);
+    const local = bytes.readUInt32LE(offset + 42);
+    const name = bytes.subarray(offset + 46, offset + 46 + nameLength).toString('utf8');
+    const start = local + 30 + nameLength;
+    entries.set(name, inflateRawSync(bytes.subarray(start, start + size)));
+    offset += 46 + nameLength;
+  }
+  return entries;
+}
+
+const deleteWedding = (f: Fixture, password = PASSWORD) =>
+  f.client.post<DeletionStateDto>(`${f.base}/privacy/deletion`, { password });
+const keepWedding = (f: Fixture) => f.client.request('DELETE', `${f.base}/privacy/deletion`);
+const privacyOf = (f: Fixture) => ok(f.client.get<WeddingPrivacyDto>(`${f.base}/privacy`));
+
+describe('exports', () => {
+  it('pack the wedding as JSON, CSV and files', async () => {
+    const f = await newCouple();
+    const { key } = await populate(f);
+    const reply = await download(f.client, `${f.base}/privacy/export`);
+    expect(reply.status).toBe(200);
+    expect(reply.headers.get('content-disposition')).toContain('sensitive-delete-after');
+    const files = unzip(Buffer.from(reply.body));
+    const data = JSON.parse(files.get('data.json')!.toString()) as Record<string, unknown[]>;
+    expect(data.guests).toHaveLength(2);
+    expect(files.get('data.json')!.toString()).not.toContain('tokenHash');
+    expect(files.get('csv/households.csv')!.toString()).toContain('family@example.test');
+    expect(files.get('csv/dietaryNotes.csv')!.toString()).toContain('арахіс');
+    const stored = [...files.keys()].find((name) => name.startsWith('files/'))!;
+    expect(files.get(stored)).toEqual(await storage.get(key));
+    expect(
+      await t.db.exportJob.findFirst({ where: { weddingId: f.weddingId, kind: 'wedding_data' } }),
+    ).toMatchObject({ containsSensitive: true });
+
+    const account = await download(f.client, '/privacy/account/export');
+    const packed = unzip(Buffer.from(account.body));
+    expect(packed.get('account.json')!.toString()).not.toContain('passwordHash');
+    expect([...packed.keys()]).toContain(`weddings/${f.weddingId}/data.json`);
+  });
+
+  it('give one guest their data with the consent record, and erase them on request', async () => {
+    const f = await newCouple();
+    const { household, guestId, otherId } = await populate(f);
+    const path = `${f.base}/privacy/guests/${guestId}`;
+    const reply = await download(f.client, `${path}/export`);
+    const report = JSON.parse(Buffer.from(reply.body).toString()) as {
+      consentLog: { current: { consentSource: string; consentAt: string } };
+    };
+    expect(report.consentLog.current.consentSource).toBe('guest');
+    expect(report.consentLog.current.consentAt).toBeTruthy();
+
+    const stranger = await newCouple();
+    expect((await download(stranger.client, `${path}/export`)).status).toBe(404);
+
+    await ok(f.client.post(`${path}/erase`, { confirm: true }), 204);
+    expect(await t.db.guest.findUnique({ where: { id: guestId } })).toBeNull();
+    expect(await t.db.dietaryNote.count({ where: { guestId } })).toBe(0);
+    expect(await t.db.guest.count({ where: { id: otherId } })).toBe(1);
+    const left = await t.db.household.findUniqueOrThrow({ where: { id: household.id } });
+    expect(left.name).toBe('Петро');
+    const traces = JSON.stringify([
+      await t.db.responseRevision.findMany({ where: { householdId: household.id } }),
+      await t.db.activityLog.findMany({ where: { weddingId: f.weddingId } }),
+    ]);
+    expect(traces).not.toContain('Марія Шевчук');
+    expect(await t.db.deletionRequest.count({ where: { kind: 'guest', guestId } })).toBe(1);
+  });
+});
+
+describe('deleting a wedding', () => {
+  it('asks for the password, waits thirty days and can be called off', async () => {
+    const f = await newCouple();
+    const { key, guest } = await populate(f);
+    expect(errorCode(await deleteWedding(f, 'wrong-password'))).toBe('validation_failed');
+
+    const state = await ok(deleteWedding(f), 201);
+    const wait = new Date(state.executeAt).getTime() - Date.now();
+    expect(Math.round(wait / DAY)).toBe(30);
+    expect((await privacyOf(f)).deletion).toEqual(state);
+    await t.mailTo(await emailOf(f.userId), 2);
+
+    await ok(keepWedding(f), 204);
+    await run(later(31));
+    expect(await t.db.wedding.count({ where: { id: f.weddingId } })).toBe(1);
+
+    await ok(deleteWedding(f), 201);
+    await run(later(29));
+    expect(await storage.exists(key)).toBe(true);
+    await run(later(31));
+    expect(await t.db.wedding.count({ where: { id: f.weddingId } })).toBe(0);
+    expect(await t.db.guest.count({ where: { weddingId: f.weddingId } })).toBe(0);
+    expect(await t.db.guestSession.count({ where: { weddingId: f.weddingId } })).toBe(0);
+    expect(await storage.exists(key)).toBe(false);
+    expect((await guest.client.get(`/guest/${guest.publicId}`)).status).toBe(401);
+  });
+
+  it('is not for helpers', async () => {
+    const f = await newCouple();
+    const helper = await person(t, 'helper');
+    await joinTeam(
+      t,
+      { client: f.client, userId: f.userId, email: await emailOf(f.userId) },
+      weddingTeam(f.weddingId),
+      helper,
+      { kind: 'helper', sections: ['guests'] },
+    );
+    const reply = await helper.client.post(`${f.base}/privacy/deletion`, { password: PASSWORD });
+    expect(errorCode(reply)).toBe('forbidden');
+  });
+});
+
+const account = (client: Client) => ok(client.get<AccountPrivacyDto>('/privacy/account'));
+const deleteAccount = (client: Client) =>
+  client.post('/privacy/account/deletion', { password: PASSWORD });
+const reason = (reply: Reply) =>
+  (reply.body as { error: { details: { reason: string } } }).error.details.reason;
+
+describe('deleting an account', () => {
+  it('waits for the wedding of a sole owner, then removes account and sessions', async () => {
+    const f = await newCouple();
+    expect((await account(f.client)).blockers).toEqual([
+      { reason: 'sole_owner', ids: [f.weddingId] },
+    ]);
+    const refused = await deleteAccount(f.client);
+    expect([errorCode(refused), reason(refused)]).toEqual(['conflict', 'sole_owner']);
+
+    await ok(deleteWedding(f), 201);
+    await ok(deleteAccount(f.client), 201);
+    await run(later(31));
+    expect(await t.db.user.count({ where: { id: f.userId } })).toBe(0);
+    expect(await t.db.session.count({ where: { userId: f.userId } })).toBe(0);
+    expect(await t.db.wedding.count({ where: { id: f.weddingId } })).toBe(0);
+    expect((await f.client.get('/privacy/account')).status).toBe(401);
+  });
+
+  it('leaves the wedding to the partner', async () => {
+    const f = await newCouple();
+    const partner = await person(t, 'partner');
+    const me = { client: f.client, userId: f.userId, email: await emailOf(f.userId) };
+    await joinTeam(t, me, weddingTeam(f.weddingId), partner, { kind: 'couple' });
+    await ok(deleteAccount(partner.client), 201);
+    await run(later(31));
+    expect(await t.db.user.count({ where: { id: partner.userId } })).toBe(0);
+    expect(await t.db.wedding.count({ where: { id: f.weddingId } })).toBe(1);
+    expect(await t.db.teamInvite.count({ where: { email: partner.email } })).toBe(0);
+  });
+
+  it('can be called off', async () => {
+    const who = await person(t, 'leaver');
+    await ok(deleteAccount(who.client), 201);
+    expect((await account(who.client)).deletion).not.toBeNull();
+    await ok(who.client.request('DELETE', '/privacy/account/deletion'), 204);
+    await run(later(31));
+    expect(await t.db.user.count({ where: { id: who.userId } })).toBe(1);
+  });
+
+  it('needs the subscription cancelled first, and takes a studio of one along', async () => {
+    const s = await studio(t);
+    expect((await account(s.client)).blockers).toEqual([
+      { reason: 'subscription', ids: [s.studioId] },
+    ]);
+    await t.db.studioSubscription.updateMany({
+      where: { studioId: s.studioId },
+      data: { status: 'canceled' },
+    });
+    await storage.put(`studios/${s.studioId}/logo/x.png`, Buffer.from('logo'), 'image/png');
+    await ok(deleteAccount(s.client), 201);
+    await run(later(31));
+    expect(await t.db.studio.count({ where: { id: s.studioId } })).toBe(0);
+    expect(await t.db.user.count({ where: { id: s.userId } })).toBe(0);
+    expect(await storage.exists(`studios/${s.studioId}/logo/x.png`)).toBe(false);
+  });
+
+  it('is called off when something changed during the wait', async () => {
+    const who = await person(t, 'owner');
+    await ok(deleteAccount(who.client), 201);
+    const wedding = await ok(
+      who.client.post<{ id: string }>('/weddings', {
+        partner1Name: 'A',
+        partner2Name: 'B',
+        date: '2030-06-15',
+        city: 'Kyiv',
+        locales: ['uk'],
+        defaultLocale: 'uk',
+      }),
+      201,
+    );
+    await run(later(31));
+    expect(await t.db.user.count({ where: { id: who.userId } })).toBe(1);
+    expect(await t.db.wedding.count({ where: { id: wedding.id } })).toBe(1);
+    expect((await account(who.client)).deletion).toBeNull();
+  });
+});
+
+describe('retention', () => {
+  it('writes to the couple with an export offer, two weeks later removes the data', async () => {
+    const f = await newCouple();
+    const { household, guestId, key } = await populate(f);
+    const email = await emailOf(f.userId);
+    // Sets the wedding so that the data is due to go in exactly two weeks.
+    const date = addMonths(addDays(todayIn('UTC', new Date()), 14), -6);
+    await t.db.wedding.update({ where: { id: f.weddingId }, data: { date: toDbDate(date) } });
+    const retention = t.app.get(Retention);
+    const notices = async () =>
+      (await readFileMail(t.mailDir, email)).filter((m) => m.text.includes('/settings'));
+
+    await retention.run(new Date());
+    await retention.run(new Date());
+    expect(await notices()).toHaveLength(1);
+    expect((await privacyOf(f)).retention.noticeSentAt).not.toBeNull();
+    await retention.run(later(12));
+    expect(await t.db.dietaryNote.count({ where: { guestId } })).toBe(1);
+
+    await retention.run(later(15));
+    expect(await t.db.dietaryNote.count({ where: { weddingId: f.weddingId } })).toBe(0);
+    expect(await t.db.householdMessage.count({ where: { weddingId: f.weddingId } })).toBe(0);
+    expect(await t.db.household.findUniqueOrThrow({ where: { id: household.id } })).toMatchObject({
+      phoneE164: null,
+      email: null,
+      note: null,
+      name: 'Шевчук Марія',
+    });
+    expect(await t.db.guest.count({ where: { weddingId: f.weddingId } })).toBe(2);
+    // Pictures of the site are not guest data.
+    expect(await storage.exists(key)).toBe(true);
+    expect((await privacyOf(f)).retention.purgedAt).not.toBeNull();
+    expect(
+      await t.db.deletionRequest.count({ where: { kind: 'retention', weddingId: f.weddingId } }),
+    ).toBe(1);
+  });
+});
+
+describe('after a restore', () => {
+  it('deletes again what the journal says was deleted, and brings back requests', async () => {
+    const gone = await newCouple();
+    const kept = await newCouple();
+    const erased = await populate(kept);
+    const withdrawn = await populate(kept);
+    await ok(deleteWedding(gone), 201);
+    await run(later(31));
+    await ok(
+      kept.client.post(`${kept.base}/privacy/guests/${erased.guestId}/erase`, { confirm: true }),
+      204,
+    );
+    const { householdPublicId, householdVersion } = await withdrawn.guest.view();
+    await ok(
+      withdrawn.guest.client.post(`/guest/${withdrawn.guest.publicId}/dietary/withdraw`, {
+        householdPublicId,
+        householdVersion,
+        guestId: withdrawn.guestId,
+      }),
+    );
+    await ok(deleteWedding(kept), 201);
+    await t.app.get(CronRegistry).runAll();
+    expect((await journal().read()).map((e) => e.kind)).toEqual(
+      expect.arrayContaining(['wedding', 'guest', 'dietary_withdrawal']),
+    );
+
+    // What an older backup would bring back: the deleted rows, without the journal rows.
+    await t.db.deletionRequest.deleteMany({});
+    await t.db.wedding.create({
+      data: {
+        id: gone.weddingId,
+        publicId: gone.publicId,
+        partner1Name: 'A',
+        partner2Name: 'B',
+        date: toDbDate('2030-06-15'),
+        city: 'Kyiv',
+        timezone: 'Europe/Kyiv',
+        currency: 'UAH',
+        locales: ['uk'],
+        defaultLocale: 'uk',
+        finderSlug: 'restored',
+      },
+    });
+    await t.db.guest.create({
+      data: {
+        id: erased.guestId,
+        weddingId: kept.weddingId,
+        householdId: erased.household.id,
+        firstName: 'Марія',
+      },
+    });
+    await t.db.dietaryNote.update({
+      where: { guestId: withdrawn.guestId },
+      data: {
+        text: 'арахіс',
+        withdrawnAt: null,
+        consentAt: new Date(Date.now() - DAY),
+      },
+    });
+
+    const result = await t.app.get(Replay).run();
+    expect(result.executed).toBeGreaterThanOrEqual(3);
+    expect(await t.db.wedding.count({ where: { id: gone.weddingId } })).toBe(0);
+    expect(await t.db.guest.count({ where: { id: erased.guestId } })).toBe(0);
+    expect(
+      await t.db.dietaryNote.findUniqueOrThrow({ where: { guestId: withdrawn.guestId } }),
+    ).toMatchObject({ text: null });
+    expect((await privacyOf(kept)).deletion).not.toBeNull();
+    // A second run finds nothing left to do.
+    await t.app.get(Replay).run();
+    expect(await t.db.wedding.count({ where: { id: kept.weddingId } })).toBe(1);
+  });
+});

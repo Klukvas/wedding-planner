@@ -25,6 +25,7 @@ import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/error';
+import { readDraft, useDraft } from '@/lib/query/draft';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { LocalizedFields, texts, textValue } from './localized-fields';
 import { MenuEditor } from './menu-editor';
@@ -87,7 +88,9 @@ export function EventPanel({
     dressCode: texts(event?.dressCode),
     description: texts(event?.description),
   }));
-  const [draft, setDraft] = useState(initial);
+  const draftKey = `event:${weddingId}:${event?.id ?? 'new'}`;
+  // Typed before the page was reloaded to sign in again.
+  const [draft, setDraft] = useState(() => readDraft<typeof initial>(draftKey) ?? initial);
   const [saved, setSaved] = useState(initial);
   const [inviteAll, setInviteAll] = useState(true);
   const [tried, setTried] = useState(false);
@@ -104,6 +107,7 @@ export function EventPanel({
     point: point === 'invalid',
   };
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  const forget = useDraft(draftKey, draft, canWrite && dirty);
 
   const save = useMutation({
     meta: { silent: true },
@@ -132,6 +136,7 @@ export function EventPanel({
     },
     onSuccess: async (next) => {
       setSaved(draft);
+      forget();
       await onChanged();
       toast({ message: common('saved') });
       onSaved(next);
@@ -174,7 +179,10 @@ export function EventPanel({
   return (
     <SidePanel
       open
-      onClose={onClose}
+      onClose={() => {
+        forget();
+        onClose();
+      }}
       dirty={canWrite && dirty}
       title={title}
       footer={
@@ -214,7 +222,11 @@ export function EventPanel({
                 value={draft.kind}
                 disabled={!canWrite}
                 onValueChange={(value) => set('kind', value as Kind)}
-                options={EVENT_KINDS.map((value) => ({ value, label: t(`kind.${value}`) }))}
+                options={EVENT_KINDS.map((value) => ({
+                  value,
+                  // "Gathering" is what guests see without a title; here it is a choice.
+                  label: value === 'other' ? t('form.otherKind') : t(`kind.${value}`),
+                }))}
               />
             </Field>
             <LocalizedFields

@@ -1,10 +1,10 @@
 {
   "kind": {
     "ceremony": "Ceremonia",
-    "banquet": "Przyjęcie",
-    "afterparty": "Afterparty",
+    "banquet": "Przyjęcie weselne",
+    "afterparty": "After party",
     "second_day": "Poprawiny",
-    "other": "Inne wydarzenie"
+    "other": "Spotkanie"
   },
   "readOnly": "Wydarzenia można teraz tylko przeglądać.",
   "add": "Dodaj wydarzenie",
@@ -44,7 +44,8 @@
     "dressCodeHint": "Kolory lub styl w jednym, dwóch zdaniach.",
     "description": "Dla gości",
     "descriptionHint": "Jak dojechać, gdzie zaparkować, co zabrać.",
-    "inviteAll": "Zaproś wszystkich z listy: {count, plural, one {# rodzina} few {# rodziny} many {# rodzin} other {# rodziny}}"
+    "inviteAll": "Zaproś wszystkich z listy: {count, plural, one {# rodzina} few {# rodziny} many {# rodzin} other {# rodziny}}",
+    "otherKind": "Inne wydarzenie"
   },
   "menu": {
     "title": "Menu",

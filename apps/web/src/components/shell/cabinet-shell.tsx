@@ -42,7 +42,11 @@ export interface CabinetShellProps {
 }
 
 // Short forms for the narrow tab bar.
-const SHORT = { seating: 'seatingShort', halls: 'hallsShort' } as const;
+const SHORT = {
+  seating: 'seatingShort',
+  halls: 'hallsShort',
+  settings: 'settingsShort',
+} as const;
 
 export function CabinetShell(props: CabinetShellProps) {
   const { brandName, identity, items, user, credit, children } = props;
@@ -77,7 +81,8 @@ export function CabinetShell(props: CabinetShellProps) {
     >
       <Monogram names={identity.names} connector={common('and')} shape={identity.shape} />
       <span className="min-w-0">
-        <span className="line-clamp-2 font-medium break-words max-md:text-body-touch">
+        {/* The phone header has a fixed height; the sidebar can take the whole of long names. */}
+        <span className="block font-medium break-words max-md:line-clamp-2 max-md:text-body-touch">
           {identity.title}
         </span>
         {subtitle ? (
