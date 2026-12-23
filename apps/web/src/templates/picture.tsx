@@ -28,6 +28,7 @@ export function Picture({
       fetchPriority: 'high',
     });
   }
+  const { focus } = image;
   return (
     <picture className={className}>
       <source type="image/avif" srcSet={sources(image, 'avif')} sizes={sizes} />
@@ -38,6 +39,8 @@ export function Picture({
         width={image.width}
         height={image.height}
         alt={alt}
+        // Every crop (object-fit: cover) keeps this point of the photograph in view.
+        style={focus && { objectPosition: `${focus.x * 100}% ${focus.y * 100}%` }}
         loading={priority ? 'eager' : 'lazy'}
         fetchPriority={priority ? 'high' : undefined}
         decoding={priority ? 'sync' : 'async'}

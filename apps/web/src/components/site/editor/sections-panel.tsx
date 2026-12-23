@@ -8,18 +8,49 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { Switch } from '@/components/ui/switch';
+import { useUnsavedChanges } from '@/lib/unsaved';
 import { getTemplate } from '@/templates/registry';
 import { resolveTheme } from '@/templates/theme';
 import { TextField } from './text-field';
 import type { PanelProps } from './types';
+import type { SiteDraft } from './use-site-draft';
 
-export function SectionsPanel({ draft }: PanelProps) {
+const sendable = (value: string) => !value.trim() || albumUrlSchema.safeParse(value.trim()).success;
+
+/** The album link as typed, held by the editor rather than the tab so switching forgets nothing. */
+export function useAlbumForm({ view, state, change }: SiteDraft) {
+  // Null follows what is saved, so a partner's link shows up; `from` is what the typing began on.
+  const [typed, setTyped] = useState<{ value: string; from: string | null } | null>(null);
+  const [left, setLeft] = useState(false);
+  const invalid = typed !== null && !sendable(typed.value);
+  useUnsavedChanges(invalid);
+
+  return {
+    invalid,
+    shows: left && invalid,
+    value: typed?.value ?? view.photoAlbumUrl ?? '',
+    onValueChange(value: string) {
+      const from = typed ? typed.from : view.photoAlbumUrl;
+      if (!sendable(value)) return setTyped({ value, from });
+      const url = value.trim() || null;
+      const seen = state.photoAlbumUrl === from ? state : { ...state, photoAlbumUrl: from };
+      change({ photoAlbumUrl: url }, seen);
+      setTyped({ value, from: url });
+    },
+    onBlur() {
+      setLeft(true);
+      setTyped((now) => (now && !sendable(now.value) ? now : null));
+    },
+  };
+}
+
+export function SectionsPanel({
+  draft,
+  album,
+}: PanelProps & { album: ReturnType<typeof useAlbumForm> }) {
   const t = useTranslations('site.editor.sections');
   const { view, change } = draft;
   const sections = normalizeSections(view.sections);
-  const [album, setAlbum] = useState(view.photoAlbumUrl ?? '');
-  const [checked, setChecked] = useState(false);
-  const albumValid = !album.trim() || albumUrlSchema.safeParse(album.trim()).success;
 
   const move = (from: number, to: number) => {
     const list = [...sections];
@@ -117,15 +148,10 @@ export function SectionsPanel({ draft }: PanelProps) {
         type="url"
         inputMode="url"
         max={2000}
-        value={album}
-        error={checked && !albumValid ? t('albumError') : undefined}
-        onBlur={() => setChecked(true)}
-        onValueChange={(value) => {
-          setAlbum(value);
-          const url = value.trim();
-          if (!url) change({ photoAlbumUrl: null });
-          else if (albumUrlSchema.safeParse(url).success) change({ photoAlbumUrl: url });
-        }}
+        value={album.value}
+        error={album.shows ? t('albumError') : undefined}
+        onBlur={album.onBlur}
+        onValueChange={album.onValueChange}
       />
     </div>
   );

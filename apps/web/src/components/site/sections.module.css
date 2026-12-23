@@ -1,4 +1,9 @@
-/* The template sets the variables; the structure is the same for all eight. */
+/* The structure is the same for all eight templates; each dresses the `data-part` hooks. */
+.slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .slot:empty {
   display: none;
 }
@@ -6,10 +11,17 @@
 .section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  padding-top: 40px;
-  border-top: var(--section-rule, 1px solid var(--inv-rule));
+  gap: 20px;
   text-align: var(--section-align, start);
+  justify-items: var(--section-justify, start);
+}
+
+.body {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
   justify-items: var(--section-justify, start);
 }
 
@@ -149,21 +161,6 @@
   line-height: 1.5rem;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
-}
-
-.copy {
-  display: grid;
-  width: 44px;
-  height: 44px;
-  flex: none;
-  place-items: center;
-  border: 1px solid var(--inv-rule);
-  border-radius: var(--button-radius, 6px);
-}
-
-.failed {
-  font-family: var(--font-ui);
-  font-size: 0.75rem;
 }
 
 .fine {

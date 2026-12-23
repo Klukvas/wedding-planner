@@ -9,12 +9,10 @@
   overflow-wrap: break-word;
 }
 
-/* Without a photograph this is a framed monogram on the accent colour. */
 .photo {
   position: relative;
   min-height: 300px;
   flex: 1 1 62%;
-  background: var(--inv-accent);
 }
 
 .photo picture,
@@ -24,33 +22,6 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-}
-
-.initials {
-  position: absolute;
-  inset: 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5cqi;
-  padding-bottom: 40px;
-  border: 1px solid color-mix(in srgb, var(--inv-paper) 55%, transparent);
-  outline: 1px solid color-mix(in srgb, var(--inv-paper) 30%, transparent);
-  outline-offset: -8px;
-  color: var(--inv-paper);
-  font-family: var(--inv-display);
-  font-size: 30cqi;
-  font-weight: var(--inv-display-weight);
-  line-height: 1;
-}
-
-/* A leaning hairline joins the two letters. */
-.initials i {
-  width: 1px;
-  height: 0.9em;
-  background: currentColor;
-  opacity: 0.7;
-  rotate: 18deg;
 }
 
 .band {
@@ -117,4 +88,103 @@
   color: var(--inv-muted);
   text-wrap: balance;
   white-space: pre-line;
+}
+
+.typeset {
+  text-align: start;
+}
+
+.field {
+  display: flex;
+  min-height: 320px;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 40px;
+  padding: 28px 28px 32px;
+  background: var(--inv-accent);
+  color: var(--inv-paper);
+}
+
+.masthead {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--inv-paper) 55%, transparent);
+  font-family: var(--inv-text);
+  font-size: 0.875rem;
+  letter-spacing: 0.14em;
+  line-height: 1.25rem;
+  text-transform: uppercase;
+}
+
+.cover {
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  line-height: calc(var(--inv-display-leading) * 1);
+}
+
+.cover span {
+  display: block;
+}
+
+.cover em {
+  display: block;
+  font-family: var(--inv-text);
+  font-size: max(1.25rem, 0.36em);
+  font-style: italic;
+  line-height: 1.5;
+}
+
+.foot {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 16px 24px;
+  padding: 24px 28px 28px;
+}
+
+.stamp {
+  font-family: var(--inv-display);
+  font-size: 3.5rem;
+  font-variant-numeric: lining-nums;
+  line-height: 1;
+  color: var(--inv-accent);
+}
+
+.where {
+  display: grid;
+  padding-left: 24px;
+  border-left: 1px solid var(--inv-rule);
+  font-family: var(--inv-text);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+
+.caption {
+  grid-column: 1 / -1;
+  padding-top: 16px;
+  border-top: 1px solid var(--inv-rule);
+  font-family: var(--inv-text);
+  font-size: 1rem;
+  font-style: italic;
+  line-height: 1.4375rem;
+  color: var(--inv-muted);
+  text-wrap: pretty;
+  white-space: pre-line;
+}
+
+@container (min-width: 460px) {
+  .field {
+    padding: 40px 48px;
+  }
+
+  .foot {
+    padding: 32px 48px 40px;
+  }
+
+  .stamp {
+    font-size: 5rem;
+  }
 }

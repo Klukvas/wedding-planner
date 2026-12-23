@@ -15,6 +15,11 @@
     text-rendering: optimizeLegibility;
   }
 
+  /* Guest pages are read on whatever phone a relative has; the cabinet is laid out from 360. */
+  body:has([data-guest]) {
+    min-width: 320px;
+  }
+
   h1,
   h2,
   h3 {

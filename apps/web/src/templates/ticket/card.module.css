@@ -63,7 +63,6 @@
   text-transform: uppercase;
 }
 
-/* Capitals are wider than the metrics the fit was measured with. */
 .names span {
   max-width: 100%;
   font-size: 0.82em;
@@ -178,25 +177,30 @@
   text-align: center;
 }
 
+/* The date large on the stub, which stands beside the main part only on a flat ticket. */
+.tear {
+  display: none;
+}
+
 /* Wide enough, the stub tears off to the side. */
 @container (min-width: 620px) {
   .ticket {
-    --room: (100cqi - 28px) * 0.62 - 64px;
+    --room: (100cqi - 52px) * 0.66 - 64px;
 
     /* A ticket with little on its stub must not shrink to it. */
     width: 100%;
-    max-width: 760px;
-    min-height: 440px;
+    min-height: 460px;
     flex-direction: row;
-    align-self: center;
-    justify-self: center;
-    margin-inline: auto;
   }
 
   .main {
-    flex: 0 0 62%;
+    flex: 0 0 66%;
     padding: 32px;
     border-radius: 10px 0 0 10px;
+  }
+
+  .names {
+    padding-block: 24px;
   }
 
   .perforation {
@@ -223,8 +227,67 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    justify-content: center;
-    padding: 24px;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 32px 24px;
     border-radius: 0 10px 10px 0;
+  }
+
+  .tear {
+    display: grid;
+    padding-bottom: 16px;
+    border-bottom: 3px double var(--inv-accent);
+    font-family: var(--inv-display);
+    font-variant-numeric: lining-nums tabular-nums;
+    text-align: center;
+  }
+
+  .tear b {
+    font-size: 3rem;
+    font-weight: var(--inv-display-weight);
+    line-height: 3.25rem;
+    color: var(--inv-accent);
+  }
+
+  .tear span {
+    font-size: 1rem;
+    letter-spacing: 0.4em;
+    padding-left: 0.4em;
+  }
+
+  .serial {
+    display: none;
+  }
+}
+
+@container (min-width: 900px) {
+  .ticket {
+    --room: (100cqi - 52px) * 0.66 - 96px;
+
+    min-height: min(540px, calc(var(--screen-h, 100svh) - 160px));
+  }
+
+  .main {
+    padding: 40px 48px;
+  }
+
+  .stub {
+    padding: 40px 32px;
+  }
+
+  .tear b {
+    font-size: 4.5rem;
+    line-height: 4.75rem;
+  }
+
+  .intro {
+    max-width: 48ch;
+    font-size: 1.125rem;
+    line-height: 1.625rem;
+  }
+
+  .facts dd {
+    font-size: 1.25rem;
+    line-height: 1.75rem;
   }
 }

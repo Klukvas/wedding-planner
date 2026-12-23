@@ -167,6 +167,52 @@ describe('pictures', () => {
     expect((await fetchAs(f.client, `${picture!.src}/1600.webp`)).status).toBe(404);
   });
 
+  it('keeps the chosen point of a photo and hands it to guests', async () => {
+    const site = await editor();
+    const picture = site.media.gallery[0]!;
+    // Upright, so until somebody chooses, the upper third is kept.
+    expect(picture.focus).toEqual({ x: 0.5, y: 1 / 3 });
+    const path = `${f.base}/site/media/${picture.id}/focus`;
+
+    const chosen = await ok(f.client.request<SiteEditorDto>('PUT', path, { x: 0.25, y: 0.1 }));
+    expect(chosen.media.gallery[0]!.focus).toEqual({ x: 0.25, y: 0.1 });
+    // It is not part of the edited row, so a partner's autosave is not made stale by it.
+    expect(chosen.version).toBe(site.version);
+    expect((await guest.view()).site?.media.gallery[0]!.focus).toEqual({ x: 0.25, y: 0.1 });
+
+    for (const bad of [{ x: 1.2, y: 0 }, { x: 0.5 }, { x: 0.5, y: 0.5, z: 1 }]) {
+      expect(errorCode(await f.client.request('PUT', path, bad))).toBe('validation_failed');
+    }
+    const other = await couple(t, 'focus-other@example.test');
+    expect((await other.client.request('PUT', path, { x: 0, y: 0 })).status).toBe(404);
+    expect(
+      (
+        await other.client.request('PUT', `${other.base}/site/media/${picture.id}/focus`, {
+          x: 0,
+          y: 0,
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it('takes a picture back as the editor read it, without undoing the chosen point', async () => {
+    const site = await editor();
+    const [picture] = site.media.gallery;
+    const path = `${f.base}/site/media/${picture!.id}/focus`;
+    await ok(f.client.request('PUT', path, { x: 0.7, y: 0.2 }));
+    const save = (gallery: object[], version: number) =>
+      f.client.request<SiteEditorDto>('PATCH', `${f.base}/site`, { version, gallery });
+
+    // This screen read the picture before the point was chosen, and only changes the text.
+    const items = site.media.gallery.map(({ id, focus }) => ({ id, alt: 'Ми в горах', focus }));
+    const saved = await ok(save(items, site.version));
+    expect(saved.media.gallery[0]).toMatchObject({ alt: 'Ми в горах', focus: { x: 0.7, y: 0.2 } });
+    expect((await guest.view()).site?.media.gallery[0]!.focus).toEqual({ x: 0.7, y: 0.2 });
+
+    const bad = await save([{ id: picture!.id, alt: '', focus: { x: 2, y: 0 } }], saved.version);
+    expect(errorCode(bad)).toBe('validation_failed');
+  });
+
   it('refuses what is not a raster picture', async () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>');
     for (const bytes of [svg, Buffer.from('not a picture')]) {

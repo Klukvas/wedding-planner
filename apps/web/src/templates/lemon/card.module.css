@@ -25,11 +25,20 @@
 }
 
 /* The branch grows out of the arch's inner line, 16px in from the padding, and stays inside. */
-.hang {
+.bough {
+  position: relative;
   width: calc(100% + 28px);
-  height: auto;
-  flex: none;
+  min-height: 120px;
+  flex: 1 1 0;
+  align-self: flex-start;
   margin: 64px 0 0 -12px;
+}
+
+.hang {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   color: var(--inv-accent);
 }
 
@@ -50,7 +59,6 @@
 
 .intro {
   max-width: 24ch;
-  margin-top: auto;
   padding-top: 24px;
   font-family: var(--inv-text);
   font-size: 1.125rem;
@@ -105,10 +113,10 @@
 }
 
 @container (min-width: 460px) {
-  .hang {
-    width: min(90%, calc(var(--screen-h, 100svh) * 0.46));
+  .bough {
+    width: 90%;
+    min-height: 96px;
     margin: 40px 0 0 -14px;
-    align-self: flex-start;
   }
 
   .names {

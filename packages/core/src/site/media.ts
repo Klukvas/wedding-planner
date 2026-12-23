@@ -1,3 +1,5 @@
+import type { Focus } from '../contracts/site.js';
+
 /** Sizes every uploaded or generated picture is re-encoded to. */
 export const IMAGE_WIDTHS = [480, 960, 1600] as const;
 export const IMAGE_FORMATS = ['avif', 'webp'] as const;
@@ -12,3 +14,11 @@ export function widthsFor(width: number): number[] {
 export const GALLERY_LIMIT = 24;
 /** Uploads and generated pictures a wedding may keep at once. */
 export const SITE_FILE_LIMIT = 80;
+
+/**
+ * What a crop keeps in view. Faces sit in the upper third of an upright photograph, so that is
+ * the default there; wider pictures are cropped around their middle.
+ */
+export function focusOf(image: { width: number; height: number; focus?: Focus }): Focus {
+  return image.focus ?? { x: 0.5, y: image.height > image.width ? 1 / 3 : 0.5 };
+}

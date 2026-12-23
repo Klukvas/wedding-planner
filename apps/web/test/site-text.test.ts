@@ -20,14 +20,18 @@ const card = (locale: 'uk' | 'pl', addressees: string[], greeting?: string) =>
 
 describe('card words', () => {
   it('does not address one guest in the plural', () => {
-    expect(card('uk', ['Василь']).salutation).toBe('Особисте запрошення');
-    expect(card('pl', ['Paweł']).salutation).toBe('Zaproszenie imienne');
-    expect(card('uk', ['Василь']).greetingEnd).toBe('');
+    expect(card('uk', ['Василь'])).toMatchObject({
+      addressees: 'Василь',
+      salutation: 'Це запрошення особисто для вас.',
+      solo: true,
+    });
+    expect(card('pl', ['Paweł']).salutation).toBe('To zaproszenie jest specjalnie dla Ciebie.');
     expect(card('uk', ['Назар', 'Анна']).salutation).toBe('Дорогі наші');
     expect(card('uk', []).salutation).toBe('Дорогі наші');
     expect(card('uk', ['Василь'], 'Дорогий')).toMatchObject({
       salutation: 'Дорогий',
-      greetingEnd: ',',
+      solo: false,
+      single: true,
     });
   });
 
