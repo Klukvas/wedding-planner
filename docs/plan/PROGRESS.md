@@ -13,11 +13,12 @@
 | P3b сервер рассылки и уведомлений | merged | feat/initial-build | review: 14 исправлены, api 261 |
 | P3b интерфейс | dev | feat/p3b-web | |
 | P4 сервер студий | merged | feat/initial-build | review: 14 исправлены |
-| P4 интерфейс | dev | feat/p4-web | |
-| P5 сервер печати, бюджета, таймлайна | dev | feat/p5-api | |
-| P5 интерфейс | planned | | |
+| P4 интерфейс | qa | feat/initial-build | lint, typecheck, unit 496 |
+| P5 сервер печати, бюджета, таймлайна | review | feat/initial-build | unit 493, api 352 |
+| P5 интерфейс | dev | feat/p5-web | |
 | P6 сервер биллинга, приватности, эксплуатации | dev | feat/p6-api | |
-| P6 интерфейс, лендинг | planned; черновики legal готовы | | |
+| P6 лендинг и аккаунт | dev | feat/p6-landing | |
+| P6 интерфейс оплаты и приватности | planned (после P6 сервера) | | |
 | Финал: e2e, замеры, отчёт | planned | | |
 
 ## Открытые вопросы
