@@ -71,7 +71,7 @@ swap() {
 }
 drop() { psql -c "DROP DATABASE IF EXISTS \"$1\" WITH (FORCE)"; }
 
-stamp=$(date -u +%Y%m%dT%H%M%SZ)
+stamp=$(date -u +%Y%m%dT%H%M%SZ.%N)
 suffix=$(date -u +%Y%m%d%H%M%S)_$$
 target=${scratch:-wedding_restore_$suffix}
 replaced=wedding_replaced_$suffix
@@ -134,7 +134,13 @@ on_exit() {
       say "State: the database server does not answer. 'wedding' is a whole database, old or new;" \
         "if $replaced is listed, it is the previous one. The application may be stopped." \
         "Next: start the server, then look:" \
-        "  $prefix up -d --wait postgres" "  $(sql_command 'SELECT datname FROM pg_database')"
+        "  $prefix up -d --wait postgres" "  $(sql_command 'SELECT datname FROM pg_database')" \
+        "If $replaced is listed and there is no 'wedding', or you want the previous one back:" \
+        "  $prefix stop web api worker" \
+        "  and only if 'wedding' is listed too:" \
+        "  $(sql_command "ALTER DATABASE wedding RENAME TO \"$target\"")" \
+        "  $(sql_command "ALTER DATABASE \"$replaced\" RENAME TO wedding")" \
+        "In either case, then start the application:" "  $start_command"
       return
     fi
     if [ "$swapped" = 1 ]; then
@@ -144,6 +150,7 @@ on_exit() {
       if ! swap "$target" "$replaced"; then
         say "State: 'wedding' is the restored database, the previous one is $replaced; the application is stopped." \
           "Next, to put the previous one back:" \
+          "  $prefix up -d --wait postgres" \
           "  $(sql_command "ALTER DATABASE wedding RENAME TO \"$target\"; ALTER DATABASE \"$replaced\" RENAME TO wedding")" \
           "  $start_command"
         return
@@ -205,8 +212,10 @@ ours=$(psql -d "$target" -c "SELECT count(to_regclass(format('public.%I', name))
   FROM unnest(ARRAY['_prisma_migrations', 'User', 'Wedding', 'Guest', 'DeletionRequest']) AS name") ||
   die "$unchecked"
 if [ "$ours" = t ]; then
-  ours=$(psql -d "$target" -c "SELECT count(*) > 0 FROM \"_prisma_migrations\"
-    WHERE migration_name = '$first_migration' AND finished_at IS NOT NULL AND rolled_back_at IS NULL") ||
+  # Read through jsonb: a foreign table with other columns or types answers "no", not an error.
+  ours=$(psql -d "$target" -c "SELECT count(*) > 0 FROM \"_prisma_migrations\" m
+    WHERE to_jsonb(m) ->> 'migration_name' = '$first_migration'
+      AND to_jsonb(m) ->> 'finished_at' IS NOT NULL AND to_jsonb(m) ->> 'rolled_back_at' IS NULL") ||
     die "$unchecked"
 fi
 [ "$ours" = t ] || die "this is not a dump of this application; nothing was touched"
