@@ -24,7 +24,9 @@ import {
   WandSparkles,
   type LucideIcon,
 } from 'lucide-react';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import type { ComponentProps } from 'react';
 import type { ElementType } from '@wp/core/floor';
 import { Button } from '@/components/ui/button';
 import { cx } from '@/components/ui/cx';
@@ -34,7 +36,6 @@ import { Select } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { Tooltip } from '@/components/ui/tooltip';
 import { seatingCounters } from '@wp/core/seating';
-import { GuardedLink } from '@/lib/unsaved';
 import type { Tool } from '@/lib/floor/ui-store';
 import { useEditor, useEngine, useUi } from './context';
 
@@ -45,6 +46,8 @@ export interface EventChoice {
 
 export interface TopBarProps {
   backHref: string;
+  /** Leaves through here while a change is still on its way. */
+  onBack: () => void;
   title: string;
   events: readonly EventChoice[];
   eventId: string;
@@ -129,6 +132,13 @@ const Divider = () => <span aria-hidden="true" className="mx-1.5 h-5 w-px bg-lin
 
 export function TopBar(props: TopBarProps) {
   const t = useTranslations('seating');
+  const pending = useEngine((s) => s.pending);
+  const onNavigate: ComponentProps<typeof Link>['onNavigate'] = (event) => {
+    if (pending === 0) return;
+    event.preventDefault();
+    props.onBack();
+  };
+  const eventName = props.events.find((e) => e.id === props.eventId)?.name;
   const { engine, ui, canBuild, phone, canvas } = useEditor();
   const snap = useUi((s) => s.snap);
   const grid = useUi((s) => s.grid);
@@ -162,24 +172,30 @@ export function TopBar(props: TopBarProps) {
   if (phone) {
     return (
       <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line bg-surface px-1">
-        <GuardedLink
+        <Link
           href={props.backHref}
+          onNavigate={onNavigate}
           aria-label={t('toolbar.back')}
           className="flex size-11 shrink-0 items-center justify-center rounded-m"
         >
           <ArrowLeft size={20} aria-hidden="true" />
-        </GuardedLink>
-        <div className="min-w-0 flex-1">
+        </Link>
+        <div className="relative flex h-full min-w-0 flex-1 flex-col justify-center rounded-m has-focus-visible:outline-2 has-focus-visible:outline-focus">
           <h1 className={props.events.length ? 'sr-only' : 'truncate text-body-touch font-medium'}>
             {props.title}
           </h1>
           {props.events.length > 1 ? (
-            <span className="flex items-center">
+            <>
+              <p aria-hidden="true" className="flex items-center gap-1 text-body-touch font-medium">
+                <span className="truncate">{eventName}</span>
+                <ChevronDown size={14} className="shrink-0" />
+              </p>
+              {/* Covers both lines, so that the touch target is the full height of the header. */}
               <select
                 aria-label={t('event')}
                 value={props.eventId}
                 onChange={(event) => props.onEventChange(event.target.value)}
-                className="h-7 min-w-0 appearance-none truncate bg-transparent pr-5 text-body-touch font-medium"
+                className="absolute inset-0 w-full appearance-none opacity-0"
               >
                 {props.events.map((e) => (
                   <option key={e.id} value={e.id}>
@@ -187,8 +203,7 @@ export function TopBar(props: TopBarProps) {
                   </option>
                 ))}
               </select>
-              <ChevronDown size={14} aria-hidden="true" className="pointer-events-none -ml-4" />
-            </span>
+            </>
           ) : (
             <p className="truncate text-body-touch font-medium">{props.events[0]?.name}</p>
           )}
@@ -217,13 +232,14 @@ export function TopBar(props: TopBarProps) {
       {/* Narrower than a wide screen, the drawing tools take a row of their own. */}
       <div className="flex h-14 min-w-0 items-center gap-2">
         <Tooltip content={t('toolbar.back')}>
-          <GuardedLink
+          <Link
             href={props.backHref}
+            onNavigate={onNavigate}
             aria-label={t('toolbar.back')}
-            className="flex size-9 shrink-0 items-center justify-center rounded-m hover:bg-surface-sunken max-md:size-11"
+            className="flex size-9 shrink-0 items-center justify-center rounded-m hover:bg-surface-sunken max-md:size-11 pointer-coarse:size-11"
           >
             <ArrowLeft size={18} aria-hidden="true" />
-          </GuardedLink>
+          </Link>
         </Tooltip>
         <h1
           className={cx(

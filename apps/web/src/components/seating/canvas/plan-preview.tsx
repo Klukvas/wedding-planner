@@ -74,19 +74,31 @@ export function PlanPreview({
               </g>
               {drawing.shapes.map((shape, i) => {
                 if (shape.kind !== 'text' || shape.role !== 'table-label') return null;
-                const at = rotatePoint(shape, drawing.rotation);
+                // As on the canvas: centred, over the joint where two sections meet.
+                const jointed = element.type === 'banquet' && shape.x !== 0;
+                const at = rotatePoint({ x: jointed ? 0 : shape.x, y: shape.y }, drawing.rotation);
                 return (
-                  <text
-                    key={i}
-                    x={drawing.x + at.x}
-                    y={drawing.y + at.y}
-                    textAnchor="middle"
-                    dominantBaseline="central"
-                    fontSize={40}
-                    className="fill-text font-display lining-nums"
-                  >
-                    {shape.text}
-                  </text>
+                  <g key={i}>
+                    {jointed ? (
+                      <rect
+                        x={drawing.x + at.x - 28}
+                        y={drawing.y + at.y - 20}
+                        width={56}
+                        height={40}
+                        className="fill-table"
+                      />
+                    ) : null}
+                    <text
+                      x={drawing.x + at.x}
+                      y={drawing.y + at.y}
+                      textAnchor="middle"
+                      dominantBaseline="central"
+                      fontSize={40}
+                      className="fill-text font-display lining-nums"
+                    >
+                      {shape.text}
+                    </text>
+                  </g>
                 );
               })}
             </g>

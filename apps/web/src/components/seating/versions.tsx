@@ -32,7 +32,13 @@ export function VersionsDialog({
   const client = useQueryClient();
   const [name, setName] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const list = useQuery({ queryKey, queryFn: () => versions.list(), enabled: open });
+  // Restores and a partner's saves add versions while the dialog is closed.
+  const list = useQuery({
+    queryKey,
+    queryFn: () => versions.list(),
+    enabled: open,
+    refetchOnMount: 'always',
+  });
   const when = new Intl.DateTimeFormat(locale, {
     day: 'numeric',
     month: 'long',

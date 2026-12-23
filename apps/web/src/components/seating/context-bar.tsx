@@ -50,6 +50,8 @@ const ALIGNMENTS: { mode: Alignment; icon: typeof Copy }[] = [
   { mode: 'bottom', icon: AlignEndHorizontal },
 ];
 
+const TOUCH_STEPPER = 'pointer-coarse:h-11 pointer-coarse:[&>button]:w-11';
+
 /** Table number or caption, applied on Enter or blur. */
 function NameInput({ element }: { element: ElementDto }) {
   const t = useTranslations('seating');
@@ -79,8 +81,8 @@ function NameInput({ element }: { element: ElementDto }) {
         }}
         className={
           table
-            ? 'h-8 w-12 rounded-m border border-line-strong bg-surface px-2 text-center font-medium tabular-nums max-md:h-11'
-            : 'h-8 w-40 rounded-m border border-line-strong bg-surface px-2 font-normal max-md:h-11'
+            ? 'h-8 w-12 rounded-m border border-line-strong bg-surface px-2 text-center font-medium tabular-nums max-md:h-11 pointer-coarse:h-11'
+            : 'h-8 w-40 rounded-m border border-line-strong bg-surface px-2 font-normal max-md:h-11 pointer-coarse:h-11'
         }
       />
     </label>
@@ -110,6 +112,7 @@ function ShapeControls({ element }: { element: ElementDto }) {
         <div className="flex shrink-0 items-center gap-2 text-text-muted">
           <span aria-hidden="true">{t('bar.seats')}</span>
           <Stepper
+            className={TOUCH_STEPPER}
             label={t('bar.seats')}
             value={element.seatCount}
             min={0}
@@ -122,6 +125,7 @@ function ShapeControls({ element }: { element: ElementDto }) {
         <div className="flex shrink-0 items-center gap-2 text-text-muted">
           <span aria-hidden="true">{t('bar.modules')}</span>
           <Stepper
+            className={TOUCH_STEPPER}
             label={t('bar.modules')}
             value={shapeParams.modules ?? 2}
             min={1}
@@ -311,11 +315,15 @@ export function ContextBar({
   const readOnly = useEngine((s) => selection.some((id) => isReadOnlyTable(s, id)));
   const chosen = selection.flatMap((id) => elements[id] ?? []);
   const [first] = chosen;
+  const repeated =
+    chosen.length === 1 &&
+    isTableType(first!.type) &&
+    repeatedLabels(elements).includes(first!.tableLabel ?? '');
   const locked = chosen.length > 0 && chosen.every((e) => e.locked);
 
   return (
     <div
-      className="flex h-12 shrink-0 items-center gap-3 overflow-x-auto border-b border-line bg-surface-group px-3 text-small [scrollbar-width:thin] max-md:h-14"
+      className="flex h-12 shrink-0 items-center gap-3 overflow-x-auto border-b border-line bg-surface-group px-3 text-small [scrollbar-width:thin] max-md:h-14 pointer-coarse:h-14"
       data-testid="context-bar"
     >
       {looking ? null : !canBuild ? (
@@ -327,6 +335,11 @@ export function ContextBar({
           {chosen.length === 1 ? (
             <>
               <NameInput key={first.id} element={first} />
+              {repeated ? (
+                <p className="shrink-0 whitespace-nowrap text-warn">
+                  {t('bar.repeatedOne', { number: first.tableLabel! })}
+                </p>
+              ) : null}
               {readOnly ? (
                 <p className="truncate text-warn">{t('limit.readOnlyTable')}</p>
               ) : locked ? (
