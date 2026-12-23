@@ -13,6 +13,7 @@ import type { Db, FilePurpose, Prisma, StoredFile } from '@wp/db';
 import sharp from 'sharp';
 import type { Logger } from '../../common/logger.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
+import { abandonUpload, activateUpload, pendingUpload, upload } from '../../infra/stored-files.js';
 import { DB, LOGGER } from '../../infra/tokens.js';
 import { lockWedding, transact } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
@@ -110,38 +111,53 @@ export class SiteMedia implements OnModuleInit {
     const picture = await encodePicture(input);
     const id = randomUUID();
     const prefix = folder(weddingId, id);
-    try {
+    const largest = picture.variants.find((v) => v.width === picture.width && v.format === 'webp')!;
+    const row = await transact(this.db, async (tx) => {
+      await lockWedding(tx, weddingId);
+      // Refused before anything is uploaded; checked again when the picture goes live.
+      await this.assertRoom(tx, weddingId);
+      return tx.storedFile.create({
+        data: {
+          id,
+          weddingId,
+          ownerUserId: owner.userId,
+          originalName: owner.name?.slice(0, 200),
+          purpose,
+          storageKey: `${prefix}/${picture.width}.webp`,
+          mimeType: 'image/webp',
+          sizeBytes: largest.data.length,
+          width: picture.width,
+          height: picture.height,
+          ...pendingUpload(),
+        },
+      });
+    });
+    await upload(this.db, this.storage, this.logger, row, async () => {
       for (const { width, format, data } of picture.variants) {
         await this.storage.put(`${prefix}/${width}.${format}`, data, `image/${format}`);
       }
+    });
+    try {
       let evicted: StoredFile[] = [];
       const stored = await transact(this.db, async (tx) => {
         await lockWedding(tx, weddingId);
         evicted = await this.makeRoom(tx, weddingId);
-        const largest = picture.variants.find(
-          (v) => v.width === picture.width && v.format === 'webp',
-        )!;
-        return tx.storedFile.create({
-          data: {
-            id,
-            weddingId,
-            ownerUserId: owner.userId,
-            originalName: owner.name?.slice(0, 200),
-            purpose,
-            storageKey: `${prefix}/${picture.width}.webp`,
-            mimeType: 'image/webp',
-            sizeBytes: largest.data.length,
-            width: picture.width,
-            height: picture.height,
-          },
-        });
+        if (!(await activateUpload(tx, id, null))) throw new AppError('unavailable');
+        return tx.storedFile.findUniqueOrThrow({ where: { id } });
       });
       await this.drop(evicted);
       return stored;
     } catch (error) {
-      await this.storage.deletePrefix(prefix);
+      await abandonUpload(this.db, this.storage, this.logger, row, true);
       throw error;
     }
+  }
+
+  private async assertRoom(tx: Prisma.TransactionClient, weddingId: string): Promise<void> {
+    const used = await tx.storedFile.count({
+      where: { weddingId, purpose: { in: PICTURE_PURPOSES }, deletedAt: null, expiresAt: null },
+    });
+    if (used >= SITE_FILE_LIMIT) throw new AppError('limit_reached', 'Too many pictures');
   }
 
   /**
@@ -150,9 +166,9 @@ export class SiteMedia implements OnModuleInit {
    * only pictures in use can fill it up.
    */
   private async makeRoom(tx: Prisma.TransactionClient, weddingId: string): Promise<StoredFile[]> {
-    const where = { weddingId, purpose: { in: PICTURE_PURPOSES } };
-    const used = await tx.storedFile.count({ where: { ...where, deletedAt: null } });
-    if (used >= SITE_FILE_LIMIT) throw new AppError('limit_reached', 'Too many pictures');
+    await this.assertRoom(tx, weddingId);
+    // Pictures still being uploaded, or given up on, are not counted.
+    const where = { weddingId, purpose: { in: PICTURE_PURPOSES }, expiresAt: null };
     const excess = (await tx.storedFile.count({ where })) + 1 - SITE_FILE_LIMIT;
     if (excess <= 0) return [];
     return tx.storedFile.findMany({

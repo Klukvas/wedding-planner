@@ -4,6 +4,7 @@
  * the caller's job after commit: the functions return what to remove.
  */
 import type { Plans } from '../../infra/plans.js';
+import { orphanFiles } from '../../infra/stored-files.js';
 import { lockHouseholds, lockWedding, type Tx } from '../../infra/transaction.js';
 import { lockStudioRow } from '../billing/effects.js';
 import { releaseGuestSeats } from '../seating/release.js';
@@ -27,6 +28,7 @@ export async function eraseWedding(tx: Tx, weddingId: string): Promise<StorageCl
     where: { weddingId },
     select: { storageKey: true },
   });
+  await orphanFiles(tx, { weddingId });
   await tx.wedding.deleteMany({ where: { id: weddingId } });
   await forgetEvents(tx, weddingId);
   return { keys: files.map((f) => f.storageKey), prefixes: [`weddings/${weddingId}`] };
@@ -158,10 +160,10 @@ export async function purgeWedding(
   await tx.exportJob.deleteMany({
     where: { ...old, OR: [{ errorCode: null }, { errorCode: { not: DATA_REMOVED } }] },
   });
-  // Rows of files with diet notes stay until the storage let go of them.
-  const exports = { ...old, purpose: 'export' as const, containsSensitive: false };
+  // The rows stay until the storage let go of the objects. Those with diet notes are marked.
+  const exports = { ...old, purpose: 'export' as const, containsSensitive: false, deletedAt: null };
   const files = await tx.storedFile.findMany({ where: exports, select: { storageKey: true } });
-  await tx.storedFile.deleteMany({ where: exports });
+  await tx.storedFile.updateMany({ where: exports, data: { expiresAt: new Date() } });
   await tx.wedding.updateMany({ where: { id: weddingId }, data: { purgedAt: before } });
   return { keys: [...dropped, ...files.map((f) => f.storageKey)], prefixes: [] };
 }
@@ -189,6 +191,7 @@ export async function eraseStudio(
       },
     });
   }
+  await orphanFiles(tx, { studioId });
   await tx.studio.deleteMany({ where: { id: studioId } });
   return { keys: [], prefixes: [`studios/${studioId}`] };
 }

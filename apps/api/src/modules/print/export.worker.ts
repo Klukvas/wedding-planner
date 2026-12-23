@@ -1,4 +1,5 @@
 /** Turns queued exports into files, and deletes the files when their time is up. */
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
 import { LIMITS } from '@wp/config/limits';
 import type { Locale } from '@wp/config/locales';
@@ -9,13 +10,19 @@ import { planBox, planLayout, printTheme, type PaperSize } from '@wp/core/print'
 import { todayIn } from '@wp/core/time';
 import { Prisma, type Db, type ExportJob } from '@wp/db';
 import type { Logger } from '../../common/logger.js';
-import { describeError } from '../../common/safe-error.js';
 import type { AppConfig } from '../../config/env.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
 import { JobRegistry, type JobContext } from '../../infra/job-registry.js';
 import { Plans } from '../../infra/plans.js';
+import {
+  abandonUpload,
+  activateUpload,
+  pendingUpload,
+  sweepStoredFiles,
+  upload,
+} from '../../infra/stored-files.js';
 import { CONFIG, DB, LOGGER } from '../../infra/tokens.js';
-import { lockWedding, type Tx } from '../../infra/transaction.js';
+import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
 import { PdfBrowser } from '../../print/browser.js';
 import {
   composeHtml,
@@ -37,8 +44,6 @@ const DAY_MS = 86_400_000;
 /** Files without health data are kept longer; either way they can be generated again. */
 const KEEP_DAYS = 7;
 const STALE_MS = 15 * 60_000;
-/** Recording a file includes writing it to the storage. */
-const STORE_MS = 60_000;
 /**
  * Every sheet of a tiled plan carries the whole drawing, so the renderer's memory and time grow
  * with chairs times sheets. A few hundred thousand still render; 1500 real guests stay far below.
@@ -70,7 +75,7 @@ interface UsedNote {
 
 /**
  * Whether every note in the document still stands. The notes are held until the transaction
- * ends, so a withdrawal arriving now waits, and then finds the recorded file.
+ * ends, so a withdrawal arriving now waits, and then finds the file's row.
  */
 async function notesStand(tx: Tx, weddingId: string, used: readonly UsedNote[]): Promise<boolean> {
   await lockWedding(tx, weddingId);
@@ -219,6 +224,7 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
     await this.store(job, params, file, wedding.timezone, notes);
   }
 
+  /** See infra/stored-files.ts for why the file takes two transactions. */
   private async store(
     job: ExportJob,
     params: ExportParams,
@@ -226,6 +232,7 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
     timezone: string,
     notes: readonly UsedNote[],
   ): Promise<void> {
+    const weddingId = job.weddingId!;
     const now = new Date();
     const expiresAt = new Date(
       now.getTime() +
@@ -237,74 +244,65 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
       ? `-sensitive-delete-after-${todayIn(timezone, expiresAt)}`
       : '';
     const name = `${job.kind.replaceAll('_', '-')}-${todayIn(timezone, now)}${mark}.${extension}`;
-    const storageKey = `weddings/${job.weddingId}/exports/${job.id}.${extension}`;
-    const record = {
-      weddingId: job.weddingId,
-      purpose: 'export' as const,
-      storageKey,
-      mimeType,
-      sizeBytes: file.length,
-      originalName: name,
-      containsSensitive: job.containsSensitive,
-      expiresAt,
+    // A key per attempt: a try that was given up on cannot write over the one that counts.
+    const attempt = randomUUID().slice(0, 8);
+    const storageKey = `weddings/${weddingId}/exports/${job.id}-${attempt}.${extension}`;
+
+    const assertStands = async (tx: Tx) => {
+      if (!job.containsSensitive) await lockWedding(tx, weddingId);
+      else if (!(await notesStand(tx, weddingId, notes))) throw new CannotPrint(DATA_REMOVED);
     };
-    try {
-      await this.db.$transaction(
-        async (tx) => {
-          if (job.containsSensitive && !(await notesStand(tx, job.weddingId!, notes))) {
-            throw new CannotPrint(DATA_REMOVED);
-          }
-          await this.storage.put(storageKey, file, mimeType);
-          const stored = await tx.storedFile.upsert({
-            where: { storageKey },
-            create: record,
-            update: { ...record, deletedAt: null },
-          });
-          await tx.exportJob.update({
-            where: { id: job.id },
-            data: {
-              status: 'done',
-              fileId: stored.id,
-              finishedAt: now,
-              expiresAt,
-              params: { ...params, progress: 100 },
-            },
-          });
+    const row = await transact(this.db, async (tx) => {
+      await assertStands(tx);
+      // Deleted while it rendered: there is nobody to make the file for.
+      if ((await tx.exportJob.count({ where: { id: job.id } })) === 0) return null;
+      return tx.storedFile.create({
+        data: {
+          weddingId,
+          purpose: 'export',
+          storageKey,
+          mimeType,
+          sizeBytes: file.length,
+          originalName: name,
+          containsSensitive: job.containsSensitive,
+          ...pendingUpload(),
         },
-        { timeout: STORE_MS },
-      );
-    } catch (error) {
-      // The export was deleted while it rendered: nothing may stay behind that no record owns.
-      await this.storage.delete(storageKey);
-      throw error;
+      });
+    });
+    if (!row) return;
+    await upload(this.db, this.storage, this.logger, row, () =>
+      this.storage.put(storageKey, file, mimeType),
+    );
+    let recorded = false;
+    try {
+      recorded = await transact(this.db, async (tx) => {
+        await assertStands(tx);
+        const open = { id: job.id, status: { not: 'done' as const } };
+        if ((await tx.exportJob.count({ where: open })) === 0) return false;
+        if (!(await activateUpload(tx, row.id, expiresAt))) throw new CannotPrint(DATA_REMOVED);
+        await tx.exportJob.update({
+          where: { id: job.id },
+          data: {
+            status: 'done',
+            fileId: row.id,
+            finishedAt: now,
+            expiresAt,
+            params: { ...params, progress: 100 },
+          },
+        });
+        return true;
+      });
+    } finally {
+      if (!recorded) await abandonUpload(this.db, this.storage, this.logger, row, true);
     }
   }
 
   /**
-   * Expired files are removed, and jobs that a dead worker left behind are closed. Contracts
-   * carry an expiry only once they were dropped and the storage did not delete them then.
+   * Expired files are removed, and jobs that a dead worker left behind are closed. Other
+   * uploads carry an expiry only while they are pending or once they were dropped.
    */
   async cleanup(now: Date): Promise<void> {
-    const expired = await this.db.storedFile.findMany({
-      where: {
-        purpose: { in: ['export', 'vendor_contract'] },
-        deletedAt: null,
-        expiresAt: { lte: now },
-      },
-      take: 500,
-    });
-    for (const file of expired) {
-      // One file the storage refuses must not keep the others past their time.
-      try {
-        await this.storage.delete(file.storageKey);
-        await this.db.storedFile.update({ where: { id: file.id }, data: { deletedAt: now } });
-      } catch (error) {
-        this.logger.error(
-          { fileId: file.id, err: describeError(error) },
-          'Expired file was not deleted',
-        );
-      }
-    }
+    await sweepStoredFiles(this.db, this.storage, this.logger, now);
     await this.db.exportJob.updateMany({
       where: {
         status: { in: ['queued', 'running'] },
