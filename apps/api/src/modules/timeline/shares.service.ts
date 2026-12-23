@@ -167,7 +167,7 @@ export class SharesService {
         kind: event.kind,
         title: event.title as LocalizedText | null,
         date: fromDbDate(event.date),
-        zone: zoneOf(event, wedding.timezone, wedding.defaultLocale),
+        zone: zoneOf(event, wedding.timezone),
         items: sortSchedule(items.filter((i) => i.eventId === event.id)).map((item) =>
           entry(item, event, wedding.timezone),
         ),

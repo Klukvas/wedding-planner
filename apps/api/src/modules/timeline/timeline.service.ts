@@ -52,7 +52,7 @@ export class TimelineService {
     return (await this.plans.forWedding(weddingId)).features.timeline;
   }
 
-  async get({ context }: Caller, locale?: string): Promise<TimelineDto> {
+  async get({ context }: Caller): Promise<TimelineDto> {
     const { wedding, facts } = context;
     const [events, items, included] = await Promise.all([
       this.db.event.findMany({ where: { weddingId: wedding.id }, orderBy: [...EVENT_ORDER] }),
@@ -67,7 +67,7 @@ export class TimelineService {
           kind: event.kind,
           title: event.title as LocalizedText | null,
           date: fromDbDate(event.date),
-          zone: zoneOf(event, wedding.timezone, locale ?? wedding.defaultLocale),
+          zone: zoneOf(event, wedding.timezone),
           items: own.map((item) => ({
             ...entry(item, event, wedding.timezone),
             id: item.id,

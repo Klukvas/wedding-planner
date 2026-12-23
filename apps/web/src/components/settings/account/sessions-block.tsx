@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SessionDto } from '@wp/core/contracts/auth';
 import { LogOut } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { focusWhenClear } from '@/components/guests/focus';
 import { useSignOut } from '@/components/shell/use-sign-out';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -30,10 +31,21 @@ export function SessionsBlock() {
     queryKey: SESSIONS_KEY,
     queryFn: ({ signal }) => api<{ sessions: SessionDto[] }>('/auth/sessions', { signal }),
   });
+  const rows = useRef<HTMLUListElement>(null);
+  const signOutButton = useRef<HTMLButtonElement>(null);
+  // The row of an ended session goes, and its button with it: the next one takes the focus.
+  const leaveRow = (id: string) => {
+    const buttons = [...(rows.current?.querySelectorAll<HTMLElement>('[data-end]') ?? [])];
+    const at = buttons.findIndex((button) => button.dataset.end === id);
+    (buttons[at + 1] ?? buttons[at - 1] ?? signOutButton.current)?.focus();
+  };
   const refresh = () => client.invalidateQueries({ queryKey: SESSIONS_KEY });
   const end = useMutation({
     mutationFn: (id: string) => api(`/auth/sessions/${id}`, { method: 'DELETE' }),
-    onSuccess: () => toast({ message: t('sessionEnded') }),
+    onSuccess: (_result, id) => {
+      leaveRow(id);
+      toast({ message: t('sessionEnded') });
+    },
     onSettled: refresh,
   });
   const endOthers = useMutation({
@@ -52,7 +64,7 @@ export function SessionsBlock() {
       {sessions.isPending ? <Skeleton className="h-16 w-full" /> : null}
       {sessions.error && !list ? <InlineError>{errorText(sessions.error)}</InlineError> : null}
       {list ? (
-        <ul className="w-full border-t border-line">
+        <ul ref={rows} className="w-full border-t border-line">
           {list.map((session) => (
             <li
               key={session.id}
@@ -69,6 +81,7 @@ export function SessionsBlock() {
               </span>
               {session.current ? null : (
                 <Button
+                  data-end={session.id}
                   variant="quiet"
                   size="sm"
                   className="-mr-3"
@@ -84,7 +97,7 @@ export function SessionsBlock() {
         </ul>
       ) : null}
       <div className="flex flex-wrap gap-2">
-        <Button icon={LogOut} onClick={() => void signOut()}>
+        <Button ref={signOutButton} icon={LogOut} onClick={() => void signOut()}>
           {t('signOut')}
         </Button>
         {others.length > 0 ? (
@@ -99,7 +112,11 @@ export function SessionsBlock() {
         title={t('endOthersTitle')}
         description={t('endOthersBody')}
         confirmLabel={t('endOthers')}
-        onConfirm={() => endOthers.mutateAsync()}
+        onConfirm={async () => {
+          await endOthers.mutateAsync();
+          // "End others" is gone with them.
+          focusWhenClear(() => signOutButton.current);
+        }}
       />
     </Block>
   );

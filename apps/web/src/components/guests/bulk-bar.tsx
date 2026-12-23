@@ -29,6 +29,7 @@ export function BulkBar({
   canDelete,
   canSend,
   onClear,
+  onRestored,
   onSplit,
   onMerge,
 }: {
@@ -38,7 +39,10 @@ export function BulkBar({
   events: readonly EventDto[];
   canDelete: boolean;
   canSend: boolean;
-  onClear: () => void;
+  /** The bar goes away; `gone` names the households that were deleted with it. */
+  onClear: (gone?: string[]) => void;
+  /** A bulk deletion was undone. */
+  onRestored: (ids: string[]) => void;
   /** Present when the selection can be split or merged. */
   onSplit?: () => void;
   onMerge?: () => void;
@@ -71,13 +75,15 @@ export function BulkBar({
       setDialog(null);
       if (body.action === 'delete') {
         const ids = body.householdIds ?? [];
-        onClear();
+        onClear(ids);
         toast({
           message: t('bulk.deleted', { count: ids.length }),
           action: {
             label: t('undo'),
             onClick: () =>
-              void send({ action: 'restore', householdIds: ids }).then(() => refresh()),
+              void send({ action: 'restore', householdIds: ids })
+                .then(() => refresh())
+                .then(() => onRestored(ids)),
           },
         });
       } else toast({ message: common('saved') });
@@ -127,7 +133,7 @@ export function BulkBar({
         aria-label={t('bulk.label')}
         className="fixed inset-x-2 bottom-[calc(var(--tabbar-height)+8px+env(safe-area-inset-bottom))] z-20 flex flex-wrap items-center gap-1 rounded-l border border-line-strong bg-accent-soft p-2 shadow-lift md:sticky md:inset-x-auto md:top-2 md:bottom-auto md:mb-3 md:gap-2 md:px-3 md:shadow-none"
       >
-        <IconButton icon={X} label={t('bulk.clear')} onClick={onClear} size="sm" />
+        <IconButton icon={X} label={t('bulk.clear')} onClick={() => onClear()} size="sm" />
         <span className="mr-auto text-small tabular-nums" aria-live="polite">
           {t('bulk.selected', { count })}
         </span>

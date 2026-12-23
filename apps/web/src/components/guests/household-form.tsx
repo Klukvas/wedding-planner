@@ -141,6 +141,7 @@ export function HouseholdForm(props: HouseholdFormProps) {
   const savedDietary = useRef(new Map(dietary ?? []));
   const sent = useRef(initial);
   const notice = useRef<HTMLDivElement>(null);
+  const addPerson = useRef<HTMLButtonElement>(null);
   const dirty = !same(draft, initial);
   const copy = useMemo(
     () => ({
@@ -409,12 +410,13 @@ export function HouseholdForm(props: HouseholdFormProps) {
                 label={t('form.removePerson', {
                   name: guestName(guest) || t('form.person', { n: index + 1 }),
                 })}
-                onClick={() =>
+                onClick={() => {
                   set(
                     'guests',
                     draft.guests.filter((g) => g.key !== guest.key),
-                  )
-                }
+                  );
+                  addPerson.current?.focus();
+                }}
                 className="mb-0.5 md:mb-0.5"
               />
             ) : null}
@@ -507,6 +509,7 @@ export function HouseholdForm(props: HouseholdFormProps) {
         </fieldset>
       ))}
       <Button
+        ref={addPerson}
         className="-mt-2 justify-self-start"
         size="sm"
         icon={Plus}

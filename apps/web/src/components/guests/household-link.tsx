@@ -17,6 +17,7 @@ import { Menu, MenuItem, MenuLabel } from '@/components/ui/menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
+import { focusWhenClear } from './focus';
 import { MESSENGERS, messengerUrl, type Messenger } from './messengers';
 import { CHANNELS, type Channel } from './model';
 import { useRefreshGuests, weddingPath } from './queries';
@@ -82,6 +83,11 @@ export function HouseholdLink({
     onSuccess: (next) => {
       store(next);
       toast({ message: t('revoked') });
+      // The menu that asked goes with the link.
+      focusWhenClear(() => document.querySelector('[data-link-create]'), {
+        onlyIfLost: true,
+        behind: 1,
+      });
     },
   });
   const mark = useMutation({
@@ -233,6 +239,7 @@ export function HouseholdLink({
             </>
           ) : (
             <Button
+              data-link-create
               variant="primary"
               icon={Link2}
               loading={issue.isPending}

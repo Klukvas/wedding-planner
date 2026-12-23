@@ -9,6 +9,7 @@ import {
   reminderSchedule,
   resolveLocal,
   retentionPurgeDate,
+  zoneLabel,
 } from '../src/time.js';
 
 const iso = (date: Date) => date.toISOString();
@@ -106,5 +107,18 @@ describe('deadlines and windows', () => {
     expect(isLocalDate('2027-02-29')).toBe(false);
     expect(isLocalDate('2028-02-29')).toBe(true);
     expect(retentionPurgeDate('2027-08-31')).toBe('2028-02-29');
+  });
+});
+
+describe('zone label', () => {
+  const summer = new Date('2027-07-15T12:00:00Z');
+  const winter = new Date('2027-01-15T12:00:00Z');
+
+  it('is an offset, never a zone abbreviation', () => {
+    expect(zoneLabel(summer, 'Europe/Kyiv')).toBe('GMT+3');
+    expect(zoneLabel(winter, 'Europe/Warsaw')).toBe('GMT+1');
+    expect(zoneLabel(summer, 'America/New_York')).toBe('GMT-4');
+    expect(zoneLabel(winter, 'Europe/London')).toBe('GMT+0');
+    expect(zoneLabel(winter, 'Asia/Kolkata')).toBe('GMT+5:30');
   });
 });

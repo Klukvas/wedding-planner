@@ -22,6 +22,7 @@ import { useErrorText } from '@/lib/query/use-error-text';
 import { BulkBar } from './bulk-bar';
 import { EventSummary } from './event-summary';
 import { ExportDialog } from './export-dialog';
+import { focusWhenClear, nearest, rowTarget } from './focus';
 import { seatedEventIds } from './model';
 import { applyFilters, guestCount, NO_FILTERS, QUICK, type Filters, type Quick } from './filtering';
 import { HouseholdList, type RowAction } from './household-list';
@@ -144,7 +145,32 @@ export function GuestsScreen(props: GuestsScreenProps) {
     [events, deferred.eventId, seats],
   );
 
+  // The last order of rows that still had everything ticked: what left is looked up in it.
+  const order = useRef<string[]>([]);
+  useEffect(() => {
+    const ids = households.map((h) => h.id);
+    if ([...selected].every((id) => ids.includes(id))) order.current = ids;
+  }, [households, selected]);
+  const land = useCallback((ids: readonly string[], ...parts: string[]) => {
+    // With no row left to go to, the search or the empty list's own button takes over.
+    const other = () => searchRef.current ?? document.querySelector<HTMLElement>('main button');
+    focusWhenClear(
+      () => (ids.length ? rowTarget(ids, ...parts, '[data-nav="household"]') : other()),
+      { fallback: () => other()?.focus() },
+    );
+  }, []);
+
   const open = setPanel;
+  const close = () => {
+    const id = panel?.id;
+    open(null);
+    // A panel opened from a row menu has no opener left to go back to.
+    if (id) {
+      focusWhenClear(() => rowTarget([id], '[aria-haspopup="menu"]', '[data-nav="household"]'), {
+        onlyIfLost: true,
+      });
+    }
+  };
   // The address names the open panel, so it survives a reload. The panel has its own history
   // entry (see SidePanel), which is why the address is written after it has mounted.
   useEffect(() => {
@@ -174,23 +200,29 @@ export function GuestsScreen(props: GuestsScreenProps) {
     [weddingId, store, toast, t, errorText],
   );
 
+  // Back from the deleted list the next row offers the same, so focus stays on that action.
+  const restoreListed = useCallback(
+    async (household: HouseholdDto) => {
+      const next = nearest(order.current, [household.id], [household.id]);
+      await restore(household);
+      land(next, '[data-restore]');
+    },
+    [restore, land],
+  );
+
+  const removing = useRef(new Set<string>());
   const remove = useCallback(
     async (household: HouseholdDto, confirm: boolean) => {
-      const key = guestKeys.list(weddingId);
-      await client.cancelQueries({ queryKey: key });
-      const before = client.getQueryData<GuestListDto>(key);
-      client.setQueryData<GuestListDto>(
-        key,
-        (data) =>
-          data && { ...data, households: data.households.filter((h) => h.id !== household.id) },
-      );
+      if (removing.current.has(household.id)) return;
+      removing.current.add(household.id);
+      // The row and the panel stay until the server agrees: it may ask for a confirmation,
+      // and whatever had focus must still be there when that is answered with "cancel".
       try {
         await api(
           `${weddingPath(weddingId)}/households/${household.id}?confirm=${String(confirm)}`,
           { method: 'DELETE' },
         );
       } catch (error) {
-        client.setQueryData(key, before);
         if (error instanceof ApiError && error.code === 'confirmation_required') {
           const count = (error.details as { seats?: number } | undefined)?.seats ?? 0;
           setSeated({ household, seats: count });
@@ -198,16 +230,30 @@ export function GuestsScreen(props: GuestsScreenProps) {
         }
         toast({ tone: 'error', message: errorText(error) });
         return;
+      } finally {
+        removing.current.delete(household.id);
       }
+      const next = nearest(order.current, [household.id], [household.id]);
+      const key = guestKeys.list(weddingId);
+      await client.cancelQueries({ queryKey: key });
+      client.setQueryData<GuestListDto>(
+        key,
+        (data) =>
+          data && { ...data, households: data.households.filter((h) => h.id !== household.id) },
+      );
       open(null);
       setSelected((ids) => new Set([...ids].filter((id) => id !== household.id)));
       toast({
         message: t('deletedToast', { name: household.name }),
-        action: { label: t('undo'), onClick: () => void restore(household) },
+        action: {
+          label: t('undo'),
+          onClick: () => void restore(household).then(() => land([household.id])),
+        },
       });
+      land(next);
       void refresh();
     },
-    [weddingId, client, open, toast, t, restore, refresh, errorText],
+    [weddingId, client, open, toast, t, restore, refresh, errorText, land],
   );
 
   const toggle = useCallback(
@@ -368,7 +414,12 @@ export function GuestsScreen(props: GuestsScreenProps) {
               events={events}
               canDelete={access.delete}
               canSend={Boolean(access.invitation?.write)}
-              onClear={() => setSelected(new Set())}
+              onClear={(gone) => {
+                const ticked = [...selected];
+                setSelected(new Set());
+                land(nearest(order.current, gone ?? ticked, gone), 'input[type="checkbox"]');
+              }}
+              onRestored={(ids) => land(ids, 'input[type="checkbox"]')}
               onSplit={
                 access.write && selection.length === 1 && selection[0]!.guests.length > 1
                   ? () => setRegroup({ kind: 'split', household: selection[0]! })
@@ -398,7 +449,7 @@ export function GuestsScreen(props: GuestsScreenProps) {
               onToggle={toggle}
               onToggleAll={toggleAll}
               onAction={act}
-              onRestore={restore}
+              onRestore={restoreListed}
               eventLabel={label}
             />
           ) : (
@@ -433,7 +484,7 @@ export function GuestsScreen(props: GuestsScreenProps) {
           partners={partners}
           groups={list.groups}
           access={access}
-          onClose={() => open(null)}
+          onClose={close}
           onCreated={(created) => open({ id: created.id, mode: 'view' })}
           onDelete={(household) => void remove(household, false)}
           onSplit={(household) => setRegroup({ kind: 'split', household })}
@@ -451,6 +502,14 @@ export function GuestsScreen(props: GuestsScreenProps) {
             setRegroup(null);
             setSelected(new Set());
             store(original);
+            if (!panel) land([original.id]);
+            // A household of one can no longer be split, so the button that asked is gone.
+            else {
+              focusWhenClear(() => document.querySelector('[data-panel-edit]'), {
+                onlyIfLost: true,
+                behind: 1,
+              });
+            }
           }}
         />
       ) : regroup?.kind === 'merge' ? (
@@ -467,6 +526,7 @@ export function GuestsScreen(props: GuestsScreenProps) {
             store(merged);
             // The panel may have shown the household that no longer exists.
             if (panel) open({ id: merged.id, mode: 'view' });
+            else land([merged.id]);
           }}
         />
       ) : null}

@@ -257,6 +257,7 @@ const HouseholdBlock = memo(function HouseholdBlock({
           {deleted && canWrite && onRestore ? (
             <button
               type="button"
+              data-restore
               onClick={() => onRestore(household)}
               className="min-h-8 rounded-s px-2 text-small text-accent underline underline-offset-3 max-md:min-h-11"
             >

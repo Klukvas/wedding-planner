@@ -82,3 +82,48 @@ the same as its not-found page, so it is the app baseline.
 - Seen, not in this package: the cabinet header link is 40 px high on phones (target is 44).
 - Closing a form dialog with Escape discards input, as elsewhere in the cabinet.
 - Not tried: WebKit, a real phone, a real printer.
+
+## Fix round 3 (P5-qa3.md)
+
+- Q1: the guest list no longer removes a row before the server has agreed, so a confirmation that
+  is cancelled finds its opener still there. What disappears hands focus on
+  (`components/guests/focus.ts`). Walked by keyboard at 360 and 1440-class widths (1280):
+
+| Path | Focus goes to |
+| --- | --- |
+| Row menu (360): Esc | the menu button |
+| Row menu or panel: delete, no seats | the next household (previous for the last) |
+| Toast "undo" after one delete | the restored household |
+| Row menu, delete seated: cancel or Esc | the menu button |
+| Panel, delete seated: cancel or Esc | the panel's Delete button; closing then, the row |
+| Delete seated: confirm | the next household |
+| Panel opened from the row: close button or Esc | the name in the row |
+| Panel opened from a row menu (edit, link): close | the menu button |
+| Edit form: cancel or save | the panel's Edit button |
+| Edit form, unsaved, Esc: stay / leave | the field / the name in the row |
+| Form: remove a person or an added plus-one | "Add person" |
+| Replies form: cancel or save | "Enter replies" |
+| New household: Esc or cancel | "Add household" |
+| New household saved, then close | its row |
+| Bulk bar: clear, mark sent | the checkbox of the first ticked household |
+| Bulk delete: cancel or Esc / confirm or no seats | the delete button / the next checkbox |
+| Toast "undo" after bulk delete | the checkbox of the first restored household |
+| Bulk tags and events: Esc or save | the button that opened the dialog |
+| Split or merge: cancel or Esc | the button that opened the dialog |
+| Split done from the panel | the split button; with one person left, inside the panel |
+| Merge done from the panel | the merge button; closing then, the row |
+| Split or merge done from the bulk bar | the resulting household's row |
+| Deleted list: restore | the next "restore" |
+| Link: reissue or revoke cancelled / revoked | the link menu / "Create a new link" |
+| Export: Esc or cancel | the Export button |
+
+- Q2, Q3: a card's names share one size, lowered until no word sticks out of its column; a word
+  wider than half a card gives the card one column. Cards of one table say "1/4"; names have a
+  gap between them. The arch template keeps names narrower, inside its curve.
+  `print-layout.test.ts` measures tables of 1 to 60 seats, names of 1 to 60 letters, both
+  alphabets, all templates. A word over 30 letters may be broken.
+- Q4: the event and language fields may shrink (16 px gap at 1280).
+- Q5: `zoneLabel` is always an offset, "GMT+3", in every language.
+- Q6: ending a session moves focus to the next "sign out", else to "sign out here".
+
+Not tried: WebKit, a real phone or printer. The Escape key closes an open toast before the panel.
