@@ -9,7 +9,7 @@
 | P1 интерфейс пары и гостя, P3b рассылка | принят; H1–H4 проверены | feat/initial-build | unit 965, e2e 6 из 6 |
 | P2 ядро и сервер зала | merged | feat/initial-build | review: 13 исправлены |
 | P2 редактор | приёмка после круга 3 | feat/initial-build | unit 1039, e2e 7 из 7; перетаскивание p95 16,8 мс (цель 20), готовность 1,57 с (цель 1,5) |
-| P3a шаблоны, редактор сайта, ИИ | **blocked** после 3 кругов: N1 блокирует релиз, N2–N5 открыты | feat/initial-build | P3a-acceptance.md; вопрос владельцу в OWNER-QUEUE §6 |
+| P3a шаблоны, редактор сайта, ИИ | fix 4 (разрешён владельцем): N1–N5 | fix/p3a-4 | P3a-acceptance.md |
 | P3b сервер рассылки и уведомлений | merged | feat/initial-build | review: 14 исправлены, api 261 |
 | P4 сервер студий | merged | feat/initial-build | review: 14 исправлены |
 | P4 интерфейс | принят (проверка, круг 3: PASS) | feat/initial-build | R4 шаблонов без связи чинится с редактором |
