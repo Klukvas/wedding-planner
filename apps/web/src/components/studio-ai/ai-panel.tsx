@@ -11,6 +11,7 @@ import {
 import type { TemplateKey } from '@wp/core/contracts/site';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { UpgradeLink } from '@/components/billing/plan-link';
 import type { Patch } from '@/components/site/editor/merge';
 import { previewCard } from '@/components/site/editor/preview-model';
 import type { PanelProps } from '@/components/site/editor/types';
@@ -162,7 +163,11 @@ export function AiPanel({
         </p>
         {stub.texts || stub.images ? <Notice tone="warn">{words('stub')}</Notice> : null}
         {budgetExhausted ? <Notice tone="warn">{words('budget')}</Notice> : null}
-        {spent && !budgetExhausted ? <Notice tone="warn">{words('exhausted')}</Notice> : null}
+        {spent && !budgetExhausted ? (
+          <Notice tone="warn" action={<UpgradeLink from="invitation" />}>
+            {words('exhausted')}
+          </Notice>
+        ) : null}
       </div>
 
       {failure ? <InlineError>{failure}</InlineError> : null}

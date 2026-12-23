@@ -1,9 +1,10 @@
 /** Plan comparison. Every number and tick comes from the plan configuration. */
 import type { Locale } from '@wp/config/locales';
-import type { PlanKey } from '@wp/config/plans';
+import type { PlanKey, PlanSeed } from '@wp/config/plans';
 import { Check, Minus } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 import { features as releases, freeLabel, plan, priceLabel } from './site';
+import { soldPlans } from './sold';
 
 type Value = boolean | number | null;
 
@@ -12,14 +13,13 @@ interface Row {
   value: (key: PlanKey) => Value;
 }
 
-const limit = (name: 'maxTables' | 'aiGenerations' | 'maxActiveWeddings' | 'teamSize') => {
-  return (key: PlanKey) => plan(key).limits[name];
-};
+type LimitName = keyof PlanSeed['limits'];
 
-function coupleRows(): Row[] {
+function coupleRows(sold: readonly PlanSeed[]): Row[] {
   const on = releases();
+  const limit = (name: LimitName) => (key: PlanKey) => plan(key, sold).limits[name];
   const has = (name: 'pdfExport' | 'seatingRules' | 'budget' | 'timeline') => (key: PlanKey) =>
-    plan(key).features[name];
+    plan(key, sold).features[name];
   return [
     { key: 'guests', value: () => true },
     { key: 'site', value: () => true },
@@ -29,20 +29,21 @@ function coupleRows(): Row[] {
     { key: 'rules', value: has('seatingRules') },
     ...(on.budget ? [{ key: 'budget', value: has('budget') }] : []),
     ...(on.timeline ? [{ key: 'timeline', value: has('timeline') }] : []),
-    { key: 'watermark', value: (key) => !plan(key).features.watermark },
+    { key: 'watermark', value: (key) => !plan(key, sold).features.watermark },
   ];
 }
 
-function studioRows(): Row[] {
+function studioRows(sold: readonly PlanSeed[]): Row[] {
+  const limit = (name: LimitName) => (key: PlanKey) => plan(key, sold).limits[name];
   return [
     { key: 'weddings', value: limit('maxActiveWeddings') },
     { key: 'team', value: limit('teamSize') },
     { key: 'couplesFull', value: () => true },
-    { key: 'hallTemplates', value: (key) => plan(key).features.hallTemplates },
+    { key: 'hallTemplates', value: (key) => plan(key, sold).features.hallTemplates },
     ...(releases().studioBranding
       ? [
-          { key: 'branding', value: (key: PlanKey) => plan(key).features.studioBranding },
-          { key: 'poweredBy', value: (key: PlanKey) => plan(key).features.hidePoweredBy },
+          { key: 'branding', value: (key: PlanKey) => plan(key, sold).features.studioBranding },
+          { key: 'poweredBy', value: (key: PlanKey) => plan(key, sold).features.hidePoweredBy },
         ]
       : []),
   ];
@@ -69,15 +70,16 @@ export async function PlanTable({
 }) {
   const t = await getTranslations({ locale, namespace: 'landing.pricing' });
   const columns = COLUMNS[audience];
-  const rows = audience === 'couple' ? coupleRows() : studioRows();
+  const sold = await soldPlans();
+  const rows = audience === 'couple' ? coupleRows(sold) : studioRows(sold);
   const annual = releases().annualBilling;
 
   const price = (key: PlanKey) => {
     if (key === 'couple_free') return { amount: freeLabel(locale), note: t('free0') };
     const interval = audience === 'couple' ? 'once' : 'month';
-    const yearly = annual && audience === 'studio' ? priceLabel(locale, key, 'year') : null;
+    const yearly = annual && audience === 'studio' ? priceLabel(locale, key, 'year', sold) : null;
     return {
-      amount: priceLabel(locale, key, interval),
+      amount: priceLabel(locale, key, interval, sold),
       note: audience === 'couple' ? t('once') : t('monthly'),
       yearly: yearly ? t('yearly', { price: yearly }) : null,
     };
