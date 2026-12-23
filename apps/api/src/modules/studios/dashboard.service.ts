@@ -198,10 +198,12 @@ export class DashboardService {
         })
         .map((l) => l.id);
       if (changing.length === 0) return { changed: 0 };
-      await tx.weddingStudioLink.updateMany({
-        where: { id: { in: changing } },
+      // Asked for again in the update itself: a parallel call may have got there first.
+      const { count } = await tx.weddingStudioLink.updateMany({
+        where: { id: { in: changing }, archivedAt: archived ? null : { not: null } },
         data: { archivedAt: archived ? new Date() : null },
       });
+      if (count === 0) return { changed: 0 };
       await this.activity.record(
         {
           studioId,
@@ -209,11 +211,11 @@ export class DashboardService {
           action: archived ? 'studio.weddings_archived' : 'studio.weddings_restored',
           entityType: 'studio',
           entityId: studioId,
-          meta: { weddings: changing.length },
+          meta: { weddings: count },
         },
         tx,
       );
-      return { changed: changing.length };
+      return { changed: count };
     });
   }
 

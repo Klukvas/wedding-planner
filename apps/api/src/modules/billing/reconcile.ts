@@ -5,7 +5,7 @@
  */
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { SUBSCRIPTION_STATUSES } from '@wp/core/entitlements';
-import type { Db } from '@wp/db';
+import type { Db, Payment } from '@wp/db';
 import type { Logger } from '../../common/logger.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
 import { NotificationLease } from '../../infra/notification-lease.js';
@@ -57,6 +57,25 @@ export class Reconciliation implements OnModuleInit {
     await this.checkouts(now);
     await this.subscriptions();
     await this.reversals();
+  }
+
+  /**
+   * Accepts a held payment. A subscription it paid for takes the provider's state at once, or
+   * with the next daily run if the provider does not answer now.
+   */
+  async accept(reference: string): Promise<{ payment: Payment; started: boolean }> {
+    const payment = await this.alerts.transaction((tx) => this.effects.accept(reference, tx));
+    if (!payment.studioId) return { payment, started: true };
+    try {
+      await this.subscriptions();
+    } catch (error) {
+      this.logger.error({ err: error }, 'The accepted subscription could not be read');
+      return { payment, started: false };
+    }
+    const waiting = await this.db.studioSubscription.count({
+      where: { purchaseRequestId: payment.requestId, paymentHeld: true },
+    });
+    return { payment, started: waiting === 0 };
   }
 
   /** One bad record must not keep the others from being checked. */
@@ -153,8 +172,8 @@ export class Reconciliation implements OnModuleInit {
       });
       if (!applies) return;
       const reversal = reversalObject.parse({ transaction: parsed.data, order });
-      await this.alerts.transaction((tx, alert) =>
-        this.effects.reversed(reversal, kind, tx, alert),
+      await this.alerts.transaction((tx, alert, defer) =>
+        this.effects.reversed(reversal, kind, tx, alert, defer),
       );
     });
   }

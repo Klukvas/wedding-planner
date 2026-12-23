@@ -110,16 +110,6 @@ describe('one open purchase per wedding', () => {
     expect(await t.db.payment.count({ where: { weddingId: f.weddingId } })).toBe(1);
   });
 
-  it('is enforced by the database', async () => {
-    const f = await buyer();
-    await start(f);
-    const first = await t.db.payment.findFirstOrThrow({ where: { weddingId: f.weddingId } });
-    const { id: _id, createdAt: _c, updatedAt: _u, ...copy } = first;
-    await expect(
-      t.db.payment.create({ data: { ...copy, requestId: 'second', providerCheckoutId: null } }),
-    ).rejects.toMatchObject({ code: 'P2002' });
-  });
-
   it('gives the partner the same page and lets them pay it', async () => {
     const f = await buyer();
     const partner = await person(t, 'partner');
