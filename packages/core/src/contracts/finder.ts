@@ -29,6 +29,17 @@ export interface FinderInfoDto {
   tokens: ThemeOverrides;
 }
 
+/** What the couple sees of the finder, with what would send a guest to the wrong table. */
+export interface FinderSettingsDto {
+  enabled: boolean;
+  /** For the link to /find/{slug}; null while the finder is off. */
+  slug: string | null;
+  daysBefore: number;
+  daysAfter: number;
+  /** Events with tables whose number repeats or is missing. */
+  tableWarnings: { eventId: string; duplicates: string[]; unlabelled: number }[];
+}
+
 export interface FinderTableDto {
   id: string;
   label: string | null;

@@ -45,6 +45,34 @@ export interface Caller {
 
 type Row = ExportJob & { file: StoredFile | null };
 
+/**
+ * Activity after which a document made earlier may no longer say what the wedding says. The
+ * log covers removals too, which the timestamps of the remaining rows would not show.
+ */
+const SHARED_SOURCES = ['wedding.', 'site.', 'event.'];
+const SOURCES = {
+  timeline: [...SHARED_SOURCES, 'timeline_item.'],
+  hall: [
+    ...SHARED_SOURCES,
+    'floor.',
+    'seating.',
+    'guest.',
+    'guests.bulk_',
+    'guests.imported',
+    'household.',
+    'rsvp.',
+    'menu.',
+    'dietary.',
+  ],
+};
+/** Recorded under those names, yet nothing on paper changes with them. */
+const UNPRINTED = ['floor.version_deleted', 'seating.rule_saved', 'seating.rule_deleted'];
+
+type Changed = Record<keyof typeof SOURCES, Date | null>;
+
+const sourceOf = (kind: string): keyof typeof SOURCES =>
+  kind === 'timeline' ? 'timeline' : 'hall';
+
 @Injectable()
 export class PrintService {
   constructor(
@@ -63,11 +91,34 @@ export class PrintService {
       .digest('base64url');
   }
 
+  /** A file shows its section, so printing rights alone do not open it. */
+  private inSection(caller: Caller, kind: string): boolean {
+    return kind !== 'timeline' || can(caller.context.facts, 'timeline', 'read');
+  }
+
   private maySee(caller: Caller, row: ExportJob): boolean {
     return !row.containsSensitive || can(caller.context.facts, 'dietary', 'read');
   }
 
-  private dto(caller: Caller, row: Row, now = new Date()): ExportDto {
+  private async changed(weddingId: string, rows: readonly ExportJob[]): Promise<Changed> {
+    const latest = async (source: keyof typeof SOURCES) => {
+      if (!rows.some((r) => r.status === 'done' && sourceOf(r.kind) === source)) return null;
+      const entry = await this.db.activityLog.findFirst({
+        where: {
+          weddingId,
+          action: { notIn: UNPRINTED },
+          OR: SOURCES[source].map((prefix) => ({ action: { startsWith: prefix } })),
+        },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      });
+      return entry?.createdAt ?? null;
+    };
+    const [timeline, hall] = await Promise.all([latest('timeline'), latest('hall')]);
+    return { timeline, hall };
+  }
+
+  private dto(caller: Caller, row: Row, changed: Changed, now = new Date()): ExportDto {
     const params = row.params as unknown as ExportParams;
     const expired = row.expiresAt !== null && row.expiresAt <= now;
     const ready = row.status === 'done' && !expired && row.file && !row.file.deletedAt;
@@ -90,6 +141,7 @@ export class PrintService {
       finishedAt: row.finishedAt?.toISOString() ?? null,
       expiresAt: row.expiresAt?.toISOString() ?? null,
       expired,
+      outdated: row.status === 'done' && (changed[sourceOf(row.kind)] ?? 0) > row.createdAt,
       fileName: row.file?.originalName ?? null,
       sizeBytes: row.file?.sizeBytes ?? null,
       downloadUrl,
@@ -97,7 +149,7 @@ export class PrintService {
   }
 
   async list(caller: Caller): Promise<ExportListDto> {
-    const weddingId = caller.context.wedding.id;
+    const { id: weddingId, finderEnabled, finderSlug } = caller.context.wedding;
     const [rows, plan] = await Promise.all([
       this.db.exportJob.findMany({
         where: { weddingId, kind: { in: [...EXPORT_KINDS] } },
@@ -107,23 +159,29 @@ export class PrintService {
       }),
       this.plans.forWedding(weddingId),
     ]);
+    const visible = rows.filter((row) => this.inSection(caller, row.kind));
+    const changed = await this.changed(weddingId, visible);
     return {
-      exports: rows.map((row) => this.dto(caller, row)),
+      exports: visible.map((row) => this.dto(caller, row, changed)),
       pdfIncluded: plan.features.pdfExport,
+      finderSlug: finderEnabled ? finderSlug : null,
     };
   }
 
-  private async find(weddingId: string, exportId: string): Promise<Row> {
+  private async find(caller: Caller, exportId: string): Promise<Row> {
+    const weddingId = caller.context.wedding.id;
     const row = await this.db.exportJob.findFirst({
       where: { id: exportId, weddingId, kind: { in: [...EXPORT_KINDS] } },
       include: { file: true },
     });
     if (!row) throw new AppError('not_found');
+    if (!this.inSection(caller, row.kind)) throw new AppError('forbidden');
     return row;
   }
 
   async get(caller: Caller, exportId: string): Promise<ExportDto> {
-    return this.dto(caller, await this.find(caller.context.wedding.id, exportId));
+    const row = await this.find(caller, exportId);
+    return this.dto(caller, row, await this.changed(caller.context.wedding.id, [row]));
   }
 
   async create(caller: Caller, input: z.output<typeof createExportSchema>): Promise<ExportDto> {
@@ -203,7 +261,7 @@ export class PrintService {
       return created;
     });
     await this.queues.add('pdf', EXPORT_JOB, { exportId: row.id }, { jobId: row.id });
-    return this.dto(caller, row);
+    return this.dto(caller, row, { timeline: null, hall: null });
   }
 
   async download(
@@ -215,7 +273,7 @@ export class PrintService {
     if (link.expires < Date.now() || !safeEqual(expected, link.signature)) {
       throw new AppError('token_invalid', 'The download link has expired');
     }
-    const row = await this.find(caller.context.wedding.id, exportId);
+    const row = await this.find(caller, exportId);
     if (!this.maySee(caller, row)) throw new AppError('forbidden');
     const expired = row.expiresAt !== null && row.expiresAt <= new Date();
     if (row.status !== 'done' || expired || !row.file || row.file.deletedAt) {
@@ -229,7 +287,7 @@ export class PrintService {
   }
 
   async remove(caller: Caller, exportId: string): Promise<void> {
-    const row = await this.find(caller.context.wedding.id, exportId);
+    const row = await this.find(caller, exportId);
     if (row.file && !row.file.deletedAt) {
       await this.storage.delete(row.file.storageKey);
       await this.db.storedFile.update({

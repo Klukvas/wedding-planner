@@ -1,8 +1,11 @@
+import { createHmac } from 'node:crypto';
+import type { ExportDto, ExportListDto } from '@wp/core/contracts/print';
 import type { PublicTimelineDto, TimelineDto, TimelineShareDto } from '@wp/core/contracts/timeline';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PrintDataLoader } from '../../src/modules/print/data.js';
 import { createScene, type Scene } from './floor-fixtures.js';
 import { errorCode, startTestApp, type Reply, type TestApp } from './harness.js';
-import { exported } from './print-fixtures.js';
+import { exported, fetchFile } from './print-fixtures.js';
 import { join, person, weddingTeam, type Person } from './studio-fixtures.js';
 
 let t: TestApp;
@@ -170,5 +173,62 @@ describe('the day plan', () => {
     });
     const shared = await free.client.post(`${path}/shares`, { label: 'x' });
     expect(refused(shared)).toEqual([403, 'feature_unavailable']);
+  });
+});
+
+describe('the day plan as a document', () => {
+  let file: ExportDto;
+  const exports = () => `/weddings/${scene.weddingId}/exports`;
+  const listed = async () =>
+    (await scene.client.get<ExportListDto>(exports())).body.exports.find((e) => e.id === file.id)!;
+
+  beforeAll(async () => {
+    file = await exported(scene, { kind: 'timeline' });
+    expect(file.status).toBe('done');
+  }, 30_000);
+
+  it('knows the zone of the wedding, so the caption can name the city', async () => {
+    const events = await t.app.get(PrintDataLoader).timeline({
+      weddingId: scene.weddingId,
+      timezone: 'Europe/Kyiv',
+      locale: 'uk',
+      eventId: null,
+      versionId: null,
+      dietary: false,
+    });
+    expect(events.length).toBeGreaterThan(0);
+    for (const event of events) expect(event).toMatchObject({ timezone: 'Europe/Kyiv' });
+  });
+
+  it('is closed to a helper who may print but not see the timeline', async () => {
+    const helper = await person(t, 'print-only');
+    await join(t, couple, weddingTeam(scene.weddingId), helper, {
+      kind: 'helper',
+      sections: ['print'],
+    });
+    const list = await helper.client.get<ExportListDto>(exports());
+    expect(list.body.exports.map((e) => e.id)).not.toContain(file.id);
+    expect(refused(await helper.client.get(`${exports()}/${file.id}`))).toEqual([403, 'forbidden']);
+    // Even with a link signed for this helper, as one made before the right was taken away.
+    const own = await t.db.exportJob.findUniqueOrThrow({ where: { id: file.id } });
+    const expires = Date.now() + 60_000;
+    const signature = createHmac('sha256', t.config.appSecret)
+      .update(`export-download:${own.id}:${helper.userId}:${expires}`)
+      .digest('base64url');
+    const download = await fetchFile(
+      t,
+      helper.client,
+      `/api/v1${exports()}/${file.id}/download?expires=${expires}&signature=${signature}`,
+    );
+    expect(download.response.status).toBe(403);
+    const removal = await helper.client.request('DELETE', `${exports()}/${file.id}`);
+    expect(refused(removal)).toEqual([403, 'forbidden']);
+    expect((await listed()).downloadUrl).not.toBeNull();
+  });
+
+  it('is marked as outdated once the plan of the day changes', async () => {
+    expect((await listed()).outdated).toBe(false);
+    await add('Салют', '23:00');
+    expect((await listed()).outdated).toBe(true);
   });
 });

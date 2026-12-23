@@ -153,6 +153,7 @@ export class PrintDataLoader {
         {
           subtitle: subtitle(event, request.locale, strings),
           zone: zoneLabel(noon, request.timezone, request.locale),
+          timezone: request.timezone,
           items: own,
         },
       ];
