@@ -45,6 +45,7 @@ export interface CanvasHandle {
   markDrop: (target: Target | null) => void;
   seatOnScreen: (seat: SeatRef) => Point | null;
   abort: () => boolean;
+  focus: () => void;
 }
 
 export interface FloorCanvasProps {
@@ -407,6 +408,7 @@ export default function FloorCanvas(props: FloorCanvasProps) {
         return { x: box.left + screen.x, y: box.top + screen.y };
       },
       abort: () => gestures.current?.abort() ?? false,
+      focus: () => container.current?.focus({ preventScroll: true }),
     };
   }, []);
 

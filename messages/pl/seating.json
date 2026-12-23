@@ -65,7 +65,7 @@
   },
   "limit": {
     "readOnlyTable": "Ten stół przekracza limit planu: można go tylko zwolnić lub usunąć.",
-    "tables": "Darmowy plan mieści {count, plural, one {# stół} few {# stoły} many {# stołów} other {# stołu}}. Więcej w planie Full."
+    "tables": "Limit planu: {count, plural, one {# stół} few {# stoły} many {# stołów} other {# stołu}}."
   },
   "bar": {
     "number": "Numer stołu",
@@ -180,7 +180,7 @@
     "delete": "Usuń zasadę",
     "add": "Dodaj zasadę",
     "upsellTitle": "Zasady usadzania",
-    "upsellBody": "W planie Full można zaznaczyć, kogo sadzać razem lub osobno, i dostać gotową propozycję. Ręczne usadzanie działa zawsze."
+    "upsellBody": "W planie Pełny można zaznaczyć, kogo sadzać razem lub osobno, i dostać gotową propozycję. Ręczne usadzanie działa zawsze."
   },
   "list": {
     "title": "Stoły jako lista",
@@ -201,7 +201,7 @@
   "autoseat": {
     "button": "Zaproponuj układ",
     "short": "Usadź",
-    "upsell": "Propozycja układu jest w planie Full. Ręcznie można usadzać zawsze.",
+    "upsell": "Propozycja układu jest w planie Pełny.",
     "title": "Propozycja usadzenia",
     "placed": "{count, plural, one {# gość dostanie miejsce} few {# gości dostanie miejsca} many {# gości dostanie miejsca} other {# gościa dostanie miejsca}}",
     "nothing": "Nic do zmiany",
@@ -268,6 +268,7 @@
     "conflict": "{name}: zmiana od drugiej osoby",
     "seatsConflict": "Druga osoba właśnie zmieniła te miejsca. Pokazujemy jej układ.",
     "planConflict": "Druga osoba właśnie zmieniła wymiary sali.",
+    "replayConflict": "Nie zastosowano: druga osoba już to zmieniła.",
     "rulesConflict": "Druga osoba właśnie zmieniła zasadę. Lista odświeżona.",
     "removed": "Usunięto: {count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",
     "dropNowhere": "Upuść gościa na miejsce lub stół."
@@ -311,9 +312,10 @@
   },
   "leaving": {
     "saving": "Zapisujemy zmiany…",
-    "title": "Zmiany jeszcze nie zostały wysłane",
-    "body": "Brak połączenia. Wyślemy je, gdy tylko wróci, o ile karta pozostanie otwarta.",
-    "go": "Wyjdź",
-    "stay": "Zostań"
+    "title": "Zmiany nie są jeszcze zapisane",
+    "body": "Bez połączenia inna strona się nie otworzy, a po zamknięciu karty zmiany przepadną. Możemy wyjść, gdy wszystko się zapisze.",
+    "go": "Wyjdź po zapisaniu",
+    "stay": "Zostań",
+    "later": "Wyjdziemy po zapisaniu. Kolejna zmiana to anuluje."
   }
 }

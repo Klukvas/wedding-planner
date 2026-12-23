@@ -4,11 +4,9 @@
  * then only translated by CSS; guides, warnings and the selection box are plain boxes.
  */
 import { boundsOf, unionBox, type Point } from '@wp/core/floor';
-import { ROTATE_STEM_PX, type Labels, type Painter } from '@/lib/floor/painter';
+import { handleLayout } from '@/lib/floor/handles';
+import type { Labels, Painter } from '@/lib/floor/painter';
 import { toScreenPoint } from '@/lib/floor/view';
-
-/** Room around the elements for handles and the size chip. */
-const PAD = ROTATE_STEM_PX + 24;
 
 const CHIP =
   'rounded-s text-center text-micro font-medium leading-4.5 whitespace-nowrap text-text-on-ink tabular-nums';
@@ -38,13 +36,16 @@ export class Lifted {
     const { drag, view, size, dpr } = this.painter;
     if (!drag) return;
     const box = drag.elements.map((e) => boundsOf(e)).reduce(unionBox);
+    // Room around the elements for the handles and the size chip.
+    const handles = handleLayout(this.painter.coarse);
+    const pad = handles.pad + handles.stem + 24;
     const a = toScreenPoint(view, { x: box.minX, y: box.minY });
     const b = toScreenPoint(view, { x: box.maxX, y: box.maxY });
     // A large group zoomed far in would need an enormous canvas; half a screen around is enough.
-    const left = Math.floor(Math.max(a.x - PAD, -size.width / 2));
-    const top = Math.floor(Math.max(a.y - PAD, -size.height / 2));
-    const right = Math.ceil(Math.min(b.x + PAD, size.width * 1.5));
-    const bottom = Math.ceil(Math.min(b.y + PAD, size.height * 1.5));
+    const left = Math.floor(Math.max(a.x - pad, -size.width / 2));
+    const top = Math.floor(Math.max(a.y - pad, -size.height / 2));
+    const right = Math.ceil(Math.min(b.x + pad, size.width * 1.5));
+    const bottom = Math.ceil(Math.min(b.y + pad, size.height * 1.5));
     const width = Math.max(1, right - left);
     const height = Math.max(1, bottom - top);
     this.from = delta;

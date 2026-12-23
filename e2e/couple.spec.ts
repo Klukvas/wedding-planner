@@ -384,9 +384,7 @@ test('a couple goes from registration to the printed plan and find-my-table', as
 test('the unseated list has one order on the server and in a Ukrainian browser', async ({
   newDesktop,
 }) => {
-  // Product defect (low): the list is sorted with the runtime's default locale
-  // (apps/web/src/lib/floor/guest-list.ts, new Intl.Collator()), so the server puts Latin names
-  // first and a uk browser Cyrillic ones: React error #418 and a jump as the page hydrates.
+  // Sorting with the runtime's own locale once ordered the list differently on each side.
   const { context, page } = await newDesktop();
   const api = await register(context, { email: email('order'), name: 'Олена' });
   const wedding = await api('POST', '/weddings', {
@@ -411,13 +409,11 @@ test('the unseated list has one order on the server and in a Ukrainian browser',
 
   const url = `/app/w/${wedding.id}/seating`;
   const html = await (await context.request.get(url)).text();
-  const fromServer = [...html.matchAll(/title="(Anna [^"]+)"/g)].map((match) => match[1]);
+  const fromServer = [...html.matchAll(/>(Anna [^<]+)<\/span>/g)].map((match) => match[1]);
   expect(fromServer).toHaveLength(2);
   await page.goto(url);
   await seatingReady(page);
-  const names = page.getByRole('complementary', { name: 'Гості' }).getByTitle(/^Anna /);
+  const names = page.getByRole('complementary', { name: 'Гості' }).getByText(/^Anna /);
   await expect(names).toHaveCount(2);
-  // Marked here, not at the top, so that a broken set-up still fails the run.
-  test.fail();
   expect(await names.allInnerTexts()).toEqual(fromServer);
 });

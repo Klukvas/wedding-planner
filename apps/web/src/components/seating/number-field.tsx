@@ -1,7 +1,50 @@
 'use client';
 
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { cx } from '@/components/ui/cx';
+
+interface Draft<T> {
+  text: string;
+  /** What the person was replacing when they started to type. */
+  seen: T;
+}
+
+/**
+ * Typed text on its way into the plan. It is applied on commit, and also when the field goes away
+ * under the person's hands, so that nothing typed is dropped without an answer.
+ */
+export function useDraft<T>(current: T, apply: (text: string, seen: T) => void) {
+  const [draft, setDraft] = useState<Draft<T> | null>(null);
+  const held = useRef<Draft<T> | null>(null);
+  const latest = useRef(apply);
+  useEffect(() => {
+    latest.current = apply;
+  });
+  const set = (next: Draft<T> | null) => {
+    held.current = next;
+    setDraft(next);
+  };
+  useEffect(
+    () => () => {
+      const pending = held.current;
+      held.current = null;
+      if (pending) latest.current(pending.text, pending.seen);
+    },
+    [],
+  );
+  return {
+    draft,
+    edit: (text: string) => set({ text, seen: held.current ? held.current.seen : current }),
+    cancel: () => set(null),
+    commit: () => {
+      const pending = held.current;
+      set(null);
+      if (pending) apply(pending.text, pending.seen);
+    },
+  };
+}
+
+const parse = (raw: string) => (raw.trim() === '' ? NaN : Number(raw.replace(',', '.')));
 
 /**
  * A small number with its unit, as in a drawing tool: applied on Enter or blur, stepped with
@@ -22,26 +65,28 @@ export function NumberField({
   step?: number;
   min?: number;
   max?: number;
-  onCommit: (value: number) => void;
+  /** `seen` is the value the new one was meant to replace. */
+  onCommit: (value: number, seen: number) => void;
 }) {
-  // The draft lives only while the person types; otherwise the field follows the plan.
-  const [draft, setDraft] = useState<string | null>(null);
-  const text = draft ?? String(value);
-  const commit = (raw: string) => {
-    setDraft(null);
-    const parsed = Number(raw.replace(',', '.'));
-    if (!Number.isFinite(parsed) || raw.trim() === '') return;
+  const put = (parsed: number, seen: number) => {
+    if (!Number.isFinite(parsed)) return;
     const next = Math.min(max ?? Infinity, Math.max(min ?? -Infinity, parsed));
-    if (next !== value) onCommit(next);
+    if (next !== seen) onCommit(next, seen);
   };
+  // The draft lives only while the person types; otherwise the field follows the plan.
+  const { draft, edit, cancel, commit } = useDraft(value, (raw, seen) => put(parse(raw), seen));
+  const text = draft?.text ?? String(value);
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') commit(text);
+    if (event.key === 'Enter') commit();
     else if (event.key === 'Escape') {
-      setDraft(null);
+      cancel();
       event.stopPropagation();
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
-      commit(String(value + (event.key === 'ArrowUp' ? step : -step)));
+      const typed = parse(text);
+      const from = Number.isFinite(typed) ? typed : value;
+      cancel();
+      put(from + (event.key === 'ArrowUp' ? step : -step), draft?.seen ?? value);
     }
   };
   return (
@@ -56,8 +101,8 @@ export function NumberField({
         <input
           inputMode="decimal"
           value={text}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={() => draft !== null && commit(draft)}
+          onChange={(event) => edit(event.target.value)}
+          onBlur={commit}
           onKeyDown={onKeyDown}
           size={Math.max(2, text.length)}
           className="h-full max-w-16 bg-transparent text-right tabular-nums outline-none"

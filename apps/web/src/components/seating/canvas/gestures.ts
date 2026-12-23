@@ -10,8 +10,6 @@ import {
   collisionBetween,
   createSnapIndex,
   createSpatialGrid,
-  hitTest,
-  seatsOf,
   snapMove,
   unionBox,
   type Box,
@@ -21,14 +19,9 @@ import {
 } from '@wp/core/floor';
 import type { SeatRef } from '@wp/core/seating';
 import type { FloorEngine } from '@/lib/floor/engine';
-import {
-  handlePoints,
-  resized,
-  RESIZE_HANDLES,
-  rotationTowards,
-  type HandleKind,
-} from '@/lib/floor/handles';
-import { ROTATE_STEM_PX, type Painter, type Scene } from '@/lib/floor/painter';
+import { resizedFrom, rotationTowards, type HandleKind } from '@/lib/floor/handles';
+import type { Painter, Scene } from '@/lib/floor/painter';
+import { hitPlan, pressTarget, type Under } from '@/lib/floor/pick';
 import type { UiStore } from '@/lib/floor/ui-store';
 import { toPlanPoint, zoomAt, type View } from '@/lib/floor/view';
 import type { Lifted } from './lifted';
@@ -88,22 +81,13 @@ type Mode =
       /** The dragged elements as the plan last showed them, to notice a partner's change. */
       seen: string;
     }
-  | { kind: 'resize'; element: ElementDto; handle: Exclude<HandleKind, 'rotate'> }
+  | { kind: 'resize'; element: ElementDto; handle: Exclude<HandleKind, 'rotate'>; from: Point }
   | { kind: 'rotate'; element: ElementDto }
   | { kind: 'marquee'; from: Point; base: string[] };
 
 const SETTLE_MS = 160;
-/** A chair smaller than this on screen is not drawn well enough to aim at. */
-const VISIBLE_SEAT_PX = 5;
 /** A finger needs a chair this large; a tap on a smaller one zooms in first. */
 export const TOUCH_SEAT_PX = 24;
-
-/**
- * How far from the centre of a chair, in centimetres, a pointer still means it: a little beyond
- * the chair, more when zoomed out, but never so far that the table top around it is lost.
- */
-const chairReach = (scale: number, coarse: boolean): number =>
-  Math.min(coarse ? 40 : 36, Math.max(CHAIR_SIZE_CM / 2, (coarse ? 22 : 9) / scale));
 
 export class Gestures {
   private mode: Mode = { kind: 'idle' };
@@ -213,56 +197,35 @@ export class Gestures {
   hit(at: Pointer): { element: ElementDto | null; seat: SeatHit | null } {
     const scene = this.painter.scene;
     if (!scene) return { element: null, seat: null };
-    const point = toPlanPoint(this.painter.view, at);
-    const { scale } = this.painter.view;
-    const reach = chairReach(scale, this.coarse);
-    const ordered = [...scene.elements].reverse();
-    if (CHAIR_SIZE_CM * scale >= VISIBLE_SEAT_PX) {
-      let best: { element: ElementDto; index: number; distance: number } | null = null;
-      for (const element of ordered) {
-        if (Math.hypot(element.x - point.x, element.y - point.y) > element.w + element.h + 200) {
-          continue;
-        }
-        for (const seat of seatsOf(element)) {
-          const distance = Math.hypot(seat.x - point.x, seat.y - point.y);
-          if (distance <= reach && (!best || distance < best.distance)) {
-            best = { element, index: seat.index, distance };
-          }
-        }
-      }
-      if (best) {
-        const ref = { elementId: best.element.id, seatIndex: best.index };
-        return { element: best.element, seat: { ...ref, guestId: this.hooks.guestAt(ref) } };
-      }
-    }
-    for (const element of ordered) {
-      if (hitTest({ ...element, seatCount: 0 }, point, 4)) return { element, seat: null };
-    }
-    return { element: null, seat: null };
+    return this.withGuest(hitPlan(scene.elements, this.painter.view, at, this.coarse));
   }
 
-  private handleUnder(at: Pointer): { element: ElementDto; handle: HandleKind } | null {
+  /** The same, or a handle of the selected element. */
+  private target(at: Pointer) {
     const scene = this.painter.scene;
     const { selection } = this.ui.getState();
-    if (!scene || !this.hooks.canBuild() || selection.length !== 1) return null;
-    const element = scene.elements.find((e) => e.id === selection[0]);
-    if (!element || element.locked) return null;
-    const { view } = this.painter;
-    const points = handlePoints(element, ROTATE_STEM_PX / view.scale);
-    const radius = this.coarse ? 22 : 9;
-    for (const handle of ['rotate', ...RESIZE_HANDLES] as HandleKind[]) {
-      const p = points[handle];
-      const x = p.x * view.scale + view.x;
-      const y = p.y * view.scale + view.y;
-      if (Math.hypot(at.x - x, at.y - y) <= radius) return { element, handle };
-    }
-    return null;
+    const only = this.hooks.canBuild() && selection.length === 1 ? selection[0] : undefined;
+    const selected = scene?.elements.find((e) => e.id === only && !e.locked) ?? null;
+    const found = pressTarget(scene?.elements ?? [], this.painter.view, at, this.coarse, selected);
+    return { ...this.withGuest(found), handle: found.handle };
+  }
+
+  private withGuest({ element, seat }: Under): {
+    element: ElementDto | null;
+    seat: SeatHit | null;
+  } {
+    return { element, seat: seat && { ...seat, guestId: this.hooks.guestAt(seat) } };
   }
 
   private readonly menu = (event: Event) => event.preventDefault();
 
   private readonly down = (event: PointerEvent) => {
     this.coarse = event.pointerType !== 'mouse';
+    // The handles are drawn where this pointer will find them.
+    if (this.painter.coarse !== this.coarse) {
+      this.painter.coarse = this.coarse;
+      this.hooks.paintTop();
+    }
     const at = this.local(event);
     this.pointers.set(event.pointerId, at);
     this.surface.setPointerCapture(event.pointerId);
@@ -291,15 +254,14 @@ export class Gestures {
       this.mode = { kind: 'press', at, view, element: null, seat: null, shift: false };
       return;
     }
-    const grabbed = this.handleUnder(at);
-    if (grabbed) {
+    const { element, seat, handle } = this.target(at);
+    if (handle && element) {
       this.mode =
-        grabbed.handle === 'rotate'
-          ? { kind: 'rotate', element: grabbed.element }
-          : { kind: 'resize', element: grabbed.element, handle: grabbed.handle };
+        handle === 'rotate'
+          ? { kind: 'rotate', element }
+          : { kind: 'resize', element, handle, from: toPlanPoint(view, at) };
       return;
     }
-    const { element, seat } = this.hit(at);
     const shift = event.shiftKey;
     // A mouse selects as it presses, so one gesture picks up and moves; a finger only on release.
     if (element && !seat && !this.coarse && this.hooks.canBuild()) {
@@ -343,7 +305,8 @@ export class Gestures {
     } else if (mode.kind === 'resize') {
       const point = toPlanPoint(this.painter.view, at);
       const step = this.ui.getState().snap ? (this.painter.scene?.plan.gridCm ?? 10) : 5;
-      this.reshape({ ...mode.element, ...resized(mode.element, mode.handle, point, step) });
+      const size = resizedFrom(mode.element, mode.handle, mode.from, point, step);
+      this.reshape({ ...mode.element, ...size });
     } else if (mode.kind === 'rotate') {
       const point = toPlanPoint(this.painter.view, at);
       this.reshape({
@@ -568,12 +531,11 @@ export class Gestures {
         this.ui.getState().tool === 'hand' || this.spaceHeld ? 'grab' : 'crosshair';
       return this.hooks.hover(null);
     }
-    const grabbed = this.handleUnder(at);
-    if (grabbed) {
-      this.surface.style.cursor = grabbed.handle === 'rotate' ? 'grab' : 'nwse-resize';
+    const { element, seat, handle } = this.target(at);
+    if (handle) {
+      this.surface.style.cursor = handle === 'rotate' ? 'grab' : 'nwse-resize';
       return this.hooks.hover(null);
     }
-    const { element, seat } = this.hit(at);
     this.surface.style.cursor = seat
       ? 'pointer'
       : element
