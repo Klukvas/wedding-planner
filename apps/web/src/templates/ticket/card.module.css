@@ -154,8 +154,8 @@
 
 .timetable li {
   display: grid;
-  grid-template-columns: 56px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 3em minmax(0, 1fr);
+  gap: 12px;
 }
 
 .timetable li > span:first-child {
@@ -164,8 +164,9 @@
 }
 
 .timetable small {
-  margin-left: 8px;
+  display: block;
   font-size: 0.75rem;
+  line-height: 1.125rem;
   color: var(--inv-muted);
 }
 
@@ -182,6 +183,8 @@
   .ticket {
     --room: (100cqi - 28px) * 0.62 - 64px;
 
+    /* A ticket with little on its stub must not shrink to it. */
+    width: 100%;
     max-width: 760px;
     min-height: 440px;
     flex-direction: row;

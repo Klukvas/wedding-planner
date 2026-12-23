@@ -20,7 +20,8 @@ import { api } from '@/lib/api/client';
 import { LOCALE_NAMES } from '@/lib/locales';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { DevicePreview, translators, type Device, type PreviewMessages } from './device-preview';
-import { GiftPanel } from './gift-panel';
+import { GiftPanel, useGiftForm } from './gift-panel';
+import { stateOf, undoPatch, type DraftState, type Patch } from './merge';
 import { PhotosPanel } from './photos-panel';
 import { SectionsPanel } from './sections-panel';
 import { StylePanel } from './style-panel';
@@ -66,6 +67,8 @@ export function InvitationEditor({
   const errorText = useErrorText();
   const draft = useSiteDraft(weddingId, initial);
   const { view, status } = draft;
+  const gift = useGiftForm(draft);
+  const [applied, setApplied] = useState<{ before: DraftState; patch: Patch } | null>(null);
   const [locale, setLocale] = useState<Locale>(() =>
     initial.wedding.locales.includes(uiLocale) ? uiLocale : initial.wedding.defaultLocale,
   );
@@ -107,6 +110,17 @@ export function InvitationEditor({
     if (done)
       toast({ id: 'publication', message: t(next ? 'publishedToast' : 'unpublishedToast') });
     else throw new Error('publication failed');
+  };
+
+  const applyProposal = (patch: Patch) => {
+    setApplied({ before: stateOf(view), patch });
+    draft.change(patch);
+  };
+  const undoProposal = () => {
+    if (!applied) return;
+    draft.change(undoPatch(stateOf(view), applied.before, applied.patch));
+    setApplied(null);
+    toast({ id: 'ai-applied', message: ai('undone') });
   };
 
   const openAsGuest = () =>
@@ -153,7 +167,11 @@ export function InvitationEditor({
       {canWrite ? null : <Notice className="mb-4">{t('readOnly')}</Notice>}
       {draft.merged ? (
         <Notice tone="warn" role="status" className="mb-4">
-          {t('merged')}
+          {draft.conflicts.length
+            ? t('mergedConflicts', {
+                places: draft.conflicts.map((area) => t(`tabs.${area}`)).join(', '),
+              })
+            : t('merged')}
         </Notice>
       ) : null}
 
@@ -178,6 +196,8 @@ export function InvitationEditor({
                 {common('retry')}
               </Button>
             </>
+          ) : gift.invalid.size > 0 && status === 'saved' ? (
+            <span className="text-danger">{t('gift.notSaved')}</span>
           ) : (
             common(status === 'dirty' ? 'unsaved' : status)
           )}
@@ -187,9 +207,20 @@ export function InvitationEditor({
       <div className="lg:grid lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:items-start lg:gap-8">
         <div className={cx('min-w-0', mode === 'preview' && 'max-lg:hidden')}>
           <Tabs value={tab} onValueChange={setTab}>
-            <TabList aria-label={t('tabsLabel')} className="gap-3!">
+            {/* Seven words do not fit one row in any language, so the row wraps. */}
+            <TabList aria-label={t('tabsLabel')} className="flex-wrap gap-x-4! gap-y-0">
               {tabs.map((value) => (
-                <Tab key={value} value={value}>
+                <Tab
+                  key={value}
+                  value={value}
+                  onMouseDown={(event) => {
+                    if (event.button !== 0 || event.ctrlKey) return;
+                    // The tab's own handler focuses from script, which draws the keyboard ring.
+                    event.preventDefault();
+                    event.currentTarget.focus({ focusVisible: false } as FocusOptions);
+                    setTab(value);
+                  }}
+                >
                   {t(`tabs.${value}`)}
                 </Tab>
               ))}
@@ -214,8 +245,16 @@ export function InvitationEditor({
                   {tab === 'texts' ? <TextsPanel {...panel} /> : null}
                   {tab === 'photos' ? <PhotosPanel {...panel} /> : null}
                   {tab === 'sections' ? <SectionsPanel {...panel} /> : null}
-                  {tab === 'gift' ? <GiftPanel {...panel} /> : null}
-                  {tab === 'ai' ? <AiPanel {...panel} trial={trial} onTrial={setTrial} /> : null}
+                  {tab === 'gift' ? <GiftPanel {...panel} form={gift} /> : null}
+                  {tab === 'ai' ? (
+                    <AiPanel
+                      {...panel}
+                      trial={trial}
+                      onTrial={setTrial}
+                      onApply={applyProposal}
+                      onUndo={applied ? undoProposal : null}
+                    />
+                  ) : null}
                 </fieldset>
               </TabPanel>
             ))}

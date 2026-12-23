@@ -1,6 +1,7 @@
 'use client';
 
 import type { TimelineItemDto } from '@wp/core/contracts/timeline';
+import { defaultDayOffset } from '@wp/core/timeline';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
@@ -16,11 +17,14 @@ import { useErrorText } from '@/lib/query/use-error-text';
 export function ItemDialog({
   weddingId,
   eventId,
+  eventStart,
   item,
   onClose,
 }: {
   weddingId: string;
   eventId: string;
+  /** HH:mm the event begins. */
+  eventStart: string;
   item: TimelineItemDto | null;
   onClose: () => void;
 }) {
@@ -37,6 +41,8 @@ export function ItemDialog({
     location: item?.location ?? '',
   }));
   const [values, setValues] = useState(initial);
+  // Until the day is picked by hand, a new item's time decides which day it is on.
+  const [dayPicked, setDayPicked] = useState(item !== null);
   const [shiftFollowing, setShiftFollowing] = useState(false);
   const [tried, setTried] = useState(false);
   const set = (patch: Partial<typeof initial>) => setValues((old) => ({ ...old, ...patch }));
@@ -98,7 +104,7 @@ export function ItemDialog({
       remove={
         item
           ? {
-              label: t('form.editTitle'),
+              label: t('deleteConfirm'),
               title: t('deleteTitle'),
               description: t('deleteBody', { name: item.title }),
               onConfirm: () => remove.mutateAsync(),
@@ -125,7 +131,15 @@ export function ItemDialog({
         >
           <TimeField
             value={values.startTime}
-            onChange={(e) => set({ startTime: e.target.value })}
+            onChange={(e) => {
+              const startTime = e.target.value;
+              set({
+                startTime,
+                ...(dayPicked
+                  ? {}
+                  : { dayOffset: String(defaultDayOffset(startTime, eventStart)) }),
+              });
+            }}
           />
         </Field>
         <Field label={t('form.duration')} error={badDuration ? t('form.badDuration') : undefined}>
@@ -139,7 +153,10 @@ export function ItemDialog({
       <Field label={t('form.day')}>
         <Select
           value={values.dayOffset}
-          onValueChange={(value) => set({ dayOffset: value })}
+          onValueChange={(value) => {
+            setDayPicked(true);
+            set({ dayOffset: value });
+          }}
           options={[
             { value: '0', label: t('form.day0') },
             { value: '1', label: t('form.day1') },

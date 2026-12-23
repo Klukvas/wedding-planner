@@ -25,5 +25,11 @@
   "busyTitle": "Забагато запитів",
   "busyBody": "Зачекайте хвилину й спробуйте ще раз.",
   "language": "Мова",
-  "poweredBy": "Працює на {name}"
+  "poweredBy": "Працює на {name}",
+  "map": {
+    "stage": "Сцена",
+    "dance_floor": "Танцмайданчик",
+    "bar": "Бар",
+    "entrance": "Вхід"
+  }
 }

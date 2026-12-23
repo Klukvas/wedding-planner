@@ -51,11 +51,11 @@ const CSS = `
 .card-names div{break-inside:avoid;line-height:1.25;padding:.04em 0;text-wrap:balance}
 .card-foot{flex:none;width:100%;margin-top:3.5mm}
 .card-couple{width:73mm;height:8mm;line-height:7.5mm;overflow:hidden;font-size:13pt}
-.card-qr{width:21mm;height:21mm;margin:1.5mm auto 0}
+/* Scanned standing up from a chair: much under 24mm a phone struggles. */
+.card-qr{width:24mm;height:24mm;margin:1.5mm auto 0}
 .card-qr svg{display:block;width:100%;height:100%}
 .named .card-inner{top:9.5mm;bottom:8.5mm}
 .named .card-kicker{margin-top:1mm}
-.named .card-qr{width:18mm;height:18mm}
 .card-find{font-size:6.8pt;margin-top:1.2mm;letter-spacing:.18em;text-transform:uppercase}`;
 
 function card(

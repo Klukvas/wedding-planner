@@ -15,6 +15,7 @@ import { Mailer } from '../../mail/mailer.js';
 import { MailRateLimited } from '../../providers/mail/mail.js';
 import { InvitesService } from '../invites/invites.service.js';
 import { activeToken, householdMessage, openDeadline } from './household-mail.js';
+import { readSite } from '../site/stored.js';
 
 export const DELIVERY_JOB = 'delivery';
 export const DELIVERY_ATTEMPTS = 5;
@@ -100,6 +101,9 @@ export class EmailDelivery implements OnModuleInit {
         { ...household, email },
         url,
         log.purpose,
+        readSite(
+          await this.db.weddingSite.findUnique({ where: { weddingId: household.weddingId } }),
+        ).texts,
       );
       try {
         const sent = await this.lease.runOnce(

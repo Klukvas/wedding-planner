@@ -37,6 +37,8 @@ export interface HouseholdMailData {
   deadline: LocalDate | null;
   url: string;
   unsubscribeUrl: string;
+  /** The couple's own words, instead of the standard paragraph. */
+  message?: string;
 }
 
 export function householdEmail(envelope: Envelope, data: HouseholdMailData): RenderedEmail {
@@ -52,7 +54,9 @@ export function householdEmail(envelope: Envelope, data: HouseholdMailData): Ren
   return render(envelope, fill(own.subject, values), {
     eyebrow: own.eyebrow,
     heading: `${data.partner1Name} & ${data.partner2Name}`,
-    paragraphs: [fill(own.body, values)],
+    paragraphs: data.message
+      ? data.message.split(/\n+/).filter((line) => line.trim())
+      : [fill(own.body, values)],
     details: [fill(own.when, values), ...(data.deadline ? [fill(own.deadline, values)] : [])],
     action: { label: own.action, url: data.url },
     note: own.note,

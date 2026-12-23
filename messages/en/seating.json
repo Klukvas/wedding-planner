@@ -2,13 +2,6 @@
   "title": "Floor plan",
   "noEvents": "Add an event first and its floor plan will appear here.",
   "notStarted": "This event has no floor plan yet.",
-  "eventKinds": {
-    "ceremony": "Ceremony",
-    "banquet": "Dinner",
-    "afterparty": "After party",
-    "second_day": "Second day",
-    "other": "Other event"
-  },
   "event": "Event",
   "seatedOf": "{seated} of {total} seated",
   "canvasLabel": "Floor plan",

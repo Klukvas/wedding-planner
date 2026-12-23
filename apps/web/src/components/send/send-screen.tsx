@@ -30,9 +30,11 @@ import { Segmented } from '@/components/ui/segmented';
 import { useMediaQuery } from '@/components/ui/use-media-query';
 import { api } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/error';
+import { useLiveFeed } from '@/lib/query/live';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { InviteList } from './invite-list';
 import {
+  awaitsLetter,
   canEmail,
   chunk,
   matchesFilter,
@@ -112,7 +114,13 @@ export function SendScreen({
     queryKey: sendKeys.reminders(weddingId),
     queryFn: ({ signal }) => api<ReminderBoardDto>(`${base}/reminders`, { signal }),
     initialData: initialReminders,
+    // A family leaves the list only once its letter has gone.
+    refetchInterval: (query) =>
+      batch?.purpose === 'reminder' && awaitsLetter(query.state.data?.households ?? [], batch.ids)
+        ? 2000
+        : false,
   }).data;
+  useLiveFeed(weddingId, () => void channels.refresh());
   // Own message texts live with the wedding site; without them there is nothing to edit.
   const siteQuery = useQuery({
     queryKey: sendKeys.site(weddingId),
@@ -140,8 +148,6 @@ export function SendScreen({
     withOwnText(row, site?.content[row.locale]?.shareText);
   const visible = rows.filter((r) => matchesFilter(r, filter) && matchesSearch(r, search));
   const waiting = sendQueue(rows);
-  const sendable = rows.filter((r) => r.linkStatus !== 'revoked');
-  const sentCount = sendable.filter((r) => r.sentAt).length;
   const mailable = rows.filter((r) => !r.sentAt && canEmail(r));
 
   const reminderRows = reminders.households.filter((r) => matchesSearch(r, search));
@@ -208,6 +214,12 @@ export function SendScreen({
     ? batch.ids.filter((id) => rows.find((r) => r.householdId === id)?.emailStatus !== 'queued')
         .length
     : 0;
+  // Every letter that leaves changes who is still to be reminded.
+  useEffect(() => {
+    if (done > 0) {
+      void client.invalidateQueries({ queryKey: sendKeys.reminders(weddingId) });
+    }
+  }, [done, client, weddingId]);
   const unverified = email.error instanceof ApiError && email.error.code === 'email_not_verified';
 
   const card = inviteRow ? (
@@ -336,9 +348,9 @@ export function SendScreen({
                 <>
                   <div className="mb-4">
                     <p className="mb-1.5 text-small text-text-secondary tabular-nums">
-                      {t('progress', { sent: sentCount, total: sendable.length })}
+                      {t('progress', { sent: board.counts.sent, total: board.counts.all })}
                     </p>
-                    <Meter yes={sentCount} total={sendable.length} />
+                    <Meter yes={board.counts.sent} total={board.counts.all} />
                   </div>
                   <ChipGroup label={t('filters.label')} className="mb-3">
                     {SEND_FILTERS.map((value) => (

@@ -80,11 +80,14 @@ export function HouseholdHistory({
       }
       case 'link':
         return [t(`link.${entry.event}`)];
+      case 'regroup':
+        return [t(`regroup.${entry.event}`, { name: entry.otherName, count: entry.guests })];
     }
   };
   const who = (entry: HistoryEntryDto) => {
     if (entry.kind === 'link') return null;
     if (entry.kind === 'response') return entry.byName ?? actor(entry.actorType);
+    if (entry.kind === 'regroup') return entry.byName;
     return entry.byName ?? actor('system');
   };
 

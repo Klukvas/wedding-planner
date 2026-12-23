@@ -4,7 +4,9 @@ import {
   CORE_TEMPLATES,
   TEMPLATE_KEYS,
   type GuestSiteDto,
+  SECTION_KEYS,
   type InvitationTexts,
+  type SectionKey,
   type SiteContent,
   type SiteEditorDto,
   type SiteMediaDto,
@@ -14,6 +16,7 @@ import {
 import { AppError } from '@wp/core/errors';
 import { can } from '@wp/core/policy';
 import { GALLERY_LIMIT } from '@wp/core/site/media';
+import { siteBrand } from '@wp/core/site/brand';
 import { normalizeSections } from '@wp/core/site/sections';
 import { fromDbDate } from '@wp/core/time';
 import { Prisma, type Db, type DbClient, type StoredFile, type Wedding } from '@wp/db';
@@ -28,6 +31,7 @@ import { eventFields } from '../events/event-data.js';
 import { userActor } from '../guests/actor.js';
 import { PICTURE_PURPOSES, SiteMedia } from './media.service.js';
 import { readSite, type StoredSite } from './stored.js';
+import { weddingBrand } from '../studios/brand.js';
 
 type Update = z.output<typeof siteUpdateSchema>;
 
@@ -66,6 +70,47 @@ function pickTexts(content: SiteContent, fields: readonly TextField[]): SiteCont
   return out;
 }
 
+/** The texts that belong to a section rather than to the invitation. */
+const SECTION_TEXTS = {
+  story: ['storyTitle', 'story'],
+  dresscode: ['dressNote'],
+  travel: ['transfer', 'lodging'],
+  faq: ['faq'],
+  gallery: [],
+  album: [],
+  gift: ['giftNote'],
+} satisfies Record<SectionKey, readonly (keyof InvitationTexts)[]>;
+
+/**
+ * The site as guests may see it: nothing of a section that is switched off, and before
+ * publication only the invitation itself.
+ */
+function guestSite(site: StoredSite): StoredSite {
+  const published = site.publishedAt !== null;
+  const on = new Set(published ? site.sections.filter((s) => s.enabled).map((s) => s.key) : []);
+  const off = SECTION_KEYS.filter((key) => !on.has(key)).flatMap((key) => SECTION_TEXTS[key]);
+  const texts = published ? site.texts : pickTexts(site.texts, INVITATION_FIELDS);
+  const slots = { ...site.slots };
+  if (!on.has('story')) delete slots.story;
+  return {
+    ...site,
+    texts: Object.fromEntries(
+      Object.entries(texts).map(([locale, fields]) => [
+        locale,
+        Object.fromEntries(
+          Object.entries(fields).filter(([field]) => !(off as string[]).includes(field)),
+        ),
+      ]),
+    ),
+    slots,
+    sections: published ? site.sections : [],
+    dressColors: on.has('dresscode') ? site.dressColors : [],
+    gallery: on.has('gallery') ? site.gallery : [],
+    gift: on.has('gift') ? site.gift : null,
+    photoAlbumUrl: on.has('album') ? site.photoAlbumUrl : null,
+  };
+}
+
 /** Empty strings and empty questions are the same as nothing. */
 function tidy(content: SiteContent): SiteContent {
   const out: SiteContent = {};
@@ -97,14 +142,19 @@ export class SiteService {
     return readSite(await client.weddingSite.findUnique({ where: { weddingId } }));
   }
 
-  private async files(weddingId: string, ids: readonly string[], client: DbClient = this.db) {
+  private async files(
+    weddingId: string,
+    ids: readonly string[],
+    client: DbClient = this.db,
+    { retired = false } = {},
+  ) {
     if (ids.length === 0) return new Map<string, StoredFile>();
     const rows = await client.storedFile.findMany({
       where: {
         weddingId,
         id: { in: [...ids] },
         purpose: { in: PICTURE_PURPOSES },
-        deletedAt: null,
+        ...(retired ? null : { deletedAt: null }),
       },
     });
     return new Map(rows.map((row) => [row.id, row]));
@@ -135,20 +185,19 @@ export class SiteService {
     return (await this.plans.forWedding(weddingId)).features.watermark;
   }
 
-  /** What a household sees next to the card; the gift and gallery wait for publication. */
+  /** What a household sees next to the card; the sections wait for publication. */
   async forGuest(weddingId: string, publicId: string): Promise<GuestSiteDto> {
-    const site = await this.load(weddingId);
-    const published = site.publishedAt !== null;
+    const site = guestSite(await this.load(weddingId));
     return {
       templateKey: site.templateKey,
       tokens: site.tokens,
-      content: published ? site.texts : pickTexts(site.texts, INVITATION_FIELDS),
-      published,
-      sections: published ? site.sections : [],
-      dressColors: published ? site.dressColors : [],
-      media: await this.mediaDto(weddingId, site, guestMediaBase(publicId), published),
-      photoAlbumUrl: published ? site.photoAlbumUrl : null,
-      gift: published ? site.gift : null,
+      content: site.texts,
+      published: site.publishedAt !== null,
+      sections: site.sections,
+      dressColors: site.dressColors,
+      media: await this.mediaDto(weddingId, site, guestMediaBase(publicId), true),
+      photoAlbumUrl: site.photoAlbumUrl,
+      gift: site.gift,
       envelope: site.envelopeEnabled,
       watermark: await this.watermark(weddingId),
     };
@@ -192,6 +241,7 @@ export class SiteService {
       publishedAt: site.publishedAt?.toISOString() ?? null,
       media: await this.mediaDto(wedding.id, site, cabinetMediaBase(wedding.id), true),
       watermark: await this.watermark(wedding.id),
+      brand: await this.studioBrand(wedding.id),
       wedding: {
         publicId: wedding.publicId,
         partner1Name: wedding.partner1Name,
@@ -207,6 +257,15 @@ export class SiteService {
       sampleGuests: await this.sampleGuests(context),
       templates: [...this.templates()],
     };
+  }
+
+  /** For the preview: what guests will see at the foot of the page, when a studio signs it. */
+  private async studioBrand(weddingId: string): Promise<SiteEditorDto['brand']> {
+    const brand = await weddingBrand(
+      { db: this.db, plans: this.plans, config: this.config },
+      weddingId,
+    );
+    return siteBrand(brand) ?? undefined;
   }
 
   private templates() {
@@ -315,11 +374,11 @@ export class SiteService {
     });
   }
 
-  /** Uploaded photos that are no longer shown are deleted; generated ones stay in the history. */
+  /** Uploaded photos that are no longer shown are retired; generated ones stay in the history. */
   private async discard(weddingId: string, ids: readonly string[]): Promise<void> {
     const files = await this.files(weddingId, ids);
     for (const file of files.values()) {
-      if (file.purpose === 'site_photo') await this.media.remove(file);
+      if (file.purpose === 'site_photo') await this.media.retire(file);
     }
   }
 
@@ -373,20 +432,20 @@ export class SiteService {
     return this.editor(caller);
   }
 
+  /** The couple still reach a photo they removed until it is purged; guests never do. */
   async cabinetPicture(weddingId: string, fileId: string, name: string) {
-    const file = (await this.files(weddingId, [fileId])).get(fileId);
+    const found = await this.files(weddingId, [fileId], this.db, { retired: true });
+    const file = found.get(fileId);
     if (!file) throw new AppError('not_found');
     return this.media.read(file, name);
   }
 
   /** Guests reach only pictures the page shows them. */
   async guestPicture(weddingId: string, fileId: string, name: string) {
-    const site = await this.load(weddingId);
-    const shown = new Set<string>([
-      ...Object.values(site.slots),
-      ...(site.publishedAt ? site.gallery.map((picture) => picture.id) : []),
-    ]);
-    if (!shown.has(fileId)) throw new AppError('not_found');
-    return this.cabinetPicture(weddingId, fileId, name);
+    const file = pictureIds(guestSite(await this.load(weddingId))).includes(fileId)
+      ? (await this.files(weddingId, [fileId])).get(fileId)
+      : undefined;
+    if (!file) throw new AppError('not_found');
+    return this.media.read(file, name);
   }
 }

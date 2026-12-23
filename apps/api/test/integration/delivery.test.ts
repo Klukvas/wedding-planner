@@ -156,6 +156,31 @@ describe('invitation e-mails', () => {
     ]);
   });
 
+  it('uses the words the couple wrote for the link, in the language they wrote them', async () => {
+    const site = await ok(f.client.get<{ version: number }>(`${f.base}/site`));
+    const own = 'Чекаємо на вас у нашому саду.\nБудемо щасливі бачити!';
+    await ok(
+      f.client.patch(`${f.base}/site`, {
+        version: site.version,
+        content: { uk: { shareText: own } },
+      }),
+    );
+    const zoya = await household('Зоя', { email: 'zoya@example.test', preferredLocale: 'uk' });
+    const jan = await household('Jan', { preferredLocale: 'en' });
+    await linkOf(f, zoya.id);
+    await linkOf(f, jan.id);
+    expect((await row(zoya.id)).text).toBe(own);
+    expect((await row(jan.id)).text).toContain('invite you');
+    const reminder = await board('?purpose=reminder');
+    expect(reminder.households.find((h) => h.householdId === zoya.id)!.text).not.toBe(own);
+
+    await send([zoya.id]);
+    await delivered(zoya.id);
+    const [mail] = await readFileMail(t.mailDir, 'zoya@example.test');
+    expect(mail!.text).toContain('Чекаємо на вас у нашому саду.');
+    expect(mail!.text).toContain('Будемо щасливі бачити!');
+  });
+
   it('pages the history without losing rows written together', async () => {
     const all = deliveryHistorySchema.parse(
       await ok(f.client.get(`${f.base}/delivery/history?limit=200`)),

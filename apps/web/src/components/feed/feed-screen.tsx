@@ -1,11 +1,11 @@
 'use client';
 
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import type { Locale } from '@wp/config/locales';
 import type { FeedDto } from '@wp/core/contracts/rsvp';
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { eventName, localized } from '@/components/events/event-text';
 import { describeChanges } from '@/components/overview/changes';
 import { when } from '@/components/wedding/when';
@@ -16,7 +16,15 @@ import { Notice } from '@/components/ui/inline-error';
 import { SearchInput } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { api } from '@/lib/api/client';
-import { FEED_AUTHORS, FEED_TOPICS, filterFeed, type FeedAuthor, type FeedTopic } from './model';
+import { useLiveFeed } from '@/lib/query/live';
+import {
+  FEED_AUTHORS,
+  FEED_TOPICS,
+  filterFeed,
+  freshEntries,
+  type FeedAuthor,
+  type FeedTopic,
+} from './model';
 
 export function FeedScreen({
   weddingId,
@@ -34,6 +42,7 @@ export function FeedScreen({
   const [author, setAuthor] = useState<FeedAuthor>('all');
   const [topic, setTopic] = useState<FeedTopic>('all');
   const [search, setSearch] = useState('');
+  const client = useQueryClient();
 
   const feed = useInfiniteQuery({
     queryKey: ['feed', weddingId],
@@ -49,13 +58,17 @@ export function FeedScreen({
   const pages = feed.data.pages;
 
   // What was new when the page was opened stays marked while it is read.
-  const [unread] = useState(() => initial.unread ?? 0);
-  const seen = useRef(false);
+  const [opened] = useState(() => ({
+    unread: initial.unread ?? 0,
+    head: initial.entries[0]?.seq ?? 0,
+  }));
+  const newest = pages[0]?.entries[0]?.seq ?? 0;
+  const unseen = opened.unread > 0 || newest > opened.head;
   useEffect(() => {
-    if (seen.current || !initial.unread) return;
-    seen.current = true;
+    if (!unseen) return;
     api(`/weddings/${weddingId}/feed/seen`, { method: 'POST' }).catch(() => undefined);
-  }, [initial.unread, weddingId]);
+  }, [unseen, newest, weddingId]);
+  useLiveFeed(weddingId, () => void client.invalidateQueries({ queryKey: ['feed', weddingId] }));
 
   const names = {
     event: (id: string) => {
@@ -68,8 +81,7 @@ export function FeedScreen({
     },
   };
   const all = pages.flatMap((p) => p.entries);
-  // The list is newest first, and there may be more new entries than one page holds.
-  const fresh = new Set(all.slice(0, unread).map((entry) => entry.seq));
+  const fresh = freshEntries(all, opened);
   const shown = filterFeed(all, { author, topic, search })
     .map((entry) => ({
       entry,

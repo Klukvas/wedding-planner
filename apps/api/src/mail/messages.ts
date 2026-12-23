@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { LOCALES, type Locale } from '@wp/config/locales';
 import { fillTemplate, type ShareTemplates } from '@wp/core/delivery';
 import { repoRoot } from '@wp/config/paths';
+import { eventNames, type EventNames } from './event-names.js';
 
 export interface HouseholdStrings {
   subject: string;
@@ -39,7 +40,7 @@ export interface ExportStrings {
   notInvited: string;
   ageGroups: Record<'adult' | 'teen' | 'child' | 'infant', string>;
   both: string;
-  eventKinds: Record<'ceremony' | 'banquet' | 'afterparty' | 'second_day' | 'other', string>;
+  eventKinds: EventNames;
 }
 
 export interface MailStrings {
@@ -134,10 +135,12 @@ let cache: Record<Locale, MailStrings> | undefined;
 /** messages/<locale>/mail.json, shared with the web dictionaries so copy is reviewed together. */
 export function mailStrings(locale: Locale): MailStrings {
   cache ??= Object.fromEntries(
-    LOCALES.map((code) => [
-      code,
-      JSON.parse(readFileSync(join(repoRoot(), 'messages', code, 'mail.json'), 'utf8')),
-    ]),
+    LOCALES.map((code) => {
+      const path = join(repoRoot(), 'messages', code, 'mail.json');
+      const strings = JSON.parse(readFileSync(path, 'utf8')) as MailStrings;
+      strings.export.eventKinds = eventNames(code);
+      return [code, strings];
+    }),
   ) as Record<Locale, MailStrings>;
   return cache[locale];
 }

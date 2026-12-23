@@ -29,7 +29,6 @@
   "addCategory": "Dodaj kategorię",
   "editCategory": "Zmień kategorię: {name}",
   "editItem": "Zmień: {name}",
-  "categoryEmpty": "Nie ma jeszcze pozycji.",
   "itemsEmptyTitle": "Zacznijcie od pierwszej pozycji",
   "itemsEmptyBody": "Zapiszcie, ile planujecie na salę, zdjęcia czy suknię: sumy policzą się same.",
   "noCategories": "Nie ma jeszcze kategorii.",
@@ -59,7 +58,8 @@
     "badAmount": "Wpiszcie kwotę cyframi, np. 12 500.",
     "badWebsite": "Adres musi zaczynać się od https://.",
     "badEmail": "Sprawdźcie e-mail.",
-    "add": "Dodaj"
+    "add": "Dodaj",
+    "tooLarge": "Najwyżej {max}."
   },
   "status": {
     "planned": "Zaplanowane",
@@ -84,7 +84,11 @@
     "vendorTitle": "Usunąć usługodawcę?",
     "vendorBody": "„{name}” zniknie razem z płatnościami i umową. Pozycje budżetu zostaną.",
     "paymentTitle": "Usunąć płatność?",
-    "paymentBody": "Płatność na {amount} zniknie."
+    "paymentBody": "Płatność na {amount} zniknie.",
+    "itemConfirm": "Usuń pozycję",
+    "categoryConfirm": "Usuń kategorię",
+    "vendorConfirm": "Usuń usługodawcę",
+    "paymentConfirm": "Usuń płatność"
   },
   "vendors": {
     "add": "Dodaj usługodawcę",
@@ -121,5 +125,6 @@
     "markPaid": "Oznacz jako zapłacone",
     "markPaidName": "Oznacz jako zapłacone: {vendor}, {amount}",
     "edit": "Zmień płatność: {vendor}, {amount}"
-  }
+  },
+  "emptyCategories": "Kategorie bez pozycji"
 }

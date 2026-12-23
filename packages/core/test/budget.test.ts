@@ -1,7 +1,9 @@
+import { LIMITS } from '@wp/config/limits';
 import { describe, expect, it } from 'vitest';
 import {
   budgetTotals,
   DEFAULT_CATEGORIES,
+  readAmount,
   sniffContract,
   vendorOutstanding,
 } from '../src/budget/index.js';
@@ -81,5 +83,16 @@ describe('budget totals', () => {
   it('starts with the same categories in every language', () => {
     const counts = new Set(Object.values(DEFAULT_CATEGORIES).map((list) => list.length));
     expect(counts.size).toBe(1);
+  });
+});
+
+describe('amount typed into a budget form', () => {
+  it('is read, or says what is wrong with it', () => {
+    expect(readAmount('12 500,50')).toEqual({ minor: 1_250_050 });
+    expect(readAmount('20000000')).toEqual({ minor: LIMITS.maxAmountMinor });
+    expect(readAmount('20000000.01')).toEqual({ error: 'too_large' });
+    expect(readAmount('999999999')).toEqual({ error: 'too_large' });
+    expect(readAmount('99999999999999999')).toEqual({ error: 'too_large' });
+    expect(readAmount('дванадцять')).toEqual({ error: 'invalid' });
   });
 });

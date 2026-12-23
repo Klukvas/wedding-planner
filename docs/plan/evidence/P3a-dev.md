@@ -30,12 +30,16 @@ accepted. The local providers are deterministic and labelled as a stub in the ed
   (`isFramed` in `packages/core/src/site/theme.ts`).
 - One `InvitationBody` serves the guest page, the live preview and "as the guest sees it".
 - Site sections: story, dress code, transfer, FAQ, gallery with keyboard and swipe viewer, album,
-  gift, watermark. A `brand` field is accepted and optional.
+  gift. The footer, the answer form and the closed page carry the brand from the payload: the
+  studio's logo, name and accent (only when the couple chose none and the template's contrast
+  rules accept it), "powered by" and the free plan's mark.
 - Editor at `/app/w/{id}/invitation`: template, style, texts per language, photos, sections, gift,
-  helper; autosave with merge of a partner's edits.
+  helper; autosave merges a partner's edits item by item (`site/editor/merge.ts`, property tests
+  in `apps/web/test/site-merge.test.ts`). A removed picture is kept for 24 hours for tabs that
+  still hold it, visible to the cabinet only, then purged by the `retired-pictures` job.
 - Link preview per template: names and date only, never photographs.
 - Renders: `design/templates/{template}-{phone|desktop}-{uk|uk-long|pl-long|with-photo}.png`,
-  2.5 MB in total.
+  2.3 MB in total.
 
 ## Checked
 
@@ -72,10 +76,26 @@ fonts into the largest paint. With applied throttling (three runs) it gives 1.62
 1.75 s with the envelope. To be measured again on an idle machine. JS is 172 KB, total up to
 464 KB.
 
+Photo with hero after fix round 1 (opened before, 4 CPUs, old and new builds alternated, five runs
+each, medians):
+
+| Load average | Before, s | After, s |
+|---|---|---|
+| 4.6 to 9.2 | 1.61 | 1.69 |
+| 8.5 to 12.5 | 1.60 | 1.90 |
+
+Both builds fall into the same two modes (about 1.6 and 2.5 s), so the hero preload shows no
+measurable gain here; it stays because it costs nothing on a real connection. All font files are
+used on the first screen except Golos 500, which the buttons below the card request; blocking it in
+Lighthouse did not move the figure.
+
 ## Gaps
 
 - `i18n/messages.ts` gained the `site` and `ai` namespaces.
-- `shareText` is stored and used for the link description; the delivery module does not read it yet.
-- No studio brand resolver here; `brand` stays empty until that package supplies it.
+- Household e-mails and messenger texts use the couple's `shareText` in the household's language,
+  for invitations only. An e-mail falls back to the standard wording when that text holds a link.
+- A split-screen card taller than the window (very long names) shows its foot only at the end of
+  the page.
+- The focus ring on a mouse click is fixed for the editor's tabs only (`ui/tabs.tsx` is shared).
 - The neutral page shows no photographs, because media is for guests only.
 - Not verified: WebKit and real devices, previews as shown by real messengers, real providers.

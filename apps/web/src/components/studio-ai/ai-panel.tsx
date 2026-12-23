@@ -11,6 +11,7 @@ import {
 import type { TemplateKey } from '@wp/core/contracts/site';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import type { Patch } from '@/components/site/editor/merge';
 import { previewCard } from '@/components/site/editor/preview-model';
 import type { PanelProps } from '@/components/site/editor/types';
 import { Button } from '@/components/ui/button';
@@ -45,7 +46,16 @@ export function AiPanel({
   t,
   trial,
   onTrial,
-}: PanelProps & { trial: Trial | null; onTrial: (trial: Trial | null) => void }) {
+  onApply,
+  onUndo,
+}: PanelProps & {
+  trial: Trial | null;
+  onTrial: (trial: Trial | null) => void;
+  /** Saves the proposal; the editor keeps what it replaced, to give it back. */
+  onApply: (patch: Patch) => void;
+  /** Set while an applied proposal can still be taken back. */
+  onUndo: (() => void) | null;
+}) {
   const words = useTranslations('ai');
   const toast = useToast();
   const errorText = useErrorText();
@@ -97,9 +107,12 @@ export function AiPanel({
   const spent = quota.remaining === 0;
   const blocked = spent || budgetExhausted;
   const running = generations.find((g) => g.status === 'running');
-  const latest = (kind: AiGenerationDto['kind']) => generations.find((g) => g.kind === kind);
-  const design = latest('design');
-  const image = latest('image');
+  // A newer attempt that failed or is still running does not take away what is already there.
+  const attempts = (kind: AiGenerationDto['kind']) => generations.filter((g) => g.kind === kind);
+  const failed = (kind: AiGenerationDto['kind']) =>
+    attempts(kind)[0]?.status === 'failed' && !start.data?.cached;
+  const design = attempts('design').find((g) => g.status === 'done');
+  const image = attempts('image').find((g) => g.status === 'done');
   const failure = start.error
     ? linksRefused(start.error)
       ? words('links')
@@ -115,7 +128,7 @@ export function AiPanel({
     const language = generation.request.locale ?? locale;
     const { templateKey } = generation.request;
     onTrial(null);
-    change({
+    onApply({
       ...(templateKey === view.templateKey ? null : { templateKey }),
       tokens: { ...proposal.tokens, fontPair: proposal.fontPair },
       content: {
@@ -194,7 +207,19 @@ export function AiPanel({
         </Button>
       </form>
 
-      {design?.status === 'failed' ? <InlineError>{words('failed')}</InlineError> : null}
+      {failed('design') ? <InlineError>{words('failed')}</InlineError> : null}
+
+      {onUndo ? (
+        <Notice
+          action={
+            <Button size="xs" onClick={onUndo}>
+              {words('proposals.undo')}
+            </Button>
+          }
+        >
+          {words('proposals.applied')}
+        </Notice>
+      ) : null}
 
       {design && proposals.length ? (
         <section className="grid gap-3">
@@ -300,7 +325,7 @@ export function AiPanel({
             </Button>
           </form>
         )}
-        {image?.status === 'failed' ? <InlineError>{words('failed')}</InlineError> : null}
+        {failed('image') ? <InlineError>{words('failed')}</InlineError> : null}
         {image?.image && !dismissed.has(`${image.id}:image`) && image.request.slot ? (
           <div className="grid justify-items-start gap-2">
             <Picture

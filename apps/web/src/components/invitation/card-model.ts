@@ -1,9 +1,9 @@
 import type { Locale } from '@wp/config/locales';
 import type { SiteContent, SiteEventDto, SiteMediaDto } from '@wp/core/contracts/site';
-import { longDate } from '@/lib/format';
-import type { CardData } from '@/templates/types';
+import { longDate } from '../../lib/format';
+import type { CardData } from '../../templates/types';
 import { eventTitle } from './event-details';
-import { dayMonth, nameList, weekday } from './text';
+import { dayMonth, nameList, noWidow, weekday } from './text';
 import type { Translate } from './translator';
 
 export interface CardSource {
@@ -24,13 +24,16 @@ export function cardModel(source: CardSource): CardData {
   const { locale, fallback, wedding, events, content, addressees, media, t } = source;
   const texts = content?.[locale];
   const title = (event: SiteEventDto) => eventTitle(event, locale, fallback, t);
-  const first = events[0];
+  // The card carries the wedding's date, so a gathering on another day must not lend it a place.
+  const first = events.find((event) => event.date === wedding.date) ?? events[0];
+  // "Дорогі наші Василь" is no sentence: one guest alone gets a name line instead.
+  const personal = !texts?.greeting && addressees.length === 1;
   return {
     locale,
     partners: [wedding.partner1Name, wedding.partner2Name],
     connector: t('card.connector'),
-    overline: t('card.overline'),
-    intro: texts?.intro || t('card.intro'),
+    overline: noWidow(t('card.overline')),
+    intro: noWidow(texts?.intro || t('card.intro')),
     date: wedding.date,
     weekday: weekday(wedding.date, locale),
     dateText: longDate(wedding.date, locale),
@@ -43,7 +46,8 @@ export function cardModel(source: CardSource): CardData {
       venue: event.venueName,
       day: event.date === wedding.date ? null : dayMonth(event.date, locale),
     })),
-    salutation: texts?.greeting || t('card.salutation'),
+    salutation: texts?.greeting || t(personal ? 'card.salutationOne' : 'card.salutation'),
+    greetingEnd: personal && locale !== 'en' ? '' : ',',
     addressees: addressees.length ? nameList(addressees, locale) : t('card.guests'),
     photos: media?.slots,
   };

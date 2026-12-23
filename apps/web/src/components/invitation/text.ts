@@ -23,14 +23,23 @@ const wallClock = (date: string, locale: Locale, options: Intl.DateTimeFormatOpt
     new Date(`${date}T00:00:00Z`),
   );
 
-/** "1 травня": deadlines and the days of later events. */
+/** "1 травня": deadlines and the days of later events. A day never parts from its month. */
 export const dayMonth = (date: string, locale: Locale): string =>
-  wallClock(date, locale, { day: 'numeric', month: 'long' });
+  wallClock(date, locale, { day: 'numeric', month: 'long' }).replace(/ /g, '\u00a0');
 
 export function weekday(date: string, locale: Locale): string {
   const name = wallClock(date, locale, { weekday: 'long' });
   return name.charAt(0).toLocaleUpperCase(TAGS[locale]) + name.slice(1);
 }
+
+/**
+ * Ties the last two words of every line, so no word is left alone under a paragraph. Long pairs
+ * stay loose: together they would not fit a narrow card.
+ */
+export const noWidow = (text: string): string =>
+  text.replace(/(\S+) (\S+)[ \t]*$/gm, (pair, before: string, last: string) =>
+    before.length + last.length <= 18 ? `${before}\u00a0${last}` : pair,
+  );
 
 interface Named {
   id: string;

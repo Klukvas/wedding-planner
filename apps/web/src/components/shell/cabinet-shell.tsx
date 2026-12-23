@@ -74,13 +74,19 @@ export function CabinetShell(props: CabinetShellProps) {
     );
   };
 
+  // A surname too long for the column beside the monogram gets the whole width under it.
+  const longWord = identity.title.split(/[\s-]+/).some((word) => word.length > 14);
   const identityLink = (className: string, subtitle: boolean) => (
     <GuardedLink
       href={identity.href}
-      className={cx('flex min-h-11 min-w-0 items-center gap-3 rounded-m', className)}
+      className={cx(
+        'flex min-h-11 min-w-0 gap-3 rounded-m',
+        subtitle && longWord ? 'flex-col items-start' : 'items-center',
+        className,
+      )}
     >
       <Monogram names={identity.names} connector={common('and')} shape={identity.shape} />
-      <span className="min-w-0">
+      <span className="max-w-full min-w-0">
         {/* The phone header has a fixed height; the sidebar can take the whole of long names. */}
         <span className="block font-medium break-words max-md:line-clamp-2 max-md:text-body-touch">
           {identity.title}

@@ -32,7 +32,7 @@
   "scale": "Scale 1:{scale}, {pages, plural, one {# sheet} other {# sheets}}",
   "scaleHint": "The scale follows from the hall and the paper.",
   "names": "Guest names",
-  "namesPlanHint": "At the seats on the plan; where space is short, seat numbers and a list",
+  "namesPlanHint": "At the seats when all of them fit; otherwise seat numbers and a list of tables",
   "namesCardsHint": "The list of guests on the table card",
   "dietary": "Allergies and diets",
   "dietaryHint": "A file with these notes is kept for one day only.",
@@ -63,7 +63,8 @@
     "running": "Preparing",
     "done": "Ready",
     "failed": "Failed",
-    "expired": "Deleted"
+    "expired": "Deleted",
+    "outdated": "Out of date"
   },
   "progress": "Preparing: {name}",
   "download": "Download",
@@ -76,7 +77,8 @@
   "failure": {
     "nothing_to_print": "Nothing to print yet: seat guests at tables and try again.",
     "unavailable": "The print service is not answering. Try again shortly.",
-    "internal_error": "Something went wrong on our side. Try again."
+    "internal_error": "Something went wrong on our side. Try again.",
+    "plan_too_large": "The floor plan is too large to print. Make the hall smaller or remove some tables."
   },
   "retry": "Create again",
   "retryName": "Create again: {name}",
@@ -86,13 +88,6 @@
   "removeConfirm": "Delete file",
   "stale": "No connection; the list may be out of date.",
   "document": {
-    "eventKinds": {
-      "ceremony": "Ceremony",
-      "banquet": "Reception",
-      "afterparty": "Afterparty",
-      "second_day": "Second day",
-      "other": "Event"
-    },
     "planTitle": "Floor plan",
     "planScale": "Scale 1:{scale} · {paper}",
     "planNote": "Print at 100 %, do not fit to page",
@@ -139,14 +134,27 @@
       "seat": "Seat",
       "dish": "Dish",
       "allergy": "Allergy or diet",
-      "yes": "yes"
+      "yes": "yes",
+      "pending": "Not answered yet",
+      "guests": "Guests",
+      "expected": "At the table"
     },
     "seatNumbersBeside": "Figures at the chairs are seat numbers; names are listed on the right",
     "seatNumbersBelow": "Figures at the chairs are seat numbers; names are in the list by table",
-    "unnamedTable": "Unnumbered table"
+    "unnamedTable": "Unnumbered table",
+    "emptyTable": "No one seated"
   },
   "labels": {
     "duplicate": "Several tables share a number: {labels}. Guests will not know which one is theirs.",
     "unlabelled": "Tables without a number: {count}. They get no table card, and other documents show no number for them."
+  },
+  "qrOpen": "Open the search page",
+  "outdatedHint": "Details have changed since this file was made.",
+  "remake": "Make a new one",
+  "remakeName": "Make a new one: {name}",
+  "option": {
+    "names": "with guest names",
+    "noNames": "without names",
+    "allergyNames": "names by allergies"
   }
 }

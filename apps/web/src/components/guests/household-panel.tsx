@@ -32,6 +32,7 @@ export function HouseholdPanel({
   events,
   timezone,
   defaultLocale,
+  locales,
   partners,
   groups,
   access,
@@ -48,6 +49,7 @@ export function HouseholdPanel({
   events: readonly EventDto[];
   timezone: string;
   defaultLocale: Locale;
+  locales: readonly Locale[];
   partners: readonly [string, string];
   groups: readonly string[];
   access: PanelAccess;
@@ -156,6 +158,7 @@ export function HouseholdPanel({
           events={events}
           timezone={timezone}
           defaultLocale={defaultLocale}
+          locales={locales}
           dietary={dietary}
           canWrite={access.write}
           linkAccess={access.invitation}
@@ -190,6 +193,7 @@ export function HouseholdPanel({
       ) : (
         <HouseholdForm
           weddingId={weddingId}
+          locales={locales}
           household={household}
           events={events}
           partners={partners}
