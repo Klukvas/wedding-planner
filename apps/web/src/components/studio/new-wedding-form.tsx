@@ -9,6 +9,7 @@ import type { Currency } from '@wp/core/money';
 import { isArchived, isLocalDate } from '@wp/core/time';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { StudioPlanLink } from '@/components/billing/studio-plan-link';
 import { EmailForm } from '@/components/access/email-form';
 import { useProblemText } from '@/components/access/problem-text';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -94,7 +95,7 @@ export function NewWeddingForm({
   /** Empty when the plan has no templates. */
   halls: readonly HallDto[];
   quota: { used: number; limit: number } | null;
-  blocked: 'lapsed' | 'seat' | 'limit' | null;
+  blocked: 'held' | 'lapsed' | 'seat' | 'limit' | null;
 }) {
   const t = useTranslations('studio.newWedding');
   const events = useTranslations('events.kind');
@@ -134,7 +135,12 @@ export function NewWeddingForm({
     return (
       <>
         <PageHeader title={t('title')} />
-        <Notice tone="warn" role="status" className="mb-6 max-w-xl">
+        <Notice
+          tone="warn"
+          role="status"
+          className="mb-6 max-w-xl"
+          action={<StudioPlanLink from="weddings" />}
+        >
           {t(blocked)}
         </Notice>
         <ButtonLink href="/studio/weddings">{t('back')}</ButtonLink>

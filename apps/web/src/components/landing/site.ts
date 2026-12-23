@@ -8,7 +8,7 @@ import {
   type PriceCurrency,
   type PriceSeed,
 } from '@wp/config/plans';
-import { formatPrice } from '../billing/money';
+import { formatAmount } from '../../lib/format';
 
 export const PUBLIC_PAGES = { home: '', studios: '/studios', pricing: '/pricing' } as const;
 export type PublicPage = keyof typeof PUBLIC_PAGES;
@@ -50,9 +50,9 @@ export function priceLabel(
   from: readonly PlanSeed[] = PLAN_SEED,
 ): string | null {
   const price = priceOf(key, locale, interval, from);
-  return price ? formatPrice(locale, price.amountMinor, price.currency) : null;
+  return price ? formatAmount(price.amountMinor, price.currency, locale) : null;
 }
 
-export const freeLabel = (locale: Locale) => formatPrice(locale, 0, CURRENCY[locale]);
+export const freeLabel = (locale: Locale) => formatAmount(0, CURRENCY[locale], locale);
 
 export const features = () => getFeatures();

@@ -42,7 +42,7 @@ export class DietaryService {
   ): Promise<void> {
     if (!input.consentAttested) throw new AppError('consent_required');
     const { wedding } = caller.context;
-    await this.change(caller, guestId, (tx) =>
+    await this.change(caller, guestId, 'changed', (tx) =>
       saveDietary(tx, {
         weddingId: wedding.id,
         guestId,
@@ -57,7 +57,7 @@ export class DietaryService {
   withdraw(caller: Caller, guestId: string): Promise<void> {
     const weddingId = caller.context.wedding.id;
     const userId = caller.session.user.id;
-    return this.change(caller, guestId, (tx) =>
+    return this.change(caller, guestId, 'withdrawn', (tx) =>
       withdrawDietary(tx, { weddingId, guestId, userId }),
     );
   }
@@ -65,6 +65,7 @@ export class DietaryService {
   private async change(
     caller: Caller,
     guestId: string,
+    to: 'changed' | 'withdrawn',
     write: (tx: Tx) => Promise<boolean>,
   ): Promise<void> {
     const weddingId = caller.context.wedding.id;
@@ -95,7 +96,7 @@ export class DietaryService {
               eventId: null,
               field: 'dietary',
               from: null,
-              to: 'changed',
+              to,
             },
           ],
         },

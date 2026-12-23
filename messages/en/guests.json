@@ -217,6 +217,7 @@
     "plusOne": "New plus-one: {name}",
     "message": "Left you a note",
     "dietary": "diet details updated",
+    "dietaryWithdrawn": "consent for diet details withdrawn. Make the kitchen lists again",
     "renamed": "Now on the list: {name}",
     "ageGroup": "age updated",
     "plusOneRemoved": "Companion removed: {name}"

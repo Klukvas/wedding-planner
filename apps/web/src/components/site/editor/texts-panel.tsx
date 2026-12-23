@@ -1,9 +1,9 @@
 'use client';
 
+import { LOCALES, type Locale } from '@wp/config/locales';
 import {
   FAQ_LIMIT,
   TEXT_LIMITS,
-  type FaqItem,
   type InvitationTexts,
   type TextField as TextKey,
 } from '@wp/core/contracts/site';
@@ -13,8 +13,11 @@ import { useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { longDate } from '@/lib/format';
+import { useUnsavedChanges } from '@/lib/unsaved';
+import { followFaq, written, type ShownQuestion } from './merge';
 import { TextField } from './text-field';
 import type { PanelProps } from './types';
+import type { SiteDraft } from './use-site-draft';
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -25,26 +28,39 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const complete = (item: FaqItem) => Boolean(item.question.trim() && item.answer.trim());
+type Shown = readonly ShownQuestion[];
+
+/**
+ * The questions as typed, held by the editor rather than the tab: a half-written pair is only
+ * here, and must survive a look at another tab or language.
+ */
+export function useFaqForm({ view, change }: SiteDraft) {
+  const [typed, setTyped] = useState<Partial<Record<Locale, Shown>>>({});
+  const items = (locale: Locale) => followFaq(typed[locale] ?? [], view.content[locale]?.faq ?? []);
+  const incomplete = LOCALES.some((locale) =>
+    items(locale).some((item) => !written(item) && (item.question.trim() || item.answer.trim())),
+  );
+  useUnsavedChanges(incomplete);
+
+  return {
+    incomplete,
+    items,
+    update(locale: Locale, list: Shown) {
+      setTyped((now) => ({ ...now, [locale]: list }));
+      const faq = list.filter(written).map(({ question, answer }) => ({ question, answer }));
+      change({ content: { ...view.content, [locale]: { ...view.content[locale], faq } } });
+    },
+  };
+}
 
 function FaqEditor({
-  value,
-  onValueChange,
+  items,
+  onItemsChange: update,
 }: {
-  value: readonly FaqItem[];
-  onValueChange: (items: FaqItem[]) => void;
+  items: Shown;
+  onItemsChange: (items: Shown) => void;
 }) {
   const t = useTranslations('site.editor.texts.faq');
-  // Half-written pairs stay here until both halves exist.
-  const [items, setItems] = useState<(FaqItem & { key: number })[]>(() =>
-    value.map((item, key) => ({ ...item, key })),
-  );
-  const [next, setNext] = useState(value.length);
-
-  const update = (list: typeof items) => {
-    setItems(list);
-    onValueChange(list.filter(complete).map(({ question, answer }) => ({ question, answer })));
-  };
   const move = (from: number, to: number) => {
     const list = [...items];
     list.splice(to, 0, ...list.splice(from, 1));
@@ -73,7 +89,7 @@ function FaqEditor({
             }
           />
           <div className="flex items-center gap-1">
-            {!complete(item) && (item.question || item.answer) ? (
+            {!written(item) && (item.question || item.answer) ? (
               <p className="mr-auto text-caption text-warn">{t('incomplete')}</p>
             ) : (
               <span className="mr-auto" />
@@ -103,8 +119,8 @@ function FaqEditor({
         className="justify-self-start"
         disabled={items.length >= FAQ_LIMIT}
         onClick={() => {
-          setItems([...items, { question: '', answer: '', key: next }]);
-          setNext(next + 1);
+          const key = Math.max(-1, ...items.map((item) => item.key)) + 1;
+          update([...items, { question: '', answer: '', key }]);
         }}
       >
         {t('add')}
@@ -113,7 +129,13 @@ function FaqEditor({
   );
 }
 
-export function TextsPanel({ draft, locale, t, st }: PanelProps) {
+export function TextsPanel({
+  draft,
+  locale,
+  t,
+  st,
+  faq,
+}: PanelProps & { faq: ReturnType<typeof useFaqForm> }) {
   const words = useTranslations('site.editor.texts');
   const { view, change } = draft;
   const texts: InvitationTexts = view.content[locale] ?? {};
@@ -154,7 +176,11 @@ export function TextsPanel({ draft, locale, t, st }: PanelProps) {
         {field('giftNote', st('gift.body'), 3)}
       </Group>
       <Group title={words('groups.faq')}>
-        <FaqEditor key={locale} value={texts.faq ?? []} onValueChange={(faq) => save({ faq })} />
+        <FaqEditor
+          key={locale}
+          items={faq.items(locale)}
+          onItemsChange={(items) => faq.update(locale, items)}
+        />
       </Group>
       <Group title={words('groups.share')}>
         {field(

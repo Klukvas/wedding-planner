@@ -10,19 +10,22 @@ export function EveningCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
   const [year, month, day] = data.date.split('-');
   return (
     <article className={css.card}>
-      <svg
-        className={`botanical ${css.art}`}
-        viewBox={`0 0 ${UMBEL_VIEW.width} ${UMBEL_VIEW.height}`}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={0.9}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden="true"
-        focusable="false"
-        dangerouslySetInnerHTML={{ __html: UMBEL }}
-      />
-      <p className={css.over}>{data.overline}</p>
+      <div className={css.sky}>
+        <svg
+          className={`botanical ${css.art}`}
+          preserveAspectRatio="xMaxYMin meet"
+          viewBox={`0 0 ${UMBEL_VIEW.width} ${UMBEL_VIEW.height}`}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={0.9}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+          focusable="false"
+          dangerouslySetInnerHTML={{ __html: UMBEL }}
+        />
+        <p className={css.over}>{data.overline}</p>
+      </div>
       <Names
         className={css.names}
         style={{
@@ -39,7 +42,7 @@ export function EveningCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
         </span>
       </Names>
       <div className={css.foot}>
-        <p className={css.big}>
+        <p className={css.big} data-part="card-date">
           <span aria-hidden="true">{day}</span>
           <span aria-hidden="true">{month}</span>
           <span className="sr-only">{data.dateText}</span>

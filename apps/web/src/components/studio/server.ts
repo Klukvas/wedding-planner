@@ -1,4 +1,5 @@
 import 'server-only';
+import type { StudioBillingDto } from '@wp/core/contracts/billing';
 import type { HallDto } from '@wp/core/contracts/halls';
 import type { StudioDto } from '@wp/core/contracts/studio';
 import { cookies } from 'next/headers';
@@ -15,7 +16,16 @@ export const requireStudio = cache(async () => {
   const membership = me.studios.find((studio) => studio.id === chosen) ?? me.studios[0];
   if (!membership) redirect('/studio/start');
   const studio = await apiGet<StudioDto>(`/studios/${membership.id}`);
-  return { me, studio };
+  // Without a running plan, money that arrived and waits to be checked must not read as
+  // "subscribe". Only the owner is told about payments.
+  const held =
+    !studio.subscriptionActive &&
+    studio.role === 'owner' &&
+    (await apiGet<StudioBillingDto>(`/studios/${studio.id}/billing`).then(
+      (billing) => billing.heldPayment !== null,
+      () => false,
+    ));
+  return { me, studio, held };
 });
 
 /** With their shapes, for the thumbnails. */

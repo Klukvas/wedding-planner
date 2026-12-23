@@ -7,7 +7,7 @@
 import type { ElementDto, PlanDto } from '@wp/core/contracts/floor';
 import type { SeatRef, Violation } from '@wp/core/seating';
 import { boundsOf, seatsOf, unionBox, type Box, type Distance, type Guide } from '@wp/core/floor';
-import { frameOf, handlePoints, RESIZE_HANDLES } from './handles';
+import { frameOf, handleLayout, handlePoints, RESIZE_HANDLES } from './handles';
 import { CHAIR_DRAW_RADIUS, type ElementLook } from './draw';
 import type { SpriteCache } from './sprites';
 import type { Theme } from './theme';
@@ -57,7 +57,6 @@ export interface Labels {
 
 const EMPTY: ElementLook['seats'] = new Map();
 const HANDLE_PX = 8;
-export const ROTATE_STEM_PX = 22;
 
 export class Painter {
   /** What the person sees now. */
@@ -71,6 +70,8 @@ export class Painter {
   scene: Scene | null = null;
   drag: DragState | null = null;
   marks: Marks = { marquee: null, dropSeat: null, dropTable: null, seat: null };
+  /** The last pointer was a finger, so the handles stand further out. */
+  coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   /** While zooming or panning, element bitmaps are scaled, never redrawn. */
   gesture = false;
   dpr = 1;
@@ -221,19 +222,26 @@ export class Painter {
       ctx.setLineDash([]);
     }
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    const placed: { x: number; y: number; width: number }[] = [];
     for (const element of elements) {
       const problem = problems.get(element.id);
       if (!problem) continue;
       const box = boundsOf(element);
       const at = toScreenPoint(this.frame, { x: (box.minX + box.maxX) / 2, y: box.maxY });
-      this.chip(
-        ctx,
-        `! ${this.labels.problem(problem)}`,
-        at.x,
-        // Under the element, and under its size when selected: the handles are above.
-        at.y + (this.scene!.selection.has(element.id) ? 38 : 12),
-        problem === 'out' ? this.theme.danger : this.theme.warn,
-      );
+      const text = `! ${this.labels.problem(problem)}`;
+      // Under the element, and under its handles and size when selected.
+      const below = this.scene!.selection.has(element.id) ? handleLayout(this.coarse).pad + 36 : 12;
+      ctx.font = `500 11px ${this.theme.ui}`;
+      const width = ctx.measureText(text).width + 12;
+      let y = at.y + below;
+      // Neighbours that overlap would otherwise write their chips over each other.
+      while (
+        placed.some((p) => Math.abs(p.x - at.x) < (p.width + width) / 2 && Math.abs(p.y - y) < 20)
+      ) {
+        y += 20;
+      }
+      placed.push({ x: at.x, y, width });
+      this.chip(ctx, text, at.x, y, problem === 'out' ? this.theme.danger : this.theme.warn);
     }
   }
 
@@ -349,10 +357,14 @@ export class Painter {
     }
 
     const element = selected[0]!;
-    this.outline(ctx, element);
-    const { halfW, halfH } = frameOf(element);
-    const points = handlePoints(element, ROTATE_STEM_PX / scale);
-    if (scene.editable && !element.locked) {
+    const handles = scene.editable && !element.locked;
+    const { pad, stem } = handles ? handleLayout(this.coarse) : { pad: 0, stem: 0 };
+    this.outline(ctx, element, pad / scale);
+    const frame = frameOf(element);
+    const halfW = frame.halfW + pad / scale;
+    const halfH = frame.halfH + pad / scale;
+    const points = handlePoints(element, stem / scale, pad / scale);
+    if (handles) {
       const top = to(points.n);
       const rotate = to(points.rotate);
       ctx.beginPath();
@@ -376,8 +388,11 @@ export class Painter {
     this.chip(ctx, this.labels.size(element), centre.x, centre.y + half * scale + 16);
   }
 
-  private outline(ctx: CanvasRenderingContext2D, element: ElementDto) {
-    const { halfW, halfH } = frameOf(element);
+  /** `pad` widens the frame, in plan centimetres, to where the handles stand. */
+  private outline(ctx: CanvasRenderingContext2D, element: ElementDto, pad = 0) {
+    const frame = frameOf(element);
+    const halfW = frame.halfW + pad;
+    const halfH = frame.halfH + pad;
     const centre = toScreenPoint(this.frame, element);
     ctx.save();
     ctx.translate(centre.x, centre.y);

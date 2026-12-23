@@ -60,26 +60,17 @@
     "check": "Check again",
     "paid": "Payment received. The full plan is on.",
     "paidStudio": "Payment received. The {plan} plan is on.",
-    "held": "The payment arrived but has to be checked by hand, so the plan is not on yet. Write to {email}.",
     "duplicate": "This was a second payment for the same thing. The money will be returned.",
     "failed": "This payment did not go through. You can try again.",
     "refunded": "This payment was refunded.",
     "disputed": "This payment is disputed with the bank, so it does not count."
   },
   "notice": {
-    "held": "We received your payment of {price}. It is being checked by hand and does not switch anything on yet. Write to {email}.",
-    "refundDue": "A payment of {price} will be returned: {reason}.",
+    "held": "Your payment arrived: {price} was charged. It is being checked by hand, so the plan is not on yet. Nothing is lost. Do not pay again; write to {email}.",
+    "heldNoSum": "Your payment arrived. It is being checked by hand, so the plan is not on yet. Nothing is lost. Do not pay again; write to {email}.",
+    "duplicate": "Charged a second time for the same thing: {price}. This payment will be refunded.",
     "refunded": "The payment of {price} was refunded, so the full plan is off. What is above the free limits stays readable.",
-    "disputed": "The payment of {price} is disputed with the bank, so the full plan is off. What is above the free limits stays readable.",
-    "heldAgain": "Your payment of {price} has arrived and is being checked. Paying again would charge you a second time. Ask us first: {email}."
-  },
-  "reasons": {
-    "duplicate": "it was paid twice",
-    "underpaid": "less than the price was charged",
-    "currency": "it was charged in another currency",
-    "unverified": "the amount could not be confirmed",
-    "product": "another product was charged",
-    "orphaned": "there is nothing left to switch on"
+    "disputed": "The payment of {price} is disputed with the bank, so the full plan is off. What is above the free limits stays readable."
   },
   "history": {
     "title": "Payments",
@@ -158,7 +149,9 @@
       "halls": "Hall templates are kept, but cannot be changed or applied.",
       "brand": "Couples and guests see the neutral look. Your brand settings are kept.",
       "fits": "Everything you have fits this plan.",
-      "confirm": "Switch to {plan}"
+      "confirm": "Switch to {plan}",
+      "yearTitle": "Switch to yearly billing?",
+      "monthTitle": "Switch to monthly billing?"
     },
     "cancel": {
       "button": "Cancel subscription",
@@ -173,7 +166,12 @@
     "pending": "The request is sent. Waiting for the payment service to confirm.",
     "pendingSlow": "No confirmation yet. It will show here once it arrives.",
     "changed": "The plan is changed.",
-    "cancelled": "The subscription is cancelled."
+    "cancelled": "The subscription is cancelled.",
+    "held": "Your payment arrived: {price} was charged. It is being checked by hand, so the plan is not on yet. Nothing is lost. Do not pay again; write to {email}.",
+    "heldNoSum": "Your payment arrived. It is being checked by hand, so the plan is not on yet. Nothing is lost. Do not pay again; write to {email}.",
+    "after": "{plan} is already being paid for. Its limits take over after {date}.",
+    "nextBadge": "Next",
+    "current": "Your plan"
   },
   "test": {
     "pageTitle": "Test payment",

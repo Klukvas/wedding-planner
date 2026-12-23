@@ -1,32 +1,28 @@
 /**
- * What an error report may carry. It is built from nothing but the error and a path, so there is
- * no request, user or breadcrumb that could slip through.
+ * What an error report may carry: the type of the error, a fixed code, stack frames and a path.
+ * Messages are never read, because they can quote names and diet notes, and no scrubbing can
+ * tell a name from a word.
  */
 import { maskUrl } from '@wp/core/mask';
 
 export interface Report {
   name: string;
-  message: string;
+  /** A code a program gave the error, never a sentence. */
+  code?: string;
   stack?: string;
   /** A route pattern or a path; secrets and queries are removed either way. */
   path?: string;
 }
 
-const MAX_TEXT = 500;
+const MAX_PATH = 500;
 const MAX_FRAMES = 30;
 
-/** Queries and fragments go whole: nothing in them helps to find a fault. */
-const withoutQueries = (text: string) => text.replace(/(\/[\w\-./[\]%]*)[?#][^\s"')]*/g, '$1');
+const TYPE = /^[A-Za-z][A-Za-z0-9_]{0,59}$/;
+const CODE = /^[A-Za-z0-9_]{1,40}$/;
+const FUNCTION = /^[\w$.<>[\] ]{1,100}$/;
+const SOURCE = /^(?:https?:|file:|node:|webpack|\/|[\w.-]+\/)\S*$/;
 
-export function scrubText(text: string): string {
-  return withoutQueries(maskUrl(text))
-    .replace(/[^\s@"'<>]+@[^\s@"'<>]+\.[^\s@"'<>]+/g, '[email]')
-    .replace(/\+?\d[\d\s()-]{7,}\d/g, '[number]')
-    .replace(/"[^"]*"/g, '"[text]"')
-    .slice(0, MAX_TEXT);
-}
-
-export const scrubPath = (path: string) => maskUrl(path.split(/[?#]/)[0] ?? '').slice(0, MAX_TEXT);
+export const scrubPath = (path: string) => maskUrl(path.split(/[?#]/)[0] ?? '').slice(0, MAX_PATH);
 
 interface Frame {
   function: string;
@@ -40,9 +36,10 @@ export function framesOf(stack: string): Frame[] {
   const frames: Frame[] = [];
   for (const line of stack.split('\n')) {
     const match = /^\s*(?:at\s+(?:(.*?)\s+\()?|(.*?)@)(.+?):(\d+):(\d+)\)?\s*$/.exec(line);
-    if (!match) continue;
+    if (!match || !SOURCE.test(match[3]!)) continue;
+    const name = match[1] ?? match[2] ?? '';
     frames.push({
-      function: (match[1] ?? match[2] ?? '?').slice(0, 100),
+      function: FUNCTION.test(name) ? name : '?',
       filename: scrubPath(match[3]!),
       lineno: Number(match[4]),
       colno: Number(match[5]),
@@ -67,8 +64,8 @@ export function sentryEvent(
     exception: {
       values: [
         {
-          type: scrubText(report.name) || 'Error',
-          value: scrubText(report.message),
+          type: TYPE.test(report.name) ? report.name : 'Error',
+          value: report.code && CODE.test(report.code) ? report.code : undefined,
           ...(frames.length ? { stacktrace: { frames } } : {}),
         },
       ],
@@ -90,9 +87,25 @@ export function parseDsn(dsn: string): { url: string; key: string } | null {
   }
 }
 
-export const errorReport = (error: unknown, path?: string): Report => ({
-  name: error instanceof Error ? error.name : 'Error',
-  message: error instanceof Error ? error.message : String(error),
-  stack: error instanceof Error ? error.stack : undefined,
-  path,
-});
+export function errorReport(error: unknown, path?: string): Report {
+  if (!(error instanceof Error)) return { name: 'Error', path };
+  const { code, digest } = error as { code?: unknown; digest?: unknown };
+  const fixed = [code, digest].find((v): v is string => typeof v === 'string' && CODE.test(v));
+  // The head of a stack repeats the message: only what follows it goes further.
+  const stack = error.stack ?? '';
+  const at = error.message ? stack.indexOf(error.message) : -1;
+  return {
+    name: error.name,
+    code: fixed,
+    stack: framesText(at < 0 ? stack : stack.slice(at + error.message.length)),
+    path,
+  };
+}
+
+/** Frame lines only, so nothing else of a stack ever leaves the browser. */
+const framesText = (stack: string) =>
+  stack
+    .split('\n')
+    .filter((line) => /:\d+:\d+\)?\s*$/.test(line) && /^\s*at\s|@/.test(line))
+    .slice(0, MAX_FRAMES)
+    .join('\n');

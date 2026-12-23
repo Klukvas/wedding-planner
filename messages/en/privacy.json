@@ -33,7 +33,8 @@
     "guest": "Consent given by the guest on {date}",
     "couple": "Added by the couple, who confirmed the consent, on {date}",
     "withdraw": "A note is removed from the guest’s card in the guest list.",
-    "open": "Open the guest list"
+    "open": "Open the guest list",
+    "showAll": "Show all ({count})"
   },
   "retention": {
     "title": "How long we keep it",
@@ -67,14 +68,16 @@
     "blockers": {
       "subscription": "Cancel the subscription of this studio: {name}.",
       "studio_owner": "Hand this studio over to a colleague: {name}.",
-      "sole_owner": "You are the only owner of the wedding {name}. Invite your partner or delete the wedding."
+      "sole_owner": "You are the only owner of the wedding {name}. Invite your partner or delete the wedding.",
+      "no_couple": "These weddings have no couple yet, and your studio disappears with the account. Invite the couple or delete the wedding:"
     },
     "open": {
       "subscription": "Open billing",
       "studio_owner": "Open the team",
       "sole_owner": "Open its settings"
     },
-    "unnamed": "without a name"
+    "unnamed": "without a name",
+    "studioToo": "Your studio ({names}) is deleted along with the account, with its hall templates and brand. Couples keep their weddings."
   },
   "password": {
     "label": "Password",

@@ -4,7 +4,7 @@
  * The plan as text: every table and every chair, reachable by keyboard and read by screen
  * readers. An equal way to seat guests, not a fallback.
  */
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import type { SeatRef } from '@wp/core/seating';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import { SeatChooser, useSeatTitle } from './seat-chooser';
 
 export function TableList() {
   const t = useTranslations('seating.list');
+  const locale = useLocale();
   const marks = useTranslations('seating.marks');
   const { engine, ui, actions, canSeat, compact } = useEditor();
   const state = useEngine((s) => s);
@@ -29,13 +30,13 @@ export function TableList() {
   const violationText = useViolationText();
   const [choosing, setChoosing] = useState<SeatRef | null>(null);
   const title = useSeatTitle(choosing);
-  const tables = tablesByNumber(state.elements);
+  const tables = tablesByNumber(state.elements, locale);
   const occupancy = occupancyOf({ guests: state.guests, assignments: state.assignments });
   const problems = problemsOf(state.plan, state.elements);
 
   const place = (target: { elementId: string; seatIndex?: number }) => {
     if (!carry) return;
-    if (actions.seat(carry.guestIds, target)) ui.setState({ carry: null });
+    if (actions.seat(carry.guestIds, target, carry.seen)) ui.setState({ carry: null });
   };
   const close = (open: boolean) => {
     if (open || !choosing) return;

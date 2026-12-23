@@ -3,7 +3,7 @@
 import { Check, Copy } from 'lucide-react';
 import { useState } from 'react';
 import type { SectionLabels } from './labels';
-import css from './sections.module.css';
+import css from './copy-button.module.css';
 
 export function CopyButton({
   value,

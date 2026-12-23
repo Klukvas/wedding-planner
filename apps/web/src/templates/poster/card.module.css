@@ -30,6 +30,9 @@
 }
 
 .stage {
+  /* The second name starts behind the connector. */
+  --room: 100cqi - 48px - 0.55em;
+
   display: flex;
   min-height: 250px;
   flex: 1;
@@ -59,16 +62,26 @@
   color: var(--inv-accent);
 }
 
+/* Takes what the names and the date leave of the screen, so both stay above the fold. */
 .photo {
-  display: block;
-  border-top: 1px solid var(--inv-ink);
+  position: relative;
+  min-height: 150px;
+  flex: 1 1 150px;
+  border-bottom: 1px solid var(--inv-ink);
 }
 
 .photo img {
-  display: block;
+  position: absolute;
+  inset: 0;
   width: 100%;
-  height: 220px;
+  height: 100%;
   object-fit: cover;
+}
+
+.pictured .stage {
+  min-height: 0;
+  flex: none;
+  padding-block: 16px;
 }
 
 .say {
@@ -109,12 +122,34 @@
   line-height: 1.375rem;
 }
 
+/* With a photograph the foot is one line: the date, the place beside it. */
+.pictured .say {
+  padding-block: 12px 14px;
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+}
+
+.pictured .block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px 20px;
+  padding-block: 8px 16px;
+}
+
+.pictured .big {
+  padding-bottom: 0;
+  border-bottom: 0;
+  font-size: min(21cqi, calc(var(--screen-h, 100svh) * 0.11), 6rem);
+}
+
+.pictured .facts {
+  padding-block: 0 8px;
+}
+
 @container (min-width: 460px) {
   /* The whole poster has to fit beside the programme on a 900px high screen. */
-  .photo img {
-    height: clamp(160px, calc(var(--screen-h, 100svh) * 0.2), 220px);
-  }
-
   .big {
     font-size: min(11rem, calc(var(--screen-h, 100svh) * 0.17));
   }
@@ -122,5 +157,63 @@
   .say {
     font-size: 1.625rem;
     line-height: 2rem;
+  }
+}
+
+/*
+ * On a wide screen held sideways there is width to spare and no height: the portrait gets a
+ * column of its own, the type the other.
+ */
+@media (orientation: landscape) {
+  @container invitation (min-width: 56.25rem) {
+    .pictured {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto auto;
+    }
+
+    /* Long names need more of the sheet, or they are set too small to be the headline. */
+    .pictured.long {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    }
+
+    .pictured .top {
+      grid-column: 1 / -1;
+    }
+
+    .pictured .photo {
+      grid-column: 1;
+      grid-row: 2 / -1;
+      border-right: 1px solid var(--inv-ink);
+      border-bottom: 0;
+    }
+
+    .pictured :is(.stage, .say, .block) {
+      grid-column: 2;
+    }
+
+    .pictured .stage {
+      --room: 50cqi - 44px - 0.55em;
+
+      align-self: stretch;
+      align-items: center;
+    }
+
+    .pictured.long .stage {
+      --room: 58.33cqi - 44px - 0.55em;
+    }
+
+    .pictured .block {
+      display: block;
+      padding-block: 12px 24px;
+    }
+
+    .pictured .big {
+      font-size: min(17cqi, 7.5rem);
+    }
+
+    .pictured .facts {
+      padding-block: 8px 0;
+    }
   }
 }

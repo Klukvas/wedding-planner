@@ -15,13 +15,31 @@ describe('error reports', () => {
     expect(JSON.stringify(event)).not.toContain(TOKEN);
   });
 
-  it('keeps addresses, phone numbers and quoted text out of the message', () => {
+  it('sends no message at all: names need no quotes to give a person away', () => {
+    const error = Object.assign(new TypeError('Olena Kovalenko: allergic to peanuts'), {
+      code: 'E_SEAT',
+    });
+    error.stack = `TypeError: ${error.message}\n    at save (https://app.example/_next/a.js:1:2)`;
+    const report = errorReport(error);
+    const event = sentryEvent(report, { ...meta, source: 'browser' });
+    expect(JSON.stringify([report, event])).not.toMatch(/Olena|peanut/);
+    expect(event.exception.values[0]).toMatchObject({
+      type: 'TypeError',
+      value: 'E_SEAT',
+      stacktrace: { frames: [{ function: 'save', lineno: 1, colno: 2 }] },
+    });
+  });
+
+  it('keeps sentences out of the type, the code and the frames', () => {
     const event = sentryEvent(
-      errorReport(new Error('No "Olena Kovalenko" for olena@example.test, +380 67 123 45 67')),
-      { ...meta, source: 'web-server' },
+      {
+        name: 'Olena Kovalenko',
+        code: 'Olena Kovalenko',
+        stack: 'at Olena: peanuts (Olena Kovalenko:1:2)',
+      },
+      { ...meta, source: 'browser' },
     );
-    const sent = JSON.stringify(event);
-    for (const secret of ['Olena', 'olena@', '123 45']) expect(sent).not.toContain(secret);
+    expect(JSON.stringify(event)).not.toMatch(/Olena|peanut/);
   });
 
   it('reads where to send from the DSN and refuses a broken one', () => {

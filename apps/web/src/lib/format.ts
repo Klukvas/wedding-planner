@@ -1,5 +1,5 @@
 import type { Locale } from '@wp/config/locales';
-import type { Currency } from '@wp/core/money';
+import { formatMoney } from '@wp/core/money';
 
 const TAGS: Record<Locale, string> = { uk: 'uk-UA', pl: 'pl-PL', en: 'en-GB' };
 
@@ -35,47 +35,6 @@ export const momentIn = (iso: string, locale: Locale, timeZone: string): string 
     minute: '2-digit',
   }).format(new Date(iso));
 
-/**
- * Money is written by these rules and not by Intl: Node and browsers carry different currency
- * data, so a server would render "₴" where the browser hydrates "грн".
- */
-const MONEY: Record<
-  Locale,
-  {
-    group: string;
-    decimal: string;
-    /** Polish leaves four digits together: "1000", but "12 500". */
-    groupFrom: number;
-    write: (number: string, currency: Currency) => string;
-  }
-> = {
-  uk: {
-    group: '\u00a0',
-    decimal: ',',
-    groupFrom: 4,
-    write: (n, c) => `${n}\u00a0${{ UAH: 'грн', PLN: 'zł', EUR: '€', USD: '$' }[c]}`,
-  },
-  pl: {
-    group: '\u00a0',
-    decimal: ',',
-    groupFrom: 5,
-    write: (n, c) => `${n}\u00a0${{ UAH: 'UAH', PLN: 'zł', EUR: '€', USD: 'USD' }[c]}`,
-  },
-  en: {
-    group: ',',
-    decimal: '.',
-    groupFrom: 4,
-    write: (n, c) => `${{ UAH: 'UAH\u00a0', PLN: 'PLN\u00a0', EUR: '€', USD: '$' }[c]}${n}`,
-  },
-};
-
-/** "12 500 грн"; minor units are shown only when there are any. */
-export function formatAmount(amountMinor: number, currency: Currency, locale: Locale): string {
-  const { group, decimal, groupFrom, write } = MONEY[locale];
-  const absolute = Math.abs(amountMinor);
-  const rest = absolute % 100;
-  let whole = String((absolute - rest) / 100);
-  if (whole.length >= groupFrom) whole = whole.replace(/\B(?=(\d{3})+$)/g, group);
-  const number = rest ? `${whole}${decimal}${String(rest).padStart(2, '0')}` : whole;
-  return `${amountMinor < 0 ? '-' : ''}${write(number, currency)}`;
-}
+/** The one way money is written; see `formatMoney`. */
+export const formatAmount = (amountMinor: number, currency: string, locale: Locale): string =>
+  formatMoney({ amountMinor, currency }, locale);

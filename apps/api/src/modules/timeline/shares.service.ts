@@ -23,6 +23,7 @@ import { Plans } from '../../infra/plans.js';
 import { CONFIG, DB } from '../../infra/tokens.js';
 import { lockWedding, transact } from '../../infra/transaction.js';
 import { userActor } from '../guests/actor.js';
+import { weddingBrand } from '../studios/brand.js';
 import type { Caller } from './timeline.service.js';
 import { entry, EVENT_ORDER, zoneOf } from './view.js';
 
@@ -155,7 +156,9 @@ export class SharesService {
     const items = await this.db.timelineItem.findMany({
       where: { weddingId: wedding.id, eventId: { in: events.map((e) => e.id) } },
     });
+    const { db, plans, config } = this;
     return {
+      brand: await weddingBrand({ db, plans, config }, wedding.id),
       partner1Name: wedding.partner1Name,
       partner2Name: wedding.partner2Name,
       locales: wedding.locales,

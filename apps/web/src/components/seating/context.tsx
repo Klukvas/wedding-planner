@@ -8,12 +8,18 @@ import { useStore } from 'zustand';
 import type { EngineState, FloorEngine } from '@/lib/floor/engine';
 import type { UiState, UiStore } from '@/lib/floor/ui-store';
 import type { Target } from '@/lib/floor/seating-actions';
+import type { SeatRef } from '@wp/core/seating';
 import type { CanvasHandle } from './canvas/floor-canvas';
 
 export interface EditorActions {
   /** Seats guests and says what happened. True when somebody moved. */
-  seat: (guestIds: readonly string[], target: Target) => boolean;
-  unseat: (guestIds: readonly string[]) => void;
+  seat: (
+    guestIds: readonly string[],
+    target: Target,
+    /** Where they sat when picked up. */
+    seen?: Record<string, SeatRef | null>,
+  ) => boolean;
+  unseat: (guestIds: readonly string[], seen?: Record<string, SeatRef | null>) => void;
   /** Starts a drag of guests from a list or a chair. */
   dragGuests: (
     carry: { guestIds: string[]; label: string; householdId?: string; fromSeat?: boolean },

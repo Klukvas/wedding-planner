@@ -11,13 +11,19 @@
   overflow-wrap: break-word;
 }
 
+/* Flexible, so long names shorten the drawing instead of pushing the date off the screen. */
+.sky {
+  position: relative;
+  min-height: 130px;
+  flex: 1 1 0;
+}
+
 .art {
   position: absolute;
-  top: -30px;
-  right: -14%;
-  width: 92%;
-  width: min(92cqi, calc(var(--screen-h, 100svh) * 0.42), 470px);
-  height: auto;
+  top: -70px;
+  right: calc(-28px - 16cqi);
+  width: min(100cqi, 500px);
+  height: calc(100% + 70px);
   color: var(--inv-accent);
   pointer-events: none;
 }
@@ -35,9 +41,7 @@
 
 .names {
   position: relative;
-  margin-top: auto;
-  padding-top: 300px;
-  padding-top: min(112cqi, calc(var(--screen-h, 100svh) * 0.52));
+  margin-top: 16px;
   font-family: var(--inv-display);
   font-weight: var(--inv-display-weight);
   line-height: var(--inv-display-leading);
@@ -89,15 +93,4 @@
   font-weight: 300;
   line-height: 1.375rem;
   color: var(--inv-muted);
-}
-
-/* Filling half a desktop screen: the drawing and the gap follow the height, not the width. */
-@container (min-width: 460px) {
-  .art {
-    width: min(92cqi, calc(var(--screen-h, 100svh) * 0.34), 470px);
-  }
-
-  .names {
-    padding-top: calc(var(--screen-h, 100svh) * 0.36);
-  }
 }

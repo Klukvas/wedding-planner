@@ -1,0 +1,15 @@
+/* Its own file: a client component's class map is shipped to the browser. */
+.copy {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--inv-rule);
+  border-radius: var(--button-radius, 6px);
+}
+
+.failed {
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+}

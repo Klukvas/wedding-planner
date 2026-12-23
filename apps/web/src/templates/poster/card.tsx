@@ -1,6 +1,6 @@
 import { fitFontSize } from '@/lib/fit';
 import { Picture } from '../picture';
-import { idealSize } from '../names';
+import { hasLongName, idealSize } from '../names';
 import type { CardProps } from '../types';
 import css from './card.module.css';
 
@@ -13,20 +13,37 @@ export function PosterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
   const [year, month, day] = data.date.split('-');
   const photo = data.photos?.hero;
   return (
-    <article className={css.card}>
+    <article
+      className={[css.card, photo && css.pictured, hasLongName(data.partners) && css.long]
+        .filter(Boolean)
+        .join(' ')}
+    >
       <p className={css.top} aria-hidden="true">
         <span>{withoutYear(data.dateText)}</span>
         <span>{data.weekday}</span>
         <span>{year}</span>
       </p>
+      {photo ? (
+        <Picture
+          image={photo}
+          sizes="(min-width: 900px) 50vw, 100vw"
+          className={css.photo}
+          priority
+        />
+      ) : null}
       <div className={css.stage}>
         <Names
           className={css.names}
           style={{
             fontSize: fitFontSize(data.partners, face, {
-              ideal: idealSize(data.partners, 24, 9),
-              // The second name starts behind the connector.
-              room: '100cqi - 48px - 0.55em',
+              // Beside a photograph the names give it room, and the faces stay whole.
+              ideal: !photo
+                ? idealSize(data.partners, 24, 9)
+                : hasLongName(data.partners)
+                  ? idealSize(data.partners, 11, 4.5)
+                  : idealSize(data.partners, 14, 6),
+              // The stylesheet knows how wide the column of the names is.
+              room: 'var(--room)',
             }),
           }}
         >
@@ -36,17 +53,9 @@ export function PosterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
           </span>
         </Names>
       </div>
-      {photo ? (
-        <Picture
-          image={photo}
-          sizes="(min-width: 900px) 50vw, 100vw"
-          className={css.photo}
-          priority
-        />
-      ) : null}
       <p className={css.say}>{data.intro}</p>
       <div className={css.block}>
-        <p className={css.big}>
+        <p className={css.big} data-part="card-date">
           <span aria-hidden="true">
             {day}.{month}
           </span>

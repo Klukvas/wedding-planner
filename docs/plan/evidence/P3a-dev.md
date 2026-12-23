@@ -99,3 +99,75 @@ Lighthouse did not move the figure.
 - The focus ring on a mouse click is fixed for the editor's tabs only (`ui/tabs.tsx` is shared).
 - The neutral page shows no photographs, because media is for guests only.
 - Not verified: WebKit and real devices, previews as shown by real messengers, real providers.
+
+## Autosave: the state machine (fix round 2)
+
+`site/editor/draft-engine.ts` keeps `server` (last state read) and `local` (what the person made of
+it); unsent = their difference. An edit arrives with the state it was made on, so an event from an
+outdated screen is merged, not replayed. One tracked request at a time.
+
+| State | Meaning | Status shown |
+|---|---|---|
+| idle | nothing unsent, nothing in doubt | saved |
+| dirty | unsent edits, or a request whose fate is unknown | unsaved |
+| saving | a request is out | saving |
+| conflict | inside saving: reply said stale or missing, reading and merging | saving |
+| offline | last attempt failed for a passing reason | not saved, retry |
+| refused | the server will not take some part; the part is held | not saved, retry |
+| leaving | page hidden or closing (not a stored state: a flush) | unchanged |
+
+| Event | idle | dirty | saving / conflict | offline | refused |
+|---|---|---|---|---|---|
+| edit | dirty | dirty | stays; kept in `local`, sent after | dirty | releases the edited part |
+| timer, retry | nothing | saving | waits its turn | saving | retry releases all held |
+| reply ok | | | adopt; idle or dirty | | |
+| reply stale / 404 | | | conflict; merge; send again (4 tries) | | |
+| 404 and nobody wrote, or invalid | | | hold that part, send the others | | |
+| reply lost or 5xx | | | offline; request marked unconfirmed | | |
+| backoff (2 s to 30 s), `online` | | | | confirm, then send | |
+| hidden, pagehide | nothing | send at once, keepalive | nothing more can be sent | try | others are sent |
+| close or in-app leave | leaves | asks first | asks first | asks first | asks first |
+| visible again | read site | read site | waits | confirm | read site |
+| upload, publish | runs | saves first | waits | fails with a message | runs |
+
+Confirming a lost request: same version means it never arrived; everything found on the server
+means it did; otherwise merge against the old state and then lay what was typed since over it, so
+a value taken back is not forgotten.
+
+Merge notices: "conflicts" (both changed it, own kept) and "dropped" (own change could not be kept)
+stay until closed; the plain "merged" one also goes after the next save without a partner's change.
+
+The status also says not saved for a half-written question and an invalid gift field.
+
+Tests: `apps/web/test/site-draft.test.ts` (two editors, 400 seeded sessions, limit 20 s). Once with
+20000 seeds, and 6000 sessions of 250 steps: no failure.
+
+Limits:
+
+- While a request is out, a closing page cannot send what was typed after it (the version the site
+  will have is unknown); the browser's warning covers it.
+- A request whose reply was lost and that the server applies only after the editor has read the
+  site again is not detected.
+- After a lost reply plus a partner's write, a "both changed it" notice can appear needlessly.
+
+Photo quota: the limit is on stored files. Removed photos count until purged; when a new one needs
+room, the longest removed are purged early, so only pictures in use can refuse an upload.
+
+## Design findings, round 2 (P3a-P1-qa2)
+
+- Photos carry a focal point (migration `20261224150000_photo_focus`, two nullable columns), set by
+  tapping the picture or with arrow keys; `PUT .../site/media/:fileId/focus`. No version bump. The
+  gallery in `PATCH` accepts the point and ignores it, so a stale screen cannot undo a newer one.
+- Design items 1 to 9 and the leftovers: see `design/system.md` section 9 and `design/templates/`.
+- N3: the studio logo sits on a light plate on dark templates. N4: `/t/<token>` carries the studio
+  brand (`PublicTimelineDto.brand`). N5: `/find` and `/t` titles name the studio, the logo shows once.
+- Sections tab: a half-typed album link is flagged, survives tab switches, and a partner's link
+  shows up.
+- Guest pages work from 320px (`body` keeps 360px elsewhere).
+
+Checked on slot 4: axe 0 violations on the eight guest pages, their neutral pages and the editor's
+photo picker; 320, 360, 390, 768, 1440x900 and 1920x1080; two editor tabs (a chosen point survives
+text and caption saves from a tab that never saw it). Guest scripts, gzip: 172335 to 172285 bytes;
+with the answer form 183988 to 183988.
+
+Not covered: WebKit, real devices, a screen reader, load time.

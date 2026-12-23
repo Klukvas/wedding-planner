@@ -162,7 +162,12 @@
       "later": "Move photograph {n} later",
       "removeOne": "Remove photograph {n}",
       "uploading": "Uploading…",
-      "formats": "JPG, PNG, WebP or HEIC, up to 10 MB. Location data is removed."
+      "formats": "JPG, PNG, WebP or HEIC, up to 10 MB. Location data is removed.",
+      "galleryPhoto": "photograph {n}",
+      "focusOpen": "Choose what to keep in view: {name}",
+      "focusHint": "Tap a face: the photograph is cropped around that point. On a keyboard, use the arrow keys.",
+      "focusArea": "Kept in view: {x}% from the left, {y}% from the top. Arrow keys move it.",
+      "focusDone": "Done"
     },
     "sections": {
       "legend": "Sections and their order",
@@ -186,7 +191,8 @@
       "removeColor": "Remove colour {n}",
       "album": "Link to a shared album",
       "albumHint": "Google Photos, iCloud or similar. https only.",
-      "albumError": "Enter a full link starting with https://"
+      "albumError": "Enter a full link starting with https://",
+      "albumNotSaved": "Not saved: check the album link under Sections."
     },
     "gift": {
       "hint": "Fill in what suits you. Guests pay you directly.",
@@ -206,6 +212,8 @@
       },
       "notSaved": "Not saved: check the fields under Gifts."
     },
-    "mergedConflicts": "Your partner changed something too. Where you both changed the same thing, yours was kept: {places}."
+    "mergedConflicts": "Your partner changed something too. Where you both changed the same thing, yours was kept: {places}.",
+    "faqNotSaved": "Not saved: finish the question and its answer under Texts.",
+    "mergedDropped": "Some of your changes could not be combined with your partner's and were not saved: {places}."
   }
 }

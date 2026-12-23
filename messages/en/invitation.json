@@ -15,7 +15,7 @@
     "connector": "&",
     "salutation": "Dear",
     "guests": "guests",
-    "salutationOne": "Dear"
+    "salutationOne": "This invitation is just for you."
   },
   "greetingLabel": "This invitation is for",
   "lead": "We would love to share this day with the people closest to us. Here is how it will go.",
@@ -31,6 +31,7 @@
   "dressCode": "Dress code",
   "map": "Map",
   "addToCalendar": "Add to calendar",
+  "calendarFile": "Apple or Outlook",
   "googleCalendar": "Google Calendar",
   "calendarSummary": "{event} · {first} & {second}",
   "names": "{first} & {second}",

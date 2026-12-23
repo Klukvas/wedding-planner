@@ -303,7 +303,9 @@ export class RsvpService {
         where: { id: household.id },
         data: { version: { increment: 1 } },
       });
-      await this.recordGuest(tx, household, 'dietary.withdrawn', [dietaryChange(person)]);
+      await this.recordGuest(tx, household, 'dietary.withdrawn', [
+        dietaryChange(person, 'withdrawn'),
+      ]);
     });
     return this.view(guest);
   }
@@ -411,15 +413,14 @@ export class RsvpService {
   }
 }
 
-const dietaryChange = (guest: {
-  id: string;
-  firstName: string;
-  lastName: string;
-}): ResponseChange => ({
+const dietaryChange = (
+  guest: { id: string; firstName: string; lastName: string },
+  to: 'changed' | 'withdrawn' = 'changed',
+): ResponseChange => ({
   guestId: guest.id,
   guestName: fullName(guest),
   eventId: null,
   field: 'dietary',
   from: null,
-  to: 'changed',
+  to,
 });

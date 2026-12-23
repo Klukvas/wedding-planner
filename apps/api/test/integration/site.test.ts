@@ -1,5 +1,6 @@
 import { siteEditorSchema, type SiteEditorDto } from '@wp/core/contracts/site';
 import { publicWeddingSchema } from '@wp/core/contracts/rsvp';
+import { SITE_FILE_LIMIT } from '@wp/core/site/media';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CronRegistry } from '../../src/infra/cron-registry.js';
@@ -166,6 +167,52 @@ describe('pictures', () => {
     expect((await fetchAs(f.client, `${picture!.src}/1600.webp`)).status).toBe(404);
   });
 
+  it('keeps the chosen point of a photo and hands it to guests', async () => {
+    const site = await editor();
+    const picture = site.media.gallery[0]!;
+    // Upright, so until somebody chooses, the upper third is kept.
+    expect(picture.focus).toEqual({ x: 0.5, y: 1 / 3 });
+    const path = `${f.base}/site/media/${picture.id}/focus`;
+
+    const chosen = await ok(f.client.request<SiteEditorDto>('PUT', path, { x: 0.25, y: 0.1 }));
+    expect(chosen.media.gallery[0]!.focus).toEqual({ x: 0.25, y: 0.1 });
+    // It is not part of the edited row, so a partner's autosave is not made stale by it.
+    expect(chosen.version).toBe(site.version);
+    expect((await guest.view()).site?.media.gallery[0]!.focus).toEqual({ x: 0.25, y: 0.1 });
+
+    for (const bad of [{ x: 1.2, y: 0 }, { x: 0.5 }, { x: 0.5, y: 0.5, z: 1 }]) {
+      expect(errorCode(await f.client.request('PUT', path, bad))).toBe('validation_failed');
+    }
+    const other = await couple(t, 'focus-other@example.test');
+    expect((await other.client.request('PUT', path, { x: 0, y: 0 })).status).toBe(404);
+    expect(
+      (
+        await other.client.request('PUT', `${other.base}/site/media/${picture.id}/focus`, {
+          x: 0,
+          y: 0,
+        })
+      ).status,
+    ).toBe(404);
+  });
+
+  it('takes a picture back as the editor read it, without undoing the chosen point', async () => {
+    const site = await editor();
+    const [picture] = site.media.gallery;
+    const path = `${f.base}/site/media/${picture!.id}/focus`;
+    await ok(f.client.request('PUT', path, { x: 0.7, y: 0.2 }));
+    const save = (gallery: object[], version: number) =>
+      f.client.request<SiteEditorDto>('PATCH', `${f.base}/site`, { version, gallery });
+
+    // This screen read the picture before the point was chosen, and only changes the text.
+    const items = site.media.gallery.map(({ id, focus }) => ({ id, alt: 'Ми в горах', focus }));
+    const saved = await ok(save(items, site.version));
+    expect(saved.media.gallery[0]).toMatchObject({ alt: 'Ми в горах', focus: { x: 0.7, y: 0.2 } });
+    expect((await guest.view()).site?.media.gallery[0]!.focus).toEqual({ x: 0.7, y: 0.2 });
+
+    const bad = await save([{ id: picture!.id, alt: '', focus: { x: 2, y: 0 } }], saved.version);
+    expect(errorCode(bad)).toBe('validation_failed');
+  });
+
   it('refuses what is not a raster picture', async () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>');
     for (const bytes of [svg, Buffer.from('not a picture')]) {
@@ -264,5 +311,45 @@ describe('pictures', () => {
     );
     const reply = await patch({ slots: { hero: theirs.media.slots.hero!.id } });
     expect(reply.status).toBe(404);
+  });
+});
+
+describe('how many pictures a wedding holds', () => {
+  const rows = (weddingId: string, count: number, deletedAt: (i: number) => Date | null) =>
+    t.db.storedFile.createMany({
+      data: Array.from({ length: count }, (_, i) => ({
+        weddingId,
+        purpose: 'site_photo' as const,
+        storageKey: `quota/${weddingId}/${deletedAt(i) ? 'removed' : 'live'}-${i}`,
+        originalName: `quota-${i}`,
+        mimeType: 'image/webp',
+        sizeBytes: 1,
+        deletedAt: deletedAt(i),
+      })),
+    });
+
+  it('counts removed ones too, and lets the longest removed go to make room', async () => {
+    const owner = await couple(t, 'quota-site@example.test');
+    const weddingId = owner.base.split('/').at(-1)!;
+    const add = async () =>
+      upload(t, owner.client, `${owner.base}/site/media`, await sidewaysPhoto(), {
+        target: 'hero',
+      });
+    const hour = 3_600_000;
+    await rows(weddingId, SITE_FILE_LIMIT, (i) => new Date(Date.now() - 20 * hour + i * 60_000));
+
+    await ok(add());
+    await ok(add());
+    const files = await t.db.storedFile.findMany({ where: { weddingId } });
+    expect(files).toHaveLength(SITE_FILE_LIMIT);
+    const names = files.map((file) => file.originalName);
+    expect(names).not.toContain('quota-0');
+    expect(names).not.toContain('quota-1');
+    expect(names).toContain('quota-2');
+
+    await t.db.storedFile.deleteMany({ where: { weddingId } });
+    await rows(weddingId, SITE_FILE_LIMIT, () => null);
+    expect(errorCode(await add())).toBe('limit_reached');
+    expect(await t.db.storedFile.count({ where: { weddingId } })).toBe(SITE_FILE_LIMIT);
   });
 });

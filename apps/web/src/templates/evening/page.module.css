@@ -1,0 +1,78 @@
+/* Set like the card: flush left, the hours stacked large as its date is. */
+.page {
+  --section-title-size: 2.75rem;
+  --button-radius: 2px;
+  --cta-width: auto;
+}
+
+.page [data-part='stage'] + [data-part='details'] {
+  gap: 0;
+}
+
+.page [data-part='details'] > * + *::before {
+  display: block;
+  width: 56px;
+  height: 1px;
+  margin: 56px 0 32px;
+  background: var(--inv-accent);
+  content: '';
+}
+
+.page [data-part='household'] {
+  font-size: 2.75rem;
+  line-height: 3rem;
+}
+
+.page [data-part='heading'] {
+  line-height: 1.05;
+}
+
+.page [data-part='events'] {
+  gap: 48px;
+}
+
+.page [data-part='events'] > li {
+  grid-template-columns: 5.5rem minmax(0, 1fr);
+  column-gap: 20px;
+}
+
+.page [data-part='time'] {
+  font-family: var(--inv-display);
+  font-size: 4rem;
+  line-height: 0.88;
+}
+
+.page [data-part='clock'] > span {
+  display: block;
+}
+
+/* The colon stays in the text for readers that speak it. */
+.page [data-part='clock'] > [data-part='colon'] {
+  font-size: 0;
+}
+
+.page [data-part='minutes'] {
+  color: var(--inv-accent);
+}
+
+.page [data-part='until'] {
+  margin-top: 10px;
+  font-style: italic;
+}
+
+.page [data-part='title'] {
+  font-size: 1.875rem;
+  line-height: 2rem;
+}
+
+.page [data-part='actions'] {
+  color: var(--inv-accent);
+  font-family: var(--inv-text);
+  font-size: 1rem;
+  font-style: italic;
+}
+
+.page [data-part='names'] {
+  font-size: 2rem;
+  line-height: 2.25rem;
+}

@@ -1,0 +1,119 @@
+/* Magazine pages after the picture: captions under accent tabs, colour fields edge to edge. */
+.page {
+  --page-pad: 0px;
+  --gutter: 24px;
+  --section-title-size: 1.375rem;
+  --section-title-case: uppercase;
+  --section-title-spacing: 0.1em;
+  --button-radius: 2px;
+  --thumb-radius: 0px;
+  --cta-bg: var(--inv-paper);
+  --cta-fg: var(--inv-ink);
+  --cta-border: var(--inv-paper);
+}
+
+.page [data-part='stage'] + [data-part='details'] {
+  gap: 64px;
+  padding-inline: 0;
+}
+
+.page [data-part='details'] > * {
+  min-width: 0;
+}
+
+.page [data-part='greeting'],
+.page [data-part='section'] > [data-part='heading'],
+.page [data-part='section'] > [data-part='body'],
+.page [data-part='personal'],
+.page [data-part='signature'] {
+  padding-inline: var(--gutter);
+}
+
+.page [data-part='section'][data-section='gallery'] > [data-part='body'] {
+  padding-inline: 0;
+}
+
+.page [data-section='gallery'] ul {
+  gap: 2px;
+}
+
+.page [data-part='heading']::before {
+  display: block;
+  width: 40px;
+  height: 4px;
+  margin-bottom: 16px;
+  background: var(--inv-accent);
+  content: '';
+}
+
+.page [data-part='plan'] {
+  padding: 40px var(--gutter) 16px;
+  background: color-mix(in srgb, var(--inv-accent) 8%, var(--inv-paper));
+  gap: 8px;
+}
+
+.page [data-part='events'] {
+  gap: 0;
+}
+
+.page [data-part='events'] > li {
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 24px 8px;
+}
+
+.page [data-part='events'] > li + li {
+  border-top: 1px solid color-mix(in srgb, var(--inv-ink) 20%, var(--inv-paper));
+}
+
+.page [data-part='events'] > li > * {
+  grid-area: auto;
+}
+
+.page [data-part='time'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  margin-bottom: 8px;
+  color: var(--inv-accent);
+  column-gap: 12px;
+  font-family: var(--inv-display);
+  font-size: 3.5rem;
+  line-height: 3.5rem;
+}
+
+/* The answer is a field of the accent colour, the card's own. */
+.page [data-part='answer'] > section {
+  padding: 48px var(--gutter);
+  background: var(--inv-accent);
+  color: var(--inv-paper);
+}
+
+.page [data-part='answer'] :is(p, dd, dt) {
+  color: var(--inv-paper);
+}
+
+.page [data-part='answer'] :focus-visible {
+  outline-color: var(--inv-paper);
+}
+
+.page [data-part='answer'] > p {
+  padding-inline: var(--gutter);
+}
+
+.page [data-part='names'] {
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+}
+
+@container invitation (min-width: 56.25rem) {
+  /* The page element is the query container, which a query cannot style itself. */
+  .page [data-part='details'] {
+    --gutter: clamp(32px, 6vw, 96px);
+  }
+
+  .page [data-part='stage'] + [data-part='details'] {
+    max-width: none;
+    align-self: start;
+    padding-block: 72px 64px;
+  }
+}

@@ -107,13 +107,13 @@ export function drawOrder(elements: Record<string, ElementDto>): ElementDto[] {
 }
 
 /** Tables in the order people count them. */
-export function tablesByNumber(elements: Record<string, ElementDto>): ElementDto[] {
+export function tablesByNumber(elements: Record<string, ElementDto>, locale: string): ElementDto[] {
   return Object.values(elements)
     .filter((e) => isTableType(e.type))
     .sort(
       (a, b) =>
         (Number(a.tableLabel) || 1e9) - (Number(b.tableLabel) || 1e9) ||
-        (a.tableLabel ?? '').localeCompare(b.tableLabel ?? '') ||
+        (a.tableLabel ?? '').localeCompare(b.tableLabel ?? '', locale) ||
         a.y - b.y ||
         a.x - b.x,
     );

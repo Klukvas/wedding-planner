@@ -251,6 +251,57 @@ try {
     await page.getByText('Відпустіть гостя на місце чи стіл.').first().waitFor();
   });
 
+  await step('a selected table: its top chair drags the guest, not the handle', async () => {
+    await openPlan(page, url);
+    const from = await tableAt('1');
+    const centre = await screenPoint(page, from.x, from.y);
+    await page.mouse.click(centre.x, centre.y);
+    const chair = () => screenPoint(page, from.x, from.y - CHAIR_RADIUS);
+    const free = await tableAt('2');
+    const top = await chair();
+    if ((await floor()).assignments.every((a) => a.seat?.elementId !== from.id)) {
+      await page.mouse.click(top.x, top.y);
+      await page
+        .getByRole('button', { name: /^Посадити: / })
+        .first()
+        .click();
+      await saved(page);
+      await page.getByRole('button', { name: 'Назад до гостей' }).click();
+    }
+    await page.mouse.click(centre.x, centre.y);
+    await drag(page, await chair(), await screenPoint(page, free.x, free.y));
+    await saved(page);
+    await page.waitForTimeout(400);
+    const after = await tableAt('1');
+    assert.deepEqual([after.w, after.seatCount], [from.w, from.seatCount]);
+    // One number field, for the table selected now.
+    const second = await screenPoint(page, free.x, free.y);
+    await page.mouse.click(second.x, second.y);
+    assert.equal(await page.getByTestId('context-bar').getByRole('textbox').count(), 2);
+    await page.keyboard.press('Escape');
+  });
+
+  await step('leaving offline: the page waits until the change is saved', async () => {
+    await openPlan(page, url);
+    const start = await tableAt('1');
+    await first.context.setOffline(true);
+    await drag(
+      page,
+      await screenPoint(page, start.x, start.y),
+      await screenPoint(page, start.x, start.y + 200),
+    );
+    await page
+      .getByRole('link', { name: 'Назад до весілля' })
+      .or(page.getByRole('button', { name: 'Назад до весілля' }))
+      .first()
+      .click();
+    await page.getByRole('button', { name: 'Вийти після збереження' }).click();
+    assert.ok(page.url().endsWith('/seating'), page.url());
+    await first.context.setOffline(false);
+    await page.waitForURL((at) => !at.pathname.endsWith('/seating'), { timeout: 30_000 });
+    assert.notEqual((await tableAt('1')).y, start.y);
+  });
+
   await step('a table moved offline that the partner moved too: told, theirs stands', async () => {
     const other = await session(browser, desktop, { register: false });
     await openPlan(page, url);

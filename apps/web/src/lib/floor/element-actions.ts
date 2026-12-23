@@ -132,12 +132,16 @@ const unlocked = (engine: FloorEngine, ids: readonly string[]): ElementDto[] =>
     return element && !element.locked ? [element] : [];
   });
 
-export function removeElements(engine: FloorEngine, ids: readonly string[]): number {
+/** How many went, and the action to undo them by. */
+export function removeElements(
+  engine: FloorEngine,
+  ids: readonly string[],
+): { count: number; intent: number | null } {
   const targets = unlocked(engine, ids);
-  engine.change((doc) => {
+  const intent = engine.change((doc) => {
     for (const { id } of targets) delete doc.elements[id];
   });
-  return targets.length;
+  return { count: targets.length, intent };
 }
 
 export function rotateElements(engine: FloorEngine, ids: readonly string[], degrees: number): void {
@@ -199,7 +203,10 @@ export function distribute(
   moveTo(engine, distributeElements(unlocked(engine, ids), direction));
 }
 
-/** Width, height, seats and parameters kept inside what the shape accepts. */
+/**
+ * Width, height, seats and parameters kept inside what the shape accepts. `seen` is the element
+ * with the values the person was typing over, when that took a while.
+ */
 export function reshape(
   engine: FloorEngine,
   id: string,
@@ -207,10 +214,13 @@ export function reshape(
     type?: ElementType;
     shapeParams?: ShapeParams;
   },
-  merge?: string,
+  { merge, seen }: { merge?: string; seen?: ElementDto } = {},
 ): void {
   const current = engine.state.elements[id];
-  if (!current || current.locked) return;
+  if (!current || current.locked) {
+    if (seen) engine.reject(current ?? seen);
+    return;
+  }
   const type = change.type ?? current.type;
   const typeChanged = type !== current.type;
   const shapeParams = typeChanged
@@ -241,18 +251,31 @@ export function reshape(
     (doc) => {
       Object.assign(doc.elements[id]!, { type, w, h, shapeParams, seatCount });
     },
-    { merge: merge ? `${merge}:${id}` : undefined },
+    {
+      merge: merge ? `${merge}:${id}` : undefined,
+      seen:
+        seen &&
+        ((doc) => {
+          const target = doc.elements[id]!;
+          const before = target as unknown as Record<string, unknown>;
+          for (const key of ['w', 'h', 'seatCount', 'type'] as const) {
+            if (key in change) before[key] = seen[key];
+          }
+          for (const key of Object.keys(change.shapeParams ?? {}) as (keyof ShapeParams)[]) {
+            Object.assign(target.shapeParams, { [key]: seen.shapeParams[key] });
+          }
+        }),
+    },
   );
 }
 
-export function rename(engine: FloorEngine, id: string, value: string): void {
-  if (!engine.state.elements[id]) return;
-  const text = value.trim() || null;
-  engine.change((doc) => {
-    const target = doc.elements[id]!;
-    if (isTableType(target.type)) target.tableLabel = text?.slice(0, 8) ?? null;
-    else target.text = text?.slice(0, 80) ?? null;
-  });
+/** `seen` is the element as it was when the person started to type its name. */
+export function rename(engine: FloorEngine, seen: ElementDto, value: string): void {
+  const table = isTableType(seen.type);
+  const text = value.trim().slice(0, table ? 8 : 80) || null;
+  const field = table ? 'tableLabel' : 'text';
+  if (seen[field] === text) return;
+  engine.commitGesture([seen], [{ ...seen, [field]: text }], [field]);
 }
 
 /** Table numbers used more than once; they confuse guests looking for their table. */

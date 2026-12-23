@@ -135,6 +135,8 @@ describe('the day plan', () => {
         'title',
       ].sort(),
     );
+    // Without a studio the page is the product's own.
+    expect(seen.body.brand).toMatchObject({ source: 'neutral', poweredBy: true });
     const raw = JSON.stringify(seen.body);
     expect(raw).not.toContain(scene.weddingId);
     expect(raw).not.toContain(ceremony);

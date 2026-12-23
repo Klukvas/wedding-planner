@@ -1,6 +1,7 @@
 import { FONT_PAIRS, FONT_WHITELIST, type FontKey } from '@wp/config/fonts';
 import type { ThemeOverrides, ThemeTokens } from '@wp/core/contracts/site';
 import type { CSSProperties, ReactNode } from 'react';
+import { isDarkPaper } from '@wp/core/site/color';
 import { isFramed, resolveTheme } from './theme';
 import type { InvitationTemplate } from './types';
 
@@ -51,6 +52,8 @@ export function themeStyle({ tokens, display, text }: TemplateLook): CSSProperti
     '--inv-rule': tokens.rule,
     // For words that sit on the page itself rather than on the card stock.
     '--inv-on-bg': isFramed(tokens) ? tokens.paper : tokens.ink,
+    // A studio's logo is usually drawn for white paper: on a dark sheet it gets a light plate.
+    '--inv-logo-plate': isDarkPaper(tokens.paper) ? tokens.ink : 'transparent',
     '--inv-display': stack(display),
     '--inv-display-weight': weight(display),
     '--inv-display-leading': script ? 1.2 : 1,

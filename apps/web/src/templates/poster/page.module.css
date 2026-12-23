@@ -1,0 +1,179 @@
+/* A ruled gallery sheet: every block is a cell of one grid, never a box inside another. */
+.page {
+  --page-pad: 0px;
+  --section-title-style: italic;
+  --section-title-size: 3rem;
+  --button-radius: 0px;
+  --swatch-radius: 0px;
+  --thumb-radius: 0px;
+  --cta-bg: var(--inv-accent);
+  --cta-border: var(--inv-accent);
+  --cell: 20px;
+}
+
+.page [data-part='stage'] + [data-part='details'] {
+  gap: 0;
+  padding-block: 0;
+  padding-inline: 0;
+}
+
+.page [data-part='details'] > * {
+  min-width: 0;
+  border-bottom: 1px solid var(--inv-ink);
+}
+
+.page [data-part='greeting'],
+.page [data-part='personal'] {
+  padding: 32px var(--cell);
+}
+
+.page [data-part='household'] {
+  font-size: 2.5rem;
+  font-style: italic;
+  line-height: 2.75rem;
+}
+
+.page [data-part='plan'],
+.page [data-part='section'] {
+  gap: 0;
+}
+
+.page [data-part='heading'] {
+  width: 100%;
+  padding: 20px var(--cell) 16px;
+  border-bottom: 1px solid var(--inv-ink);
+  line-height: 1;
+}
+
+.page [data-part='body'] {
+  padding: 24px var(--cell) 32px;
+}
+
+.page [data-section='gallery'] [data-part='body'] {
+  padding: 0;
+}
+
+.page [data-section='gallery'] ul {
+  gap: 1px;
+  background: var(--inv-ink);
+}
+
+.page [data-part='events'] {
+  gap: 0;
+  counter-reset: act;
+}
+
+.page [data-part='events'] > li {
+  grid-template-columns: 6.25rem minmax(0, 1fr);
+  column-gap: 0;
+}
+
+.page [data-part='events'] > li + li {
+  border-top: 1px solid var(--inv-ink);
+}
+
+.page [data-part='time'] {
+  grid-row: 1;
+  padding: var(--cell) 8px var(--cell) var(--cell);
+  border-right: 1px solid var(--inv-ink);
+}
+
+.page [data-part='time']::before {
+  display: block;
+  color: var(--inv-accent);
+  content: counter(act, upper-roman) / '';
+  counter-increment: act;
+  font-style: italic;
+}
+
+.page [data-part='what'] {
+  grid-column: 2;
+  padding: var(--cell);
+}
+
+.page [data-part='title'] {
+  font-size: 1.75rem;
+  font-style: italic;
+  line-height: 2rem;
+}
+
+/* The links are cells of the table as well. */
+.page [data-part='actions'] {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  align-items: stretch;
+  column-gap: 0;
+  border-top: 1px solid var(--inv-ink);
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.page [data-part='actions'] > * + * {
+  border-left: 1px solid var(--inv-ink);
+}
+
+.page [data-part='actions'] :is(a, summary) {
+  width: 100%;
+  min-height: 52px;
+  justify-content: center;
+  padding-inline: 8px;
+  text-align: center;
+  text-decoration: none;
+}
+
+.page [data-part='actions'] :is(a, summary):hover {
+  text-decoration: underline;
+}
+
+.page [data-part='actions'] ul {
+  display: grid;
+}
+
+.page [data-part='actions'] li {
+  border-top: 1px solid var(--inv-ink);
+}
+
+.page [data-part='answer'] > * {
+  padding: 24px var(--cell) 28px;
+}
+
+.page [data-part='answer'] :is(a, section > span) {
+  min-height: 64px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.page [data-part='details'] > [data-part='signature'] {
+  padding: 32px var(--cell) 8px;
+  border-bottom: 0;
+}
+
+.page [data-part='names'] {
+  font-size: 2.25rem;
+  font-style: italic;
+  line-height: 2.5rem;
+}
+
+@container invitation (min-width: 56.25rem) {
+  /* The page element is the query container, which a query cannot style itself. */
+  .page [data-part='details'] {
+    --cell: clamp(28px, 3vw, 48px);
+  }
+
+  .page [data-part='stage'] + [data-part='details'] {
+    max-width: none;
+    align-self: start;
+    padding-top: 60px;
+  }
+
+  .page [data-part='details'] > :first-child {
+    border-top: 1px solid var(--inv-ink);
+  }
+
+  .page [data-part='events'] > li {
+    grid-template-columns: 8.5rem minmax(0, 1fr);
+  }
+}

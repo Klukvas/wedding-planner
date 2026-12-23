@@ -2,8 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { SiteImage } from '@wp/core/contracts/site';
 import { AppError } from '@wp/core/errors';
-import { IMAGE_FORMATS, SITE_FILE_LIMIT, widthsFor, type ImageFormat } from '@wp/core/site/media';
-import type { Db, FilePurpose, StoredFile } from '@wp/db';
+import {
+  focusOf,
+  IMAGE_FORMATS,
+  SITE_FILE_LIMIT,
+  widthsFor,
+  type ImageFormat,
+} from '@wp/core/site/media';
+import type { Db, FilePurpose, Prisma, StoredFile } from '@wp/db';
 import sharp from 'sharp';
 import type { Logger } from '../../common/logger.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
@@ -92,14 +98,7 @@ export class SiteMedia implements OnModuleInit {
       },
       take: 500,
     });
-    for (const file of files) {
-      // One file the storage refuses must not keep the others past their time.
-      try {
-        await this.remove(file);
-      } catch (error) {
-        this.logger.error({ err: error, fileId: file.id }, 'Removed photo was not deleted');
-      }
-    }
+    await this.drop(files);
   }
 
   async store(
@@ -115,12 +114,10 @@ export class SiteMedia implements OnModuleInit {
       for (const { width, format, data } of picture.variants) {
         await this.storage.put(`${prefix}/${width}.${format}`, data, `image/${format}`);
       }
-      return await transact(this.db, async (tx) => {
+      let evicted: StoredFile[] = [];
+      const stored = await transact(this.db, async (tx) => {
         await lockWedding(tx, weddingId);
-        const kept = await tx.storedFile.count({
-          where: { weddingId, purpose: { in: PICTURE_PURPOSES }, deletedAt: null },
-        });
-        if (kept >= SITE_FILE_LIMIT) throw new AppError('limit_reached', 'Too many pictures');
+        evicted = await this.makeRoom(tx, weddingId);
         const largest = picture.variants.find(
           (v) => v.width === picture.width && v.format === 'webp',
         )!;
@@ -139,9 +136,40 @@ export class SiteMedia implements OnModuleInit {
           },
         });
       });
+      await this.drop(evicted);
+      return stored;
     } catch (error) {
       await this.storage.deletePrefix(prefix);
       throw error;
+    }
+  }
+
+  /**
+   * The quota of a wedding's pictures, under its lock. It is on what is stored, so removed photos
+   * still waiting for their purge count: the longest removed of them go early to make room, and
+   * only pictures in use can fill it up.
+   */
+  private async makeRoom(tx: Prisma.TransactionClient, weddingId: string): Promise<StoredFile[]> {
+    const where = { weddingId, purpose: { in: PICTURE_PURPOSES } };
+    const used = await tx.storedFile.count({ where: { ...where, deletedAt: null } });
+    if (used >= SITE_FILE_LIMIT) throw new AppError('limit_reached', 'Too many pictures');
+    const excess = (await tx.storedFile.count({ where })) + 1 - SITE_FILE_LIMIT;
+    if (excess <= 0) return [];
+    return tx.storedFile.findMany({
+      where: { ...where, deletedAt: { not: null } },
+      orderBy: { deletedAt: 'asc' },
+      take: excess,
+    });
+  }
+
+  /** One file the storage refuses must not keep the others past their time. */
+  private async drop(files: readonly StoredFile[]): Promise<void> {
+    for (const file of files) {
+      try {
+        await this.remove(file);
+      } catch (error) {
+        this.logger.error({ err: error, fileId: file.id }, 'Removed photo was not deleted');
+      }
     }
   }
 
@@ -153,13 +181,17 @@ export class SiteMedia implements OnModuleInit {
 
   describe(file: StoredFile, base: string, alt = ''): SiteImage {
     const width = file.width ?? 0;
+    const height = file.height ?? 0;
+    const { focalX: x, focalY: y } = file;
     return {
       id: file.id,
       src: `${base}/${file.id}`,
       width,
-      height: file.height ?? 0,
+      height,
       widths: widthsFor(width),
       alt,
+      // The default is worked out here, so no page has to carry the rule.
+      focus: focusOf({ width, height, ...(x === null || y === null ? null : { focus: { x, y } }) }),
     };
   }
 

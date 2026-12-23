@@ -2,13 +2,14 @@
 
 import { Pencil, Trash2, TriangleAlert, Users, X } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { RuleMember, RuleType } from '@wp/core/seating';
 import { UpgradeLink } from '@/components/billing/plan-link';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { SearchInput } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
+import { useToast } from '@/components/ui/toast';
 import { groupGuests } from '@/lib/floor/guest-list';
 import { fullName, violationsOf } from '@/lib/floor/scene';
 import { useEditor, useElementName, useEngine } from './context';
@@ -74,24 +75,28 @@ function RuleForm({
   const [members, setMembers] = useState<readonly RuleMember[]>(initial.members);
   const [query, setQuery] = useState('');
   const [saving, setSaving] = useState(false);
+  // The rule as it was opened: saving over a later one would undo a co-editor unseen.
+  const [revision] = useState(() => (ruleId ? engine.state.rules[ruleId]?.revision : undefined));
   const name = useMemberName();
+  const locale = useLocale();
   const chosen = new Set(members.map(keyOf));
 
   const options = useMemo(() => {
     if (query.trim() === '') return [];
-    return groupGuests(guests, households, () => true, query)
+    return groupGuests(guests, households, () => true, locale, query)
       .flatMap((group): RuleMember[] => [
         ...(group.members.length > 1 ? [{ householdId: group.householdId }] : []),
         ...group.members.map((g) => ({ guestId: g.id })),
       ])
       .slice(0, 12);
-  }, [guests, households, query]);
+  }, [guests, households, locale, query]);
 
   const save = async () => {
     setSaving(true);
-    const saved = await engine.saveRule({ type, members: [...members] }, ruleId);
+    const saved = await engine.saveRule({ type, members: [...members] }, ruleId, revision);
     setSaving(false);
-    if (saved) onClose();
+    // A refused edit shows the other version instead; a new rule stays to be saved again.
+    if (saved || ruleId) onClose();
   };
 
   return (
@@ -184,6 +189,13 @@ export function RulesTab() {
   const [editing, setEditing] = useState<string | 'new' | null>(null);
   const list = Object.values(rules);
   const broken = new Set(violations.map((v) => v.ruleId));
+  // Removed by a co-editor while it was open here: the form goes, and that has to be said.
+  const gone = editing !== null && editing !== 'new' && !rules[editing];
+  const toast = useToast();
+  const notice = useTranslations('seating.notice');
+  useEffect(() => {
+    if (gone) toast({ id: 'rules-conflict', message: notice('rulesConflict') });
+  }, [gone, toast, notice]);
 
   if (!available) {
     return (

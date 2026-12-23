@@ -15,7 +15,7 @@
     "connector": "i",
     "salutation": "Kochani",
     "guests": "goście",
-    "salutationOne": "Zaproszenie imienne"
+    "salutationOne": "To zaproszenie jest specjalnie dla Ciebie."
   },
   "greetingLabel": "W tym zaproszeniu",
   "lead": "Ten dzień chcemy spędzić z bliskimi. Oto jego plan.",
@@ -31,6 +31,7 @@
   "dressCode": "Strój",
   "map": "Mapa",
   "addToCalendar": "Do kalendarza",
+  "calendarFile": "Apple lub Outlook",
   "googleCalendar": "Kalendarz Google",
   "calendarSummary": "{event} · {first} i {second}",
   "names": "{first} i {second}",

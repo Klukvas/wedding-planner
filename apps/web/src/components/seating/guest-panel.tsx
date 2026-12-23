@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowLeft, TriangleAlert, X } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
@@ -10,6 +10,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { groupGuests, isUnseated, tableOfGuest, type GuestGroup } from '@/lib/floor/guest-list';
 import { fullName } from '@/lib/floor/scene';
 import type { UiState } from '@/lib/floor/ui-store';
+import { seatsNow } from '@/lib/floor/seating-actions';
 import { useEditor, useElementName, useEngine, useUi } from './context';
 import { CarryRow, useGuestMeta } from './guest-row';
 import { RulesTab, useViolations, useViolationText } from './rules-tab';
@@ -31,8 +32,8 @@ function Section({
     <li className="pt-2">
       <div className="flex min-h-8 items-center justify-between gap-2 border-b border-line px-2 pb-1">
         <div className="min-w-0">
-          <h3 className="truncate text-small font-medium">{title}</h3>
-          {note ? <p className="truncate text-caption text-text-muted">{note}</p> : null}
+          <h3 className="text-small font-medium break-words">{title}</h3>
+          {note ? <p className="text-caption break-words text-text-muted">{note}</p> : null}
         </div>
         {action}
       </div>
@@ -43,7 +44,7 @@ function Section({
 
 function Household({ group }: { group: GuestGroup }) {
   const t = useTranslations('seating.panel');
-  const { ui, canSeat } = useEditor();
+  const { engine, ui, canSeat } = useEditor();
   const carried = useUi((s) => s.carry?.householdId === group.householdId);
   if (group.members.length === 1) return <CarryRow guest={group.members[0]!} />;
   return (
@@ -57,17 +58,14 @@ function Household({ group }: { group: GuestGroup }) {
             variant="quiet"
             aria-label={t('togetherName', { name: group.name })}
             aria-pressed={carried}
-            onClick={() =>
+            onClick={() => {
+              const guestIds = group.members.map((m) => m.id);
+              const seen = seatsNow(engine.state, guestIds);
               ui.setState({
-                carry: carried
-                  ? null
-                  : {
-                      guestIds: group.members.map((m) => m.id),
-                      householdId: group.householdId,
-                    },
+                carry: carried ? null : { guestIds, householdId: group.householdId, seen },
                 seat: null,
-              })
-            }
+              });
+            }}
           >
             {t('together')}
           </Button>
@@ -146,6 +144,7 @@ function DeclinedSeated() {
 
 function UnseatedList({ query }: { query: string }) {
   const t = useTranslations('seating.panel');
+  const locale = useLocale();
   const guests = useEngine((s) => s.guests);
   const households = useEngine((s) => s.households);
   const assignments = useEngine((s) => s.assignments);
@@ -155,9 +154,10 @@ function UnseatedList({ query }: { query: string }) {
         guests,
         households,
         (g) => isUnseated(g, assignments) && !assignments[g.id]?.displacedFrom,
+        locale,
         query,
       ),
-    [guests, households, assignments, query],
+    [guests, households, assignments, locale, query],
   );
   const lost = Object.values(assignments).some((a) => !a.seat && a.displacedFrom);
   return (
@@ -180,6 +180,7 @@ function UnseatedList({ query }: { query: string }) {
 
 function AllList({ query }: { query: string }) {
   const t = useTranslations('seating.panel');
+  const locale = useLocale();
   const { actions, ui } = useEditor();
   const guests = useEngine((s) => s.guests);
   const households = useEngine((s) => s.households);
@@ -188,8 +189,8 @@ function AllList({ query }: { query: string }) {
   const elementName = useElementName();
   const meta = useGuestMeta();
   const groups = useMemo(
-    () => groupGuests(guests, households, () => true, query),
-    [guests, households, query],
+    () => groupGuests(guests, households, () => true, locale, query),
+    [guests, households, locale, query],
   );
   return (
     <ul>
@@ -241,7 +242,7 @@ export function CarryBanner() {
   return (
     <div
       role="status"
-      className="flex items-center gap-2 rounded-l bg-accent-soft py-1.5 pr-1 pl-3 text-small text-accent-soft-text"
+      className="flex min-w-0 items-center gap-2 rounded-l bg-accent-soft py-1.5 pr-1 pl-3 text-small text-accent-soft-text"
     >
       <p className="min-w-0 flex-1">
         <span className="block truncate font-medium">{names.join(', ')}</span>

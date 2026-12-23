@@ -62,6 +62,7 @@ function server(initial: SiteEditorDto) {
       load: async () => now,
       isOutdated: (error: unknown) =>
         ['stale_version', 'not_found'].includes((error as Error).message),
+      isRefused: () => false,
       send: async (version: number, patch: Patch) => {
         siteUpdateSchema.parse({ version, ...patch });
         if (version !== now.version) throw new Error('stale_version');

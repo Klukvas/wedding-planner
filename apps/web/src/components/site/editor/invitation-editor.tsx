@@ -21,12 +21,12 @@ import { LOCALE_NAMES } from '@/lib/locales';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { DevicePreview, translators, type Device, type PreviewMessages } from './device-preview';
 import { GiftPanel, useGiftForm } from './gift-panel';
-import { stateOf, undoPatch, type DraftState, type Patch } from './merge';
+import { undoPatch, type Area, type DraftState, type Patch } from './merge';
 import { PhotosPanel } from './photos-panel';
-import { SectionsPanel } from './sections-panel';
+import { SectionsPanel, useAlbumForm } from './sections-panel';
 import { StylePanel } from './style-panel';
 import { TemplatePanel } from './template-panel';
-import { TextsPanel } from './texts-panel';
+import { TextsPanel, useFaqForm } from './texts-panel';
 import { useSiteDraft } from './use-site-draft';
 
 const TABS = ['template', 'style', 'texts', 'photos', 'sections', 'gift', 'ai'] as const;
@@ -68,6 +68,8 @@ export function InvitationEditor({
   const draft = useSiteDraft(weddingId, initial);
   const { view, status } = draft;
   const gift = useGiftForm(draft);
+  const faq = useFaqForm(draft);
+  const album = useAlbumForm(draft);
   const [applied, setApplied] = useState<{ before: DraftState; patch: Patch } | null>(null);
   const [locale, setLocale] = useState<Locale>(() =>
     initial.wedding.locales.includes(uiLocale) ? uiLocale : initial.wedding.defaultLocale,
@@ -83,6 +85,14 @@ export function InvitationEditor({
   const panel = { weddingId, draft, locale, ...words };
   const tabs = TABS.filter((tab) => tab !== 'ai' || (aiEnabled && canWrite));
   const shown = trial ? tryOn(view, trial, locale) : view;
+  const places = (areas: readonly Area[]) => areas.map((area) => t(`tabs.${area}`)).join(', ');
+  /** Typed, but not something that can be sent yet. */
+  const unfinished =
+    gift.invalid.size > 0
+      ? 'gift.notSaved'
+      : faq.incomplete
+        ? 'faqNotSaved'
+        : album.invalid && 'sections.albumNotSaved';
 
   const attempt = async (action: () => Promise<unknown>) => {
     setBusy(true);
@@ -113,12 +123,12 @@ export function InvitationEditor({
   };
 
   const applyProposal = (patch: Patch) => {
-    setApplied({ before: stateOf(view), patch });
+    setApplied({ before: draft.state, patch });
     draft.change(patch);
   };
   const undoProposal = () => {
     if (!applied) return;
-    draft.change(undoPatch(stateOf(view), applied.before, applied.patch));
+    draft.change(undoPatch(draft.state, applied.before, applied.patch));
     setApplied(null);
     toast({ id: 'ai-applied', message: ai('undone') });
   };
@@ -166,12 +176,23 @@ export function InvitationEditor({
 
       {canWrite ? null : <Notice className="mb-4">{t('readOnly')}</Notice>}
       {draft.merged ? (
-        <Notice tone="warn" role="status" className="mb-4">
-          {draft.conflicts.length
-            ? t('mergedConflicts', {
-                places: draft.conflicts.map((area) => t(`tabs.${area}`)).join(', '),
-              })
-            : t('merged')}
+        <Notice
+          tone="warn"
+          role="status"
+          className="mb-4"
+          action={
+            <Button size="xs" onClick={draft.dismiss}>
+              {common('close')}
+            </Button>
+          }
+        >
+          {draft.conflicts.length ? (
+            <p>{t('mergedConflicts', { places: places(draft.conflicts) })}</p>
+          ) : null}
+          {draft.dropped.length ? (
+            <p>{t('mergedDropped', { places: places(draft.dropped) })}</p>
+          ) : null}
+          {draft.conflicts.length || draft.dropped.length ? null : t('merged')}
         </Notice>
       ) : null}
 
@@ -192,12 +213,12 @@ export function InvitationEditor({
               <span className="text-danger">
                 {common('notSaved')}. {errorText(draft.error)}
               </span>
-              <Button size="sm" onClick={() => void draft.flush().catch(() => undefined)}>
+              <Button size="sm" onClick={() => void draft.retry().catch(() => undefined)}>
                 {common('retry')}
               </Button>
             </>
-          ) : gift.invalid.size > 0 && status === 'saved' ? (
-            <span className="text-danger">{t('gift.notSaved')}</span>
+          ) : unfinished && status === 'saved' ? (
+            <span className="text-danger">{t(unfinished)}</span>
           ) : (
             common(status === 'dirty' ? 'unsaved' : status)
           )}
@@ -242,9 +263,9 @@ export function InvitationEditor({
                 <fieldset disabled={!canWrite} className="min-w-0">
                   {tab === 'template' ? <TemplatePanel {...panel} /> : null}
                   {tab === 'style' ? <StylePanel {...panel} /> : null}
-                  {tab === 'texts' ? <TextsPanel {...panel} /> : null}
+                  {tab === 'texts' ? <TextsPanel {...panel} faq={faq} /> : null}
                   {tab === 'photos' ? <PhotosPanel {...panel} /> : null}
-                  {tab === 'sections' ? <SectionsPanel {...panel} /> : null}
+                  {tab === 'sections' ? <SectionsPanel {...panel} album={album} /> : null}
                   {tab === 'gift' ? <GiftPanel {...panel} form={gift} /> : null}
                   {tab === 'ai' ? (
                     <AiPanel
