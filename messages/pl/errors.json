@@ -23,5 +23,10 @@
   "internal_error": "Coś poszło nie tak po naszej stronie. Spróbuj ponownie za chwilę.",
   "not_configured": "Ta funkcja nie jest teraz włączona.",
   "unavailable": "Usługa jest chwilowo niedostępna. Spróbuj później.",
-  "network": "Brak połączenia. Sprawdź internet i spróbuj ponownie."
+  "network": "Brak połączenia. Sprawdź internet i spróbuj ponownie.",
+  "confirmation_required": "Zapisane dane zostaną usunięte. Potwierdź, aby kontynuować.",
+  "household_mismatch": "Ta strona należy do innego zaproszenia. Odśwież ją, aby kontynuować.",
+  "plus_one_limit": "Do tego zaproszenia nie można dodać więcej osób towarzyszących.",
+  "limit_reached": "Osiągnięto maksimum. Usuń coś, aby dodać nowe.",
+  "consent_required": "Zaznacz zgodę, aby zapisać informacje o diecie."
 }
