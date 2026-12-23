@@ -250,9 +250,10 @@ describe('guest list export', () => {
 });
 
 describe('demo data', () => {
+  const load = <T>(name: string) =>
+    import(/* @vite-ignore */ `../../../../scripts/synthetic/${name}.ts`) as Promise<T>;
+
   it('has a change feed for the families that answered', async () => {
-    const load = <T>(name: string) =>
-      import(/* @vite-ignore */ `../../../../scripts/synthetic/${name}.ts`) as Promise<T>;
     const { writeSynthetic } = await load<{
       writeSynthetic(db: unknown, keyring: unknown): Promise<{ responded: boolean }[]>;
     }>('write');
@@ -260,5 +261,30 @@ describe('demo data', () => {
     expect(await t.db.responseRevision.count({ where: { weddingId: 'syn-w1' } })).toBe(
       households.filter((h) => h.responded).length,
     );
+  });
+
+  it('can be written again after a wedding was made in the demo studio', async () => {
+    const { writeSynthetic } = await load<{
+      writeSynthetic(db: unknown, keyring: unknown): Promise<{ responded: boolean }[]>;
+    }>('write');
+    await writeSynthetic(t.db, t.config.inviteKeyring);
+    const made = await t.db.wedding.create({
+      data: {
+        publicId: 'made-in-app',
+        finderSlug: 'made-in-app-finder',
+        partner1Name: 'Ada',
+        partner2Name: 'Ivo',
+        date: new Date('2027-08-01'),
+        city: 'Lviv',
+        timezone: 'Europe/Kyiv',
+        currency: 'UAH',
+        locales: ['uk'],
+        defaultLocale: 'uk',
+      },
+    });
+    await t.db.weddingStudioLink.create({ data: { weddingId: made.id, studioId: 'syn-studio' } });
+    await writeSynthetic(t.db, t.config.inviteKeyring);
+    expect(await t.db.wedding.count({ where: { id: made.id } })).toBe(1);
+    expect(await t.db.weddingStudioLink.count({ where: { weddingId: made.id } })).toBe(0);
   });
 });

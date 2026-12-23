@@ -14,6 +14,7 @@ import {
   planLabelSizes,
   planLayout,
   planTextCm,
+  printTextWidth,
   tableLabelRoom,
   type PaperSize,
   type PrintTheme,
@@ -270,6 +271,19 @@ function TableCardSketch({ table, props }: { table: SeatedTable; props: PreviewP
   );
 }
 
+/**
+ * As on paper, a long name gets smaller rather than broken: its longest word, at a break it
+ * may take, has to fit the card.
+ */
+function nameSize(person: { firstName: string; lastName?: string }): string {
+  const words = fullName(person).match(/[^ -]+-?/g) ?? [];
+  const longest = Math.max(1, ...words.map((word) => printTextWidth(word, 1)));
+  return `${Math.min(5, CARD_ROOM_CQW / longest).toFixed(2)}cqw`;
+}
+
+/** Width of a sketched place card inside its padding. */
+const CARD_ROOM_CQW = 40;
+
 function PlaceCardsSketch({ tables, props }: { tables: SeatedTable[]; props: PreviewProps }) {
   const t = useTranslations('print');
   const { theme } = props;
@@ -284,10 +298,11 @@ function PlaceCardsSketch({ tables, props }: { tables: SeatedTable[]; props: Pre
             style={{ borderColor: theme.rule }}
           >
             <span
-              className="max-w-full text-[5cqw] leading-tight break-words"
-              style={{ fontFamily: fontFamily(theme.display) }}
+              className="max-w-full leading-tight"
+              style={{ fontFamily: fontFamily(theme.display), fontSize: nameSize(card) }}
             >
-              {fullName(card)}
+              <span className="block">{card.firstName}</span>
+              <span className="block">{card.lastName}</span>
             </span>
             {card.table ? (
               <span className="mt-[1cqw] text-[3cqw]" style={{ color: theme.accent }}>

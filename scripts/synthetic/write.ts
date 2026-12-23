@@ -74,6 +74,8 @@ export async function removeSynthetic(db: Db): Promise<void> {
   await db.wedding.deleteMany({
     where: { id: { in: [MAIN, ...STUDIO_WEDDINGS].map((w) => w.id) } },
   });
+  // An active link may not lose its studio, so weddings made in the app are unlinked by hand.
+  await db.weddingStudioLink.deleteMany({ where: { studioId: STUDIO_ID } });
   await db.studio.deleteMany({ where: { id: STUDIO_ID } });
   await db.user.deleteMany({
     where: { email: { in: Object.values(DEMO_USERS).map((u) => u.email) } },
