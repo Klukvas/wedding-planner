@@ -77,7 +77,22 @@
   visibility: hidden;
 }
 
+/*
+ * A script that failed to load leaves the form waiting for good: after 15 s it offers a reload.
+ * Until then it takes no room; a form that becomes ready removes it.
+ */
+.stuck {
+  max-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  animation: unfold 0s 15s forwards;
+}
+
 @media (scripting: none) {
+  .stuck {
+    display: none;
+  }
+
   .waiting > :not(:last-child) {
     visibility: hidden;
     animation: none;
@@ -91,6 +106,13 @@
 @keyframes give-way {
   to {
     visibility: hidden;
+  }
+}
+
+@keyframes unfold {
+  to {
+    max-height: none;
+    visibility: visible;
   }
 }
 

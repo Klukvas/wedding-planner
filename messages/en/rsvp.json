@@ -61,6 +61,8 @@
   "sending": "Sending…",
   "preparing": "The form is still loading…",
   "needsScript": "Turn on JavaScript to reply",
+  "stuck": "The form is still not ready: something may have failed to load.",
+  "stuckReload": "Reload the page",
   "nothing": "Choose “Coming” or “Not coming” for at least one person.",
   "unanswered": "Still unanswered: {names}. You can add this later.",
   "conflict": {

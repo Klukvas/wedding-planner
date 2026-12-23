@@ -5,6 +5,7 @@ import type { SendRowDto } from '@wp/core/contracts/delivery';
 import { Send } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { when } from '@/components/wedding/when';
+import { Checkbox } from '@/components/ui/checkbox';
 import { cx } from '@/components/ui/cx';
 import { IconButton } from '@/components/ui/icon-button';
 import { stageOf, type Stage } from './model';
@@ -69,15 +70,13 @@ export function InviteList({
           )}
         >
           {canWrite ? (
-            <label className="flex min-h-11 w-11 shrink-0 cursor-pointer items-center justify-center self-stretch">
-              <input
-                type="checkbox"
-                className="size-4 accent-(--color-text)"
-                aria-label={t('select', { name: row.name })}
-                checked={checked.has(row.householdId)}
-                onChange={(event) => onCheck(row.householdId, event.target.checked)}
-              />
-            </label>
+            // Drawn by us: a native box turns pale while it waits for the script.
+            <Checkbox
+              className="min-h-11 w-11 shrink-0 items-center! self-stretch max-md:h-auto"
+              aria-label={t('select', { name: row.name })}
+              checked={checked.has(row.householdId)}
+              onChange={(event) => onCheck(row.householdId, event.target.checked)}
+            />
           ) : null}
           <button
             type="button"

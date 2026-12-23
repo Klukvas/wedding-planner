@@ -330,8 +330,7 @@ export function RsvpForm({
             <p>{t('summary.lodging', { names: nameList(summary.lodging, locale) })}</p>
           ) : null}
           {message ? (
-            // A long link must not widen the page: it has to break anywhere, also for the grid.
-            <p className="wrap-anywhere">
+            <p>
               {t('summary.message')}: <q>{message}</q>
             </p>
           ) : null}
@@ -355,7 +354,8 @@ export function RsvpForm({
     return (
       <>
         {header}
-        <div className="grid gap-6 px-5 pb-12">
+        {/* Names and messages may be one long word: they break rather than widen the page. */}
+        <div className="grid grid-cols-1 gap-6 px-5 pb-12 wrap-anywhere">
           <div className="text-center">
             <h1 ref={thanks} tabIndex={-1} className="font-display text-display-l outline-none">
               {closed ? t('closed.title') : t('thanks.title')}
@@ -664,24 +664,40 @@ export function RsvpForm({
           className="sticky bottom-0 z-10 grid gap-2 border-t border-line-strong bg-bg px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]"
         >
           {alerts}
-          <Button type="submit" variant="primary" size="guest" block loading={busy}>
-            {hydrated ? (
-              busy ? (
-                t('sending')
-              ) : view.respondedAt ? (
-                t('submitChange')
+          <div>
+            <Button type="submit" variant="primary" size="guest" block loading={busy}>
+              {hydrated ? (
+                busy ? (
+                  t('sending')
+                ) : view.respondedAt ? (
+                  t('submitChange')
+                ) : (
+                  t('submit')
+                )
               ) : (
-                t('submit')
-              )
-            ) : (
-              // The stylesheet decides which of these is read: see `.waiting`.
-              <span className={paper.waiting}>
-                <span>{view.respondedAt ? t('submitChange') : t('submit')}</span>
-                <span>{t('preparing')}</span>
-                <span>{t('needsScript')}</span>
-              </span>
+                // The stylesheet decides which of these is read: see `.waiting`.
+                <span className={paper.waiting}>
+                  <span>{view.respondedAt ? t('submitChange') : t('submit')}</span>
+                  <span>{t('preparing')}</span>
+                  <span>{t('needsScript')}</span>
+                </span>
+              )}
+            </Button>
+            {hydrated ? null : (
+              // Shown by the stylesheet alone, and late: it must work when the script never comes.
+              <div className={paper.stuck}>
+                <p className="pt-2 text-center text-small text-text-secondary">
+                  {t('stuck')}{' '}
+                  <a
+                    href={`/g/${publicId}/rsvp`}
+                    className="inline-flex min-h-11 items-center underline underline-offset-4"
+                  >
+                    {t('stuckReload')}
+                  </a>
+                </p>
+              </div>
             )}
-          </Button>
+          </div>
         </div>
       </UntilReady>
     </form>
