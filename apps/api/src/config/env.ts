@@ -38,6 +38,7 @@ const schema = z.object({
   MAIL_DIR: withDefault('var/mail'),
   SMTP_URL: optional,
   RESEND_API_KEY: optional,
+  MAIL_RATE_PER_SECOND: z.preprocess(blank, z.coerce.number().int().min(1).default(4)),
 
   LLM_DRIVER: choice(['fake', 'http'], 'fake'),
   LLM_API_FORMAT: choice(['messages', 'chat_completions'], 'messages'),
@@ -92,6 +93,8 @@ export interface AppConfig {
     | { driver: 'file'; dir: string }
     | { driver: 'smtp'; url: string }
     | { driver: 'resend'; apiKey: string };
+  /** Queued mail per second, kept under the provider's cap. */
+  mailRatePerSecond: number;
   llm:
     | { driver: 'fake' }
     | {
@@ -285,6 +288,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     redisUrl: runtime.redisUrl(source),
     storage,
     mail,
+    mailRatePerSecond: env.MAIL_RATE_PER_SECOND,
     llm,
     image,
     payments,

@@ -166,6 +166,17 @@ describe('real payment and mail clients', () => {
   });
 });
 
+describe('mail provider limits', () => {
+  it('tells the caller how long to wait after a 429', async () => {
+    const fetcher = vi.fn<typeof fetch>(
+      async () => new Response('{}', { status: 429, headers: { 'retry-after': '2' } }),
+    );
+    const mail = new ResendMail('key', 'from@x.test', fetcher);
+    const sent = mail.send({ to: 'a@x.test', subject: 's', html: 'h', text: 't' });
+    await expect(sent).rejects.toMatchObject({ name: 'MailRateLimited', retryAfterMs: 2000 });
+  });
+});
+
 describe('file storage', () => {
   it('stores, reads, deletes by prefix and refuses traversal', async () => {
     const root = await mkdtemp(join(tmpdir(), 'wp-fs-'));

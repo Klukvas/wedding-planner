@@ -83,5 +83,42 @@
     "bodyHelper": "{inviter} invites you to help prepare the wedding",
     "action": "Accept the invitation",
     "note": "The link works once, for this many days: {days}. If you did not expect this message, there is nothing to do."
+  },
+  "export": {
+    "sheet": "Guests",
+    "household": "Household",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "age": "Age",
+    "side": "Side",
+    "group": "Group",
+    "tags": "Tags",
+    "phone": "Phone",
+    "email": "E-mail",
+    "transfer": "Transfer",
+    "lodging": "Lodging",
+    "answer": "{event}: answer",
+    "dish": "{event}: dish",
+    "table": "{event}: table",
+    "dietary": "Dietary needs (sensitive, delete after {date})",
+    "yes": "yes",
+    "attending": "coming",
+    "declined": "not coming",
+    "pending": "waiting",
+    "notInvited": "not invited",
+    "ageGroups": {
+      "adult": "adult",
+      "teen": "teen",
+      "child": "child",
+      "infant": "infant"
+    },
+    "both": "both",
+    "eventKinds": {
+      "ceremony": "Ceremony",
+      "banquet": "Dinner",
+      "afterparty": "After-party",
+      "second_day": "Second day",
+      "other": "Another event"
+    }
   }
 }

@@ -83,5 +83,42 @@
     "bodyHelper": "{inviter} zaprasza Cię do pomocy w przygotowaniach do ślubu",
     "action": "Przyjmij zaproszenie",
     "note": "Link jest jednorazowy, liczba dni jego ważności: {days}. Jeśli ta wiadomość jest niespodziewana, nie trzeba nic robić."
+  },
+  "export": {
+    "sheet": "Goście",
+    "household": "Rodzina",
+    "firstName": "Imię",
+    "lastName": "Nazwisko",
+    "age": "Wiek",
+    "side": "Strona",
+    "group": "Grupa",
+    "tags": "Tagi",
+    "phone": "Telefon",
+    "email": "E-mail",
+    "transfer": "Transport",
+    "lodging": "Nocleg",
+    "answer": "{event}: odpowiedź",
+    "dish": "{event}: danie",
+    "table": "{event}: stół",
+    "dietary": "Dieta (dane wrażliwe, usunąć po {date})",
+    "yes": "tak",
+    "attending": "będzie",
+    "declined": "nie będzie",
+    "pending": "czekamy",
+    "notInvited": "bez zaproszenia",
+    "ageGroups": {
+      "adult": "dorosły",
+      "teen": "nastolatek",
+      "child": "dziecko",
+      "infant": "niemowlę"
+    },
+    "both": "oboje",
+    "eventKinds": {
+      "ceremony": "Ceremonia",
+      "banquet": "Przyjęcie",
+      "afterparty": "Afterparty",
+      "second_day": "Poprawiny",
+      "other": "Inne wydarzenie"
+    }
   }
 }

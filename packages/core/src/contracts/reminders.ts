@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { localeSchema } from './common.js';
 import { channelLinksSchema } from './delivery.js';
 
-export const MANUAL_REASONS = ['no_email', 'email_failed'] as const;
+/** Why the family got no reminder by e-mail. */
+export const MANUAL_REASONS = ['no_email', 'opted_out', 'email_failed', 'not_emailed'] as const;
 
 export const reminderBoardSchema = z.strictObject({
   deadline: z.string().nullable(),
@@ -19,7 +20,10 @@ export const reminderBoardSchema = z.strictObject({
   unanswered: z.number(),
   /** Of those, reminded by e-mail since the latest reached date. */
   emailed: z.number(),
-  /** Who to remind by messenger. Opted-out, revoked and answered households never appear. */
+  /**
+   * Everyone not actually reminded by e-mail, to be reached by messenger. Revoked and answered
+   * households never appear.
+   */
   households: z.array(
     z.strictObject({
       householdId: z.string(),

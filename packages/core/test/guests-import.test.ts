@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { suggestForCity } from '../src/guests/cities.js';
 import { decodeText, detectDelimiter } from '../src/guests/decode.js';
 import { findDuplicates, withoutExisting } from '../src/guests/duplicates.js';
+import { csvLine } from '../src/guests/export.js';
 import { guessShape, mapRows } from '../src/guests/import-table.js';
 import { parseGuestText } from '../src/guests/import-text.js';
 import { parseAgeGroup, parsePhone } from '../src/guests/import-values.js';
@@ -10,6 +11,21 @@ const limits = { maxHouseholdSize: 30, maxTags: 20 };
 const text = (value: string) => parseGuestText(value, 'UA', limits);
 const names = (parsed: ReturnType<typeof text>) =>
   parsed.households.map((h) => h.guests.map((g) => `${g.firstName} ${g.lastName}`.trim()));
+
+describe('a companion written before the number', () => {
+  it.each([
+    ['UA', 'Іван Коваль +1 067 123 45 67', 1, '+380671234567'],
+    ['UA', 'Іван Коваль, +2 (067) 123-45-67', 2, '+380671234567'],
+    ['PL', 'Jan Kowalski +1 501 234 567', 1, '+48501234567'],
+    ['UA', 'John Smith +1 202 555 0100', 0, '+12025550100'],
+    ['UA', 'Іван Коваль +380 67 123 45 67', 0, '+380671234567'],
+    ['UA', 'Іван Коваль +3 8 067 123 45 67', 0, '+380671234567'],
+  ] as const)('%s: %s', (country, line, plusOnes, phone) => {
+    const [household] = parseGuestText(line, country, limits).households;
+    expect([household!.plusOnes, household!.phoneE164]).toEqual([plusOnes, phone]);
+    expect(household!.guests).toHaveLength(1);
+  });
+});
 
 describe('pasted list', () => {
   it('reads a family per line with companions and children', () => {
@@ -174,5 +190,19 @@ describe('file decoding', () => {
     expect(detectDelimiter('a;b;"c,d,e"\n1;2;3')).toBe(';');
     expect(detectDelimiter('a\tb\n')).toBe('\t');
     expect(detectDelimiter('name\n')).toBe(',');
+  });
+});
+
+describe('cells of an exported list', () => {
+  it('guards formulas and reads its own guard back', () => {
+    expect(csvLine(['=1+1', '+380671234567', '-x', '@a', 'a,b', 'ok'])).toBe(
+      `'=1+1,'+380671234567,'-x,'@a,"a,b",ok\r\n`,
+    );
+    const rows = [
+      ['First name', 'Phone'],
+      ['Ivan', "'+380671234567"],
+    ];
+    const [household] = mapRows(rows, guessShape(rows), 'UA', limits).households;
+    expect(household!.phoneE164).toBe('+380671234567');
   });
 });

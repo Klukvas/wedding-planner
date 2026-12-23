@@ -15,6 +15,8 @@ export const SKIP_REASONS = [
   /** An e-mail of this purpose is waiting or left a few minutes ago. */
   'already_queued',
   'answered',
+  /** The reply date is over, so there is nothing to remind about. */
+  'deadline_passed',
 ] as const;
 export type SkipReason = (typeof SKIP_REASONS)[number];
 
