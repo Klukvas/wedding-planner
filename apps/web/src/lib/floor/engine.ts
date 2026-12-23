@@ -17,7 +17,17 @@ import { applyPatches, enablePatches, freeze, produceWithPatches, type Draft } f
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { ApiError } from '../api/error';
 import type { CreateElementBody, ElementPatch, FloorAdapter, PlanPatch, RuleBody } from './adapter';
-import { diffDoc, isMove, type Command, type Doc, type ElementChanges } from './doc';
+import {
+  changesBetween,
+  diffDoc,
+  HALL_FIELDS,
+  isMove,
+  sameValue,
+  type Command,
+  type Doc,
+  type ElementChanges,
+  type ElementField,
+} from './doc';
 import { History } from './history';
 
 enablePatches();
@@ -58,10 +68,13 @@ export interface EngineOptions {
 }
 
 interface Job {
+  /** Jobs sharing a key are sent one after another. */
   keys: string[];
-  epochs: number[];
+  /** What counts as unconfirmed while the job lives: elements, guests or the hall. */
+  owned: string[];
   /** Set while the job waits, so that a later change of the same thing can join it. */
   merge?: string;
+  /** What is still to be sent: a change somebody else has overtaken is taken out. */
   commands: Command[];
   expectedRevision?: number;
 }
@@ -111,7 +124,7 @@ export class FloorEngine {
   private plan: PlanDto;
   private cursor: number;
   private readonly pending = new Map<string, number>();
-  private readonly epoch = new Map<string, number>();
+  private readonly jobs = new Set<Job>();
   /** Elements sent for creation and not yet confirmed. */
   private readonly creating = new Set<string>();
   private readonly tails = new Map<string, Promise<void>>();
@@ -164,7 +177,10 @@ export class FloorEngine {
     return () => this.listeners.delete(listener);
   }
 
-  /** Replies arriving after the returned function ran are dropped. */
+  /**
+   * After the returned function ran nothing is read from the server any more. What is queued is
+   * still sent: leaving the editor never drops a change.
+   */
   connect(): () => void {
     this.disposed = false;
     return () => {
@@ -199,6 +215,32 @@ export class FloorEngine {
     this.apply(next, commands, options.merge);
   }
 
+  /**
+   * Applies what a drag or a handle did to elements it picked up as `seen`. An element whose
+   * dragged properties somebody has changed since then stays as it is now, with a notice.
+   */
+  commitGesture(
+    seen: readonly ElementDto[],
+    results: readonly ElementDto[],
+    fields: readonly ElementField[],
+  ): void {
+    const overtaken: ElementDto[] = [];
+    this.change((doc) => {
+      seen.forEach((from, i) => {
+        const current = this.state.elements[from.id];
+        if (!current || fields.some((field) => !sameValue(current[field], from[field]))) {
+          overtaken.push(current ?? from);
+          return;
+        }
+        const target = doc.elements[from.id]! as unknown as Record<string, unknown>;
+        for (const field of fields) {
+          if (!sameValue(from[field], results[i]![field])) target[field] = results[i]![field];
+        }
+      });
+    });
+    for (const element of overtaken) this.emit({ kind: 'conflict', element });
+  }
+
   /** Applies an autoseat proposal; refused if anything changed since it was computed. */
   applyProposal(ops: readonly SeatOp[], expectedRevision: number): void {
     const doc = this.doc();
@@ -231,14 +273,14 @@ export class FloorEngine {
   }
 
   async releaseDeclined(): Promise<void> {
-    await this.direct(async () => {
+    await this.direct('seats_conflict', async () => {
       const result = await this.adapter.seating!.releaseDeclined();
       this.confirmAssignments(result.assignments);
     });
   }
 
   async saveRule(body: RuleBody, ruleId?: string): Promise<boolean> {
-    return this.direct(async () => {
+    return this.direct('rules_conflict', async () => {
       const seating = this.adapter.seating!;
       const current = ruleId ? this.state.rules[ruleId] : undefined;
       const { rule } = current
@@ -249,7 +291,7 @@ export class FloorEngine {
   }
 
   async removeRule(ruleId: string): Promise<boolean> {
-    return this.direct(async () => {
+    return this.direct('rules_conflict', async () => {
       const current = this.state.rules[ruleId];
       if (!current) return;
       await this.adapter.seating!.removeRule(ruleId, current.revision);
@@ -261,28 +303,10 @@ export class FloorEngine {
     });
   }
 
+  /** The size of the hall and its grid; one undoable step like any other. */
   updatePlan(patch: PlanPatch): void {
-    if (!this.state.canWrite) return;
-    this.store.setState((s) => ({ plan: { ...s.plan, ...patch } as PlanDto }));
-    this.count('plan', 1);
-    this.chain(['plan'], async () => {
-      try {
-        const result = await this.send(() =>
-          this.adapter.updatePlan(this.plan.settingsRevision, patch),
-        );
-        this.plan = result.plan;
-      } catch (error) {
-        if (error instanceof ApiError && error.code === 'stale_version') {
-          const current = (error.details as { plan?: PlanDto } | undefined)?.plan;
-          if (current) this.plan = current;
-          this.emit({ kind: 'plan_conflict' });
-        } else {
-          this.fail(error);
-        }
-      } finally {
-        this.count('plan', -1);
-        if (!this.pending.has('plan')) this.store.setState({ plan: this.plan });
-      }
+    this.change((doc) => {
+      Object.assign(doc.hall, patch);
     });
   }
 
@@ -319,10 +343,7 @@ export class FloorEngine {
     if (this.disposed) return;
     this.store.setState({ offline: false });
 
-    if (changes.plan.settingsRevision > this.plan.settingsRevision) {
-      this.plan = changes.plan;
-      if (!this.pending.has('plan')) this.store.setState({ plan: changes.plan });
-    }
+    this.adoptPlan(changes.plan);
 
     const remote: string[] = [];
     let skipped = false;
@@ -334,8 +355,9 @@ export class FloorEngine {
         skipped = true;
         continue;
       }
-      this.elements.set(element.id, element);
-      if (this.pending.has(element.id)) continue;
+      const ours = this.pending.has(element.id);
+      this.adopt(element);
+      if (ours) continue;
       remote.push(element.id);
       this.show(element.id);
     }
@@ -380,15 +402,18 @@ export class FloorEngine {
   }
 
   private replace(payload: FloorPayloadDto): void {
-    this.plan = payload.plan;
+    this.adoptPlan(payload.plan);
     this.cursor = payload.plan.revision;
     const elements = indexById(payload.elements);
     const assignments = Object.fromEntries(payload.assignments.map((a) => [a.guestId, a]));
     // Keep tombstones: undoing a deletion needs their revision.
     for (const [id, element] of this.elements) {
-      if (!elements[id]) this.elements.set(id, { ...element, deleted: true });
+      if (elements[id] || element.deleted) continue;
+      const gone = { ...element, deleted: true };
+      this.elements.set(id, gone);
+      if (this.pending.has(id)) this.yieldTo(element, gone);
     }
-    for (const element of payload.elements) this.elements.set(element.id, element);
+    for (const element of payload.elements) this.adopt(element);
     this.assignments.clear();
     for (const a of payload.assignments) this.assignments.set(a.guestId, a);
 
@@ -422,8 +447,9 @@ export class FloorEngine {
   // --- local application -------------------------------------------------------------------
 
   private doc(): Doc {
-    const { elements, assignments } = this.state;
-    return freeze({ elements, seats: seatsOfAssignments(assignments) }, true);
+    const { plan, elements, assignments } = this.state;
+    const hall = { widthCm: plan.widthCm, heightCm: plan.heightCm, gridCm: plan.gridCm };
+    return freeze({ hall, elements, seats: seatsOfAssignments(assignments) }, true);
   }
 
   private replay(patches: ReturnType<History['undo']>): void {
@@ -467,7 +493,12 @@ export class FloorEngine {
         if (count !== undefined && count < element.seatCount) displace(element, count);
       }
     }
-    this.store.setState({ elements: next.elements, assignments, failed: false });
+    this.store.setState((s) => ({
+      plan: { ...s.plan, ...next.hall },
+      elements: next.elements,
+      assignments,
+      failed: false,
+    }));
     for (const command of commands) {
       if (command.kind === 'add' && !this.elements.has(command.element.id)) {
         this.creating.add(command.element.id);
@@ -485,7 +516,9 @@ export class FloorEngine {
     }
     for (const command of commands) {
       if (grouped.includes(command)) continue;
-      if (command.kind === 'seats') {
+      if (command.kind === 'plan') {
+        this.enqueue({ keys: ['plan'], commands: [command] });
+      } else if (command.kind === 'seats') {
         const tables = command.ops.flatMap((op) => (op.to ? [op.to.elementId] : []));
         this.enqueue({
           keys: ['seats', ...new Set(tables)],
@@ -503,55 +536,29 @@ export class FloorEngine {
 
   // --- sending -----------------------------------------------------------------------------
 
-  /** Keys of what a job changes, for the pending counters: elements and guests. */
-  private owned(job: Job): string[] {
-    const keys = job.keys.filter((key) => key !== 'seats' && key !== CREATE);
-    const guests = job.commands.flatMap((c) =>
-      c.kind === 'seats' ? c.ops.map((op) => guestKey(op.guestId)) : [],
-    );
-    // A seat change does not own the table it waits for.
-    return guests.length > 0 ? guests : keys;
-  }
-
-  private enqueue(input: Omit<Job, 'epochs'>): void {
+  private enqueue(input: Omit<Job, 'owned'>): void {
     const slot = input.keys.join('|');
     const queued = input.merge ? this.waiting.get(slot) : undefined;
-    if (
-      queued &&
-      queued.merge === input.merge &&
-      queued.commands.every((c) => c.kind === 'update')
-    ) {
-      queued.commands = queued.commands.map((command) => {
-        const next = input.commands.find(
-          (c) => c.kind === 'update' && c.id === (command as { id: string }).id,
-        );
-        return command.kind === 'update' && next?.kind === 'update'
-          ? { ...command, changes: { ...command.changes, ...next.changes } }
-          : command;
-      });
-      return;
-    }
-    const job: Job = { ...input, epochs: input.keys.map((key) => this.epoch.get(key) ?? 0) };
-    const owned = this.owned(job);
-    owned.forEach((key) => this.count(key, 1));
+    if (queued && queued.merge === input.merge && foldInto(queued, input.commands)) return;
+    const job: Job = { ...input, owned: ownedBy(input.commands) };
+    const created = input.commands.flatMap((c) => (c.kind === 'add' ? [c.element.id] : []));
+    job.owned.forEach((key) => this.count(key, 1));
+    this.jobs.add(job);
     if (job.merge) this.waiting.set(slot, job);
     this.chain(job.keys, async () => {
       if (this.waiting.get(slot) === job) this.waiting.delete(slot);
-      // Something it builds on was refused or changed by another: do not send it.
-      const stale = job.keys.some((key, i) => (this.epoch.get(key) ?? 0) !== job.epochs[i]);
       try {
-        if (!stale && !this.disposed) await this.perform(job);
+        await this.deliver(job);
       } catch (error) {
         this.refused(job, error);
       } finally {
-        for (const command of job.commands) {
-          if (command.kind === 'add') this.creating.delete(command.element.id);
-        }
-        const names = this.owned(job);
-        names.forEach((key) => this.count(key, -1));
-        for (const key of names) {
+        this.jobs.delete(job);
+        for (const id of created) this.creating.delete(id);
+        job.owned.forEach((key) => this.count(key, -1));
+        for (const key of job.owned) {
           if (this.pending.has(key)) continue;
-          if (key.startsWith(GUEST)) this.showAssignment(key.slice(GUEST.length));
+          if (key === PLAN) this.store.setState({ plan: this.plan });
+          else if (key.startsWith(GUEST)) this.showAssignment(key.slice(GUEST.length));
           else this.show(key);
         }
       }
@@ -583,12 +590,71 @@ export class FloorEngine {
       } catch (error) {
         const lost = error instanceof ApiError && error.code === 'network';
         // A request that may have arrived is only repeated when repeating cannot duplicate.
-        if (!lost || this.disposed || (!retry && this.isOnline())) throw error;
+        if (!lost || (!retry && this.isOnline())) throw error;
         if (this.isOnline() && attempt >= 3) throw error;
         this.store.setState({ offline: true });
         await this.wait(attempt);
       }
     }
+  }
+
+  /** Sends a job; refused for changes that do not touch ours, it is sent again on top of them. */
+  private async deliver(job: Job): Promise<void> {
+    while (job.commands.length > 0) {
+      const before = this.basis(job);
+      try {
+        await this.perform(job);
+        return;
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== 'stale_version') throw error;
+        if (job.commands.some((c) => c.kind === 'seats')) throw error;
+        this.takeIn(error);
+        this.dropDone(job);
+        // Nothing has changed that another attempt could build on.
+        if (job.commands.length > 0 && this.basis(job) === before) throw error;
+      }
+    }
+  }
+
+  /** What a job builds on: the confirmed revisions of what it changes. */
+  private basis(job: Job): string {
+    return job.commands
+      .map((command) => {
+        if (command.kind === 'plan') return this.plan.settingsRevision;
+        return this.elements.get(targetOf(command) ?? '')?.revision;
+      })
+      .join();
+  }
+
+  private takeIn(error: ApiError): void {
+    const details = error.details as
+      { element?: ElementDto; elements?: ElementDto[]; plan?: PlanDto } | undefined;
+    const current = details?.element ? [details.element] : (details?.elements ?? []);
+    for (const element of current) this.adopt(element);
+    if (details?.plan) this.adoptPlan(details.plan);
+  }
+
+  /** The server already holds some of it: an earlier attempt arrived and only its reply was lost. */
+  private dropDone(job: Job): void {
+    const count = job.commands.length;
+    job.commands = job.commands.filter((command) => {
+      if (command.kind === 'plan') {
+        return HALL_FIELDS.some(
+          (f) => f in command.patch && command.patch[f] !== (this.plan[f] as number),
+        );
+      }
+      const base = this.elements.get(targetOf(command) ?? '');
+      if (!base) return true;
+      if (command.kind === 'remove') return !base.deleted;
+      if (command.kind === 'add') return base.deleted;
+      if (command.kind !== 'update' || base.deleted) return true;
+      const changes = command.changes;
+      return (Object.keys(changes) as ElementField[]).some(
+        (field) => !sameValue(changes[field], base[field]),
+      );
+    });
+    // Its effect on seats comes with the next poll.
+    if (job.commands.length < count) void this.poll();
   }
 
   private async perform(job: Job): Promise<void> {
@@ -598,6 +664,13 @@ export class FloorEngine {
       const ops = first.ops.map(({ guestId, expect, to }) => ({ guestId, expect, to }));
       const result = await this.send(() => this.adapter.seating!.batch(ops, job.expectedRevision));
       this.confirmAssignments(result.assignments);
+      return;
+    }
+    if (first.kind === 'plan') {
+      const sent = this.plan.settingsRevision;
+      const patch = { ...first.patch } as PlanPatch;
+      const result = await this.send(() => this.adapter.updatePlan(sent, patch));
+      if (result.plan.settingsRevision > this.plan.settingsRevision) this.plan = result.plan;
       return;
     }
     if (job.commands.length > 1) {
@@ -613,7 +686,7 @@ export class FloorEngine {
         };
       });
       const result = await this.send(() => this.adapter.moveElements(moves));
-      for (const element of result.elements) this.elements.set(element.id, element);
+      for (const element of result.elements) this.confirmElement(element);
       return;
     }
     if (first.kind === 'add') return this.add(first.element);
@@ -625,7 +698,7 @@ export class FloorEngine {
         ? this.adapter.removeElement(id, base.revision)
         : this.adapter.updateElement(id, base.revision, first.changes as ElementPatch),
     );
-    this.elements.set(id, result.element);
+    this.confirmElement(result.element);
     this.confirmAssignments(result.assignments);
   }
 
@@ -638,38 +711,126 @@ export class FloorEngine {
         ? this.adapter.restoreElement(id, known.revision)
         : this.adapter.createElement(bodyOf(element)),
     );
-    this.elements.set(id, result.element);
+    this.confirmElement(result.element);
     this.confirmAssignments(result.assignments);
   }
 
+  /** A reply to our own request; a poll may already have brought something newer. */
+  private confirmElement(element: ElementDto): void {
+    const known = this.elements.get(element.id);
+    if (!known || known.revision <= element.revision) this.elements.set(element.id, element);
+  }
+
+  /** Takes in an element somebody else may have changed. */
+  private adopt(element: ElementDto): void {
+    const known = this.elements.get(element.id);
+    if (known && known.revision >= element.revision) return;
+    this.elements.set(element.id, element);
+    if (known && this.pending.has(element.id)) this.yieldTo(known, element);
+  }
+
+  /**
+   * Somebody changed an element we have unsent changes of. Where they touched what we were going
+   * to write, theirs stands and we say so; changes of other properties are kept side by side.
+   */
+  private yieldTo(known: ElementDto, now: ElementDto): void {
+    const { id } = now;
+    const mine = [...this.jobs].flatMap((job) => job.commands.filter((c) => targetOf(c) === id));
+    if (mine.length === 0) return;
+    const theirs = Object.keys(changesBetween(known, now)) as ElementField[];
+    const removing = mine.some((c) => c.kind === 'remove');
+    const written = (field: ElementField) =>
+      mine.flatMap((c) => {
+        if (c.kind === 'update' && field in c.changes) return [c.changes[field]];
+        return c.kind === 'add' ? [c.element[field]] : [];
+      });
+    const foreign = (field: ElementField) =>
+      !written(field).some((value) => sameValue(value, now[field]));
+    const overtaken = removing
+      ? !now.deleted && theirs.some(foreign)
+      : now.deleted
+        ? !known.deleted
+        : theirs.some(
+            (field) => together(field).some((f) => written(f).length > 0) && foreign(field),
+          );
+    // What somebody else touched is no longer ours to undo.
+    if (overtaken || theirs.some(foreign) || (now.deleted && !removing)) {
+      this.history.drop('elements', [id]);
+      this.flags();
+    }
+    if (!overtaken) return;
+    for (const job of this.jobs) job.commands = job.commands.filter((c) => targetOf(c) !== id);
+    this.show(id);
+    // Guests we had moved off the table locally are still where the server has them.
+    for (const guestId of Object.keys(this.state.assignments)) {
+      if (!this.pending.has(guestKey(guestId))) this.showAssignment(guestId);
+    }
+    this.emit({ kind: 'conflict', element: now });
+  }
+
+  /** The same for the size of the hall and the grid, field by field. */
+  private adoptPlan(plan: PlanDto): void {
+    const known = this.plan;
+    if (plan.settingsRevision <= known.settingsRevision) return;
+    this.plan = plan;
+    const theirs = HALL_FIELDS.filter((field) => known[field] !== plan[field]);
+    const commands = [...this.jobs].flatMap((job) => job.commands.filter((c) => c.kind === 'plan'));
+    const lost = theirs.filter((field) => {
+      const written = commands.filter((c) => field in c.patch).map((c) => c.patch[field]);
+      return written.length > 0 && !written.includes(plan[field]);
+    });
+    if (theirs.length > 0) this.history.drop('hall', theirs);
+    for (const job of this.jobs) {
+      for (const command of job.commands) {
+        if (command.kind === 'plan') for (const field of lost) delete command.patch[field];
+      }
+      job.commands = job.commands.filter(
+        (c) => c.kind !== 'plan' || Object.keys(c.patch).length > 0,
+      );
+    }
+    const mine = Object.assign(
+      {},
+      ...[...this.jobs].flatMap((job) =>
+        job.commands.flatMap((c) => (c.kind === 'plan' ? [c.patch] : [])),
+      ),
+    ) as Partial<PlanDto>;
+    this.store.setState({ plan: { ...plan, ...mine } });
+    this.flags();
+    if (lost.length > 0) this.emit({ kind: 'plan_conflict' });
+  }
+
   private refused(job: Job, error: unknown): void {
-    const elementIds = job.keys.filter((key) => key !== 'seats' && key !== CREATE);
-    const guestIds = job.commands.flatMap((c) =>
-      c.kind === 'seats' ? c.ops.map((op) => op.guestId) : [],
-    );
-    for (const key of job.keys) this.epoch.set(key, (this.epoch.get(key) ?? 0) + 1);
-    if (guestIds.length > 0) this.history.drop('seats', guestIds);
+    const elementIds = job.commands.flatMap((c) => targetOf(c) ?? []);
+    const seatOps = job.commands.flatMap((c) => (c.kind === 'seats' ? c.ops : []));
+    const resized = job.commands.some((c) => c.kind === 'plan');
+    if (seatOps.length > 0) {
+      this.history.drop(
+        'seats',
+        seatOps.map((op) => op.guestId),
+      );
+    } else if (resized) this.history.drop('hall', HALL_FIELDS);
     else this.history.drop('elements', elementIds);
 
     const api = error instanceof ApiError ? error : null;
-    const details = api?.details as
-      | {
-          element?: ElementDto;
-          elements?: ElementDto[];
-          assignments?: SeatAssignmentDto[];
-        }
-      | undefined;
     if (api?.code === 'stale_version' || api?.code === 'seat_taken') {
-      const current = details?.element ? [details.element] : (details?.elements ?? []);
-      const changed = current.filter((e) => (this.elements.get(e.id)?.revision ?? -1) < e.revision);
-      for (const element of changed) this.elements.set(element.id, element);
-      if (details?.assignments) {
-        for (const a of details.assignments) this.assignments.set(a.guestId, a);
-        for (const a of details.assignments) this.showAssignment(a.guestId);
-      }
-      if (guestIds.length > 0) this.emit({ kind: 'seats_conflict' });
+      this.takeIn(api);
+      const current = (api.details as { assignments?: SeatAssignmentDto[] } | undefined)
+        ?.assignments;
+      for (const a of current ?? []) this.assignments.set(a.guestId, a);
+      for (const a of current ?? []) this.showAssignment(a.guestId);
+      // Refused although the server holds exactly what we asked for: only the reply was lost.
+      const done =
+        seatOps.length > 0 &&
+        current !== undefined &&
+        seatOps.every((op) => sameSeat(op.to, this.assignments.get(op.guestId)?.seat ?? null));
+      if (seatOps.length > 0) {
+        if (!done) this.emit({ kind: 'seats_conflict' });
+      } else if (resized) this.emit({ kind: 'plan_conflict' });
       else {
-        for (const element of changed) this.emit({ kind: 'conflict', element });
+        for (const id of elementIds) {
+          const element = this.elements.get(id);
+          if (element) this.emit({ kind: 'conflict', element });
+        }
       }
       this.flags();
       void this.poll();
@@ -687,14 +848,17 @@ export class FloorEngine {
   }
 
   /** A request outside the queue (rules, releasing seats). */
-  private async direct(run: () => Promise<void>): Promise<boolean> {
+  private async direct(
+    conflict: 'rules_conflict' | 'seats_conflict',
+    run: () => Promise<void>,
+  ): Promise<boolean> {
     this.count('direct', 1);
     try {
       await run();
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.code === 'stale_version') {
-        this.emit({ kind: 'rules_conflict' });
+        this.emit({ kind: conflict });
         void this.reload();
       } else this.emit({ kind: 'error', error });
       return false;
@@ -752,8 +916,42 @@ export class FloorEngine {
 }
 
 const CREATE = 'create';
+const PLAN = 'plan';
 const GUEST = 'guest:';
 const guestKey = (id: string) => `${GUEST}${id}`;
+
+/** The element a command changes, if it changes one. */
+const targetOf = (command: Command): string | null =>
+  command.kind === 'add'
+    ? command.element.id
+    : command.kind === 'update' || command.kind === 'remove'
+      ? command.id
+      : null;
+
+const ownedBy = (commands: readonly Command[]): string[] =>
+  commands.flatMap((command) => {
+    if (command.kind === 'seats') return command.ops.map((op) => guestKey(op.guestId));
+    return command.kind === 'plan' ? [PLAN] : [targetOf(command)!];
+  });
+
+/** A position is one thing: two halves of two moves would put the table where nobody did. */
+const together = (field: ElementField): ElementField[] =>
+  field === 'x' || field === 'y' ? ['x', 'y'] : [field];
+
+/** A repeated nudge or stepper click joins the update still waiting, when it is for the same. */
+function foldInto(job: Job, commands: readonly Command[]): boolean {
+  const changesOf = (command: Command) =>
+    commands.find((c) => c.kind === 'update' && c.id === targetOf(command));
+  if (job.commands.length !== commands.length) return false;
+  if (!job.commands.every((c) => c.kind === 'update' && changesOf(c))) return false;
+  job.commands = job.commands.map((command) => {
+    const next = changesOf(command);
+    return command.kind === 'update' && next?.kind === 'update'
+      ? { ...command, changes: { ...command.changes, ...next.changes } }
+      : command;
+  });
+  return true;
+}
 
 const bodyOf = (element: ElementDto): CreateElementBody => {
   const { revision: _, deleted: __, ...body } = element;

@@ -55,6 +55,7 @@ function Household({ group }: { group: GuestGroup }) {
           <Button
             size="xs"
             variant="quiet"
+            aria-label={t('togetherName', { name: group.name })}
             aria-pressed={carried}
             onClick={() =>
               ui.setState({

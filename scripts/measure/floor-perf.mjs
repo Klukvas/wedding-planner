@@ -1,13 +1,15 @@
-// Floor plan performance on 40 tables and 400 named, seated guests, with the CPU slowed 4x.
+// Floor plan performance on 40 tables and 400 named, seated guests (GUESTS), with the CPU slowed 4x.
 // Needs a production build running, and the database of this checkout to mark the wedding paid:
 //   WP_SLOT=3 BASE_URL=http://localhost:3030 node scripts/measure/floor-perf.mjs
 // Environment: CPU_RATE (default 4), RUNS (3), TRACE_DIR (keeps a Chrome trace of the drag).
 // Headless Chromium paints without a GPU or a real display, so the numbers are a proxy. Each run
 // also drags a dot over two empty canvases, to show what the machine itself can do at that moment.
 // CHROME_ARGS passes flags to the browser, e.g. --enable-gpu-rasterization.
+// FIXTURE (a file path) keeps the prepared wedding, so that two builds can be compared on the
+// same plan by running them in turn.
 /* global window, document, requestAnimationFrame, cancelAnimationFrame, MutationObserver */
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { loadavg } from 'node:os';
 import { chromium } from '@playwright/test';
 import { loadRootEnv } from '@wp/config/paths';
@@ -19,10 +21,12 @@ const BASE = process.env.BASE_URL ?? 'http://localhost:3030';
 const CPU_RATE = Number(process.env.CPU_RATE ?? 4);
 const RUNS = Number(process.env.RUNS ?? 3);
 const TRACE_DIR = process.env.TRACE_DIR;
+const FIXTURE = process.env.FIXTURE;
 const BUDGET = { openMs: 1500, frameP95Ms: 20 };
 
 const TABLES = 40;
 const SEATS = 10;
+const GUESTS = Number(process.env.GUESTS ?? TABLES * SEATS);
 const FIRST = ['Олександр', 'Анастасія', 'Мирослава', 'Святослав', 'Катерина', 'Владислав'];
 const LAST = ['Грушевський', 'Коваленко', 'Шевченко', 'Мельниченко', 'Бондаренко', 'Ткачук'];
 
@@ -78,7 +82,7 @@ async function prepare() {
   } finally {
     await db.$disconnect();
   }
-  for (let household = 0; household < TABLES; household += 1) {
+  for (let household = 0; household < GUESTS / SEATS; household += 1) {
     await call('POST', `/weddings/${wedding.id}/households`, {
       name: `Родина ${household + 1}`,
       guests: Array.from({ length: SEATS }, (_, i) => ({
@@ -110,7 +114,7 @@ async function prepare() {
   }
   const payload = await call('GET', `${base}/floor`);
   assert.equal(payload.elements.length, TABLES);
-  assert.equal(payload.assignments.filter((a) => a.seat).length, TABLES * SEATS);
+  assert.equal(payload.assignments.filter((a) => a.seat).length, GUESTS);
   const state = await context.storageState();
   await context.close();
   return { url: `/app/w/${wedding.id}/seating`, state, table: payload.elements[0] };
@@ -244,7 +248,7 @@ async function measure({ url, state, table }, run) {
   const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   await page.mouse.move(centre.x, centre.y);
   await page.keyboard.down('Control');
-  for (let i = 0; i < 12 && (await view()).scale < 0.55; i += 1) {
+  for (let i = 0; i < 12 && (await view()).scale < 0.57; i += 1) {
     await page.mouse.wheel(0, -60);
     await page.waitForTimeout(250);
   }
@@ -272,9 +276,17 @@ async function measure({ url, state, table }, run) {
   return { openMs, visibleMs, scale, drag, pan };
 }
 
+async function fixtureOf() {
+  const saved = FIXTURE && (await readFile(FIXTURE, 'utf8').catch(() => null));
+  if (saved) return JSON.parse(saved);
+  console.log(`preparing ${TABLES} tables and ${GUESTS} seated guests`);
+  const made = await prepare();
+  if (FIXTURE) await writeFile(FIXTURE, JSON.stringify(made));
+  return made;
+}
+
 try {
-  console.log('preparing 40 tables and 400 seated guests');
-  const fixture = await prepare();
+  const fixture = await fixtureOf();
   const results = [];
   for (let run = 0; run < RUNS; run += 1) {
     const result = await measure(fixture, run);

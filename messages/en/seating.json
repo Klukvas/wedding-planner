@@ -109,7 +109,8 @@
       "top": "Top",
       "centerY": "Centre down",
       "bottom": "Bottom"
-    }
+    },
+    "repeatedOne": "Another table also has number {number}"
   },
   "panel": {
     "label": "Guests",
@@ -141,7 +142,8 @@
     "clickPlace": "Choose a seat or a table on the plan",
     "putDown": "Cancel",
     "openGuests": "Guests",
-    "openGuestsCount": "Guests · {count} without a seat"
+    "openGuestsCount": "Guests · {count} without a seat",
+    "togetherName": "Seat together: {name}"
   },
   "guest": {
     "age": {
@@ -167,7 +169,8 @@
     "seat": "Seat",
     "seatName": "Seat {name}",
     "noMatch": "Nobody found.",
-    "everyoneSeated": "Everyone has a seat. Search for a guest to move them here."
+    "everyoneSeated": "Everyone has a seat. Search for a guest to move them here.",
+    "togetherName": "All {count}, {name}"
   },
   "rules": {
     "brokenApart": "{tables}: {members} should sit apart",
@@ -273,7 +276,8 @@
     "seatsConflict": "Your partner has just changed these seats. Showing their version.",
     "planConflict": "Your partner has just changed the hall size.",
     "rulesConflict": "Your partner has just changed a rule. The list is up to date.",
-    "removed": "{count, plural, one {# item removed} other {# items removed}}"
+    "removed": "{count, plural, one {# item removed} other {# items removed}}",
+    "dropNowhere": "Drop the guest on a chair or a table."
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -307,5 +311,16 @@
       "pan": "Hold and drag to pan",
       "help": "This help"
     }
+  },
+  "marks": {
+    "out": "Outside the walls",
+    "overlap": "Overlaps"
+  },
+  "leaving": {
+    "saving": "Saving changes…",
+    "title": "Changes not sent yet",
+    "body": "There is no connection. We will send them when it returns, as long as this tab stays open.",
+    "go": "Leave",
+    "stay": "Stay"
   }
 }

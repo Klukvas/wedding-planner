@@ -12,7 +12,9 @@ export interface Entry {
 
 const MERGE_WINDOW_MS = 900;
 
-const touches = (patch: Patch, section: 'elements' | 'seats', ids: ReadonlySet<string>) =>
+type Section = 'elements' | 'seats' | 'hall';
+
+const touches = (patch: Patch, section: Section, ids: ReadonlySet<string>) =>
   patch.path[0] === section && ids.has(String(patch.path[1]));
 
 export class History {
@@ -64,7 +66,7 @@ export class History {
     return entry.forward;
   }
 
-  drop(section: 'elements' | 'seats', ids: readonly string[]): void {
+  drop(section: Section, ids: readonly string[]): void {
     const set = new Set(ids);
     const clean = (entry: Entry) =>
       !entry.forward.some((p) => touches(p, section, set)) &&
