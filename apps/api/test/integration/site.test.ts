@@ -4,6 +4,7 @@ import { SITE_FILE_LIMIT } from '@wp/core/site/media';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CronRegistry } from '../../src/infra/cron-registry.js';
+import { STORAGE, type StorageProvider } from '../../src/providers/storage/storage.js';
 import {
   addHousehold,
   couple,
@@ -154,7 +155,7 @@ describe('pictures', () => {
       }),
     );
     const [picture] = reply.media.gallery;
-    expect(picture).toMatchObject({ width: 800, height: 1200, widths: [480, 800] });
+    expect(picture).toMatchObject({ width: 800, height: 1200, widths: [480, 750, 800] });
     for (const name of ['480.avif', '800.webp']) {
       const response = await fetchAs(f.client, `${picture!.src}/${name}`);
       expect(response.status).toBe(200);
@@ -165,6 +166,18 @@ describe('pictures', () => {
       expect(meta.height).toBeGreaterThan(meta.width!);
     }
     expect((await fetchAs(f.client, `${picture!.src}/1600.webp`)).status).toBe(404);
+  });
+
+  it('serves the next larger file for a size an older picture was not stored in', async () => {
+    const [picture] = (await editor()).media.gallery;
+    const storage = t.app.get<StorageProvider>(STORAGE);
+    const [stored] = (await storage.list()).filter((key) =>
+      key.endsWith(`/${picture!.id}/750.webp`),
+    );
+    await storage.delete(stored!);
+    const response = await fetchAs(f.client, `${picture!.src}/750.webp`);
+    expect(response.status).toBe(200);
+    expect((await sharp(Buffer.from(await response.arrayBuffer())).metadata()).width).toBe(800);
   });
 
   it('keeps the chosen point of a photo and hands it to guests', async () => {

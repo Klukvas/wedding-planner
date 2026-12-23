@@ -231,10 +231,18 @@ export class SiteMedia implements OnModuleInit {
   /** `name` is "{width}.{format}", already checked against that shape. */
   async read(file: StoredFile, name: string) {
     const [width, format] = name.split('.') as [string, ImageFormat];
-    if (!file.weddingId || !widthsFor(file.width ?? 0).includes(Number(width))) {
-      throw new AppError('not_found');
+    const widths = widthsFor(file.width ?? 0);
+    const wanted = widths.indexOf(Number(width));
+    if (!file.weddingId || wanted < 0) throw new AppError('not_found');
+    const prefix = folder(file.weddingId, file.id);
+    // A picture stored before a size was added has no file of it: the next larger one stands in.
+    for (const stored of widths.slice(wanted, -1)) {
+      const key = `${prefix}/${stored}.${format}`;
+      if (await this.storage.exists(key)) {
+        return { data: await this.storage.get(key), type: `image/${format}` };
+      }
     }
-    const data = await this.storage.get(`${folder(file.weddingId, file.id)}/${name}`);
+    const data = await this.storage.get(`${prefix}/${widths.at(-1)}.${format}`);
     return { data, type: `image/${format}` };
   }
 }
