@@ -6,12 +6,12 @@
 |---|---|---|---|
 | P0 каркас, дизайн, оболочка | merged | feat/initial-build | verify, review: 15 замечаний исправлены |
 | P1 сервер | merged | feat/initial-build | review: 13 исправлены |
-| P1 интерфейс пары и гостя | qa → fix 1 | feat/p3b-web | live QA: FAIL, 12 замечаний (1 критическое) |
+| P1 интерфейс пары и гостя | qa, круг 2 | feat/initial-build | 12 исправлений внесены, unit 508 |
 | P2 ядро и сервер зала | merged | feat/initial-build | review: 13 исправлены |
-| P2 редактор | qa | feat/initial-build | независимая проверка идёт; бюджет скорости при CPU ×4 не выдержан |
+| P2 редактор | fix 1 | fix/p2-editor | live QA: FAIL (docs/plan/evidence/P2-qa.md) |
 | P3a шаблоны, сайт, ИИ | review + qa | feat/initial-build | lint, typecheck, unit 436 |
 | P3b сервер рассылки и уведомлений | merged | feat/initial-build | review: 14 исправлены, api 261 |
-| P3b интерфейс | dev | feat/p3b-web | |
+| P3b интерфейс | qa | feat/initial-build | lint, typecheck, unit 508 |
 | P4 сервер студий | merged | feat/initial-build | review: 14 исправлены |
 | P4 интерфейс | qa | feat/initial-build | lint, typecheck, unit 496 |
 | P5 сервер печати, бюджета, таймлайна | review | feat/initial-build | unit 493, api 352 |
@@ -24,4 +24,3 @@
 ## Открытые вопросы
 - Нет удалённого репозитория: пуш и PR заблокированы (OWNER-QUEUE, п. 0).
 - BullMQ хранит тексты ошибок задач в Redis 3 дня: очистить от личных данных (P6).
-- Нет смены пароля в кабинете и списка сессий (сейчас сброс по письму): добавить в P6.
