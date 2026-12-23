@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
 import { FloorEngine } from '@/lib/floor/engine';
+import { deadline } from '@/lib/floor/failure';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { templateFloorAdapter } from './template-adapter';
 
@@ -50,12 +51,12 @@ export function HallEditor({
   }, [hallId, path]);
 
   const replace = useCallback(
-    (hall: HallDto) => {
+    (hall: HallDto, dropped: number) => {
       setLoaded((previous) => ({ hall, copy: (previous?.copy ?? 0) + 1 }));
       toast({
         id: 'hall-conflict',
         tone: 'error',
-        message: t('editor.conflict', { name: hall.name }),
+        message: t('editor.conflict', { name: hall.name, count: dropped }),
       });
     },
     [t, toast],
@@ -98,22 +99,24 @@ function TemplateEditor({
   path: string;
   hall: HallDto;
   canWrite: boolean;
-  onConflict: (theirs: HallDto) => void;
+  onConflict: (theirs: HallDto, dropped: number) => void;
 }) {
   const t = useTranslations('studio.halls.editor');
   const [engine] = useState(() => {
     const adapter = templateFloorAdapter(hall, {
       canWrite,
-      onConflict,
+      onConflict: (theirs) => onConflict(theirs, created.unsaved()),
       save: (body, revision) =>
         api<HallDto>(path, {
           method: 'PATCH',
           body,
           headers: { 'if-match': `${revision}` },
           keepalive: new TextEncoder().encode(JSON.stringify(body)).length < KEEPALIVE_BYTES,
+          signal: deadline(),
         }),
     });
-    return new FloorEngine(adapter, adapter.initial);
+    const created: FloorEngine = new FloorEngine(adapter, adapter.initial);
+    return created;
   });
 
   // Never disconnected: changes still queued when the editor is left have to be saved too.

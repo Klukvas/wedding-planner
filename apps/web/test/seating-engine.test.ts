@@ -278,7 +278,7 @@ describe('optimistic changes', () => {
     move(engine, 't7', 260);
     await engine.settled();
     expect(server.elements.get('t7')!.x).toBe(260);
-    expect(engine.state.offline).toBe(false);
+    expect(engine.state.link).toBe('ok');
   });
 });
 
@@ -383,6 +383,10 @@ describe('two editors', () => {
     await second.engine.settled();
     await first.engine.poll();
     expect(first.engine.state.assignments.anna?.seat).toEqual({ elementId: 't8', seatIndex: 2 });
+    first.engine.undo();
+    await first.engine.settled();
+    expect(first.engine.state.assignments.anna?.seat).toEqual({ elementId: 't8', seatIndex: 2 });
+    expect(first.notices.map((n) => n.kind)).toContain('replay_conflict');
     expect(first.engine.state.canUndo).toBe(false);
   });
 

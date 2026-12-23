@@ -56,11 +56,27 @@ function server() {
 function open(refuse: () => boolean = () => false, remote = server()) {
   const saved: TemplateBody[] = [];
   const conflicts: HallDto[] = [];
-  const loseReply = { next: false };
+  const dropped: number[] = [];
+  const loseReply = {
+    next: false,
+    as: (): unknown => new ApiError('network', 0),
+    thenDown: null as (() => unknown) | null,
+  };
+  /** While set, saves meet this and do not arrive. */
+  const link: { down: (() => unknown) | null } = { down: null };
+  const waiting: (() => void)[] = [];
+  const recover = () => {
+    link.down = null;
+    for (const resolve of waiting.splice(0)) resolve();
+  };
   const adapter = templateFloorAdapter(remote.hall, {
     canWrite: true,
-    onConflict: (theirs) => conflicts.push(theirs),
+    onConflict: (theirs) => {
+      conflicts.push(theirs);
+      dropped.push(engine.unsaved());
+    },
     save: async (body, revision) => {
+      if (link.down) throw link.down();
       if (refuse()) throw new ApiError('read_only', 403);
       // Whatever is sent has to pass the server's own contract.
       updateHallSchema.parse(body);
@@ -68,14 +84,18 @@ function open(refuse: () => boolean = () => false, remote = server()) {
       saved.push(body);
       if (loseReply.next) {
         loseReply.next = false;
-        throw new ApiError('network', 0);
+        link.down = loseReply.thenDown;
+        throw loseReply.as();
       }
       return reply;
     },
   });
-  const engine = new FloorEngine(adapter, adapter.initial, { wait: async () => {} });
+  const engine: FloorEngine = new FloorEngine(adapter, adapter.initial, {
+    wait: () => (link.down ? new Promise((resolve) => waiting.push(resolve)) : Promise.resolve()),
+  });
   engine.connect();
-  return { engine, saved, remote, conflicts, loseReply, last: () => saved[saved.length - 1]! };
+  const last = () => saved[saved.length - 1]!;
+  return { engine, saved, remote, conflicts, dropped, loseReply, link, recover, last };
 }
 
 const tables = (engine: FloorEngine) => Object.values(engine.state.elements);
@@ -165,5 +185,91 @@ describe('hall template editor', () => {
     await engine.settled();
     expect(conflicts).toEqual([]);
     expect(remote.hall.elements).toHaveLength(3);
+  });
+
+  const spin = async () => {
+    for (let i = 0; i < 5; i += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+
+  it.each([
+    ['no network', () => new ApiError('network', 0), 'offline'],
+    ['a 502', () => new ApiError('internal_error', 502), 'server'],
+    ['a timeout', () => new DOMException('', 'TimeoutError'), 'server'],
+    ['429', () => new ApiError('rate_limited', 429, { retryAfter: 1 }), 'busy'],
+    ['an ended session', () => new ApiError('unauthenticated', 401), 'signed_out'],
+  ])('keeps the edits through %s, with a banner that stays', async (_, error, link) => {
+    const hallEditor = open();
+    hallEditor.link.down = error;
+    addElement(hallEditor.engine, 'round', { x: 900, y: 900 });
+    await spin();
+    const shown: string[] = [];
+    hallEditor.engine.store.subscribe((s) => shown.push(s.link));
+    addElement(hallEditor.engine, 'round', { x: 1200, y: 900 });
+    for (let i = 0; i < 3; i += 1) {
+      await hallEditor.engine.poll();
+      await spin();
+    }
+    expect(new Set(shown)).toEqual(new Set([link]));
+    expect(hallEditor.engine.state.pending).toBe(2);
+    expect(await hallEditor.engine.whenSaved()).toBe(false);
+
+    hallEditor.recover();
+    await hallEditor.engine.settled();
+    expect(hallEditor.engine.state).toMatchObject({ link: 'ok', pending: 0, failed: false });
+    expect(hallEditor.remote.hall.elements).toHaveLength(3);
+    expect(hallEditor.conflicts).toEqual([]);
+  });
+
+  it('counts every edit it has to drop when a colleague saved meanwhile', async () => {
+    const remote = server();
+    const mine = open(undefined, remote);
+    const theirs = open(undefined, remote);
+    mine.link.down = () => new ApiError('network', 0);
+    const added = addElement(mine.engine, 'round', { x: 900, y: 900 })!;
+    await spin();
+    reshape(mine.engine, added, { seatCount: 6 });
+    mine.engine.undo();
+    addElement(mine.engine, 'round', { x: 1200, y: 900 });
+    theirs.engine.updatePlan({ widthCm: 2400 });
+    await theirs.engine.settled();
+
+    mine.recover();
+    await mine.engine.settled();
+    expect(mine.dropped).toEqual([4]);
+    expect(remote.hall.elements).toHaveLength(1);
+  });
+
+  it.each([
+    ['network', () => new ApiError('network', 0)],
+    ['502', () => new ApiError('internal_error', 502)],
+  ])('knows its own save after a %s lost the reply and the link stayed down', async (_, as) => {
+    const hallEditor = open();
+    hallEditor.loseReply.next = true;
+    hallEditor.loseReply.as = as;
+    hallEditor.loseReply.thenDown = () => new ApiError('network', 0);
+    addElement(hallEditor.engine, 'round', { x: 900, y: 900 });
+    await spin();
+    hallEditor.engine.updatePlan({ widthCm: 2400 });
+    await spin();
+    hallEditor.recover();
+    await hallEditor.engine.settled();
+    expect(hallEditor.conflicts).toEqual([]);
+    expect(hallEditor.remote.hall.elements).toHaveLength(2);
+    expect(hallEditor.remote.hall.widthCm).toBe(2400);
+  });
+
+  it.each([
+    ['gone', () => new ApiError('not_found', 404), 'no_access'],
+    ['view only', () => new ApiError('read_only', 403), 'ok'],
+  ])('stops editing a hall that is %s, and says so', async (_, error, link) => {
+    const hallEditor = open();
+    const kinds: string[] = [];
+    hallEditor.engine.subscribeNotices((n) => kinds.push(n.kind));
+    hallEditor.link.down = error;
+    addElement(hallEditor.engine, 'round', { x: 900, y: 900 });
+    await hallEditor.engine.settled();
+    await spin();
+    expect(kinds).toEqual(['error']);
+    expect(hallEditor.engine.state).toMatchObject({ link, canWrite: false, pending: 0 });
   });
 });

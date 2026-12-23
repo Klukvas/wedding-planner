@@ -6,7 +6,14 @@
   "seatedOf": "{seated} of {total} seated",
   "canvasLabel": "Floor plan",
   "canvasHelp": "To seat guests from the keyboard, open the list of tables in the top bar. A question mark shows all shortcuts.",
-  "offline": "You are offline. Changes will be saved once the connection is back.",
+  "link": {
+    "offline": "You are offline. Changes will be saved once the connection is back.",
+    "server": "The server is not answering. Your changes stay on this page and are saved as soon as it does.",
+    "busy": "Too many requests at once. Your changes stay on this page and are saved shortly.",
+    "signed_out": "You have been signed out. Your changes stay on this page: sign in in a new tab to save them.",
+    "no_access": "You no longer have access to this plan. Changes are not saved.",
+    "signIn": "Sign in"
+  },
   "readOnly": "View only: the plan cannot be changed right now.",
   "viewOnlyHall": "The hall is view only",
   "phoneHint": "The hall is easier to build on a tablet or computer. Here you can seat guests.",
@@ -35,7 +42,9 @@
     "saved": "Saved",
     "saving": "Saving",
     "offline": "Offline",
-    "failed": "Not saved"
+    "failed": "Not saved",
+    "waiting": "Waiting for the server",
+    "signedOut": "Signed out"
   },
   "toolbar": {
     "back": "Back to the wedding",
@@ -103,7 +112,9 @@
       "centerY": "Centre down",
       "bottom": "Bottom"
     },
-    "repeatedOne": "Another table also has number {number}"
+    "repeatedOne": "Another table also has number {number}",
+    "more": "Show more settings",
+    "back": "Back to the first settings"
   },
   "panel": {
     "label": "Guests",
@@ -271,7 +282,11 @@
     "replayConflict": "Not applied: your partner has already changed this.",
     "rulesConflict": "Your partner has just changed a rule. The list is up to date.",
     "removed": "{count, plural, one {# item removed} other {# items removed}}",
-    "dropNowhere": "Drop the guest on a chair or a table."
+    "dropNowhere": "Drop the guest on a chair or a table.",
+    "dropped": "Your change was not saved. {reason}",
+    "noAccess": "Your change was not saved: it is gone, or your access has changed.",
+    "replayPartial": "Done only in part: your partner has since changed the rest.",
+    "rejected": "The server did not accept this change, and it was not saved."
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",
@@ -313,9 +328,11 @@
   "leaving": {
     "saving": "Saving your changes…",
     "title": "Not saved yet",
-    "body": "Without a connection no other page will open, and closing the tab loses the changes. You can leave once they are saved.",
+    "body": "The changes are not saved yet, and closing the tab loses them. You can leave once they are saved.",
     "go": "Leave once saved",
     "stay": "Stay",
-    "later": "We will leave once saved. Another change cancels this."
+    "later": "We will leave once saved. Another change cancels this.",
+    "offline": "No connection: the other page cannot be opened now.",
+    "unsaved": "Your changes are not saved yet. Try again once they are."
   }
 }
