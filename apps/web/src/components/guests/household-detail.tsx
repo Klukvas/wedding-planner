@@ -105,7 +105,7 @@ export function HouseholdDetail({
         title={t('detail.replies')}
         action={
           canWrite && invited.length > 0 ? (
-            <Button size="sm" onClick={onAnswers}>
+            <Button size="sm" data-panel-answers onClick={onAnswers}>
               {t('detail.enterReplies')}
             </Button>
           ) : null

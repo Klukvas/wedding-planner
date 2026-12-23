@@ -131,7 +131,14 @@ export function retentionPurgeDate(weddingDate: LocalDate): LocalDate {
   return addMonths(weddingDate, LIMITS.retentionMonths);
 }
 
-/** Zone label for viewers outside the wedding timezone, e.g. "GMT+3". */
-export function zoneLabel(at: Date, timezone: string, locale: string): string {
-  return DateTime.fromJSDate(at, { zone: timezone }).setLocale(locale).offsetNameShort ?? timezone;
+/**
+ * Zone label for viewers outside the wedding timezone, e.g. "GMT+3". Always the offset: the
+ * platform's short names are abbreviations in some locales and offsets in others, and one list
+ * of events would then mix "EEST" with "GMT+3".
+ */
+export function zoneLabel(at: Date, timezone: string): string {
+  const { offset } = DateTime.fromJSDate(at, { zone: timezone });
+  const size = Math.abs(offset);
+  const minutes = size % 60 ? `:${String(size % 60).padStart(2, '0')}` : '';
+  return `GMT${offset < 0 ? '-' : '+'}${Math.floor(size / 60)}${minutes}`;
 }

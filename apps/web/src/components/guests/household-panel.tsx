@@ -5,7 +5,7 @@ import type { EventDto } from '@wp/core/contracts/events';
 import type { HouseholdDto } from '@wp/core/contracts/guests';
 import { Combine, Pencil, Split, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { readDraft, removeDraft } from '@/lib/query/draft';
 import { SidePanel } from '@/components/wedding/side-panel';
 import { Button } from '@/components/ui/button';
@@ -86,6 +86,15 @@ export function HouseholdPanel({
     if (household) setMode('view');
     else onClose();
   };
+  // Leaving a form removes the button that was pressed; focus goes back to what opened it.
+  const left = useRef(mode);
+  useEffect(() => {
+    const from = left.current;
+    left.current = mode;
+    if (mode !== 'view' || from === 'view') return;
+    const opener = from === 'edit' ? '[data-panel-edit]' : '[data-panel-answers]';
+    document.querySelector<HTMLElement>(opener)?.focus();
+  }, [mode]);
   const formId = mode === 'edit' ? 'household-form' : 'answers-form';
 
   const footer =
@@ -103,7 +112,7 @@ export function HouseholdPanel({
             </Button>
           ) : null}
           {/* Keys stop React reusing this button as the submit button in the middle of a click. */}
-          <Button key="edit" icon={Pencil} onClick={() => setMode('edit')}>
+          <Button key="edit" data-panel-edit icon={Pencil} onClick={() => setMode('edit')}>
             {t('actions.edit')}
           </Button>
         </>
