@@ -35,6 +35,7 @@ import { releaseGuestSeats } from '../seating/release.js';
 import { userActor } from './actor.js';
 import { guestStatistics, loadHouseholds } from './household-view.js';
 import { withdrawDietary } from './dietary.js';
+import { DietExports } from '../privacy/diet-exports.js';
 import { countSeated, freeSeats } from './seats.js';
 
 type GuestInput = z.output<typeof createGuestSchema>;
@@ -107,6 +108,7 @@ export class GuestsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly activity: ActivityLog,
+    private readonly dietExports: DietExports,
   ) {}
 
   async list(caller: Caller, query: z.output<typeof guestListQuerySchema>): Promise<GuestListDto> {
@@ -266,6 +268,7 @@ export class GuestsService {
         confirm,
       });
     });
+    await this.dietExports.removeDropped(weddingId);
   }
 
   /** Households named here go away whole; other households only when they become empty. */
@@ -411,6 +414,7 @@ export class GuestsService {
         confirm,
       });
     });
+    await this.dietExports.removeDropped(weddingId);
   }
 
   private async restoreGuests(
@@ -460,7 +464,7 @@ export class GuestsService {
     if (input.action === 'delete' && !can(facts, 'guests', 'delete')) {
       throw new AppError('forbidden');
     }
-    return transact(
+    const result = await transact(
       this.db,
       async (tx) => {
         await lockWedding(tx, wedding.id);
@@ -542,6 +546,8 @@ export class GuestsService {
       },
       { timeout: 30_000 },
     );
+    if (input.action === 'delete') await this.dietExports.removeDropped(wedding.id);
+    return result;
   }
 
   /**

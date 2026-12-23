@@ -131,9 +131,11 @@ export async function PlanTable({
                 key={column.key}
                 role="columnheader"
                 scope="col"
-                className="px-1 pb-4 font-normal"
+                className="px-1 pb-4 font-normal max-[22rem]:px-0"
               >
-                <span className="block text-small text-text-secondary">{t(column.name)}</span>
+                <span className="block text-small text-text-secondary max-[22rem]:text-caption">
+                  {t(column.name)}
+                </span>
                 <span className="block font-display text-display-s whitespace-nowrap lining-nums md:text-display-l">
                   {amount}
                 </span>

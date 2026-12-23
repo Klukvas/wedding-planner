@@ -448,6 +448,7 @@ export function PrintScreen(props: PrintScreenProps) {
             dietaryAllowed={props.dietaryAllowed}
             onRetry={(item, clicks) => start(again(item), clicks)}
             onRemove={(item) => remove.mutateAsync(item)}
+            onGone={() => void client.invalidateQueries({ queryKey })}
           />
         )}
       </section>

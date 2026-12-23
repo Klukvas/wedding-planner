@@ -152,6 +152,8 @@ export interface PaymentDto {
   createdAt: string;
   paidAt: string | null;
   refundedAt: string | null;
+  /** Returned so far, a part or all of it; null while nothing has gone back. */
+  refunded: { amountMinor: number; currency: string } | null;
   /** What the provider charged, taxes included; null until it says so. */
   paid: { amountMinor: number; currency: string } | null;
   refundDue: RefundReason | null;

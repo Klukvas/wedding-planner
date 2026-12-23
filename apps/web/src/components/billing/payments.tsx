@@ -114,6 +114,17 @@ export function PaymentHistory({
                     })}
                   </span>
                 ) : null}
+                {payment.refunded ? (
+                  <span className="block text-caption text-text-muted">
+                    {t('history.returned', {
+                      amount: formatAmount(
+                        payment.refunded.amountMinor,
+                        payment.refunded.currency,
+                        locale,
+                      ),
+                    })}
+                  </span>
+                ) : null}
               </span>
               <span className="text-small text-text-muted tabular-nums max-md:order-3 md:-order-1">
                 {longDate(todayIn(timeZone, new Date(payment.paidAt ?? payment.createdAt)), locale)}

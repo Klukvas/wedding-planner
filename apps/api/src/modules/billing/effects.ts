@@ -496,6 +496,28 @@ export class PaymentEffects implements OnModuleInit {
     return tx.payment.findFirst({ where: { provider: this.provider.name, OR: ways } });
   }
 
+  /**
+   * Keeps how much has gone back; returns whether that grew, or cannot be told. A transaction
+   * states its total, so late and repeated events change nothing; a refund that comes without
+   * one is added, once per event. A renewal has no purchase row, so its money is left out
+   * rather than counted against the first charge.
+   */
+  private async addRefunded(payment: Payment, reversal: ReversalObject, tx: Tx): Promise<boolean> {
+    const money = reversal.transaction;
+    const order = reversal.order ?? money?.order;
+    if (order && payment.providerPaymentId && order !== payment.providerPaymentId) return true;
+    const before = payment.refundedAmountMinor ?? 0;
+    const added = reversal.refund_amount;
+    const reported = money?.refunded_amount || (added === undefined ? undefined : before + added);
+    if (reported === undefined) return true;
+    const paid =
+      payment.paidAmountMinor ?? money?.amount_paid ?? money?.amount ?? payment.amountMinor;
+    const total = Math.min(Math.max(before, reported), paid);
+    if (total <= before) return false;
+    await tx.payment.update({ where: { id: payment.id }, data: { refundedAmountMinor: total } });
+    return true;
+  }
+
   /** Once one of two payments for a wedding is taken back, the other one is the purchase. */
   private async keepOne({ weddingId, planKey }: Payment, tx: Tx): Promise<void> {
     if (!weddingId) return;
@@ -562,6 +584,7 @@ export class PaymentEffects implements OnModuleInit {
     const payment = await this.lockOwner(found, tx);
     if (!payment) return;
     if (kind === 'refund') {
+      const grown = await this.addRefunded(payment, reversal, tx);
       const money = reversal.transaction;
       const refunded = money?.refunded_amount || reversal.refund_amount;
       const paid = money?.amount_paid ?? money?.amount;
@@ -571,7 +594,7 @@ export class PaymentEffects implements OnModuleInit {
         paid !== undefined &&
         refunded < paid;
       if (partial) {
-        await this.record(payment, 'billing.partially_refunded', tx);
+        if (grown) await this.record(payment, 'billing.partially_refunded', tx);
         return;
       }
     }

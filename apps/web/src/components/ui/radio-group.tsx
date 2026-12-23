@@ -31,7 +31,7 @@ export function RadioGroup<V extends string>(props: RadioGroupProps<V>) {
   return (
     <fieldset className={cx('min-w-0', className)} aria-describedby={error ? generated : undefined}>
       <legend className="mb-1.5 text-small text-text-secondary">{legend}</legend>
-      <div className={cx('grid', cards ? 'grid-cols-2 gap-2' : 'gap-0.5')}>
+      <div className={cx('grid', cards ? 'gap-2 min-[22rem]:grid-cols-2' : 'gap-0.5')}>
         {options.map((option) => (
           <label
             key={option.value}

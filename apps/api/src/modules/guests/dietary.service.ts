@@ -5,6 +5,7 @@ import type { Db } from '@wp/db';
 import type { z } from 'zod';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { DB } from '../../infra/tokens.js';
+import { DietExports } from '../privacy/diet-exports.js';
 import { lockHouseholds, transact, type Tx } from '../../infra/transaction.js';
 import { userActor } from './actor.js';
 import { saveDietary, withdrawDietary } from './dietary.js';
@@ -16,6 +17,7 @@ export class DietaryService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly activity: ActivityLog,
+    private readonly dietExports: DietExports,
   ) {}
 
   async list(weddingId: string): Promise<DietaryListDto> {
@@ -54,12 +56,13 @@ export class DietaryService {
     );
   }
 
-  withdraw(caller: Caller, guestId: string): Promise<void> {
+  async withdraw(caller: Caller, guestId: string): Promise<void> {
     const weddingId = caller.context.wedding.id;
     const userId = caller.session.user.id;
-    return this.change(caller, guestId, 'withdrawn', (tx) =>
+    await this.change(caller, guestId, 'withdrawn', (tx) =>
       withdrawDietary(tx, { weddingId, guestId, userId }),
     );
+    await this.dietExports.removeDropped(weddingId);
   }
 
   private async change(
