@@ -3,23 +3,17 @@
 import { useMutation } from '@tanstack/react-query';
 import { LOCALES, type Locale } from '@wp/config/locales';
 import type { EventDto } from '@wp/core/contracts/events';
-import type {
-  CreateGuestInput,
-  CreateHouseholdInput,
-  GuestDto,
-  HouseholdDto,
-  UpdateHouseholdInput,
-} from '@wp/core/contracts/guests';
+import type { CreateHouseholdInput, HouseholdDto } from '@wp/core/contracts/guests';
 import { Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Disclosure } from '@/components/wedding/disclosure';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
 import { IconButton } from '@/components/ui/icon-button';
-import { InlineError } from '@/components/ui/inline-error';
+import { InlineError, Notice } from '@/components/ui/inline-error';
 import { Input, PhoneInput, Textarea } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Stepper } from '@/components/ui/stepper';
@@ -27,96 +21,25 @@ import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/error';
 import { LOCALE_NAMES } from '@/lib/locales';
+import { readDraft, useDraft } from '@/lib/query/draft';
 import { useErrorText } from '@/lib/query/use-error-text';
-import { parseTags } from './bulk-bar';
+import {
+  blankGuest,
+  changedFields,
+  guestBody,
+  householdBody,
+  householdDraft,
+  rebase,
+  remoteChanges,
+  same,
+  type GuestDraft,
+  type HouseholdDraft,
+  type RemoteChange,
+} from './draft';
 import { AGE_GROUP_ORDER, guestName, SIDE_ORDER, type AgeGroup, type Side } from './model';
 import { useRefreshGuests, useStoreHousehold, weddingPath } from './queries';
+import { RemoteNotice } from './remote-notice';
 import { useEventLabel } from './toolbar';
-
-interface GuestDraft {
-  key: string;
-  id?: string;
-  firstName: string;
-  lastName: string;
-  ageGroup: AgeGroup;
-  side: Side | 'none';
-  groupName: string;
-  tags: string;
-  needsTransfer: boolean;
-  needsLodging: boolean;
-  logisticsNote: string;
-  dietary: string;
-  consent: boolean;
-}
-
-interface Draft {
-  name: string;
-  phone: string;
-  email: string;
-  locale: Locale | 'auto';
-  note: string;
-  plusOnes: number;
-  eventIds: string[];
-  guests: GuestDraft[];
-}
-
-const blankGuest = (key: string, from?: GuestDraft): GuestDraft => ({
-  key,
-  firstName: '',
-  // A family usually shares these; retyping them for every member is busywork.
-  lastName: from?.lastName ?? '',
-  ageGroup: 'adult',
-  side: from?.side ?? 'none',
-  groupName: from?.groupName ?? '',
-  tags: '',
-  needsTransfer: false,
-  needsLodging: false,
-  logisticsNote: '',
-  dietary: '',
-  consent: false,
-});
-
-const guestDraft = (guest: GuestDto, dietary: string): GuestDraft => ({
-  key: guest.id,
-  id: guest.id,
-  firstName: guest.firstName,
-  lastName: guest.lastName,
-  ageGroup: guest.ageGroup,
-  side: guest.side ?? 'none',
-  groupName: guest.groupName ?? '',
-  tags: guest.tags.join(', '),
-  needsTransfer: guest.needsTransfer,
-  needsLodging: guest.needsLodging,
-  logisticsNote: guest.logisticsNote ?? '',
-  dietary,
-  consent: false,
-});
-
-const guestBody = (g: GuestDraft): CreateGuestInput => ({
-  firstName: g.firstName.trim(),
-  lastName: g.lastName.trim(),
-  ageGroup: g.ageGroup,
-  side: g.side === 'none' ? null : g.side,
-  groupName: g.groupName.trim() || null,
-  tags: parseTags(g.tags),
-  needsTransfer: g.needsTransfer,
-  needsLodging: g.needsLodging,
-  logisticsNote: g.logisticsNote.trim() || null,
-});
-
-const householdBody = (d: Draft) => ({
-  name: d.name.trim() || undefined,
-  preferredLocale: d.locale === 'auto' ? null : d.locale,
-  phone: d.phone.trim() || null,
-  email: d.email.trim() || null,
-  note: d.note.trim() || null,
-  plusOnesAllowed: d.plusOnes,
-  eventIds: [...d.eventIds].sort(),
-});
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const sameGuest = (draft: GuestDraft, guest: GuestDto) =>
-  same(guestBody(draft), guestBody(guestDraft(guest, '')));
 
 export interface HouseholdFormProps {
   weddingId: string;
@@ -135,6 +58,30 @@ export interface HouseholdFormProps {
   onDone: (household: HouseholdDto) => void;
 }
 
+interface SavedDraft {
+  initial: HouseholdDraft;
+  draft: HouseholdDraft;
+  stored?: HouseholdDto;
+}
+
+// Diet and allergy notes stay out of the browser's storage.
+const withoutDietary = (draft: HouseholdDraft): HouseholdDraft => ({
+  ...draft,
+  guests: draft.guests.map((g) => ({ ...g, dietary: '', consent: false })),
+});
+const withDietary = (
+  draft: HouseholdDraft,
+  initial: HouseholdDraft,
+  dietary: ReadonlyMap<string, string> | null,
+): HouseholdDraft => ({
+  ...draft,
+  guests: draft.guests.map((g) => ({
+    ...g,
+    dietary:
+      (g.id && dietary?.get(g.id)) || initial.guests.find((x) => x.key === g.key)?.dietary || '',
+  })),
+});
+
 export function HouseholdForm(props: HouseholdFormProps) {
   const { weddingId, household, events, partners, groups, dietary, formId } = props;
   const t = useTranslations('guests');
@@ -147,34 +94,60 @@ export function HouseholdForm(props: HouseholdFormProps) {
   const groupList = useId();
   const nextKey = useRef(1);
 
-  const [initial] = useState<Draft>(() => ({
-    name: household?.name ?? '',
-    phone: household?.phoneE164 ?? '',
-    email: household?.email ?? '',
-    locale: household?.preferredLocale ?? 'auto',
-    note: household?.note ?? '',
-    plusOnes: household?.plusOnesAllowed ?? 0,
-    eventIds: household?.eventIds ?? events.map((e) => e.id),
-    guests: household
-      ? household.guests.map((g) => guestDraft(g, dietary?.get(g.id) ?? ''))
-      : [blankGuest('new-0')],
-  }));
-  const [draft, setDraft] = useState(initial);
+  const draftKey = `household:${weddingId}:${household?.id ?? 'new'}`;
+  const [restored] = useState(() => readDraft<SavedDraft>(draftKey));
+  // What the fields are compared with: the household as the form last read it.
+  const [initial, setInitial] = useState<HouseholdDraft>(
+    () =>
+      restored?.initial ??
+      (household
+        ? householdDraft(household, dietary)
+        : {
+            name: '',
+            phone: '',
+            email: '',
+            locale: 'auto',
+            note: '',
+            plusOnes: 0,
+            eventIds: events.map((e) => e.id),
+            guests: [blankGuest('new-0')],
+          }),
+  );
+  const [draft, setDraft] = useState(() =>
+    restored ? withDietary(restored.draft, initial, dietary) : initial,
+  );
   const [tried, setTried] = useState(false);
   const [seats, setSeats] = useState<number | null>(null);
   const [problem, setProblem] = useState<unknown>(null);
-  // What the server holds now; a save that stops halfway continues from here.
-  const base = useRef(household);
-  const savedDietary = useRef(new Map(dietary ?? []));
-  const createdIds = useRef(new Map<string, string>());
-  const identified = () =>
-    draft.guests.map((g) => ({ ...g, id: g.id ?? createdIds.current.get(g.key) }));
-
-  const change = (next: Draft) => {
-    setDraft(next);
-    props.onDirty(!same(next, initial));
+  const [discarded, setDiscarded] = useState(false);
+  const [remote, setRemote] = useState<RemoteChange[] | null>(null);
+  // The household as the server last returned it; a save that stops halfway continues from here.
+  const stored = useRef(restored?.stored ?? household);
+  // The same, for the draft kept in the tab: a render may not read the ref.
+  const [seen, setSeen] = useState(restored?.stored ?? household);
+  const keep = (next: HouseholdDto) => {
+    stored.current = next;
+    setSeen(next);
   };
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
+  const savedDietary = useRef(new Map(dietary ?? []));
+  const sent = useRef(initial);
+  const notice = useRef<HTMLDivElement>(null);
+  const dirty = !same(draft, initial);
+  const copy = useMemo(
+    () => ({
+      initial: withoutDietary(initial),
+      draft: withoutDietary(draft),
+      stored: seen,
+    }),
+    [initial, draft, seen],
+  );
+  const forget = useDraft(draftKey, copy, dirty);
+
+  const { onDirty } = props;
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+
+  const change = (next: HouseholdDraft) => setDraft(next);
+  const set = <K extends keyof HouseholdDraft>(key: K, value: HouseholdDraft[K]) =>
     change({ ...draft, [key]: value });
   const setGuest = (key: string, patch: Partial<GuestDraft>) =>
     set(
@@ -211,79 +184,110 @@ export function HouseholdForm(props: HouseholdFormProps) {
       method: 'POST',
       body,
     });
-    base.current = created;
-    draft.guests.forEach((g, index) => {
-      const id = created.guests[index]?.id;
-      if (id) createdIds.current.set(g.key, id);
-    });
-    await saveDietary(identified());
+    keep(created);
+    const guests = draft.guests.map((g, index) => ({ ...g, id: created.guests[index]?.id }));
+    // From here the household exists: a failed dietary note must not create it twice.
+    const next = { ...householdDraft(created, null), guests };
+    sent.current = next;
+    setInitial(next);
+    setDraft(next);
+    await saveDietary(guests);
     return api<HouseholdDto>(`${weddingPath(weddingId)}/households/${created.id}`);
   };
 
+  /** Sends only what was changed here, chaining the version each answer brings. */
   const update = async (confirm: boolean): Promise<HouseholdDto> => {
-    const path = `${weddingPath(weddingId)}/households/${base.current!.id}`;
-    const stored = () => base.current!;
-    const fields = householdBody(draft);
-    const storedFields = householdBody({
-      ...initial,
-      name: stored().name,
-      phone: stored().phoneE164 ?? '',
-      email: stored().email ?? '',
-      locale: stored().preferredLocale ?? 'auto',
-      note: stored().note ?? '',
-      plusOnes: stored().plusOnesAllowed,
-      eventIds: stored().eventIds,
-    });
-    const patch = Object.fromEntries(
-      Object.entries(fields).filter(
-        ([key, value]) =>
-          value !== undefined && !same(value, storedFields[key as keyof typeof storedFields]),
-      ),
-    ) as Omit<UpdateHouseholdInput, 'version'>;
+    const path = `${weddingPath(weddingId)}/households/${stored.current!.id}`;
+    const patch = changedFields(householdBody(sent.current), householdBody(draft));
     if (Object.keys(patch).length > 0) {
-      base.current = await api<HouseholdDto>(path, {
-        method: 'PATCH',
-        body: { ...patch, version: stored().version, confirm },
-      });
+      keep(
+        await api<HouseholdDto>(path, {
+          method: 'PATCH',
+          body: { ...patch, version: stored.current!.version, confirm },
+        }),
+      );
+      const { guests } = sent.current;
+      sent.current = { ...draft, guests };
     }
-    for (const g of identified()) {
-      const existing = stored().guests.find((x) => x.id === g.id);
+    let people = draft.guests;
+    const settle = (guest: GuestDraft) => {
+      sent.current = {
+        ...sent.current,
+        guests: [...sent.current.guests.filter((g) => g.id !== guest.id), guest],
+      };
+    };
+    for (const g of people) {
+      const before = sent.current.guests.find((x) => x.id === g.id);
       if (!g.id) {
-        const known = new Set(stored().guests.map((x) => x.id));
-        base.current = await api<HouseholdDto>(`${path}/guests`, {
+        const known = new Set(stored.current!.guests.map((x) => x.id));
+        const next = await api<HouseholdDto>(`${path}/guests`, {
           method: 'POST',
           body: guestBody(g),
         });
-        const added = stored().guests.find((x) => !known.has(x.id));
-        if (added) createdIds.current.set(g.key, added.id);
-      } else if (existing && !sameGuest(g, existing)) {
-        base.current = await api<HouseholdDto>(`${weddingPath(weddingId)}/guests/${g.id}`, {
-          method: 'PATCH',
-          body: { ...guestBody(g), householdVersion: stored().version },
-        });
+        keep(next);
+        const added = next.guests.find((x) => !known.has(x.id));
+        const saved = { ...g, id: added?.id };
+        people = people.map((x) => (x.key === g.key ? saved : x));
+        setDraft((current) => ({
+          ...current,
+          guests: current.guests.map((x) => (x.key === g.key ? { ...x, id: added?.id } : x)),
+        }));
+        settle(saved);
+      } else if (before) {
+        const fields = changedFields(guestBody(before), guestBody(g));
+        if (Object.keys(fields).length === 0) continue;
+        keep(
+          await api<HouseholdDto>(`${weddingPath(weddingId)}/guests/${g.id}`, {
+            method: 'PATCH',
+            body: { ...fields, householdVersion: stored.current!.version },
+          }),
+        );
+        settle(g);
       }
     }
-    const kept = new Set(identified().map((g) => g.id));
-    for (const gone of stored().guests.filter((g) => !kept.has(g.id))) {
+    // Only people this form showed and then removed: a companion who joined meanwhile stays.
+    const kept = new Set(people.map((g) => g.id));
+    for (const gone of sent.current.guests.filter((g) => g.id && !kept.has(g.id))) {
       await api(`${weddingPath(weddingId)}/guests/${gone.id}?confirm=${confirm}`, {
         method: 'DELETE',
       });
-      base.current = { ...stored(), guests: stored().guests.filter((g) => g.id !== gone.id) };
+      sent.current = {
+        ...sent.current,
+        guests: sent.current.guests.filter((g) => g.id !== gone.id),
+      };
     }
-    await saveDietary(identified());
+    await saveDietary(people);
     return api<HouseholdDto>(path);
+  };
+
+  const catchUp = async (error: ApiError) => {
+    const before = stored.current!;
+    const theirs =
+      (error.details as { household?: HouseholdDto } | undefined)?.household ??
+      (await api<HouseholdDto>(`${weddingPath(weddingId)}/households/${before.id}`));
+    const next = householdDraft(theirs, savedDietary.current);
+    setRemote(remoteChanges(before, theirs));
+    // Read now: the updater runs after the reference has moved on to the new household.
+    const from = sent.current;
+    setDraft((mine) => rebase(from, mine, next));
+    keep(theirs);
+    sent.current = next;
+    setInitial(next);
+    requestAnimationFrame(() => notice.current?.focus());
   };
 
   const save = useMutation({
     meta: { silent: true },
-    mutationFn: (confirm: boolean) => (base.current ? update(confirm) : create()),
+    mutationFn: (confirm: boolean) => (stored.current ? update(confirm) : create()),
     onMutate: () => {
       setProblem(null);
+      setRemote(null);
       props.onBusy(true);
     },
     onSettled: () => props.onBusy(false),
     onSuccess: (next) => {
       store(next);
+      forget();
       props.onDirty(false);
       toast({ message: household ? common('saved') : t('form.added', { name: next.name }) });
       props.onDone(next);
@@ -294,14 +298,13 @@ export function HouseholdForm(props: HouseholdFormProps) {
         setSeats((error.details as { seats?: number } | undefined)?.seats ?? 0);
         return;
       }
+      if (error instanceof ApiError && error.code === 'stale_version' && stored.current) {
+        await catchUp(error).catch(setProblem);
+        return;
+      }
       setProblem(error);
       // The field the server refused may be far below the button that was pressed.
       if (error instanceof ApiError && error.code === 'validation_failed') focusInvalid();
-      if (error instanceof ApiError && error.code === 'stale_version' && base.current) {
-        base.current = await api<HouseholdDto>(
-          `${weddingPath(weddingId)}/households/${base.current.id}`,
-        );
-      }
     },
   });
 
@@ -321,6 +324,20 @@ export function HouseholdForm(props: HouseholdFormProps) {
     if (!save.isPending) save.mutate(false);
   };
 
+  const discard = () => {
+    forget();
+    const fresh = household ? householdDraft(household, dietary) : null;
+    if (household) keep(household);
+    if (fresh) {
+      sent.current = fresh;
+      setInitial(fresh);
+      setDraft(fresh);
+    } else {
+      setDraft(initial);
+    }
+    setDiscarded(true);
+  };
+
   const fieldProblem = (path: string) =>
     problem instanceof ApiError &&
     problem.code === 'validation_failed' &&
@@ -328,6 +345,19 @@ export function HouseholdForm(props: HouseholdFormProps) {
 
   return (
     <form id={formId} onSubmit={submit} method="post" noValidate className="grid gap-5">
+      {restored && !discarded && dirty ? (
+        <Notice
+          role="status"
+          action={
+            <Button size="xs" variant="quiet" onClick={discard}>
+              {t('form.discardDraft')}
+            </Button>
+          }
+        >
+          {t('form.restoredDraft')}
+        </Notice>
+      ) : null}
+      {remote ? <RemoteNotice changes={remote} events={events} ref={notice} /> : null}
       {problem ? <InlineError>{errorText(problem)}</InlineError> : null}
 
       <datalist id={groupList}>

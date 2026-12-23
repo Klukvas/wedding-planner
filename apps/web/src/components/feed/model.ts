@@ -1,0 +1,40 @@
+import type { FeedEntryDto, ResponseChange } from '@wp/core/contracts/rsvp';
+
+export const FEED_AUTHORS = ['all', 'guest', 'team'] as const;
+export type FeedAuthor = (typeof FEED_AUTHORS)[number];
+export const FEED_TOPICS = ['all', 'replies', 'people', 'logistics', 'dietary', 'message'] as const;
+export type FeedTopic = (typeof FEED_TOPICS)[number];
+
+const TOPIC: Record<ResponseChange['field'], Exclude<FeedTopic, 'all'>> = {
+  status: 'replies',
+  dish: 'replies',
+  plusOne: 'people',
+  name: 'people',
+  ageGroup: 'people',
+  transfer: 'logistics',
+  lodging: 'logistics',
+  dietary: 'dietary',
+  message: 'message',
+};
+
+export interface FeedFilters {
+  author: FeedAuthor;
+  topic: FeedTopic;
+  search: string;
+}
+
+/** Entries that pass the filters, each holding only the changes of the chosen topic. */
+export function filterFeed<T extends FeedEntryDto>(
+  entries: readonly T[],
+  { author, topic, search }: FeedFilters,
+): T[] {
+  const needle = search.trim().toLocaleLowerCase();
+  return entries.flatMap((entry) => {
+    if (author !== 'all' && (entry.actorType === 'guest') !== (author === 'guest')) return [];
+    const names = [entry.householdName, ...entry.changes.map((c) => c.guestName ?? '')];
+    if (needle && !names.some((n) => n.toLocaleLowerCase().includes(needle))) return [];
+    if (topic === 'all') return [entry];
+    const changes = entry.changes.filter((c) => TOPIC[c.field] === topic);
+    return changes.length > 0 ? [{ ...entry, changes }] : [];
+  });
+}

@@ -1,6 +1,7 @@
 import { getFeatures } from '@wp/config/features';
 import type { Locale } from '@wp/config/locales';
 import type { EventListDto } from '@wp/core/contracts/events';
+import type { FeedDto } from '@wp/core/contracts/rsvp';
 import type { OverviewDto } from '@wp/core/contracts/wedding';
 import { todayIn } from '@wp/core/time';
 import type { Metadata } from 'next';
@@ -28,9 +29,15 @@ const DEADLINE_NOTICE_DAYS = 14;
 export default async function OverviewPage({ params }: { params: Promise<{ id: string }> }) {
   const wedding = await requireWedding((await params).id);
   const base = `/app/w/${wedding.id}`;
-  const [data, { events }] = await Promise.all([
+  const [data, { events }, unread] = await Promise.all([
     apiGet<OverviewDto>(`/weddings/${wedding.id}/overview`),
     apiGet<EventListDto>(`/weddings/${wedding.id}/events`),
+    // Only a count for the link: the page stands without it.
+    wedding.access.guests
+      ? apiGet<FeedDto>(`/weddings/${wedding.id}/feed?limit=1`)
+          .then((feed) => feed.unread ?? 0)
+          .catch(() => 0)
+      : 0,
   ]);
   const t = await getTranslations('overview');
   const kinds = await getTranslations('events.kind');
@@ -209,7 +216,23 @@ export default async function OverviewPage({ params }: { params: Promise<{ id: s
           ) : null}
           {guests ? (
             <section aria-labelledby="latest-title">
-              <SectionHeading id="latest-title" title={t('latest.title')} />
+              <SectionHeading
+                id="latest-title"
+                title={t('latest.title')}
+                aside={
+                  <Link
+                    href={`${base}/overview/changes`}
+                    className="inline-flex items-center gap-2 rounded-xs text-accent underline decoration-accent/40 underline-offset-3 max-md:min-h-11"
+                  >
+                    {t('latest.all')}
+                    {unread > 0 ? (
+                      <span className="rounded-pill bg-text px-2 text-caption text-text-on-ink no-underline tabular-nums">
+                        {t('latest.unread', { count: unread })}
+                      </span>
+                    ) : null}
+                  </Link>
+                }
+              />
               <Latest
                 entries={data.latest}
                 timezone={wedding.timezone}

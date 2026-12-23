@@ -3,9 +3,10 @@
 import type { Locale } from '@wp/config/locales';
 import type { EventDto } from '@wp/core/contracts/events';
 import type { HouseholdDto } from '@wp/core/contracts/guests';
-import { Pencil, Trash2 } from 'lucide-react';
+import { Combine, Pencil, Split, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { readDraft, removeDraft } from '@/lib/query/draft';
 import { SidePanel } from '@/components/wedding/side-panel';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -37,6 +38,8 @@ export function HouseholdPanel({
   onClose,
   onCreated,
   onDelete,
+  onSplit,
+  onMerge,
 }: {
   weddingId: string;
   /** Absent: the form of a new household. */
@@ -51,10 +54,22 @@ export function HouseholdPanel({
   onClose: () => void;
   onCreated: (household: HouseholdDto) => void;
   onDelete: (household: HouseholdDto) => void;
+  onSplit: (household: HouseholdDto) => void;
+  onMerge: (household: HouseholdDto) => void;
 }) {
   const t = useTranslations('guests');
   const common = useTranslations('common');
-  const [mode, setMode] = useState<PanelMode>(household ? initialMode : 'edit');
+  const keys = [
+    `household:${weddingId}:${household?.id ?? 'new'}`,
+    `answers:${weddingId}:${household?.id ?? 'new'}`,
+  ];
+  // Unsaved input from before a reload opens the form it belongs to.
+  const [mode, setMode] = useState<PanelMode>(() => {
+    if (!household) return 'edit';
+    if (access.write && readDraft(keys[0]!)) return 'edit';
+    if (access.write && readDraft(keys[1]!)) return 'answers';
+    return initialMode;
+  });
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const notes = useDietary(weddingId, access.dietary !== null);
@@ -64,6 +79,7 @@ export function HouseholdPanel({
   const waiting = mode === 'edit' && access.dietary !== null && notes.isPending && household;
 
   const leaveMode = () => {
+    keys.forEach((key) => removeDraft(key));
     setDirty(false);
     if (household) setMode('view');
     else onClose();
@@ -111,7 +127,10 @@ export function HouseholdPanel({
   return (
     <SidePanel
       open
-      onClose={onClose}
+      onClose={() => {
+        keys.forEach((key) => removeDraft(key));
+        onClose();
+      }}
       dirty={dirty}
       title={
         mode === 'answers' ? t('answers.title') : household ? household.name : t('form.newTitle')
@@ -141,6 +160,22 @@ export function HouseholdPanel({
           canWrite={access.write}
           linkAccess={access.invitation}
           onAnswers={() => setMode('answers')}
+          actions={
+            access.write && (household.guests.length > 1 || access.delete) ? (
+              <>
+                {household.guests.length > 1 ? (
+                  <Button size="sm" icon={Split} onClick={() => onSplit(household)}>
+                    {t('split.open')}
+                  </Button>
+                ) : null}
+                {access.delete ? (
+                  <Button size="sm" icon={Combine} onClick={() => onMerge(household)}>
+                    {t('merge.open')}
+                  </Button>
+                ) : null}
+              </>
+            ) : null
+          }
         />
       ) : mode === 'answers' && household ? (
         <AnswersForm

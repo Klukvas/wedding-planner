@@ -1,10 +1,10 @@
 {
   "kind": {
     "ceremony": "Ceremony",
-    "banquet": "Dinner",
-    "afterparty": "After-party",
+    "banquet": "Wedding dinner",
+    "afterparty": "After party",
     "second_day": "Second day",
-    "other": "Another event"
+    "other": "Gathering"
   },
   "readOnly": "Events can only be viewed for now.",
   "add": "Add event",
@@ -44,7 +44,8 @@
     "dressCodeHint": "Colours or style in a sentence or two.",
     "description": "For guests",
     "descriptionHint": "How to get there, where to park, what to bring.",
-    "inviteAll": "Invite everyone already on the list: {count, plural, one {# family} other {# families}}"
+    "inviteAll": "Invite everyone already on the list: {count, plural, one {# family} other {# families}}",
+    "otherKind": "Another event"
   },
   "menu": {
     "title": "Menu",
