@@ -66,6 +66,8 @@ export interface PrintOptions {
 interface Seated {
   guest: Attendee;
   table: PlanElement;
+  /** null at a table nobody numbered. */
+  label: string | null;
   seatIndex: number;
 }
 
@@ -79,7 +81,7 @@ function seated(event: EventData): Seated[] {
       const guest = guests.get(seat.guestId);
       const table = tables.get(seat.elementId);
       return guest && table && guest.status !== 'declined'
-        ? [{ guest, table, seatIndex: seat.seatIndex }]
+        ? [{ guest, table, label: table.tableLabel?.trim() || null, seatIndex: seat.seatIndex }]
         : [];
     })
     .sort(
@@ -102,7 +104,7 @@ function planData(event: EventData): PlanData {
 }
 
 function listGuests(event: EventData) {
-  const tableOf = new Map(seated(event).map((s) => [s.guest.id, s.table.tableLabel]));
+  const tableOf = new Map(seated(event).map((s) => [s.guest.id, s.label]));
   return event.guests
     .filter((g) => g.status !== 'declined')
     .map((g) => ({
@@ -129,13 +131,11 @@ function tableCards(event: EventData, names: boolean): TableCard[] {
 }
 
 function placeCards(event: EventData): PlaceCard[] {
-  return seated(event)
-    .filter((s) => s.table.tableLabel)
-    .map(({ guest, table }) => ({
-      firstName: guest.firstName,
-      lastName: guest.lastName,
-      table: table.tableLabel!,
-    }));
+  return seated(event).map(({ guest, label }) => ({
+    firstName: guest.firstName,
+    lastName: guest.lastName,
+    table: label,
+  }));
 }
 
 export function eventSummary(event: EventData, options: PrintOptions): KitchenSummary {
@@ -148,7 +148,8 @@ export function eventSummary(event: EventData, options: PrintOptions): KitchenSu
         ageGroup: guest.ageGroup,
         status: guest.status,
         dishId: guest.dishId,
-        table: seat?.table.tableLabel ?? null,
+        table: seat?.label ?? null,
+        tableId: seat?.table.id ?? null,
         seat: seat?.seatIndex ?? null,
         dietary: options.dietary ? guest.dietary : null,
       };
@@ -246,7 +247,8 @@ export function kitchenCsv(
   for (const event of data.events) {
     const summary = eventSummary(event, options);
     for (const table of summary.tables) {
-      const label = table.table ?? context.strings.noTable;
+      const { noTable, unnamedTable } = context.strings;
+      const label = table.table ?? (table.tableId === null ? noTable : unnamedTable);
       const row = (
         category: string,
         item: string,

@@ -58,4 +58,13 @@ describe('schedule', () => {
     expect(reorder(day, ['cake'])).toBeNull();
     expect(reorder(day, ['cake', 'cake', 'photos', 'dinner'])).toBeNull();
   });
+
+  it('never starts an item before the one ahead of it when overlapping items swap', () => {
+    const list = [item('a', '10:00', 60), item('b', '10:10', 5), item('c', '12:00', 30)];
+    const times = (order: string[]) =>
+      reorder(list, order)!.map((c) => `${c.id} ${c.startTime}/${c.dayOffset}`);
+    expect(times(['b', 'a', 'c'])).toEqual(['b 10:00/0', 'a 10:00/0', 'c 12:45/0']);
+    // The order it already has stays as it is, overlap included.
+    expect(times(['a', 'b', 'c'])).toEqual(['a 10:00/0', 'b 10:10/0', 'c 12:00/0']);
+  });
 });

@@ -1,5 +1,247 @@
 {
-  "title": "Your wedding, gathered in one place",
+  "meta": {
+    "homeTitle": "Wedding invitations, guests and seating",
+    "homeDescription": "An invitation website, replies through a personal link, a hall drawn in metres and a seating plan. In English, Polish and Ukrainian.",
+    "pricingTitle": "Pricing for couples and planners",
+    "pricingDescription": "Couples start free and pay once for the full plan. Planner studios pay monthly, and their couples pay nothing.",
+    "studiosTitle": "For wedding planners and venues",
+    "studiosDescription": "All the studio’s weddings in one list, hall templates, your own brand and free full access for couples.",
+    "ogKicker": "Invitations, guests, hall"
+  },
+  "nav": {
+    "label": "Site sections",
+    "couples": "For couples",
+    "studios": "For planners",
+    "pricing": "Pricing",
+    "footer": "Footer links"
+  },
+  "title": "Your whole wedding in one place",
   "signIn": "Sign in",
-  "start": "Get started"
+  "start": "Start for free",
+  "hero": {
+    "lead": "An invitation that looks printed. Replies without phone calls. A hall where everyone knows their table.",
+    "seeInvitations": "See the invitations",
+    "fine": "Unlimited guests and replies. No card needed.",
+    "sample": "A made-up couple as an example: the “{template}” design and the reply form on a guest’s phone.",
+    "replyAlt": "The reply form on a phone: “Coming” and “Not coming” buttons beside each member of the family"
+  },
+  "sample": {
+    "first": "Sophie",
+    "second": "James",
+    "city": "Edinburgh",
+    "venue": "Town Hall"
+  },
+  "templates": {
+    "title": "{count, plural, one {# invitation with a character of its own} other {# invitations, each with its own character}}",
+    "lead": "These are the very cards your guests will see. Long names and double surnames wrap neatly, and you can change colours and typefaces.",
+    "assistant": "The design helper suggests a palette, typefaces and wording from your description.",
+    "list": "Invitation designs, scroll sideways",
+    "preview": "“{name}” invitation design"
+  },
+  "hall": {
+    "title": "Draw the hall to scale and seat everyone",
+    "lead": "Set the dimensions, place tables, stage and dance floor. The chairs arrange themselves.",
+    "alt": "The hall editor: walls to scale, round tables with guest names and a list of people not yet seated",
+    "altPhone": "The hall plan on a phone: tables with guest names",
+    "caption": "The editor, filled with demo data.",
+    "points": {
+      "family": {
+        "term": "A family in one move",
+        "text": "Drag the household together and they sit side by side."
+      },
+      "rules": {
+        "term": "Rules",
+        "text": "Say who sits together and who apart. The plan warns you and can propose a seating."
+      },
+      "versions": {
+        "term": "Versions",
+        "text": "Save a layout, try another and go back if the first one was better."
+      }
+    }
+  },
+  "guests": {
+    "title": "One link per household",
+    "lead": "Send it through Telegram, Viber or WhatsApp. Guests reply without signing up, and you see who is coming to each event and what the kitchen should cook.",
+    "alt": "The guest list by household: replies for each event, meal and table number",
+    "altPhone": "The guest list on a phone: household cards with replies",
+    "caption": "The workspace, filled with demo data."
+  },
+  "paths": {
+    "title": "For the couple and for the planner",
+    "couple": {
+      "title": "You are getting married",
+      "lead": "One path from the date to the evening itself. The home screen shows what is left.",
+      "steps": {
+        "date": "Date, city and the events of the day",
+        "guests": "Guests by hand or from a spreadsheet",
+        "invite": "The invitation and sending the links",
+        "answers": "Replies, meals and deadlines",
+        "seat": "Seating and printing"
+      },
+      "alt": "The couple’s home screen: days to the wedding and a checklist of what is left"
+    },
+    "studio": {
+      "title": "You run weddings",
+      "lead": "A studio workspace with every couple. The couples you invite get full access for free.",
+      "alt": "The studio workspace: weddings with replies, unseated guests and the next step",
+      "steps": {
+        "studio": "The studio and its team",
+        "couple": "A wedding and an invitation for the couple",
+        "halls": "Venue halls kept as templates",
+        "watch": "The state of every wedding in one list",
+        "brand": "Your brand on the couple’s pages"
+      },
+      "more": "More for planners"
+    }
+  },
+  "day": {
+    "title": "When the day comes",
+    "items": {
+      "print": {
+        "term": "Print",
+        "text": "The hall plan to scale, lists and place cards as PDF."
+      },
+      "finder": {
+        "term": "Find your table",
+        "text": "A guest scans the QR code at the door, types their name and sees their table."
+      },
+      "budget": {
+        "term": "Budget and suppliers",
+        "text": "Amounts, deposits and payment dates beside everything else."
+      },
+      "timeline": {
+        "term": "Day timeline",
+        "text": "Who and when, with a link you can send to your suppliers."
+      }
+    },
+    "full": "Full plan"
+  },
+  "pricing": {
+    "title": "Pricing",
+    "free": "Couple, free",
+    "freeText": "Unlimited guests and replies, the invitation site and seating for up to {tables, plural, one {# table} other {# tables}}.",
+    "full": "Couple, full plan",
+    "fullText": "One payment: unlimited tables, PDF printing, seating rules and no watermark.",
+    "studio": "Planner studio",
+    "studioText": "Monthly. Your couples get full access for free.",
+    "from": "from {price}",
+    "all": "Compare the plans",
+    "lead": "A couple pays once. A studio pays monthly, and its couples pay nothing.",
+    "couplesTitle": "For a couple",
+    "studiosTitle": "For a studio",
+    "couplesCaption": "Plans for couples compared",
+    "studiosCaption": "Plans for studios compared",
+    "feature": "Included",
+    "planFree": "Free",
+    "planFull": "Full",
+    "planStart": "Start",
+    "planPro": "Pro",
+    "planBrand": "Brand",
+    "once": "once",
+    "monthly": "a month",
+    "yearly": "or {price} a year",
+    "free0": "no charge",
+    "yes": "Yes",
+    "no": "No",
+    "unlimited": "No limit",
+    "rows": {
+      "guests": "Guests and replies",
+      "site": "Invitation site",
+      "tables": "Tables in the hall plan",
+      "ai": "Design helper generations",
+      "pdf": "PDF printing",
+      "rules": "Rules and auto-seating",
+      "budget": "Budget",
+      "timeline": "Day timeline",
+      "watermark": "No watermark",
+      "weddings": "Active weddings",
+      "team": "People on the team",
+      "couplesFull": "Full plan for your couples",
+      "hallTemplates": "Hall templates",
+      "branding": "Your brand and subdomain",
+      "poweredBy": "No “powered by” line"
+    },
+    "currencyNote": "All prices are in US dollars.",
+    "activeNote": "An active wedding is one that is still ahead or at most {days, plural, one {# day} other {# days}} past. Older weddings are read-only."
+  },
+  "faq": {
+    "title": "Questions",
+    "items": {
+      "free": {
+        "q": "What can we do for free",
+        "a": "Keep the guest list, send invitations and collect replies without limits, and seat guests at {tables, plural, one {# table} other {# tables}}. The invitation page carries the service’s watermark."
+      },
+      "guests": {
+        "q": "Do guests need an account",
+        "a": "No. Each household receives its own link and replies for everyone at once. The reply can be changed until the date you set."
+      },
+      "languages": {
+        "q": "Which languages do guests see",
+        "a": "English, Polish and Ukrainian. A guest can switch on their own page."
+      },
+      "planner": {
+        "q": "Can we bring in a planner later",
+        "a": "Yes. The wedding stays yours and the planner joins as a co-author. If you disconnect them, all the data stays with you."
+      },
+      "diet": {
+        "q": "How are allergies and diets handled",
+        "a": "A guest fills this in only with a separate consent that is never pre-ticked, and can withdraw it. Your helpers do not see these notes unless you allow it."
+      },
+      "after": {
+        "q": "What happens to the data afterwards",
+        "a": "{months, plural, one {# month} other {# months}} after the date, guests’ contacts and dietary notes are deleted. We write to you beforehand so you can save them."
+      },
+      "pay": {
+        "q": "Is the full plan a subscription",
+        "a": "No, a couple pays once for their wedding. Only planner studios pay monthly."
+      },
+      "lapse": {
+        "q": "What if the studio subscription ends",
+        "a": "The studio can only view them, while invitation sites, guest replies and table search keep working until {days, plural, one {# day} other {# days}} after the wedding date. The studio brand is replaced by a neutral one."
+      },
+      "unlink": {
+        "q": "Who keeps the wedding if we part ways",
+        "a": "The couple, if they have joined it. A full plan they had through the studio stays theirs until the wedding date and {days, plural, one {# day} other {# days}} beyond it."
+      }
+    }
+  },
+  "end": {
+    "title": "Start with the date",
+    "cta": "Create your wedding"
+  },
+  "footer": {
+    "contact": "Write to us"
+  },
+  "studios": {
+    "title": "Every wedding of your studio in one workspace",
+    "lead": "For planners and venues who look after several couples at once and want to see which one needs attention.",
+    "cta": "Open a studio workspace",
+    "plans": "Studio plans",
+    "caption": "The studio workspace, filled with demo data.",
+    "altPhone": "The studio’s weddings on a phone",
+    "end": "Start with your next wedding",
+    "work": "How it works",
+    "items": {
+      "list": {
+        "term": "One list",
+        "text": "Date, stage, replies, unseated guests and the next step for each couple. Export the list as CSV."
+      },
+      "invite": {
+        "term": "The couple alongside",
+        "text": "Invite the couple as co-authors: you share the same guests and plan, and they pay nothing."
+      },
+      "halls": {
+        "term": "Hall templates",
+        "text": "Draw a venue once and reuse it for every new wedding. On Pro and above."
+      },
+      "team": {
+        "term": "Team",
+        "text": "Colleagues with their own sign-ins and permissions."
+      },
+      "brand": {
+        "term": "Your brand",
+        "text": "Your logo, colour and subdomain in the couple’s workspace and on the wedding site. On Brand."
+      }
+    }
+  }
 }

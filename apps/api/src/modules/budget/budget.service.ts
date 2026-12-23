@@ -29,12 +29,14 @@ import { fromDbDate, toDbDate, todayIn } from '@wp/core/time';
 import type { Db } from '@wp/db';
 import type { z } from 'zod';
 import type { SessionContext, WeddingContext } from '../../access/types.js';
+import type { Logger } from '../../common/logger.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
-import { DB } from '../../infra/tokens.js';
+import { DB, LOGGER } from '../../infra/tokens.js';
 import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
 import { userActor } from '../guests/actor.js';
+import { dropFile } from './contracts.service.js';
 
 export const BUDGET_LIMITS = { categories: 50, items: 500, vendors: 200, payments: 1000 } as const;
 
@@ -59,6 +61,7 @@ export class BudgetService {
     @Inject(STORAGE) private readonly storage: StorageProvider,
     private readonly plans: Plans,
     private readonly activity: ActivityLog,
+    @Inject(LOGGER) private readonly logger: Logger,
   ) {}
 
   async included(weddingId: string): Promise<boolean> {
@@ -317,7 +320,7 @@ export class BudgetService {
 
   /** The vendor's payments go with it, and so does the contract file. */
   async removeVendor(caller: Caller, id: string): Promise<void> {
-    const key = await this.change(caller, 'vendor.deleted', 'vendor', async (tx, weddingId) => {
+    const file = await this.change(caller, 'vendor.deleted', 'vendor', async (tx, weddingId) => {
       const vendor = await tx.vendor.findFirst({
         where: { id, weddingId },
         include: { contractFile: true },
@@ -327,12 +330,12 @@ export class BudgetService {
       if (vendor.contractFile) {
         await tx.storedFile.update({
           where: { id: vendor.contractFile.id },
-          data: { deletedAt: new Date() },
+          data: { expiresAt: new Date() },
         });
       }
-      return { entityId: id, result: vendor.contractFile?.storageKey };
+      return { entityId: id, result: vendor.contractFile };
     });
-    if (key) await this.storage.delete(key);
+    if (file) await dropFile(this.db, this.storage, this.logger, file);
   }
 
   createPayment(caller: Caller, input: z.output<typeof createPaymentSchema>): Promise<CreatedDto> {

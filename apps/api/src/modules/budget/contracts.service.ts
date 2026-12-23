@@ -9,13 +9,33 @@ import type { ContractDto } from '@wp/core/contracts/budget';
 import { AppError } from '@wp/core/errors';
 import type { Db, StoredFile } from '@wp/db';
 import sharp from 'sharp';
+import type { Logger } from '../../common/logger.js';
+import { describeError } from '../../common/safe-error.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
-import { DB } from '../../infra/tokens.js';
+import { DB, LOGGER } from '../../infra/tokens.js';
 import { lockWedding, transact } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
 import { userActor } from '../guests/actor.js';
 import type { Caller } from './budget.service.js';
+
+/**
+ * For a file the database has already let go of, marked as expired in the same transaction.
+ * A storage failure is not the caller's: the cleanup job deletes what stays behind.
+ */
+export async function dropFile(
+  db: Db,
+  storage: StorageProvider,
+  logger: Logger,
+  file: Pick<StoredFile, 'id' | 'storageKey'>,
+): Promise<void> {
+  try {
+    await storage.delete(file.storageKey);
+    await db.storedFile.update({ where: { id: file.id }, data: { deletedAt: new Date() } });
+  } catch (error) {
+    logger.error({ fileId: file.id, err: describeError(error) }, 'Contract file was not deleted');
+  }
+}
 
 const MAX_PIXELS = 50_000_000;
 const MAX_NAME = 120;
@@ -47,6 +67,7 @@ export class ContractsService {
     @Inject(STORAGE) private readonly storage: StorageProvider,
     private readonly plans: Plans,
     private readonly activity: ActivityLog,
+    @Inject(LOGGER) private readonly logger: Logger,
   ) {}
 
   private async vendor(weddingId: string, vendorId: string) {
@@ -56,12 +77,6 @@ export class ContractsService {
     });
     if (!vendor) throw new AppError('not_found');
     return vendor;
-  }
-
-  private async discard(file: StoredFile | null | undefined): Promise<void> {
-    if (!file) return;
-    await this.storage.delete(file.storageKey);
-    await this.db.storedFile.update({ where: { id: file.id }, data: { deletedAt: new Date() } });
   }
 
   async replace(
@@ -90,6 +105,12 @@ export class ContractsService {
         });
         if (!vendor) throw new AppError('not_found');
         previous = vendor.contractFile;
+        if (previous) {
+          await tx.storedFile.update({
+            where: { id: previous.id },
+            data: { expiresAt: new Date() },
+          });
+        }
         const file = await tx.storedFile.create({
           data: {
             weddingId,
@@ -116,7 +137,9 @@ export class ContractsService {
       await this.storage.delete(storageKey);
       throw error;
     }
-    await this.discard(previous);
+    // Assigned inside the transaction, which narrowing does not follow.
+    const replaced = previous as StoredFile | null;
+    if (replaced) await dropFile(this.db, this.storage, this.logger, replaced);
     return { name: originalName, sizeBytes: data.length, mimeType };
   }
 
@@ -138,8 +161,14 @@ export class ContractsService {
     await this.plans.assertFeature(weddingId, 'budget');
     const vendor = await this.vendor(weddingId, vendorId);
     if (!vendor.contractFile) throw new AppError('not_found');
-    await this.db.vendor.update({ where: { id: vendor.id }, data: { contractFileId: null } });
-    await this.discard(vendor.contractFile);
+    await this.db.$transaction([
+      this.db.vendor.update({ where: { id: vendor.id }, data: { contractFileId: null } }),
+      this.db.storedFile.update({
+        where: { id: vendor.contractFile.id },
+        data: { expiresAt: new Date() },
+      }),
+    ]);
+    await dropFile(this.db, this.storage, this.logger, vendor.contractFile);
     await this.activity.record({
       weddingId,
       actor: userActor(session),

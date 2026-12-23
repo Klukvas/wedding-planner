@@ -78,8 +78,8 @@ export function shiftFrom(
 
 /**
  * A new order of the same items. Each position keeps the pause that preceded it, and the items
- * carry their own durations, so buffers survive and no new overlap appears. Null when the ids
- * are not exactly the items of the plan or a time would leave the plan.
+ * carry their own durations, so buffers survive. No item starts before the one ahead of it.
+ * Null when the ids are not exactly the items of the plan or a time would leave the plan.
  */
 export function reorder(
   items: readonly ScheduledItem[],
@@ -96,13 +96,16 @@ export function reorder(
     return minuteOf(item) - minuteOf(before) - (before.durationMin ?? 0);
   });
   const changes: TimeChange[] = [];
+  let start = 0;
   let end = 0;
   for (const [i, id] of orderedIds.entries()) {
     const item = byId.get(id);
     if (!item) return null;
-    // A negative pause is an overlap that was there before; it is kept, not repaired.
-    const minute = i === 0 ? minuteOf(sorted[0]!) : Math.max(0, end + pauses[i]!);
+    // A negative pause is an overlap that was there before; it is kept, not repaired. Longer
+    // than the item now ahead, it would undo the new order.
+    const minute = i === 0 ? minuteOf(sorted[0]!) : Math.max(start, end + pauses[i]!);
     if (minute > LAST_MINUTE) return null;
+    start = minute;
     end = minute + (item.durationMin ?? 0);
     changes.push({ id, sortOrder: i, ...timeOfMinute(minute) });
   }

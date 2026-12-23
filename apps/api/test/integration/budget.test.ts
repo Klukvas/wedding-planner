@@ -1,6 +1,8 @@
 import type { BudgetDto, CreatedDto } from '@wp/core/contracts/budget';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ExportWorker } from '../../src/modules/print/export.worker.js';
+import { STORAGE, type StorageProvider } from '../../src/providers/storage/storage.js';
 import { createScene, type Scene } from './floor-fixtures.js';
 import { errorCode, startTestApp, type Client, type Reply, type TestApp } from './harness.js';
 import { fetchFile } from './print-fixtures.js';
@@ -255,5 +257,56 @@ describe('contracts', () => {
     const file = await t.db.storedFile.findUniqueOrThrow({ where: { id: contractFileId! } });
     expect(file.deletedAt).not.toBeNull();
     expect((await contract(vendorId)).response.status).toBe(404);
+  });
+});
+
+describe('a vendor whose contract the storage will not delete', () => {
+  it('is deleted all the same, and the file goes on the next cleanup', async () => {
+    const vendorId = await create('vendors', { name: 'Флорист' });
+    expect((await upload(vendorId, PDF, 'a.pdf')).status).toBe(200);
+    const { contractFile } = await t.db.vendor.findUniqueOrThrow({
+      where: { id: vendorId },
+      include: { contractFile: true },
+    });
+    const storage = t.app.get<StorageProvider>(STORAGE);
+    const spy = vi.spyOn(storage, 'delete').mockRejectedValue(new Error('refused'));
+    const reply = await scene.client.request('DELETE', `${base}/vendors/${vendorId}`);
+    expect(reply.status).toBe(204);
+    spy.mockRestore();
+    const file = () => t.db.storedFile.findUniqueOrThrow({ where: { id: contractFile!.id } });
+    expect((await file()).deletedAt).toBeNull();
+    await t.app.get(ExportWorker).cleanup(new Date(Date.now() + 1000));
+    expect((await file()).deletedAt).not.toBeNull();
+    await expect(storage.get(contractFile!.storageKey)).rejects.toThrow();
+  });
+});
+
+describe('the currency', () => {
+  it('can change until amounts are entered, and not after', async () => {
+    const fresh = await createScene(t);
+    const settings = `/weddings/${fresh.weddingId}/settings`;
+    const money = `/weddings/${fresh.weddingId}/budget`;
+    const change = (currency: string) => fresh.client.patch(settings, { currency });
+    const categories = (await fresh.client.get<BudgetDto>(money)).body.categories;
+    const item = await fresh.client.post<CreatedDto>(`${money}/items`, {
+      categoryId: categories[0]!.id,
+      title: 'Сукня',
+    });
+    expect(item.status).toBe(201);
+    expect((await change('PLN')).status).toBe(200);
+
+    await fresh.client.patch(`${money}/items/${item.body.id}`, { plannedMinor: 50_000 });
+    expect(refused(await change('EUR'))).toEqual([409, 'currency_locked']);
+    // Saving the form with the currency it already has is no change.
+    expect((await change('PLN')).status).toBe(200);
+    await fresh.client.request('DELETE', `${money}/items/${item.body.id}`);
+    expect((await change('EUR')).status).toBe(200);
+
+    const vendor = await fresh.client.post<CreatedDto>(`${money}/vendors`, {
+      name: 'Гурт',
+      totalMinor: 1000,
+    });
+    expect(vendor.status).toBe(201);
+    expect(refused(await change('UAH'))).toEqual([409, 'currency_locked']);
   });
 });

@@ -1,10 +1,10 @@
-import type { FinderInfoDto, FinderResultDto } from '@wp/core/contracts/finder';
+import type { FinderInfoDto, FinderResultDto, FinderSettingsDto } from '@wp/core/contracts/finder';
 import { addDays, todayIn } from '@wp/core/time';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FinderService } from '../../src/modules/finder/finder.service.js';
 import { addElement, createScene, type Scene } from './floor-fixtures.js';
 import { errorCode, startTestApp, type TestApp } from './harness.js';
-import { lapse, studio, studioWedding } from './studio-fixtures.js';
+import { join, lapse, person, studio, studioWedding, weddingTeam } from './studio-fixtures.js';
 
 let t: TestApp;
 let scene: Scene;
@@ -200,16 +200,68 @@ describe('find your table', () => {
     expect((await search('Щербак', '203.0.113.20')).status).toBe(200);
   }, 30_000);
 
-  it('limits one wedding however many addresses guess', async () => {
+  const guessUntilRefused = async (ip: string) => {
+    for (let i = 0; i < 40; i += 1) expect((await search(`Zzzz${i}`, ip)).status).toBe(200);
+    expect((await search('Zzzzz', ip)).status).toBe(429);
+  };
+
+  it('counts guesses per address and wedding, so two addresses cannot shut the search', async () => {
     await t.redis.flushdb();
-    let refused = 0;
-    for (let i = 0; i < 420 && refused === 0; i += 1) {
-      const reply = await search('Zzzzz', `198.51.${Math.floor(i / 200)}.${(i % 200) + 1}`);
-      if (reply.status === 429) refused = i;
+    await guessUntilRefused('198.51.100.1');
+    await guessUntilRefused('198.51.100.2');
+    expect((await search('Щерб', '198.51.100.3')).body.matches).toHaveLength(1);
+    // The same address is still served on another wedding (here one that does not exist).
+    expect((await search('Щербак', '198.51.100.1', 'no-such-wedding')).status).toBe(404);
+  }, 60_000);
+
+  it('asks for whole names, and refuses nobody, once many addresses keep guessing', async () => {
+    await t.redis.flushdb();
+    for (let i = 0; i < 600; i += 1) {
+      const ip = `198.51.${Math.floor(i / 30)}.7`;
+      expect((await search('Zzzzz', ip)).status).toBe(200);
     }
-    expect(refused).toBe(400);
+    const guest = (q: string) => search(q, '203.0.113.40');
+    for (const query of ['Щерб', 'Щербка']) {
+      const reply = await guest(query);
+      expect([reply.status, reply.body.matches]).toEqual([200, []]);
+    }
+    expect((await guest('Щербак')).body.matches).toHaveLength(1);
+    expect((await guest('Shcherbak')).body.matches).toHaveLength(1);
     await t.redis.flushdb();
   }, 60_000);
+
+  it('warns in the settings about table numbers that repeat or are missing', async () => {
+    const settings = `/weddings/${scene.weddingId}/finder`;
+    const read = async () => (await scene.client.get<FinderSettingsDto>(settings)).body;
+    expect(await read()).toEqual({
+      enabled: true,
+      slug,
+      daysBefore: 1,
+      daysAfter: 2,
+      tableWarnings: [],
+    });
+
+    await addElement(scene, { tableLabel: '7', x: 1200 });
+    await addElement(scene, { tableLabel: null, x: 1600 });
+    expect((await read()).tableWarnings).toEqual([
+      { eventId: scene.eventId, duplicates: ['7'], unlabelled: 1 },
+    ]);
+
+    await t.db.wedding.update({ where: { id: scene.weddingId }, data: { finderEnabled: false } });
+    expect(await read()).toMatchObject({ enabled: false, slug: null });
+    await t.db.wedding.update({ where: { id: scene.weddingId }, data: { finderEnabled: true } });
+
+    const stranger = await person(t, 'finder-stranger');
+    expect((await stranger.client.get(settings)).status).toBe(404);
+    const helper = await person(t, 'finder-helper');
+    const couple = { client: scene.client, userId: scene.userId, email: '' };
+    await t.db.user.update({ where: { id: scene.userId }, data: { emailVerifiedAt: new Date() } });
+    await join(t, couple, weddingTeam(scene.weddingId), helper, {
+      kind: 'helper',
+      sections: ['guests'],
+    });
+    expect((await helper.client.get(settings)).status).toBe(403);
+  });
 
   it('keeps working for a studio that stopped paying', async () => {
     const agency = await studio(t);
