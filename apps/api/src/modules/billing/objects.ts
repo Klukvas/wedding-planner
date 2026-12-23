@@ -28,6 +28,8 @@ const metadata = z
   .transform((value) => ({
     requestId: typeof value?.requestId === 'string' ? value.requestId : undefined,
     studioId: typeof value?.studioId === 'string' ? value.studioId : undefined,
+    weddingId: typeof value?.weddingId === 'string' ? value.weddingId : undefined,
+    userId: typeof value?.userId === 'string' ? value.userId : undefined,
   }));
 
 export const subscriptionObject = z.looseObject({
@@ -42,12 +44,36 @@ export const subscriptionObject = z.looseObject({
 });
 export type SubscriptionObject = z.output<typeof subscriptionObject>;
 
+/** The order with the money on it; an unexpanded one arrives as its id alone. */
+const order = z
+  .union([
+    text.transform((id) => ({
+      id,
+      amount: undefined,
+      currency: undefined,
+      amount_due: undefined,
+      amount_paid: undefined,
+      discount_amount: undefined,
+    })),
+    z.looseObject({
+      id: text.optional().catch(undefined),
+      amount,
+      currency: text.optional().catch(undefined),
+      amount_due: amount,
+      amount_paid: amount,
+      discount_amount: amount,
+    }),
+  ])
+  .optional()
+  .catch(undefined);
+export type OrderObject = NonNullable<z.output<typeof order>>;
+
 export const checkoutObject = z.looseObject({
   id: text,
   request_id: text.optional().catch(undefined),
   status: text.optional().catch(undefined),
   product: reference,
-  order: reference,
+  order,
   subscription: subscriptionObject.optional().catch(undefined),
   metadata,
 });

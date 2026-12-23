@@ -5,6 +5,8 @@
 import type { ElementDto } from '@wp/core/contracts/floor';
 import {
   boundsOf,
+  CHAIR_SIZE_CM,
+  isTableType,
   collisionBetween,
   createSnapIndex,
   createSpatialGrid,
@@ -26,9 +28,10 @@ import {
   rotationTowards,
   type HandleKind,
 } from '@/lib/floor/handles';
-import { ROTATE_STEM_PX, type Painter } from '@/lib/floor/painter';
+import { ROTATE_STEM_PX, type Painter, type Scene } from '@/lib/floor/painter';
 import type { UiStore } from '@/lib/floor/ui-store';
 import { toPlanPoint, zoomAt, type View } from '@/lib/floor/view';
+import type { Lifted } from './lifted';
 
 export interface SeatHit extends SeatRef {
   guestId: string | null;
@@ -38,8 +41,15 @@ export interface GestureHooks {
   /** Moving and reshaping elements. */
   canBuild: () => boolean;
   canSeat: () => boolean;
-  paintBase: () => void;
+  /** Repaints both layers at once, at the view of now. */
+  repaint: () => void;
   paintTop: () => void;
+  /** Shows a view in the middle of a gesture, without repainting when that will do. */
+  follow: () => void;
+  /** Moves close enough to a table for its chairs to be told apart by a finger. */
+  approach: (elementId: string) => void;
+  /** A carried guest was put where nobody can sit. */
+  refused: () => void;
   viewSettled: (view: View) => void;
   hover: (hit: SeatHit | null) => void;
   chooseSeat: (seat: SeatRef) => void;
@@ -75,14 +85,25 @@ type Mode =
       grid: ReturnType<typeof createSpatialGrid>;
       others: Map<string, ElementDto>;
       delta: Point;
+      /** The dragged elements as the plan last showed them, to notice a partner's change. */
+      seen: string;
     }
   | { kind: 'resize'; element: ElementDto; handle: Exclude<HandleKind, 'rotate'> }
   | { kind: 'rotate'; element: ElementDto }
   | { kind: 'marquee'; from: Point; base: string[] };
 
 const SETTLE_MS = 160;
-/** A chair smaller than this on screen cannot be hit; the tap then means the table. */
-const MIN_SEAT_PX = 13;
+/** A chair smaller than this on screen is not drawn well enough to aim at. */
+const VISIBLE_SEAT_PX = 5;
+/** A finger needs a chair this large; a tap on a smaller one zooms in first. */
+export const TOUCH_SEAT_PX = 24;
+
+/**
+ * How far from the centre of a chair, in centimetres, a pointer still means it: a little beyond
+ * the chair, more when zoomed out, but never so far that the table top around it is lost.
+ */
+const chairReach = (scale: number, coarse: boolean): number =>
+  Math.min(coarse ? 40 : 36, Math.max(CHAIR_SIZE_CM / 2, (coarse ? 22 : 9) / scale));
 
 export class Gestures {
   private mode: Mode = { kind: 'idle' };
@@ -96,6 +117,7 @@ export class Gestures {
     private readonly painter: Painter,
     private readonly engine: FloorEngine,
     private readonly ui: UiStore,
+    private readonly lifted: Lifted,
     private readonly hooks: GestureHooks,
   ) {
     surface.addEventListener('pointerdown', this.down);
@@ -123,26 +145,63 @@ export class Gestures {
   abort(): boolean {
     const busy = this.mode.kind !== 'idle' && this.mode.kind !== 'press';
     this.mode = { kind: 'idle' };
+    this.drop();
+    return busy;
+  }
+
+  /** True while something is held: editing it by other means has to wait. */
+  get busy(): boolean {
+    return this.painter.drag !== null || this.mode.kind === 'marquee';
+  }
+
+  /** Back from the lifted copy to the plan, in one frame. */
+  private drop(): void {
     this.painter.drag = null;
     this.painter.marks.marquee = null;
-    this.hooks.paintBase();
-    this.hooks.paintTop();
-    return busy;
+    this.hooks.repaint();
+    this.lifted.clear();
   }
 
   setView(view: View, gesture = false): void {
     this.painter.view = view;
     this.painter.gesture = gesture;
-    this.hooks.paintBase();
-    this.hooks.paintTop();
+    if (gesture && !this.painter.drag) this.hooks.follow();
+    else {
+      // Something in the hand stays under it, so it is redrawn with the plan.
+      this.hooks.repaint();
+      if (this.mode.kind === 'move') this.lifted.draw(this.mode.delta);
+      else this.lifted.draw();
+      this.lifted.update();
+    }
     clearTimeout(this.settle);
     if (!gesture) return this.hooks.viewSettled(view);
     this.settle = setTimeout(() => {
       this.painter.gesture = false;
-      this.hooks.paintBase();
-      this.hooks.paintTop();
+      this.hooks.repaint();
       this.hooks.viewSettled(this.painter.view);
     }, SETTLE_MS);
+  }
+
+  /** The plan changed under a drag: a partner's edit shows in what is held too. */
+  planChanged(): void {
+    const mode = this.mode;
+    const scene = this.painter.scene;
+    if (mode.kind !== 'move' || !this.painter.drag || !scene) return;
+    Object.assign(mode, neighbours(scene, new Set(mode.items.map((e) => e.id))));
+    const seen = looksOf(scene, mode.items);
+    if (seen === mode.seen) return;
+    mode.seen = seen;
+    this.painter.drag.elements = this.moved(mode);
+    this.lifted.draw(mode.delta);
+  }
+
+  private moved(mode: Extract<Mode, { kind: 'move' }>): ElementDto[] {
+    const now = new Map(this.painter.scene!.elements.map((e) => [e.id, e]));
+    return mode.items.map((item) => ({
+      ...(now.get(item.id) ?? item),
+      x: item.x + mode.delta.x,
+      y: item.y + mode.delta.y,
+    }));
   }
 
   local(event: { clientX: number; clientY: number }): Pointer {
@@ -156,11 +215,9 @@ export class Gestures {
     if (!scene) return { element: null, seat: null };
     const point = toPlanPoint(this.painter.view, at);
     const { scale } = this.painter.view;
-    const reachable = 40 * scale >= MIN_SEAT_PX;
-    // Fingers get a 44 px target.
-    const padding = this.coarse ? Math.max(0, 22 / scale - 20) : 2;
+    const reach = chairReach(scale, this.coarse);
     const ordered = [...scene.elements].reverse();
-    if (reachable) {
+    if (CHAIR_SIZE_CM * scale >= VISIBLE_SEAT_PX) {
       let best: { element: ElementDto; index: number; distance: number } | null = null;
       for (const element of ordered) {
         if (Math.hypot(element.x - point.x, element.y - point.y) > element.w + element.h + 200) {
@@ -168,7 +225,7 @@ export class Gestures {
         }
         for (const seat of seatsOf(element)) {
           const distance = Math.hypot(seat.x - point.x, seat.y - point.y);
-          if (distance <= 20 + padding && (!best || distance < best.distance)) {
+          if (distance <= reach && (!best || distance < best.distance)) {
             best = { element, index: seat.index, distance };
           }
         }
@@ -335,19 +392,14 @@ export class Gestures {
     const chosen = new Set(ids);
     const items = scene.elements.filter((e) => chosen.has(e.id) && !e.locked);
     if (items.length === 0) return;
-    const rest = scene.elements.filter((e) => !chosen.has(e.id) || e.locked);
     this.mode = {
       kind: 'move',
       from,
       items,
       box: items.map((e) => boundsOf(e, { seats: false })).reduce(unionBox),
-      index: createSnapIndex(
-        rest.map((e) => ({ id: e.id, box: boundsOf(e, { seats: false }) })),
-        scene.plan,
-      ),
-      grid: createSpatialGrid(rest.map((e) => ({ id: e.id, box: boundsOf(e) }))),
-      others: new Map(rest.map((e) => [e.id, e])),
+      ...neighbours(scene, new Set(items.map((e) => e.id))),
       delta: { x: 0, y: 0 },
+      seen: looksOf(scene, items),
     };
     this.painter.drag = {
       elements: items,
@@ -356,9 +408,9 @@ export class Gestures {
       collisions: [],
       reshaping: false,
     };
-    // Draw the moving bitmaps once before they leave the lower layer.
-    this.hooks.paintBase();
-    this.hooks.paintTop();
+    this.hooks.repaint();
+    this.lifted.draw();
+    this.lifted.update();
   }
 
   private drag(mode: Extract<Mode, { kind: 'move' }>, to: Point, free: boolean): void {
@@ -384,7 +436,7 @@ export class Gestures {
       dy = Math.round(dy);
     }
     mode.delta = { x: dx, y: dy };
-    const elements = mode.items.map((e) => ({ ...e, x: e.x + dx, y: e.y + dy }));
+    const elements = this.moved(mode);
     const collisions: Box[] = [];
     for (const element of elements) {
       if (element.type === 'dance_floor') continue;
@@ -402,7 +454,8 @@ export class Gestures {
       collisions,
       reshaping: false,
     };
-    this.hooks.paintTop();
+    this.lifted.follow(mode.delta);
+    this.lifted.update();
   }
 
   private reshape(element: ElementDto): void {
@@ -414,8 +467,8 @@ export class Gestures {
       collisions: [],
       reshaping: true,
     };
-    if (starting) this.hooks.paintBase();
-    this.hooks.paintTop();
+    if (starting) this.hooks.repaint();
+    this.lifted.draw();
   }
 
   private marquee(mode: Extract<Mode, { kind: 'marquee' }>, to: Point): void {
@@ -431,7 +484,7 @@ export class Gestures {
       .map((e) => e.id);
     const next = [...new Set([...mode.base, ...inside])];
     if (next.join() !== this.ui.getState().selection.join()) this.ui.setState({ selection: next });
-    else this.hooks.paintTop();
+    this.lifted.update();
   }
 
   private readonly up = (event: PointerEvent) => {
@@ -447,37 +500,22 @@ export class Gestures {
     this.mode = { kind: 'idle' };
     if (mode.kind === 'press') this.tap(mode);
     else if (mode.kind === 'move') {
-      const { delta, items } = mode;
+      const moved = this.moved(mode);
       this.painter.drag = null;
-      this.engine.change((doc) => {
-        for (const item of items) {
-          const element = doc.elements[item.id];
-          if (!element) continue;
-          element.x = Math.round((item.x + delta.x) * 100) / 100;
-          element.y = Math.round((item.y + delta.y) * 100) / 100;
-        }
-      });
-      this.hooks.paintBase();
-      this.hooks.paintTop();
+      this.engine.commitGesture(mode.items, moved, ['x', 'y']);
+      this.drop();
     } else if (mode.kind === 'resize' || mode.kind === 'rotate') {
       const next = this.painter.drag?.elements[0];
       this.painter.drag = null;
       if (next) {
-        this.engine.change((doc) => {
-          const element = doc.elements[next.id];
-          if (!element) return;
-          element.w = next.w;
-          element.h = next.h;
-          element.seatCount = next.seatCount;
-          element.rotation = next.rotation;
-        });
+        this.engine.commitGesture(
+          [mode.element],
+          [next],
+          mode.kind === 'rotate' ? ['rotation'] : ['type', 'shapeParams', 'w', 'h', 'seatCount'],
+        );
       }
-      this.hooks.paintBase();
-      this.hooks.paintTop();
-    } else if (mode.kind === 'marquee') {
-      this.painter.marks.marquee = null;
-      this.hooks.paintTop();
-    }
+      this.drop();
+    } else if (mode.kind === 'marquee') this.drop();
   };
 
   private tap(mode: Extract<Mode, { kind: 'press' }>): void {
@@ -487,11 +525,18 @@ export class Gestures {
       return;
     }
     const { element, seat } = mode;
+    if (seat && this.coarse && CHAIR_SIZE_CM * mode.view.scale < TOUCH_SEAT_PX) {
+      if (!carry) this.ui.setState({ selection: [seat.elementId], seat: null });
+      return this.hooks.approach(seat.elementId);
+    }
     if (seat && (this.hooks.canSeat() || carry)) {
       this.hooks.chooseSeat({ elementId: seat.elementId, seatIndex: seat.seatIndex });
       return;
     }
-    if (element && carry) return this.hooks.tapTable(element.id);
+    if (carry) {
+      if (element && isTableType(element.type)) return this.hooks.tapTable(element.id);
+      return this.hooks.refused();
+    }
     if (!element) {
       if (!mode.shift) this.ui.setState({ selection: [], seat: null });
       return;
@@ -556,3 +601,26 @@ export class Gestures {
     this.setView({ ...view, x: view.x - event.deltaX, y: view.y - event.deltaY }, true);
   };
 }
+
+/** What a drag snaps to and may run into: everything that stays where it is. */
+function neighbours(scene: Scene, dragged: ReadonlySet<string>) {
+  const rest = scene.elements.filter((e) => !dragged.has(e.id));
+  return {
+    index: createSnapIndex(
+      rest.map((e) => ({ id: e.id, box: boundsOf(e, { seats: false }) })),
+      scene.plan,
+    ),
+    grid: createSpatialGrid(rest.map((e) => ({ id: e.id, box: boundsOf(e) }))),
+    others: new Map(rest.map((e) => [e.id, e])),
+  };
+}
+
+/** What the given elements look like now: their revision and who sits there. */
+const looksOf = (scene: Scene, items: readonly ElementDto[]): string =>
+  items
+    .map((item) => {
+      const now = scene.elements.find((e) => e.id === item.id);
+      const seats = [...(scene.occupancy.get(item.id) ?? [])].map(([i, o]) => `${i}${o.guestId}`);
+      return `${now?.revision}:${seats.join()}`;
+    })
+    .join();

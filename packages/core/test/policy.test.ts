@@ -98,6 +98,23 @@ describe('ownership matrix', () => {
     expect(allowed({ ...couple, studio: lapsed.studio })).toEqual(all);
   });
 
+  it('lets the owner delete a couple-less wedding whatever the subscription', () => {
+    for (const facts of [
+      studio('owner', { hasCouple: false, subscriptionActive: false }),
+      {
+        ...base,
+        hasCouple: false,
+        studio: { role: 'owner', subscriptionActive: true, overLimit: true },
+      },
+    ] satisfies WeddingFacts[]) {
+      expect(can(facts, 'settings', 'delete')).toBe(true);
+      expect(decide(facts, 'guests', 'write')).toEqual({ allowed: false, reason: 'read_only' });
+      expect(can(facts, 'guests', 'delete')).toBe(false);
+    }
+    const member = studio('member', { hasCouple: false, subscriptionActive: false });
+    expect(can(member, 'settings', 'delete')).toBe(false);
+  });
+
   it('adds up helper grants and a studio role', () => {
     const both: WeddingFacts = {
       ...studio('member', { subscriptionActive: false }),

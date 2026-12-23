@@ -75,9 +75,12 @@ enum PaymentStatus {
   failed
   refunded
   disputed
+  /// Money arrived that grants nothing: see refundDue.
+  held
 }
 
 /// A checkout and its outcome. A paid couple purchase is what grants the Full plan.
+/// The database allows one pending row per wedding and per studio (partial indexes).
 model Payment {
   id                 String        @id @default(uuid(7))
   /// Kept for accounting after the wedding, studio or account is deleted.
@@ -99,6 +102,11 @@ model Payment {
   providerCheckoutId String?
   providerPaymentId  String?
   paidAt             DateTime?     @db.Timestamptz(3)
+  /// What the provider says it charged; amountMinor and currency stay what was ordered.
+  paidAmountMinor    Int?
+  paidCurrency       String?
+  /// Why the operator has to look at this payment and probably refund it.
+  refundDue          String?
   refundedAt         DateTime?     @db.Timestamptz(3)
   createdAt          DateTime      @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)

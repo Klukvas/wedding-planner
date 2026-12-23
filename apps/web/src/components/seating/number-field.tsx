@@ -50,7 +50,7 @@ export function NumberField({
       <span
         className={cx(
           'flex h-8 items-center gap-1 rounded-m border border-line-strong bg-surface px-2',
-          'text-text focus-within:border-accent max-md:h-11',
+          'text-text focus-within:border-accent max-md:h-11 pointer-coarse:h-11',
         )}
       >
         <input
@@ -60,7 +60,7 @@ export function NumberField({
           onBlur={() => draft !== null && commit(draft)}
           onKeyDown={onKeyDown}
           size={Math.max(2, text.length)}
-          className="max-w-16 bg-transparent text-right tabular-nums outline-none"
+          className="h-full max-w-16 bg-transparent text-right tabular-nums outline-none"
         />
         <span aria-hidden="true" className="text-text-muted">
           {unit}

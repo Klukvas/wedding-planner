@@ -22,7 +22,7 @@ import { formatDate, PrivacyMail } from './privacy-mail.js';
 
 const DAY_MS = 86_400_000;
 /** While billed: deletion would leave a subscription charging for nothing. */
-const BILLED = ['trialing', 'active', 'past_due', 'unpaid', 'paused'] as const;
+const BILLED = ['incomplete', 'trialing', 'active', 'past_due', 'unpaid', 'paused'] as const;
 /** Storage removal is repeated this long, in case the process died right after the commit. */
 const SWEEP_MS = 2 * DAY_MS;
 

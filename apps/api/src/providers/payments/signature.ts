@@ -24,7 +24,7 @@ export function parseSignedEvent(
 ): ProviderEvent {
   const signature = headers[SIGNATURE_HEADER];
   if (typeof signature !== 'string' || !safeEqual(signature, signBody(rawBody, secret))) {
-    throw new AppError('token_invalid', 'Invalid webhook signature');
+    throw new AppError('unauthenticated', 'Invalid webhook signature');
   }
   let json: unknown;
   try {

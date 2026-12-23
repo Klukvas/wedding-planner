@@ -46,6 +46,6 @@ check 'the API refuses strangers' 401 "$(status "$base/api/v1/auth/me")"
 driver=$(env_value PAYMENTS_DRIVER)
 forged=$(request -X POST -H 'content-type: application/json' -H 'creem-signature: 0' \
   --data '{}' "$base/api/v1/billing/webhooks/${driver:-fake}" || true)
-check 'an unsigned webhook is refused' yes "$(contains "$forged" token_invalid)"
+check 'an unsigned webhook is refused' yes "$(contains "$forged" unauthenticated)"
 
 exit $failed

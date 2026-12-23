@@ -5,8 +5,7 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
 tag=${1:-$(git -C "$ROOT" rev-parse --short HEAD)}
-state=$(env_value RELEASE_DIR)
-state=${state:-$ROOT/var/releases}
+state=$(state_dir)
 mkdir -p "$state"
 current=$(cat "$state/current" 2>/dev/null || true)
 

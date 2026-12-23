@@ -228,7 +228,7 @@ describe('payment webhooks', () => {
       machine.request('POST', '/billing/webhooks/fake', signed.rawBody.toString(), {
         'creem-signature': signature,
       });
-    expect(errorCode(await send('0'.repeat(64)))).toBe('token_invalid');
+    expect(errorCode(await send('0'.repeat(64)))).toBe('unauthenticated');
     const ok = await send(signed.headers['creem-signature']!);
     expect([ok.status, ok.body]).toEqual([200, { status: 'processed' }]);
     expect((await machine.post('/billing/webhooks/creem', {})).status).toBe(404);
