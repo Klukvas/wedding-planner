@@ -15,6 +15,7 @@ monitor=$(env_value BACKUP_PING_URL)
 finish() {
   local status=$? suffix=
   rm -f "$directory"/*"$stamp"*.partial
+  remove_runs
   [ -n "$monitor" ] || return 0
   [ "$status" = 0 ] || suffix=/fail
   curl --fail --silent --show-error --max-time 20 --retry 3 -o /dev/null "$monitor$suffix" ||
@@ -29,10 +30,11 @@ if [ -n "$bucket" ] && [ -z "$(env_value BACKUP_KEY_FILE)" ]; then
   die "BACKUP_KEY_FILE is required with BACKUP_S3_BUCKET: no plain dump leaves this server"
 fi
 
+remove_unfinished_dumps
 dump=$(dump_database "$directory/db-$stamp.dump")
 
 journal="$directory/journal-$stamp.jsonl"
-compose run --rm -T --no-deps worker node apps/api/dist/modules/privacy/journal.cli.js export \
+run_once worker node apps/api/dist/modules/privacy/journal.cli.js export \
   >"$journal.partial"
 # restore.sh takes the newest journal: a half-written one must never be it.
 mv "$journal.partial" "$journal"
