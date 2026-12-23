@@ -87,8 +87,8 @@
 
 .page [data-part='names'] {
   color: var(--inv-accent);
-  /* A long surname stays whole on a narrow phone. */
-  font-size: min(2rem, 8cqi);
+  --signature-size: 2rem;
+
   line-height: 2.5rem;
   rotate: -2deg;
 }

@@ -7,6 +7,7 @@ import type { PreviewMessages } from '@/components/site/editor/device-preview';
 import { InvitationEditor } from '@/components/site/editor/invitation-editor';
 import { apiGet } from '@/lib/server/api';
 import { requireWedding } from '@/lib/server/session';
+import { UntilReady } from '@/components/ui/until-ready';
 
 /** The preview speaks every language of the wedding, whatever language the cabinet is in. */
 async function previewMessages(): Promise<PreviewMessages> {
@@ -31,14 +32,16 @@ export default async function InvitationEditorPage({
     getLocale(),
   ]);
   return (
-    <InvitationEditor
-      weddingId={wedding.id}
-      initial={site}
-      canWrite={wedding.access.invitation?.write ?? false}
-      aiEnabled={getFeatures().aiAssistant}
-      uiLocale={uiLocale as Locale}
-      messages={messages}
-      brandName={getBrand().name}
-    />
+    <UntilReady>
+      <InvitationEditor
+        weddingId={wedding.id}
+        initial={site}
+        canWrite={wedding.access.invitation?.write ?? false}
+        aiEnabled={getFeatures().aiAssistant}
+        uiLocale={uiLocale as Locale}
+        messages={messages}
+        brandName={getBrand().name}
+      />
+    </UntilReady>
   );
 }

@@ -23,7 +23,8 @@ export function SummaryList({
   className?: string;
 }) {
   return (
-    <dl className={className}>
+    // A companion's name is the guest's own text: it wraps, however long.
+    <dl className={`wrap-anywhere ${className ?? ''}`}>
       {events.map((event) => (
         <div key={event.eventId}>
           <dt>{titles.get(event.eventId)}</dt>

@@ -90,6 +90,31 @@ export function mayFade(tokens: ThemeTokens, share: number): boolean {
   );
 }
 
+/*
+ * The paper grain of the olive and letter stock is noise of one warm tone, on the card and around
+ * it. It takes something from every contrast; this is that tone, and the share of it that all but
+ * the odd pixel of the tile stays under.
+ */
+export const GRAIN_TONE = '#a0957c';
+export const GRAIN_SHARE = 0.07;
+
+/** Whether the words on grained paper stay readable; where they would not, the paper is plain. */
+export function mayGrain(tokens: ThemeTokens): boolean {
+  const { paper, ink, inkMuted, accent, bg } = tokens;
+  const printed = [ink, inkMuted, accent];
+  const faded = [0.78, 0.85].filter((share) => mayFade(tokens, share));
+  return [
+    [paper, printed],
+    [bg, isFramed(tokens) ? [paper] : printed],
+  ].every(([ground, colors]) => {
+    const grained = mix(ground as string, GRAIN_TONE, GRAIN_SHARE);
+    const [main] = colors as string[];
+    return [...(colors as string[]), ...faded.map((share) => mix(grained, main!, share))].every(
+      (color) => contrast(color, grained) >= MIN_CONTRAST,
+    );
+  });
+}
+
 /** What the answer form draws with besides the paper, the ink and the accent. */
 export interface SheetColors {
   surface: string;

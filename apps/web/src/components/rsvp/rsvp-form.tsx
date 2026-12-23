@@ -15,6 +15,8 @@ import { Button } from '../ui/button';
 import { cx } from '../ui/cx';
 import { controlClass, controlHeight } from '../ui/field';
 import { Notice } from '../ui/inline-error';
+import { UntilReady } from '../ui/until-ready';
+import { useHydrated } from '../ui/use-media-query';
 import { DietarySection, StoredNote } from './dietary-section';
 import { EventBlock, NativeSelect } from './event-block';
 import { Need } from './extras';
@@ -30,7 +32,9 @@ import {
   type Form,
   type Person,
 } from './form-state';
+import paper from './paper.module.css';
 import { RemoveCompanion } from './remove-companion';
+import { useSendBarReturn } from './use-send-bar-return';
 import { summarize } from './summary';
 
 const AGES = ['adult', 'teen', 'child', 'infant'] as const;
@@ -83,6 +87,8 @@ export function RsvpForm({
   const attempt = useRef<{ body: string; key: string } | null>(null);
   const thanks = useRef<HTMLHeadingElement>(null);
   const alert = useRef<HTMLDivElement>(null);
+  const hydrated = useHydrated();
+  const formElement = useSendBarReturn();
 
   const publicId = view.publicId;
   const titles = new Map(titleList);
@@ -324,7 +330,8 @@ export function RsvpForm({
             <p>{t('summary.lodging', { names: nameList(summary.lodging, locale) })}</p>
           ) : null}
           {message ? (
-            <p className="break-words">
+            // A long link must not widen the page: it has to break anywhere, also for the grid.
+            <p className="wrap-anywhere">
               {t('summary.message')}: <q>{message}</q>
             </p>
           ) : null}
@@ -430,87 +437,165 @@ export function RsvpForm({
   return (
     // `data-keys` is for the send bar, see paper.module.css.
     <form
+      ref={formElement}
       onSubmit={submit}
       noValidate
+      // A browser that restored old values here would show what the form does not hold.
+      autoComplete="off"
       onKeyUp={(e) => (e.currentTarget.dataset.keys = '1')}
       onClick={(e) => e.detail && (e.currentTarget.dataset.keys = '')}
     >
       {header}
-      <div className="px-5 pb-6 text-center">
-        <h1 className="font-display text-display-l">{t('title')}</h1>
-        <p className="mx-auto mt-1 max-w-sm text-body-touch text-text-muted">
-          {view.deadline
-            ? t('hintUntil', { names: household, date: dayMonth(view.deadline, locale) })
-            : t('hintOpen', { names: household })}
-        </p>
-      </div>
-      <div className="grid gap-3">
-        {view.events.map((event) => (
-          <EventBlock
-            key={event.id}
-            event={event}
-            title={titles.get(event.id) ?? ''}
-            people={form.people}
-            personName={personName}
-            locale={locale}
-            fallback={fallback}
-            copyLabel={
-              first && event.id !== first.id
-                ? first.kind === 'ceremony' && !first.title
-                  ? t('sameAsCeremony')
-                  : t('sameAs', { event: titles.get(first.id) ?? '' })
-                : null
-            }
-            onAnswer={(key, value) => answer(event.id, key, value)}
-            onAllAttend={() =>
-              form.people.forEach((p) => answer(event.id, p.key, { status: 'attending' }))
-            }
-            onCopy={() =>
-              form.people.forEach((p) => {
-                const source = first && p.answers[first.id];
-                if (source?.status) answer(event.id, p.key, { status: source.status });
-              })
-            }
-          />
-        ))}
+      <UntilReady>
+        <div className="px-5 pb-6 text-center">
+          <h1 className="font-display text-display-l">{t('title')}</h1>
+          <p className="mx-auto mt-1 max-w-sm text-body-touch text-text-muted wrap-anywhere">
+            {view.deadline
+              ? t('hintUntil', { names: household, date: dayMonth(view.deadline, locale) })
+              : t('hintOpen', { names: household })}
+          </p>
+        </div>
+        <div className="grid gap-3">
+          {view.events.map((event) => (
+            <EventBlock
+              key={event.id}
+              event={event}
+              title={titles.get(event.id) ?? ''}
+              people={form.people}
+              personName={personName}
+              locale={locale}
+              fallback={fallback}
+              copyLabel={
+                first && event.id !== first.id
+                  ? first.kind === 'ceremony' && !first.title
+                    ? t('sameAsCeremony')
+                    : t('sameAs', { event: titles.get(first.id) ?? '' })
+                  : null
+              }
+              onAnswer={(key, value) => answer(event.id, key, value)}
+              onAllAttend={() =>
+                form.people.forEach((p) => answer(event.id, p.key, { status: 'attending' }))
+              }
+              onCopy={() =>
+                form.people.forEach((p) => {
+                  const source = first && p.answers[first.id];
+                  if (source?.status) answer(event.id, p.key, { status: source.status });
+                })
+              }
+            />
+          ))}
 
-        {canAdd || companions.length || view.guests.some((g) => g.isPlusOne) ? (
-          <section className="grid gap-3 border-y border-line bg-surface px-5 py-5">
-            {form.people
-              .filter((p) => p.isPlusOne)
-              .map((person) => (
-                <fieldset key={person.key} className="grid min-w-0 gap-2">
-                  <legend className="mb-1 text-body-touch font-medium">
-                    {t('companion.title')}
-                  </legend>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(['firstName', 'lastName'] as const).map((field) => (
-                      <label key={field} className="grid min-w-0 gap-1.5">
-                        <span className="text-small text-text-secondary">
-                          {t(`companion.${field}`)}
-                        </span>
-                        <input
-                          type="text"
-                          maxLength={80}
-                          required={field === 'firstName'}
-                          autoComplete="off"
-                          autoCapitalize="words"
-                          aria-invalid={
-                            (field === 'firstName' && nameError && !person.firstName.trim()) ||
-                            undefined
+          {canAdd || companions.length || view.guests.some((g) => g.isPlusOne) ? (
+            <section className="grid gap-3 border-y border-line bg-surface px-5 py-5">
+              {form.people
+                .filter((p) => p.isPlusOne)
+                .map((person) => (
+                  <fieldset key={person.key} className="grid min-w-0 gap-2 wrap-anywhere">
+                    <legend className="mb-1 text-body-touch font-medium">
+                      {t('companion.title')}
+                    </legend>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(['firstName', 'lastName'] as const).map((field) => (
+                        <label key={field} className="grid min-w-0 gap-1.5">
+                          <span className="text-small text-text-secondary">
+                            {t(`companion.${field}`)}
+                          </span>
+                          <input
+                            type="text"
+                            maxLength={80}
+                            required={field === 'firstName'}
+                            autoComplete="off"
+                            autoCapitalize="words"
+                            aria-invalid={
+                              (field === 'firstName' && nameError && !person.firstName.trim()) ||
+                              undefined
+                            }
+                            value={person[field]}
+                            onChange={(event) =>
+                              patch(person.key, () => ({ [field]: event.target.value }))
+                            }
+                            className={cx(controlClass, controlHeight, '!text-input')}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    {person.id === null || person.ageGroup !== 'adult' ? (
+                      <label className="grid min-w-0 gap-1.5">
+                        <span className="text-small text-text-secondary">{t('companion.age')}</span>
+                        <NativeSelect
+                          label={t('ageFor', { name: personName(person) })}
+                          value={person.ageGroup}
+                          onChange={(value) =>
+                            patch(person.key, () => ({ ageGroup: value as Person['ageGroup'] }))
                           }
-                          value={person[field]}
-                          onChange={(event) =>
-                            patch(person.key, () => ({ [field]: event.target.value }))
-                          }
-                          className={cx(controlClass, controlHeight, '!text-input')}
-                        />
+                        >
+                          {AGES.map((age) => (
+                            <option key={age} value={age}>
+                              {t(`ages.${age}`)}
+                            </option>
+                          ))}
+                        </NativeSelect>
                       </label>
-                    ))}
-                  </div>
-                  {person.id === null || person.ageGroup !== 'adult' ? (
-                    <label className="grid min-w-0 gap-1.5">
-                      <span className="text-small text-text-secondary">{t('companion.age')}</span>
+                    ) : null}
+                    {person.id !== null ? (
+                      <RemoveCompanion
+                        name={personName(person)}
+                        busy={removing === person.id}
+                        onRemove={() => removeCompanion(person.id!)}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((current) => ({
+                            ...current,
+                            people: current.people.filter((p) => p.key !== person.key),
+                          }))
+                        }
+                        className="inline-flex min-h-11 items-center gap-2 justify-self-start rounded-m text-body text-text-secondary"
+                      >
+                        <X size={16} aria-hidden="true" />
+                        {t('companion.remove')}
+                      </button>
+                    )}
+                  </fieldset>
+                ))}
+              {canAdd ? (
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  icon={UserPlus}
+                  onClick={() =>
+                    setForm((current) => ({
+                      ...current,
+                      people: [...current.people, newCompanion(newKey(), eventIds)],
+                    }))
+                  }
+                >
+                  {t('companion.add')}
+                </Button>
+              ) : null}
+            </section>
+          ) : null}
+
+          <section
+            aria-labelledby="extras-title"
+            className="grid grid-cols-1 gap-4 border-y border-line bg-surface px-5 py-5"
+          >
+            <h2 id="extras-title" className="font-display text-display-m">
+              {t('extras.title')}
+            </h2>
+            {children.length ? (
+              <div className="grid gap-2">
+                {children.map((person) => (
+                  <div key={person.key} className="flex items-center gap-3">
+                    <span
+                      aria-hidden="true"
+                      className="min-w-0 flex-1 text-body-touch wrap-anywhere"
+                    >
+                      {t('ageFor', { name: personName(person) })}
+                    </span>
+                    <span className="flex w-40 shrink-0">
                       <NativeSelect
                         label={t('ageFor', { name: personName(person) })}
                         value={person.ageGroup}
@@ -524,133 +609,81 @@ export function RsvpForm({
                           </option>
                         ))}
                       </NativeSelect>
-                    </label>
-                  ) : null}
-                  {person.id !== null ? (
-                    <RemoveCompanion
-                      name={personName(person)}
-                      busy={removing === person.id}
-                      onRemove={() => removeCompanion(person.id!)}
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm((current) => ({
-                          ...current,
-                          people: current.people.filter((p) => p.key !== person.key),
-                        }))
-                      }
-                      className="inline-flex min-h-11 items-center gap-2 justify-self-start rounded-m text-body text-text-secondary"
-                    >
-                      <X size={16} aria-hidden="true" />
-                      {t('companion.remove')}
-                    </button>
-                  )}
-                </fieldset>
-              ))}
-            {canAdd ? (
-              <Button
-                variant="secondary"
-                size="lg"
-                icon={UserPlus}
-                onClick={() =>
-                  setForm((current) => ({
-                    ...current,
-                    people: [...current.people, newCompanion(newKey(), eventIds)],
-                  }))
-                }
-              >
-                {t('companion.add')}
-              </Button>
+                    </span>
+                  </div>
+                ))}
+              </div>
             ) : null}
-          </section>
-        ) : null}
-
-        <section
-          aria-labelledby="extras-title"
-          className="grid grid-cols-1 gap-4 border-y border-line bg-surface px-5 py-5"
-        >
-          <h2 id="extras-title" className="font-display text-display-m">
-            {t('extras.title')}
-          </h2>
-          {children.length ? (
-            <div className="grid gap-2">
-              {children.map((person) => (
-                <div key={person.key} className="flex items-center gap-3">
-                  <span aria-hidden="true" className="min-w-0 flex-1 text-body-touch break-words">
-                    {t('ageFor', { name: personName(person) })}
-                  </span>
-                  <span className="flex w-40 shrink-0">
-                    <NativeSelect
-                      label={t('ageFor', { name: personName(person) })}
-                      value={person.ageGroup}
-                      onChange={(value) =>
-                        patch(person.key, () => ({ ageGroup: value as Person['ageGroup'] }))
-                      }
-                    >
-                      {AGES.map((age) => (
-                        <option key={age} value={age}>
-                          {t(`ages.${age}`)}
-                        </option>
-                      ))}
-                    </NativeSelect>
-                  </span>
-                </div>
-              ))}
-            </div>
-          ) : null}
-          {(['transfer', 'lodging'] as const).map((field) => (
-            <Need
-              key={field}
-              field={field}
-              label={t(`extras.${field}`)}
+            {(['transfer', 'lodging'] as const).map((field) => (
+              <Need
+                key={field}
+                field={field}
+                label={t(`extras.${field}`)}
+                people={form.people}
+                personName={personName}
+                onChange={(keys, value) =>
+                  keys.forEach((key) => patch(key, () => ({ [field]: value })))
+                }
+              />
+            ))}
+            <DietarySection
               people={form.people}
               personName={personName}
-              onChange={(keys, value) =>
-                keys.forEach((key) => patch(key, () => ({ [field]: value })))
-              }
+              consent={form.consent}
+              busy={withdrawing}
+              onText={(key, dietary) => patch(key, () => ({ dietary }))}
+              onConsent={(consent) => setForm((current) => ({ ...current, consent }))}
+              onWithdraw={withdraw}
             />
-          ))}
-          <DietarySection
-            people={form.people}
-            personName={personName}
-            consent={form.consent}
-            busy={withdrawing}
-            onText={(key, dietary) => patch(key, () => ({ dietary }))}
-            onConsent={(consent) => setForm((current) => ({ ...current, consent }))}
-            onWithdraw={withdraw}
-          />
-          <label className="grid gap-1.5">
-            <span className="text-small text-text-secondary">{t('message')}</span>
-            <textarea
-              rows={3}
-              maxLength={1000}
-              value={form.message}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, message: event.target.value }))
-              }
-              className={cx(controlClass, '!text-input resize-y py-2.5')}
-            />
-          </label>
-        </section>
-      </div>
+            <label className="grid gap-1.5">
+              <span className="text-small text-text-secondary">{t('message')}</span>
+              <textarea
+                rows={3}
+                maxLength={1000}
+                value={form.message}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, message: event.target.value }))
+                }
+                className={cx(controlClass, '!text-input resize-y py-2.5')}
+              />
+            </label>
+          </section>
+        </div>
 
-      <div className="px-5 pt-4 text-center">
-        {pending.length && hasAnyAnswer(form) ? (
-          <p className="text-small text-text-muted">
-            {t('unanswered', { names: nameList(pending.map(personName), locale) })}
-          </p>
-        ) : null}
-        {back}
-      </div>
+        <div className="px-5 pt-4 text-center">
+          {pending.length && hasAnyAnswer(form) ? (
+            <p className="text-small text-text-muted">
+              {t('unanswered', { names: nameList(pending.map(personName), locale) })}
+            </p>
+          ) : null}
+          {back}
+        </div>
 
-      <div className="sticky bottom-0 z-10 grid gap-2 border-t border-line-strong bg-bg px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
-        {alerts}
-        <Button type="submit" variant="primary" size="guest" block loading={busy}>
-          {busy ? t('sending') : view.respondedAt ? t('submitChange') : t('submit')}
-        </Button>
-      </div>
+        <div
+          data-send-bar
+          className="sticky bottom-0 z-10 grid gap-2 border-t border-line-strong bg-bg px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]"
+        >
+          {alerts}
+          <Button type="submit" variant="primary" size="guest" block loading={busy}>
+            {hydrated ? (
+              busy ? (
+                t('sending')
+              ) : view.respondedAt ? (
+                t('submitChange')
+              ) : (
+                t('submit')
+              )
+            ) : (
+              // The stylesheet decides which of these is read: see `.waiting`.
+              <span className={paper.waiting}>
+                <span>{view.respondedAt ? t('submitChange') : t('submit')}</span>
+                <span>{t('preparing')}</span>
+                <span>{t('needsScript')}</span>
+              </span>
+            )}
+          </Button>
+        </div>
+      </UntilReady>
     </form>
   );
 }

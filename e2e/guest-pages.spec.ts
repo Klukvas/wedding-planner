@@ -226,7 +226,7 @@ test('no template splits a name inside a word', async ({ newDesktop }) => {
 const covered = (page: Page) =>
   page.evaluate(() => {
     const focused = document.activeElement;
-    const bar = document.querySelector('form > div:last-child')!;
+    const bar = document.querySelector('form [data-send-bar]')!;
     if (!focused || focused === document.body || bar.contains(focused)) return null;
     const seen = focused.classList.contains('sr-only') ? focused.closest('label')! : focused;
     const box = seen.getBoundingClientRect();
@@ -291,6 +291,9 @@ test('the send bar stays put under a pointer: after a list and after typing', as
   await guest.goto(`${site.path}/rsvp`);
   await guest.waitForLoadState('networkidle');
   const send = guest.locator('form button[type=submit]');
+  const bar = guest.locator('form [data-send-bar]');
+  const message = guest.getByRole('textbox', { name: /Кілька слів/ });
+  const position = () => bar.evaluate((element) => getComputedStyle(element).position);
 
   await test.step('choosing from a list with the pointer leaves it in sight', async () => {
     const age = guest.locator('form select').last();
@@ -301,17 +304,129 @@ test('the send bar stays put under a pointer: after a list and after typing', as
     await expect(send).toBeInViewport({ ratio: 1 });
   });
 
-  await test.step('a press on its lower edge after typing is not lost', async () => {
-    const message = guest.getByRole('textbox', { name: /Кілька слів/ });
+  // Latin letters: only they are typed with key events, which is what moves the bar.
+  await test.step('typing sends the bar to the end of the form', async () => {
     await message.click();
-    await message.pressSequentially('Дякуємо');
-    // The button's last pixels are the window's last: whatever moves it now loses the click.
-    await send.evaluate((button) =>
-      window.scrollBy(0, button.getBoundingClientRect().bottom - window.innerHeight + 1),
+    await message.pressSequentially('Thank you');
+    expect(await position()).toBe('static');
+    // In its own place after the last field, no longer over the edge of the window.
+    const field = (await message.boundingBox())!;
+    expect((await bar.boundingBox())!.y).toBeGreaterThanOrEqual(field.y + field.height);
+  });
+
+  await test.step('it stays there while it would cover the field being typed in', async () => {
+    await message.evaluate((e) =>
+      window.scrollBy(0, e.getBoundingClientRect().bottom - window.innerHeight + 4),
     );
+    await expect.poll(position).toBe('static');
+    await expect(message).toBeInViewport({ ratio: 1 });
+  });
+
+  await test.step('scrolling on brings it back without a tap', async () => {
+    await guest.evaluate(() => window.scrollTo(0, 0));
+    await expect.poll(position).toBe('sticky');
+    await expect(send).toBeInViewport({ ratio: 1 });
+  });
+
+  await test.step('a press on the lower edge of the moved bar is not lost', async () => {
+    await message.click();
+    await message.pressSequentially('!');
+    // The button's last pixels are the window's last: whatever moves it now loses the click.
+    await send.evaluate(async (button) => {
+      window.scrollBy(0, button.getBoundingClientRect().bottom - window.innerHeight + 1);
+      // The scroll event comes with the next frame, and brings the bar back.
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    });
+    // A key after the scroll, so that the bar is the moved one when it is pressed.
+    await guest.keyboard.press('Shift');
+    expect(await position()).toBe('static');
     const box = (await send.boundingBox())!;
     await guest.mouse.click(box.x + box.width / 2, box.y + box.height - 4);
     await expect(guest.locator('form [role=alert]')).not.toBeEmpty();
+  });
+});
+
+test('nothing done to the answer form before it is ready is lost or shown wrongly', async ({
+  newDesktop,
+}) => {
+  const site = await invitation(newDesktop);
+  const { guest } = site;
+  await guest.setViewportSize({ width: 390, height: 844 });
+  const form = guest.locator('form');
+  const answer = (name: 'Буде' | 'Не буде') => form.getByRole('radio', { name }).first();
+  const message = guest.getByRole('textbox', { name: /Кілька слів/ });
+  const transfer = guest.getByRole('checkbox', { name: /рансфер/ });
+  const send = guest.locator('form button[type=submit]');
+  const shown = async () => ({
+    attending: await answer('Буде').isChecked(),
+    declined: await answer('Не буде').isChecked(),
+    message: await message.inputValue(),
+    transfer: await transfer.isChecked(),
+  });
+
+  // An answer is on file already, so an early change would have something to contradict it.
+  await guest.goto(`${site.path}/rsvp`);
+  await answer('Буде').locator('xpath=..').click();
+  await send.click();
+  await expect(guest.getByRole('button', { name: 'Змінити відповідь' })).toBeVisible();
+
+  /** Opens the form as on a slow connection; returns how to let its scripts arrive. */
+  const openHeld = async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await guest.route(/\.js(\?|$)/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await guest.goto(`${site.path}/rsvp`, { waitUntil: 'commit' });
+    await expect(send).toBeVisible();
+    return async () => {
+      release();
+      await guest.waitForLoadState('networkidle');
+      await guest.unroute(/\.js(\?|$)/);
+    };
+  };
+  /** Does what a finger does; a control that takes nothing yet is left alone. */
+  const early = async () => {
+    await answer('Не буде').locator('xpath=..').click({ force: true });
+    await transfer.locator('xpath=ancestor::label').click({ force: true });
+    await message.click({ force: true });
+    await guest.keyboard.type('Early words');
+  };
+
+  await test.step('what the screen shows is what gets sent', async () => {
+    const release = await openHeld();
+    await early();
+    await release();
+    await expect(send).toBeEnabled();
+    const screen = await shown();
+    // A change made now, so that the request differs from the answer on file.
+    await message.fill(`${screen.message} Now`);
+    const request = guest.waitForRequest((r) => r.method() === 'PUT');
+    await send.click();
+    const body = (await request).postDataJSON();
+    const marta = body.guests[0];
+    expect({
+      attending: marta.responses[0].status === 'attending',
+      declined: marta.responses[0].status === 'declined',
+      message: body.message,
+      transfer: marta.needsTransfer,
+    }).toEqual({ ...screen, message: `${screen.message} Now`.trim() });
+  });
+
+  await test.step('pressing send early neither reloads nor empties the page', async () => {
+    const release = await openHeld();
+    await early();
+    const loads: string[] = [];
+    guest.on('request', (r) => r.isNavigationRequest() && loads.push(r.url()));
+    await send.click({ force: true });
+    // The button says why nothing happens, and only once a fast connection would be done.
+    await expect(guest.getByRole('button', { name: /ще завантажується/ })).toBeVisible();
+    await expect(send).toBeDisabled();
+    expect(loads).toEqual([]);
+    await release();
+    await expect(send).toBeEnabled();
+    await expect(send).toHaveText(/Надіслати|Змінити|Зберегти/);
   });
 });
 

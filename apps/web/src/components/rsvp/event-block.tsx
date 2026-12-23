@@ -104,7 +104,7 @@ export function EventBlock({
           return (
             <li key={person.key} className="border-t border-line py-3">
               <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0 break-words">
+                <div className="min-w-0 wrap-anywhere">
                   <p className="text-body-touch font-medium">{name}</p>
                   {child ? (
                     <p className="text-caption text-text-muted">{t(`ages.${person.ageGroup}`)}</p>

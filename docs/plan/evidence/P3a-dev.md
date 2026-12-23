@@ -245,3 +245,22 @@ with the answer form, both as before.
 
 Not covered: real devices, a screen reader; previews with a chosen alternative face (they keep the
 default one).
+
+## Fix round 6 (acceptance after round 5: H1, M1, L1 to L4)
+
+- H1: controls the server draws for script-held state stay disabled until the scripts run
+  (`components/ui/until-ready.tsx`). The answer form's button says so after 1s, and asks for
+  JavaScript where there is none; `autocomplete="off"` against restored values. The same wrapper
+  covers the cabinet and studio screens found with held scripts to lose or misreport input.
+  Before: the screen showed "not coming" while "coming" was sent. After: the sweep finds no lost or
+  misreported field; reload and back agree in Chromium, WebKit and Firefox (form answers, settings).
+- M1: the message wraps anywhere on the thank-you page; so do a companion's name (form, summaries)
+  and household names in the hint. Checked from 320px, no sideways scroll.
+- L1: names on the envelope, the signature and the answer header are sized by the longest word.
+  2652 layouts per engine (Chromium, WebKit): breaks only after a dash or a slash.
+- L2: olive and letter drop the grain where the words have no room for it (`mayGrain`, grain tone
+  `#a0957c` at 7%). Rendered card, answer, thank-you, replied and closed pages: none below 4.5.
+- L3, L4: a scroll brings the bar back when it would cover nothing focused; the e2e step types
+  Latin letters and checks the moved bar.
+
+Guest scripts, gzip: invitation 172312 bytes as before, with the answer form 184090 to 184653.

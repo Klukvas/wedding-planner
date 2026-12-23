@@ -181,3 +181,13 @@
     transition-duration: 120ms !important;
   }
 }
+
+/*
+ * Controls still waiting for the script (UntilReady) look as they will once it is there. Only
+ * what the fieldset disables is meant, not a control with a reason of its own to be disabled.
+ */
+fieldset[data-wait] :disabled:not([disabled]),
+fieldset[data-wait] label:has(:disabled:not([disabled])) {
+  opacity: 1;
+  cursor: progress;
+}

@@ -10,6 +10,7 @@ import { Field } from '@/components/ui/field';
 import { InlineError } from '@/components/ui/inline-error';
 import { Input, PasswordInput } from '@/components/ui/input';
 import { RadioGroup } from '@/components/ui/radio-group';
+import { UntilReady } from '@/components/ui/until-ready';
 import { useHydrated } from '@/components/ui/use-media-query';
 import { api } from '@/lib/api/client';
 import { setLocaleCookie } from '@/lib/locale-cookie';
@@ -82,21 +83,23 @@ export function RegisterForm({ initialRole }: { initialRole: Role }) {
             {studioPending ? `${failure.text} ${t('register.studioFailed')}` : failure.text}
           </InlineError>
         ) : null}
-        <RadioGroup
-          legend={t('register.who')}
-          appearance="cards"
-          name="role"
-          value={role}
-          onValueChange={setRole}
-          options={[
-            { value: 'couple', label: t('register.couple'), hint: t('register.coupleHint') },
-            {
-              value: 'organiser',
-              label: t('register.organiser'),
-              hint: t('register.organiserHint'),
-            },
-          ]}
-        />
+        <UntilReady>
+          <RadioGroup
+            legend={t('register.who')}
+            appearance="cards"
+            name="role"
+            value={role}
+            onValueChange={setRole}
+            options={[
+              { value: 'couple', label: t('register.couple'), hint: t('register.coupleHint') },
+              {
+                value: 'organiser',
+                label: t('register.organiser'),
+                hint: t('register.organiserHint'),
+              },
+            ]}
+          />
+        </UntilReady>
         <Field label={t('register.name')} {...field('name')}>
           <Input name="name" autoComplete="name" maxLength={80} />
         </Field>

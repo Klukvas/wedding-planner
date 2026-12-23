@@ -11,6 +11,7 @@ import { NoAccess } from '@/components/wedding/no-access';
 import { longDate } from '@/lib/format';
 import { apiGet } from '@/lib/server/api';
 import { requireWedding } from '@/lib/server/session';
+import { UntilReady } from '@/components/ui/until-ready';
 
 export default async function TimelinePage({ params }: { params: Promise<{ id: string }> }) {
   if (!getFeatures().timeline) notFound();
@@ -29,22 +30,24 @@ export default async function TimelinePage({ params }: { params: Promise<{ id: s
     getTranslations('events.kind'),
   ]);
   return (
-    <TimelineScreen
-      weddingId={wedding.id}
-      events={timeline.events.map((event) => ({
-        id: event.id,
-        name: eventName(
-          { kind: event.kind as Parameters<typeof kinds>[0], title: event.title },
-          locale,
-          (kind) => kinds(kind),
-        ),
-        date: longDate(event.date, locale),
-        startTime: schedule.events.find((e) => e.id === event.id)?.startTime ?? '',
-      }))}
-      initial={timeline}
-      initialShares={shares}
-      defaultLocale={wedding.defaultLocale}
-      printHref={exports?.pdfIncluded ? `/app/w/${wedding.id}/print` : null}
-    />
+    <UntilReady>
+      <TimelineScreen
+        weddingId={wedding.id}
+        events={timeline.events.map((event) => ({
+          id: event.id,
+          name: eventName(
+            { kind: event.kind as Parameters<typeof kinds>[0], title: event.title },
+            locale,
+            (kind) => kinds(kind),
+          ),
+          date: longDate(event.date, locale),
+          startTime: schedule.events.find((e) => e.id === event.id)?.startTime ?? '',
+        }))}
+        initial={timeline}
+        initialShares={shares}
+        defaultLocale={wedding.defaultLocale}
+        printHref={exports?.pdfIncluded ? `/app/w/${wedding.id}/print` : null}
+      />
+    </UntilReady>
   );
 }

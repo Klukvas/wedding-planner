@@ -49,7 +49,7 @@ export function Need({
                 checked={person[field]}
                 onChange={(event) => onChange([person.key], event.target.checked)}
               />
-              {personName(person)}
+              <span className="min-w-0 wrap-anywhere">{personName(person)}</span>
             </label>
           ))}
         </fieldset>

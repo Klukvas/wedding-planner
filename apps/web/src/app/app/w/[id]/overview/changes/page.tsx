@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { ClientMessages } from '@/i18n/client-messages';
 import { apiGet } from '@/lib/server/api';
 import { requireWedding } from '@/lib/server/session';
+import { UntilReady } from '@/components/ui/until-ready';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('feed'))('title') };
@@ -29,7 +30,9 @@ export default async function ChangesPage({ params }: { params: Promise<{ id: st
         {t('back')}
       </Link>
       <PageHeader title={t('title')} description={t('description')} />
-      <FeedScreen weddingId={wedding.id} timezone={wedding.timezone} initial={initial} />
+      <UntilReady>
+        <FeedScreen weddingId={wedding.id} timezone={wedding.timezone} initial={initial} />
+      </UntilReady>
     </ClientMessages>
   );
 }

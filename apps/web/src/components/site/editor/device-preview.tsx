@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Envelope } from '@/components/invitation/envelope';
 import { InvitationBody } from '@/components/invitation/invitation-body';
 import css from '@/components/invitation/invitation.module.css';
-import { longInEnvelope } from '@/templates/names';
+import { longInEnvelope, partnersStyle } from '@/templates/names';
 import { dayMonth, nameList } from '@/components/invitation/text';
 import type { Translate } from '@/components/invitation/translator';
 import { getTemplate } from '@/templates/registry';
@@ -120,6 +120,7 @@ export function DevicePreview({
             {envelope ? (
               <div
                 data-long-names={longInEnvelope(wedding.partner1Name, wedding.partner2Name)}
+                style={partnersStyle([wedding.partner1Name, wedding.partner2Name], look.display)}
                 onAnimationEnd={(event) => {
                   if ((event.target as HTMLElement).hasAttribute('data-envelope')) {
                     onEnvelopeGone?.();

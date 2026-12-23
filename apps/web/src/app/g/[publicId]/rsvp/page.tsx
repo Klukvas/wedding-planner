@@ -10,6 +10,7 @@ import { StatusView } from '@/components/invitation/status-view';
 import paper from '@/components/rsvp/paper.module.css';
 import { RsvpForm } from '@/components/rsvp/rsvp-form';
 import { longDate } from '@/lib/format';
+import { partnersStyle } from '@/templates/names';
 import { getTemplate } from '@/templates/registry';
 import { sheetStyle, templateLook, TemplateScope } from '@/templates/scope';
 
@@ -67,11 +68,22 @@ export default async function RsvpPage({ params }: { params: Promise<{ publicId:
                     label={c('language')}
                   />
                 </div>
-                <p className={`${paper.names} text-display-m text-balance wrap-anywhere`}>
-                  <span className="inline-block">{wedding.partner1Name}</span>{' '}
-                  <em className="text-[0.7em] text-text-muted">{t('card.connector')}</em>{' '}
-                  <span className="inline-block">{wedding.partner2Name}</span>
-                </p>
+                <div
+                  className="@container"
+                  style={partnersStyle([wedding.partner1Name, wedding.partner2Name], look.display)}
+                >
+                  <p
+                    className={`${paper.names} text-display-m text-balance wrap-anywhere`}
+                    // Smaller where a surname would not fit its line.
+                    style={{
+                      fontSize: 'min(var(--text-display-m), calc(100cqi / var(--partners-em)))',
+                    }}
+                  >
+                    <span className="inline-block">{wedding.partner1Name}</span>{' '}
+                    <em className="text-[0.7em] text-text-muted">{t('card.connector')}</em>{' '}
+                    <span className="inline-block">{wedding.partner2Name}</span>
+                  </p>
+                </div>
                 <p className="mt-1 text-caption tracking-[0.14em] text-text-muted uppercase">
                   {longDate(wedding.date, locale)}
                 </p>

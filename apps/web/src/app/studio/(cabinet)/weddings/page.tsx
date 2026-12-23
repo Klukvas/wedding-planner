@@ -9,6 +9,7 @@ import {
 } from '@/components/studio/dashboard/model';
 import { loadHalls, requireStudio } from '@/components/studio/server';
 import { apiGet } from '@/lib/server/api';
+import { UntilReady } from '@/components/ui/until-ready';
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: (await getTranslations('studio'))('dashboard.title') };
@@ -27,24 +28,26 @@ export default async function StudioWeddingsPage({
   ]);
   const limit = studio.plan?.maxActiveWeddings ?? null;
   return (
-    <Dashboard
-      key={studio.id}
-      studioId={studio.id}
-      active={studio.subscriptionActive && !studio.readOnly}
-      blocked={
-        !studio.subscriptionActive
-          ? held
-            ? 'held'
-            : 'lapsed'
-          : studio.readOnly
-            ? 'seat'
-            : limit !== null && studio.usage.activeWeddings >= limit
-              ? 'limit'
-              : null
-      }
-      initialFilters={filters}
-      initial={listing}
-      halls={halls}
-    />
+    <UntilReady>
+      <Dashboard
+        key={studio.id}
+        studioId={studio.id}
+        active={studio.subscriptionActive && !studio.readOnly}
+        blocked={
+          !studio.subscriptionActive
+            ? held
+              ? 'held'
+              : 'lapsed'
+            : studio.readOnly
+              ? 'seat'
+              : limit !== null && studio.usage.activeWeddings >= limit
+                ? 'limit'
+                : null
+        }
+        initialFilters={filters}
+        initial={listing}
+        halls={halls}
+      />
+    </UntilReady>
   );
 }
