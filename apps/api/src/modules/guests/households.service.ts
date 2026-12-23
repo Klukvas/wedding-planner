@@ -30,7 +30,7 @@ import {
 import { InvitesService } from '../invites/invites.service.js';
 import { carryReminders } from '../reminders/reminder-keys.js';
 import { userActor } from './actor.js';
-import { GuestsService, toPhone, type Caller } from './guests.service.js';
+import { GuestsService, toPhone, type Caller, assertLocale } from './guests.service.js';
 import { linkStatus } from './household-view.js';
 import { planRuleRewrite, rewriteRulesForMerge, rewriteRulesForSplit } from './rules.js';
 
@@ -107,6 +107,7 @@ export class HouseholdsService {
   ): Promise<SplitResultDto> {
     const { wedding } = caller.context;
     const phoneE164 = toPhone(input.phone, wedding.timezone);
+    assertLocale(wedding, input.preferredLocale);
     const createdId = randomUUID();
     await transact(this.db, async (tx) => {
       await lockWedding(tx, wedding.id);
@@ -149,9 +150,15 @@ export class HouseholdsService {
       for (const guest of movers) {
         await this.guests.moveGuest(tx, wedding.id, guest.id, createdId);
       }
+      // A name nobody typed follows the people who are left.
+      const renamed =
+        original.name === defaultHouseholdName(original.guests)
+          ? { name: defaultHouseholdName(stayers) }
+          : {};
       await tx.household.update({
         where: { id: householdId },
         data: {
+          ...renamed,
           plusOnesAllowed: Math.max(stayingPlusOnes, original.plusOnesAllowed - allowed),
           respondedAt: hasAnswers(stayers) ? original.respondedAt : null,
           version: { increment: 1 },
@@ -313,6 +320,7 @@ export class HouseholdsService {
   async merge(caller: Caller, targetId: string, input: MergeInput): Promise<HouseholdDto> {
     const weddingId = caller.context.wedding.id;
     const { sourceId } = input;
+    assertLocale(caller.context.wedding, input.preferredLocale);
     await transact(this.db, async (tx) => {
       await lockWedding(tx, weddingId);
       await lockHouseholds(tx, [targetId, sourceId]);

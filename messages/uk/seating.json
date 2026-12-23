@@ -2,13 +2,6 @@
   "title": "План залу",
   "noEvents": "Спочатку додайте подію, і тут з’явиться план залу.",
   "notStarted": "План залу для цієї події ще не створено.",
-  "eventKinds": {
-    "ceremony": "Церемонія",
-    "banquet": "Вечеря",
-    "afterparty": "Афтерпаті",
-    "second_day": "Другий день",
-    "other": "Інша подія"
-  },
   "event": "Подія",
   "seatedOf": "{seated} з {total} за столами",
   "canvasLabel": "План залу",

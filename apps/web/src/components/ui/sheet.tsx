@@ -3,9 +3,9 @@
 import * as RadixDialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useRef, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useRef, type PointerEvent, type ReactNode } from 'react';
 import { cx } from './cx';
-import { scrimClass } from './dialog';
+import { scrimClass, useFocusReturn } from './dialog';
 import { IconButton } from './icon-button';
 
 /** Drag distance in px, or speed in px/ms, that closes the sheet. */
@@ -36,6 +36,15 @@ export function Sheet({ height = 'content', modal = true, ...props }: SheetProps
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const drag = useRef<{ y: number; at: number } | null>(null);
+  // Most sheets are opened by state alone, so Radix has no trigger to give focus back to.
+  const { ref: noteOpener, onCloseAutoFocus } = useFocusReturn();
+  const attach = useCallback(
+    (node: HTMLDivElement | null) => {
+      panel.current = node;
+      noteOpener(node);
+    },
+    [noteOpener],
+  );
 
   const move = (offset: number, animate: boolean) => {
     const element = panel.current;
@@ -68,7 +77,8 @@ export function Sheet({ height = 'content', modal = true, ...props }: SheetProps
       <RadixDialog.Portal>
         {modal ? <RadixDialog.Overlay className={scrimClass} /> : null}
         <RadixDialog.Content
-          ref={panel}
+          ref={attach}
+          onCloseAutoFocus={onCloseAutoFocus}
           aria-describedby={undefined}
           onInteractOutside={modal ? undefined : (event) => event.preventDefault()}
           className={cx(

@@ -196,7 +196,8 @@
     "showAll": "Show all ({count})",
     "people": "{count, plural, one {# person} other {# people}}",
     "household": "Who belongs together",
-    "plusOnesNone": "All companions are named"
+    "plusOnesNone": "All companions are named",
+    "languageOff": "{language} is not enabled for this wedding: the invitation goes in {fallback}"
   },
   "actor": {
     "user": "entered by hand",
@@ -262,7 +263,8 @@
     "nameHint": "Optional: we build it from the first names.",
     "note": "Note",
     "restoredDraft": "We brought back what you had not saved yet.",
-    "discardDraft": "Discard"
+    "discardDraft": "Discard",
+    "languageOff": "{language} (off)"
   },
   "import": {
     "open": "Import",
@@ -325,7 +327,9 @@
     "andMore": "and {count, plural, one {# more family} other {# more families}}",
     "commit": "Add {count, plural, one {# guest} other {# guests}}",
     "nothing": "Nobody to add",
-    "added": "Added {guests, plural, one {# guest} other {# guests}} in {households, plural, one {# family} other {# families}}"
+    "added": "Added {guests, plural, one {# guest} other {# guests}} in {households, plural, one {# family} other {# families}}",
+    "languageOff": "Households set to {language}: {count}. It is not enabled, so they get the invitation in {fallback}.",
+    "enableLanguages": "Enable {languages}"
   },
   "summary": {
     "opened": "Opened",
@@ -367,6 +371,11 @@
       "issued": "Link created",
       "revoked": "Link switched off",
       "opened": "Invitation opened for the first time"
+    },
+    "regroup": {
+      "split": "Split: {count, plural, one {# guest} other {# guests}} moved to “{name}”",
+      "splitFrom": "Split off from “{name}”",
+      "merged": "Merged with “{name}”"
     }
   },
   "split": {

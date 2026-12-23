@@ -44,7 +44,7 @@ export function Segmented<V extends string>(props: SegmentedProps<V>) {
             block && 'flex-1',
             answer
               ? 'min-h-11 min-w-21 px-3 text-body-touch has-checked:bg-text has-checked:text-text-on-ink'
-              : 'min-h-7 px-3 text-small has-checked:bg-surface has-checked:text-text has-checked:shadow-[0_0_0_1px_var(--color-line-strong)] max-md:min-h-10',
+              : 'min-h-7 px-3 text-small has-checked:bg-surface has-checked:text-text has-checked:shadow-[0_0_0_1px_var(--color-line-strong)] max-md:min-h-11 pointer-coarse:min-h-11',
           )}
         >
           <input

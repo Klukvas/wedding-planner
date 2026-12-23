@@ -48,6 +48,14 @@ const dietaryVisible = ({ context }: Caller) => ({
   dietary: can(context.facts, 'dietary', 'read'),
 });
 
+/** Messages go out only in the languages of the wedding, so another one would be a promise. */
+export function assertLocale(wedding: { locales: string[] }, locale: string | null | undefined) {
+  if (!locale || wedding.locales.includes(locale)) return;
+  throw new AppError('validation_failed', 'Request validation failed', [
+    { path: 'preferredLocale', message: 'locale_not_enabled' },
+  ]);
+}
+
 export function toPhone(value: string | null | undefined, timezone: string) {
   if (value === undefined) return undefined;
   if (!value) return null;
@@ -148,6 +156,7 @@ export class GuestsService {
     const { wedding } = caller.context;
     const { guests, eventIds, phone, name, ...fields } = input;
     const phoneE164 = toPhone(phone, wedding.timezone);
+    assertLocale(wedding, fields.preferredLocale);
     const id = randomUUID();
     await transact(this.db, async (tx) => {
       await lockWedding(tx, wedding.id);
@@ -212,6 +221,10 @@ export class GuestsService {
     await transact(this.db, async (tx) => {
       const household = await this.lockOwn(tx, wedding.id, householdId);
       if (version !== household.version) throw await this.staleVersion(tx, caller, householdId);
+      // One that was disabled after it was chosen stays until somebody changes it.
+      if (fields.preferredLocale !== household.preferredLocale) {
+        assertLocale(wedding, fields.preferredLocale);
+      }
       if (eventIds) {
         const wanted = await eventIdsOf(tx, wedding.id, eventIds);
         const current = household.eventInvites.map((i) => i.eventId);

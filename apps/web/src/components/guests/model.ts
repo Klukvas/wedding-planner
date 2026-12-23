@@ -1,3 +1,4 @@
+import { LOCALES, type Locale } from '@wp/config/locales';
 import type { GuestDto, HouseholdDto, ImportPreviewDto } from '@wp/core/contracts/guests';
 import type { ResponseState } from '@/components/ui/badge';
 
@@ -78,3 +79,9 @@ export const STAGE_TONE = {
   responded: 'ok',
   revoked: 'danger',
 } as const;
+
+/** The wedding's languages, plus the one a household still has from before it was disabled. */
+export const languageChoices = (
+  enabled: readonly Locale[],
+  current?: Locale | 'auto' | 'same',
+): Locale[] => LOCALES.filter((l) => enabled.includes(l) || l === current);

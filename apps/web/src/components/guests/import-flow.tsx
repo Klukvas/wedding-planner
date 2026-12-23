@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
+import type { Locale } from '@wp/config/locales';
 import type { EventDto } from '@wp/core/contracts/events';
 import type {
   ImportCommitInput,
@@ -26,6 +27,7 @@ import { Select } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
+import { LOCALE_NAMES } from '@/lib/locales';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { useUnsavedChanges } from '@/lib/unsaved';
 import { useRefreshGuests, weddingPath } from './queries';
@@ -40,9 +42,15 @@ const SHOWN = 40;
 export function ImportFlow({
   weddingId,
   events,
+  locales,
+  defaultLocale,
+  canEnable,
 }: {
   weddingId: string;
   events: readonly EventDto[];
+  locales: readonly Locale[];
+  defaultLocale: Locale;
+  canEnable: boolean;
 }) {
   const t = useTranslations('guests.import');
   const guests = useTranslations('guests');
@@ -117,6 +125,21 @@ export function ImportFlow({
     setPreview({ ...preview, mapping, hasHeader });
     void read({ importId: preview.importId, mapping, hasHeader });
   };
+
+  const enable = useMutation({
+    meta: { silent: true },
+    mutationFn: (added: readonly Locale[]) =>
+      api(`${weddingPath(weddingId)}/settings`, {
+        method: 'PATCH',
+        body: { locales: [...locales, ...added] },
+      }),
+    onSuccess: () => {
+      router.refresh();
+      if (!preview) return;
+      const { importId, mapping, hasHeader } = preview;
+      void read({ importId, mapping, hasHeader });
+    },
+  });
 
   // A double click arrives before the button has turned into its busy state.
   const sending = useRef(false);
@@ -306,6 +329,36 @@ export function ImportFlow({
                 <p className="text-small text-text-muted">
                   {t('plusOnes', { count: preview.summary.plusOnes })}
                 </p>
+              ) : null}
+
+              {preview.disabledLocales.length > 0 ? (
+                <Notice tone="warn">
+                  <ul>
+                    {preview.disabledLocales.map(({ locale, households }) => (
+                      <li key={locale}>
+                        {t('languageOff', {
+                          language: LOCALE_NAMES[locale].name,
+                          fallback: LOCALE_NAMES[defaultLocale].name,
+                          count: households,
+                        })}
+                      </li>
+                    ))}
+                  </ul>
+                  {canEnable ? (
+                    <Button
+                      className="mt-2"
+                      loading={enable.isPending}
+                      onClick={() => enable.mutate(preview.disabledLocales.map((d) => d.locale))}
+                    >
+                      {t('enableLanguages', {
+                        languages: preview.disabledLocales
+                          .map((d) => LOCALE_NAMES[d.locale].name)
+                          .join(', '),
+                      })}
+                    </Button>
+                  ) : null}
+                  {enable.error ? <InlineError>{errorText(enable.error)}</InlineError> : null}
+                </Notice>
               ) : null}
 
               {preview.issues.length > 0 ? (

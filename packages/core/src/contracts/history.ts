@@ -8,6 +8,8 @@ import { responseChangeSchema } from './rsvp.js';
 
 export const LINK_EVENTS = ['issued', 'revoked', 'opened'] as const;
 
+export const REGROUP_EVENTS = ['split', 'splitFrom', 'merged'] as const;
+
 export const householdHistoryQuerySchema = z.object({
   /** "nextBefore" of the previous page. */
   before: z
@@ -39,6 +41,16 @@ export const historyEntrySchema = z.discriminatedUnion('kind', [
     byName: z.string().nullable(),
   }),
   z.strictObject({ ...entry, kind: z.literal('link'), event: z.enum(LINK_EVENTS) }),
+  z.strictObject({
+    ...entry,
+    kind: z.literal('regroup'),
+    /** 'split': people left this household; 'splitFrom': it was made of them. */
+    event: z.enum(REGROUP_EVENTS),
+    otherName: z.string(),
+    /** How many people moved. */
+    guests: z.number(),
+    byName: z.string().nullable(),
+  }),
 ]);
 export type HistoryEntryDto = z.infer<typeof historyEntrySchema>;
 

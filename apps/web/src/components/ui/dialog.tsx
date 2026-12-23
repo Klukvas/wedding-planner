@@ -91,7 +91,7 @@ function watchPage(onChange: () => void): () => void {
 }
 
 /** Props for a dialog's content element. */
-function useFocusReturn() {
+export function useFocusReturn() {
   const opener = useRef<HTMLElement | null>(null);
   const ref = useCallback((node: HTMLElement | null) => {
     if (node) opener.current = openerOf<HTMLElement>(recent, node);

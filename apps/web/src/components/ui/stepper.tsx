@@ -28,11 +28,11 @@ export function Stepper(props: StepperProps) {
     set(next);
   };
   const button =
-    'flex w-8 items-center justify-center rounded-s hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent max-md:w-11';
+    'flex w-8 items-center justify-center rounded-s hover:bg-surface-sunken disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent max-md:w-11 pointer-coarse:w-11';
   return (
     <div
       className={cx(
-        'inline-flex h-8 items-stretch rounded-m border border-line-strong bg-surface max-md:h-11',
+        'inline-flex h-8 items-stretch rounded-m border border-line-strong bg-surface max-md:h-11.5 pointer-coarse:h-11.5',
         disabled && 'opacity-45',
         props.className,
       )}

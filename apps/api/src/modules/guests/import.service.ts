@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { LIMITS } from '@wp/config/limits';
+import { LOCALES } from '@wp/config/locales';
 import type {
   importCommitSchema,
   importPreviewSchema,
@@ -137,6 +138,12 @@ export class ImportService {
       })),
       issues,
       duplicates,
+      disabledLocales: LOCALES.filter((locale) => !wedding.locales.includes(locale)).flatMap(
+        (locale) => {
+          const count = households.filter((h) => h.preferredLocale === locale).length;
+          return count > 0 ? [{ locale, households: count }] : [];
+        },
+      ),
       summary: {
         households: households.length,
         guests: households.reduce((sum, h) => sum + h.guests.length, 0),

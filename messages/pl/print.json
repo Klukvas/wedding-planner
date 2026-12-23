@@ -86,13 +86,6 @@
   "removeConfirm": "Usuń plik",
   "stale": "Brak połączenia, lista może być nieaktualna.",
   "document": {
-    "eventKinds": {
-      "ceremony": "Ceremonia",
-      "banquet": "Przyjęcie",
-      "afterparty": "Afterparty",
-      "second_day": "Poprawiny",
-      "other": "Wydarzenie"
-    },
     "planTitle": "Plan sali",
     "planScale": "Skala 1:{scale} · {paper}",
     "planNote": "Drukuj w skali 100 %, bez dopasowywania do strony",
