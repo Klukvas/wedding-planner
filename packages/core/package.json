@@ -16,6 +16,22 @@
       "types": "./dist/delivery/index.d.ts",
       "default": "./dist/delivery/index.js"
     },
+    "./finder": {
+      "types": "./dist/finder/index.d.ts",
+      "default": "./dist/finder/index.js"
+    },
+    "./print": {
+      "types": "./dist/print/index.d.ts",
+      "default": "./dist/print/index.js"
+    },
+    "./timeline": {
+      "types": "./dist/timeline/index.d.ts",
+      "default": "./dist/timeline/index.js"
+    },
+    "./budget": {
+      "types": "./dist/budget/index.d.ts",
+      "default": "./dist/budget/index.js"
+    },
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"

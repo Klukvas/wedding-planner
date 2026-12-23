@@ -27,6 +27,7 @@ export const ERROR_STATUS = {
   household_mismatch: 409,
   plus_one_limit: 409,
   limit_reached: 409,
+  nothing_to_print: 409,
   unlink_on_hold: 409,
   consent_required: 400,
   payload_too_large: 413,
