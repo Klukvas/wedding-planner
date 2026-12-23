@@ -74,6 +74,7 @@
     "nowLabel": "On now",
     "otherZone": "Your clock shows a different time: the plan uses the wedding’s local time.",
     "print": "Print",
+    "poweredBy": "Powered by {name}",
     "language": "Language",
     "empty": "There is nothing in this plan yet. Check back later.",
     "revokedTitle": "This link was revoked",

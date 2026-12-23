@@ -3,6 +3,7 @@ import { LOCALES } from '@wp/config/locales';
 import {
   CORE_TEMPLATES,
   TEMPLATE_KEYS,
+  type Focus,
   type GuestSiteDto,
   SECTION_KEYS,
   type InvitationTexts,
@@ -429,6 +430,27 @@ export class SiteService {
       throw error;
     }
     await this.discard(wedding.id, dropped);
+    return this.editor(caller);
+  }
+
+  /**
+   * Belongs to the picture rather than to the site row, so choosing it never clashes with a
+   * partner's autosave.
+   */
+  async setFocus(caller: SiteCaller, fileId: string, focus: Focus): Promise<SiteEditorDto> {
+    const { wedding } = caller.context;
+    if (!(await this.files(wedding.id, [fileId])).has(fileId)) throw new AppError('not_found');
+    await this.db.storedFile.update({
+      where: { id: fileId },
+      data: { focalX: focus.x, focalY: focus.y },
+    });
+    await this.activity.record({
+      weddingId: wedding.id,
+      actor: userActor(caller.session),
+      action: 'site.updated',
+      entityType: 'site',
+      meta: { fields: ['focus'] },
+    });
     return this.editor(caller);
   }
 

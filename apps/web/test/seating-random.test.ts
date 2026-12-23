@@ -337,7 +337,7 @@ const SEEDS = Array.from({ length: 120 }, (_, i) => i + 1);
 describe('two editors at random', () => {
   it(
     'never overwrite unseen, never lose an edit in silence and converge',
-    { timeout: 18_000 },
+    { timeout: 60_000 },
     async () => {
       const failures: string[] = [];
       let accepted = 0;

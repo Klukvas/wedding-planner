@@ -1,0 +1,82 @@
+/* The garden menu: the programme stands inside a second arch, the echo of the card's. */
+.page {
+  --section-align: center;
+  --section-justify: center;
+  --section-title-size: 1.875rem;
+  --button-radius: 999px;
+  --thumb-radius: 999px 999px 4px 4px;
+  --lead-margin: auto;
+  --cta-width: auto;
+  --cta-bg: var(--inv-accent);
+  --cta-border: var(--inv-accent);
+}
+
+.page [data-part='stage'] + [data-part='details'] {
+  gap: 0;
+}
+
+.page [data-part='details'] > * + *:not([data-part='plan'], [data-part='answer'])::before {
+  display: block;
+  width: 96px;
+  height: 3px;
+  margin: 56px auto 40px;
+  border-block: 1px solid var(--inv-accent);
+  content: '';
+}
+
+.page [data-part='plan'] {
+  margin: 48px -8px 0;
+  padding: 96px 24px 40px;
+  border: 1px solid var(--inv-accent);
+  border-radius: 999px 999px 0 0;
+  outline: 1px solid var(--inv-accent);
+  outline-offset: -8px;
+  gap: 32px;
+}
+
+.page [data-part='answer'] {
+  margin-top: 32px;
+}
+
+.page [data-part='household'],
+.page [data-part='names'] {
+  font-style: italic;
+}
+
+.page [data-part='events'] {
+  gap: 0;
+}
+
+.page [data-part='events'] > li {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+.page [data-part='events'] > li + li::before {
+  width: 40px;
+  height: 3px;
+  margin: 20px 0 28px;
+  border-block: 1px solid var(--inv-accent);
+  content: '';
+}
+
+.page [data-part='events'] > li > * {
+  grid-area: auto;
+}
+
+.page [data-part='time'] {
+  color: var(--inv-accent);
+  font-size: 2rem;
+  line-height: 2.25rem;
+}
+
+.page [data-part='until'] {
+  font-style: italic;
+}
+
+.page [data-part='actions'] {
+  color: var(--inv-accent);
+  font-family: var(--inv-text);
+  font-size: 1rem;
+  font-style: italic;
+}

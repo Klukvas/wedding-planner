@@ -71,7 +71,7 @@ Weights: 500 for emphasis in UI, 600 only for panel counters. No bold serif. Let
 - Borders: 1px. A 2px border only for the current checklist mark.
 - Elevation: `--shadow-none` by default. `--shadow-lift: 0 1px 2px rgb(34 32 28 / .06), 0 16px 40px -12px rgb(34 32 28 / .16)` for paper, dragged items, popovers, dialogs. `--shadow-sheet: 0 -8px 24px -12px rgb(34 32 28 / .18)`. Neutral only.
 - Paper grain: inline SVG `feTurbulence` noise at 11% alpha on `--color-paper` and `--color-mat`. Never on cabinet surfaces.
-- Breakpoints: mobile under 900px; narrow desktop 900 to 1279 (secondary table columns and toolbar labels drop); full from 1280. Verified widths: 360, 768, 1024, 1440.
+- Breakpoints: mobile under 900px; narrow desktop 900 to 1279 (secondary table columns and toolbar labels drop); full from 1280. Verified widths: 360, 768, 1024, 1440; guest pages also 320 and 1920.
 - Cabinet frame: sidebar 232px, content padding 32/40 (20/16 mobile), bottom tab bar 64px. Editor: top bar 56, context bar 48, guest panel 264px.
 - Touch targets: 44x44px minimum under 900px. Small glyphs (checkbox, seat) get a 44px hit area through the wrapping label or hit shape.
 - Focus: `outline: 2px solid var(--color-accent); outline-offset: 2px` on `:focus-visible`, on every interactive element including plan objects.
@@ -208,6 +208,39 @@ A template is a layout component plus a token set: `bg, paper, ink, ink-muted, a
 | 7 | Монограма | `#EFEDF0` / `#27222B` / `#5B4A6B` | pair 9 | two huge initials fill the sheet as blind emboss tone `#DCD8E0`, small text blocks pinned to the four corners | initials only |
 | 8 | Світлина | `#FBFAF7` / `#1E1E1C` / `#8A4B2D` | pair 10 | photo slot takes the upper 62% edge to edge, caption band below with names overlapping the seam on a solid plate; without a photo the slot holds a flat accent field | none |
 
-Templates 1 to 4 are rendered; 5 to 8 are concepts. Scripts (pairs 6 to 8) are offered as name-face alternatives inside templates 1, 2 and 5.
+All eight are built; `design/templates/` shows each one. Scripts (pairs 6 to 8) are offered as name-face alternatives inside templates 1, 2 and 5.
+
+### The page around the card
+
+The card is the first screen. From 900px the page takes one of three layouts: `beside` (the card stays put on the left, 880px high at most, the rest scrolls), `split` (the card is a full column) and `banner` (the card is a wide sheet above the rest). Templates 1, 4 and 5 are beside; 2, 3, 7 and 8 split; 6 banner. From 768px the ticket lies horizontally, with the date on its stub.
+
+Below the card each template keeps its own voice. The lower half alone must tell them apart.
+
+| Template | Headings and dividers | Programme |
+|---|---|---|
+| Оливка | centred, short double rule between blocks, engraved inner rule | one vertical axis joins the hours |
+| Вечірній кмин | very large, flush left | hours stacked large, as the card's date |
+| Афіша | ruled poster grid, every block a cell | table with roman act numbers; links are cells too |
+| Лимонна арка | centred, pill buttons | garden menu inside a second arch |
+| Лист | handwritten headings, the card's margin rule continues | hours noted in the margin, signed at the end |
+| Квиток | a second sheet of the ticket, torn along perforations | timetable |
+| Монограма | small capitals signed with the two initials | hour and words in opposite corners, mirrored from event to event |
+| Світлина | accent tabs, edge-to-edge tinted bands, the answer on an accent field | large accent hours, magazine captions |
+
+Rules for every template:
+
+- No boxes inside boxes. The answer block takes the alignment and controls of its template.
+- One calendar action per event ("add to calendar") that opens the choices; opening one closes the others.
+- A guest invited alone is addressed by name, without a label above it.
+- Galleries of 1 to 7 pictures leave no holes: an odd picture spans the row; a single one stands upright.
+- Guest pages work from 320px. The cabinet starts at 360.
+
+### Photographs
+
+Each photo has one point that every crop keeps (`focus`, `object-position`). Until the couple taps another it is the upper third of an upright picture and the middle of a lying one. A template that shows a photo also has a layout without one, set in type; it must not look like a picture failed to load. On a phone (390x844) names, date and place stay on the first screen.
+
+### Long names
+
+Names shrink or rewrap before anything else moves. The date never falls below the fold at 390x844 or 1440x900.
 
 Drawings are generated vector line art (`src/lib/botanical.mjs`): stroke 0.9 to 1px non-scaling, hairlines 0.5px, single colour token, deterministic by seed.

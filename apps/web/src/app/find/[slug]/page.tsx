@@ -7,10 +7,10 @@ import { notFound } from 'next/navigation';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import { cache } from 'react';
-import { BrandMark } from '@/components/access/brand-mark';
 import { BrandTheme } from '@/components/access/brand-theme';
 import { FinderSearch } from '@/components/finder/finder-search';
 import { LanguageLinks } from '@/components/finder/language-links';
+import { brandedTitle, PublicBrand } from '@/components/site/public-brand';
 import { longDate } from '@/lib/format';
 import { ApiError, apiGet } from '@/lib/server/api';
 
@@ -44,7 +44,8 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
   const info = await load((await params).slug);
   const locale = info === 'busy' ? await getLocale() : await languageOf(info, searchParams);
   const t = await getTranslations({ locale, namespace: 'finder' });
-  return { title: t('metaTitle'), robots: { index: false, follow: false } };
+  const title = info === 'busy' ? t('metaTitle') : brandedTitle(t('metaTitle'), info.brand);
+  return { title, robots: { index: false, follow: false } };
 }
 
 export default async function FindPage({ params, searchParams }: Props) {
@@ -81,7 +82,7 @@ export default async function FindPage({ params, searchParams }: Props) {
     <BrandTheme accent={brand.accentColor}>
       <main lang={locale} className="mx-auto flex min-h-dvh max-w-md flex-col gap-6 px-4 py-6">
         <header className="flex flex-wrap items-center justify-between gap-3">
-          {brand.source === 'studio' ? <BrandMark brand={brand} /> : <span />}
+          {brand.source === 'studio' ? <PublicBrand brand={brand} /> : <span />}
           <LanguageLinks locales={info.locales} current={locale} label={t('language')} />
         </header>
 

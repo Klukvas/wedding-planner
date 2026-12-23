@@ -45,7 +45,7 @@ export function OliveCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
         >
           <span>{first}</span> <em>{data.connector}</em> <span>{second}</span>
         </Names>
-        <div className={css.date}>
+        <div className={css.date} data-part="card-date">
           <span>{data.weekday}</span>
           <b>
             <span aria-hidden="true">{`${day} · ${month} · ${year}`}</span>

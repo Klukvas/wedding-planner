@@ -59,6 +59,17 @@
   text-wrap: balance;
 }
 
+.dedication {
+  display: block;
+  margin-top: 8px;
+  font-family: var(--inv-text);
+  font-style: italic;
+  font-weight: var(--inv-text-weight);
+  font-size: 1.125rem;
+  line-height: 1.625rem;
+  color: var(--inv-muted);
+}
+
 .body {
   max-width: 30ch;
   margin-top: 20px;
@@ -107,6 +118,18 @@
   align-self: flex-end;
   margin-top: 4px;
   color: var(--inv-accent);
+}
+
+/*
+ * A long signature breaks into more lines once the script face arrives than it did in the
+ * fallback. Everything hangs from the top then, so nothing above or around it moves.
+ */
+.long .salutation {
+  margin-top: 0;
+}
+
+.long .names {
+  margin-top: 0;
 }
 
 @container (min-width: 460px) {

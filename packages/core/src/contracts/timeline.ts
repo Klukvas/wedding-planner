@@ -1,4 +1,5 @@
 /** Request and response contracts of the day timeline. */
+import type { BrandDto } from './studio.js';
 import { z } from 'zod';
 import type { Locale } from '@wp/config/locales';
 import { MAX_DAY_OFFSET } from '../timeline/index.js';
@@ -120,6 +121,8 @@ export interface TimelineShareDto {
 
 /** What someone with the link sees: the plan of the day and nothing else of the wedding. */
 export interface PublicTimelineDto {
+  /** Who runs the wedding: the studio's mark while its plan includes branding. */
+  brand: BrandDto;
   partner1Name: string;
   partner2Name: string;
   locales: Locale[];

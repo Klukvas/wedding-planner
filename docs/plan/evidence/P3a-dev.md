@@ -149,10 +149,25 @@ Limits:
 - A request whose reply was lost and that the server applies only after the editor has read the
   site again is not detected.
 - After a lost reply plus a partner's write, a "both changed it" notice can appear needlessly.
-- A half-typed album link in the Sections tab is not counted as unsaved, and a partner's new link
-  does not appear in that field until the tab is reopened (`sections-panel.tsx` was off limits).
-- Photo entries carry unknown fields into `PATCH`: a field added to the gallery DTO must be accepted
-  by `siteUpdateSchema` too, or be left out of the DTO's entries.
 
 Photo quota: the limit is on stored files. Removed photos count until purged; when a new one needs
 room, the longest removed are purged early, so only pictures in use can refuse an upload.
+
+## Design findings, round 2 (P3a-P1-qa2)
+
+- Photos carry a focal point (migration `20261224150000_photo_focus`, two nullable columns), set by
+  tapping the picture or with arrow keys; `PUT .../site/media/:fileId/focus`. No version bump. The
+  gallery in `PATCH` accepts the point and ignores it, so a stale screen cannot undo a newer one.
+- Design items 1 to 9 and the leftovers: see `design/system.md` section 9 and `design/templates/`.
+- N3: the studio logo sits on a light plate on dark templates. N4: `/t/<token>` carries the studio
+  brand (`PublicTimelineDto.brand`). N5: `/find` and `/t` titles name the studio, the logo shows once.
+- Sections tab: a half-typed album link is flagged, survives tab switches, and a partner's link
+  shows up.
+- Guest pages work from 320px (`body` keeps 360px elsewhere).
+
+Checked on slot 4: axe 0 violations on the eight guest pages, their neutral pages and the editor's
+photo picker; 320, 360, 390, 768, 1440x900 and 1920x1080; two editor tabs (a chosen point survives
+text and caption saves from a tab that never saw it). Guest scripts, gzip: 172335 to 172285 bytes;
+with the answer form 183988 to 183988.
+
+Not covered: WebKit, real devices, a screen reader, load time.

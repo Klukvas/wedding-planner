@@ -5,7 +5,7 @@
  */
 import type { Locale } from '@wp/config/locales';
 import type { GuestSiteDto, SiteEventDto } from '@wp/core/contracts/site';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { SectionLabels } from '@/components/site/labels';
 import { SiteSections } from '@/components/site/sections';
 import type { TemplateLook } from '@/templates/scope';
@@ -41,26 +41,44 @@ export interface BodyProps {
   id?: string;
 }
 
+const initial = (name: string) => Array.from(name.trim())[0]?.toLocaleUpperCase() ?? '';
+
 export function InvitationBody(props: BodyProps) {
   const { template, look, card, locale, fallback, wedding, site, t, st } = props;
   const texts = site?.content[locale];
   const names = `${card.partners[0]} ${card.connector} ${card.partners[1]}`;
+  // For ornaments drawn in CSS; quotes and backslashes cannot end the string early.
+  const monogram = `${initial(card.partners[0])} · ${initial(card.partners[1])}`.replace(
+    /["\\]/g,
+    '',
+  );
   return (
-    <div className={css.frame}>
-      <div className={template.layout === 'split' ? css.split : css.beside}>
+    <div
+      className={template.pageClass ? `${css.frame} ${template.pageClass}` : css.frame}
+      style={{ '--inv-monogram': `"${monogram}"` } as CSSProperties}
+    >
+      <div className={css[template.layout]}>
         {props.language ? <div className={css.language}>{props.language}</div> : null}
-        <div className={css.stage}>
+        <div className={css.stage} data-part="stage">
           <template.Card data={card} face={look.display} />
         </div>
 
-        <div className={css.details}>
+        <div className={css.details} data-part="details">
           {props.household ? (
-            <section className={css.greeting}>
+            <section className={css.greeting} data-part="greeting">
               <h2>
-                <span className={css.label}>{t('greetingLabel')}</span>
-                <span className={css.household}>{props.household}</span>
+                {card.single ? null : (
+                  <span className={css.label} data-part="label">
+                    {t('greetingLabel')}
+                  </span>
+                )}
+                <span className={css.household} data-part="household">
+                  {props.household}
+                </span>
               </h2>
-              <p className={css.lead}>{noWidow(texts?.lead || t('lead'))}</p>
+              <p className={css.lead} data-part="lead">
+                {noWidow(texts?.lead || t('lead'))}
+              </p>
             </section>
           ) : null}
 
@@ -77,16 +95,22 @@ export function InvitationBody(props: BodyProps) {
             t={t}
           />
 
-          {props.reply}
+          <div className={css.answer} data-part="answer">
+            {props.reply}
+          </div>
 
           {site ? (
             <SiteSections site={site} locale={locale} t={st} labels={props.sectionLabels} />
           ) : null}
 
-          {props.after}
-          <footer className={css.signature}>
-            {names}
-            <span>{card.dateText}</span>
+          {props.after ? (
+            <div className={css.personal} data-part="personal">
+              {props.after}
+            </div>
+          ) : null}
+          <footer className={css.signature} data-part="signature">
+            <p data-part="names">{names}</p>
+            <span data-part="date">{card.dateText}</span>
             <BrandCredit
               brand={site?.brand}
               watermark={site?.watermark ?? false}

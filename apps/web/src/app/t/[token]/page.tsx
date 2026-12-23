@@ -1,3 +1,4 @@
+import { getBrand } from '@wp/config/brand';
 import type { Locale } from '@wp/config/locales';
 import type { PublicTimelineDto } from '@wp/core/contracts/timeline';
 import { zoneCaption } from '@wp/core/print';
@@ -6,8 +7,10 @@ import { notFound } from 'next/navigation';
 import { NextIntlClientProvider } from 'next-intl';
 import { getLocale, getMessages, getTranslations } from 'next-intl/server';
 import { cache } from 'react';
+import { BrandTheme } from '@/components/access/brand-theme';
 import { eventName } from '@/components/events/event-text';
 import { LanguageLinks } from '@/components/finder/language-links';
+import { brandedTitle, PublicBrand } from '@/components/site/public-brand';
 import { PublicPlan } from '@/components/timeline/public-plan';
 import { longDate } from '@/lib/format';
 import { ApiError, apiGet } from '@/lib/server/api';
@@ -30,9 +33,12 @@ const load = cache(async (token: string): Promise<PublicTimelineDto | 'revoked' 
   }
 });
 
-export async function generateMetadata(): Promise<Metadata> {
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const plan = await load((await params).token);
   const t = await getTranslations('timeline.public');
-  return { title: t('metaTitle'), robots: { index: false, follow: false } };
+  const title =
+    typeof plan === 'string' ? t('metaTitle') : brandedTitle(t('metaTitle'), plan.brand);
+  return { title, robots: { index: false, follow: false } };
 }
 
 export default async function SharedTimelinePage({ params, searchParams }: Props) {
@@ -55,40 +61,50 @@ export default async function SharedTimelinePage({ params, searchParams }: Props
     getTranslations({ locale, namespace: 'events.kind' }),
     getMessages({ locale }),
   ]);
+  const { brand } = plan;
   return (
-    <main lang={locale} className="mx-auto grid max-w-2xl grid-cols-1 gap-6 px-4 py-6">
-      <header>
-        <div className="flex items-center justify-between gap-3 print:hidden">
-          <span />
-          <LanguageLinks locales={plan.locales} current={locale} label={t('language')} />
-        </div>
-        <p className="font-display text-display-s break-words">
-          {t('couple', { first: plan.partner1Name, second: plan.partner2Name })}
-        </p>
-        <h1 className="font-display text-display-l">{t('heading')}</h1>
-      </header>
-      <NextIntlClientProvider
-        locale={locale}
-        messages={{
-          common: messages.common,
-          errors: messages.errors,
-          timeline: messages.timeline,
-        }}
-      >
-        <PublicPlan
-          events={plan.events.map((event) => ({
-            name: eventName(
-              { kind: event.kind as Parameters<typeof kinds>[0], title: event.title },
-              locale,
-              (kind) => kinds(kind),
-            ),
-            date: longDate(event.date, locale),
-            zone: zoneCaption(event.zone.timezone, locale, event.zone.label),
-            offsetMinutes: event.zone.offsetMinutes,
-            items: event.items,
-          }))}
-        />
-      </NextIntlClientProvider>
-    </main>
+    <BrandTheme accent={brand.accentColor}>
+      <main lang={locale} className="mx-auto grid max-w-2xl grid-cols-1 gap-6 px-4 py-6">
+        <header>
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            {brand.source === 'studio' ? <PublicBrand brand={brand} /> : <span />}
+            <div className="print:hidden">
+              <LanguageLinks locales={plan.locales} current={locale} label={t('language')} />
+            </div>
+          </div>
+          <p className="font-display text-display-s break-words">
+            {t('couple', { first: plan.partner1Name, second: plan.partner2Name })}
+          </p>
+          <h1 className="font-display text-display-l">{t('heading')}</h1>
+        </header>
+        <NextIntlClientProvider
+          locale={locale}
+          messages={{
+            common: messages.common,
+            errors: messages.errors,
+            timeline: messages.timeline,
+          }}
+        >
+          <PublicPlan
+            events={plan.events.map((event) => ({
+              name: eventName(
+                { kind: event.kind as Parameters<typeof kinds>[0], title: event.title },
+                locale,
+                (kind) => kinds(kind),
+              ),
+              date: longDate(event.date, locale),
+              zone: zoneCaption(event.zone.timezone, locale, event.zone.label),
+              offsetMinutes: event.zone.offsetMinutes,
+              items: event.items,
+            }))}
+          />
+        </NextIntlClientProvider>
+        {brand.poweredBy ? (
+          <p className="pt-6 text-center text-caption text-text-muted print:hidden">
+            {t('poweredBy', { name: getBrand().name })}
+          </p>
+        ) : null}
+      </main>
+    </BrandTheme>
   );
 }
