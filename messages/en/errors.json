@@ -23,5 +23,10 @@
   "internal_error": "Something went wrong on our side. Try again in a minute.",
   "not_configured": "This feature is not set up yet.",
   "unavailable": "The service is temporarily unavailable. Try again later.",
-  "network": "No connection. Check your internet and try again."
+  "network": "No connection. Check your internet and try again.",
+  "confirmation_required": "This will remove saved data. Confirm to continue.",
+  "household_mismatch": "This page belongs to another invitation. Reload it to continue.",
+  "plus_one_limit": "No more companions can be added to this invitation.",
+  "limit_reached": "You have reached the maximum. Remove something to add more.",
+  "consent_required": "Tick the consent box to save dietary information."
 }

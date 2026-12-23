@@ -1,9 +1,13 @@
-import { Controller, Get, Post } from '@nestjs/common';
+import { Controller, Get, Patch, Post } from '@nestjs/common';
 import { studioParamsSchema } from '@wp/core/contracts/studio';
 import {
   createWeddingSchema,
+  rescheduleWeddingSchema,
+  updateWeddingSchema,
   weddingParamsSchema,
+  type OverviewDto,
   type WeddingDto,
+  type WeddingSettingsDto,
   type WeddingSummaryDto,
 } from '@wp/core/contracts/wedding';
 import type { z } from 'zod';
@@ -47,6 +51,46 @@ export class WeddingsController {
     @CurrentWedding() context: WeddingContext,
   ): Promise<WeddingDto> {
     return this.weddings.get(context);
+  }
+
+  @WeddingAccess('overview', 'read')
+  @Get(':weddingId/overview')
+  overview(
+    @ZodParams(weddingParamsSchema) _params: z.output<typeof weddingParamsSchema>,
+    @CurrentWedding() context: WeddingContext,
+  ): Promise<OverviewDto> {
+    return this.weddings.overview(context);
+  }
+
+  @WeddingAccess('settings', 'read')
+  @Get(':weddingId/settings')
+  settings(
+    @ZodParams(weddingParamsSchema) _params: z.output<typeof weddingParamsSchema>,
+    @CurrentWedding() context: WeddingContext,
+  ): WeddingSettingsDto {
+    return this.weddings.settings(context);
+  }
+
+  @WeddingAccess('settings', 'write')
+  @Patch(':weddingId/settings')
+  update(
+    @ZodParams(weddingParamsSchema) _params: z.output<typeof weddingParamsSchema>,
+    @CurrentWedding() context: WeddingContext,
+    @CurrentSession() session: SessionContext,
+    @ZodBody(updateWeddingSchema) body: z.output<typeof updateWeddingSchema>,
+  ): Promise<WeddingSettingsDto> {
+    return this.weddings.update(context, session, body);
+  }
+
+  @WeddingAccess('settings', 'reschedule')
+  @Patch(':weddingId/date')
+  reschedule(
+    @ZodParams(weddingParamsSchema) _params: z.output<typeof weddingParamsSchema>,
+    @CurrentWedding() context: WeddingContext,
+    @CurrentSession() session: SessionContext,
+    @ZodBody(rescheduleWeddingSchema) body: z.output<typeof rescheduleWeddingSchema>,
+  ): Promise<WeddingSettingsDto> {
+    return this.weddings.reschedule(context, session, body);
   }
 }
 

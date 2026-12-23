@@ -1,18 +1,34 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   createWeddingSchema,
+  OverviewDto,
+  rescheduleWeddingSchema,
+  updateWeddingSchema,
   WeddingDto,
+  WeddingSettingsDto,
   WeddingSummaryDto,
 } from '@wp/core/contracts/wedding';
-import { accessMap } from '@wp/core/policy';
+import { AppError } from '@wp/core/errors';
+import { accessMap, can } from '@wp/core/policy';
 import { randomPublicId } from '@wp/core/tokens';
-import { fromDbDate, isActiveWedding, isArchived, toDbDate } from '@wp/core/time';
+import {
+  fromDbDate,
+  isActiveWedding,
+  isArchived,
+  isDeadlinePassed,
+  toDbDate,
+  todayIn,
+} from '@wp/core/time';
 import type { Db, Prisma, User, Wedding } from '@wp/db';
 import type { z } from 'zod';
-import type { StudioContext, WeddingContext } from '../../access/types.js';
+import type { SessionContext, StudioContext, WeddingContext } from '../../access/types.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
 import { DB } from '../../infra/tokens.js';
+import { newEventData } from '../events/event-data.js';
+import { userActor } from '../guests/actor.js';
+import { lockWedding } from '../guests/locks.js';
+import { buildOverview } from './overview.js';
 
 type CreateInput = z.output<typeof createWeddingSchema>;
 
@@ -32,12 +48,31 @@ const toSummary = (wedding: Wedding, role: WeddingSummaryDto['role']): WeddingSu
   role,
 });
 
-const newWedding = (input: CreateInput, userId: string): Prisma.WeddingUncheckedCreateInput => ({
+const newWedding = (
+  { events, ...input }: CreateInput,
+  userId: string,
+): Prisma.WeddingUncheckedCreateInput => ({
   ...input,
   date: toDbDate(input.date),
   publicId: randomPublicId(),
   finderSlug: randomPublicId(),
   createdByUserId: userId,
+  events: { create: events.map((event, index) => newEventData(event, input.date, index)) },
+});
+
+const toSettings = (wedding: Wedding): WeddingSettingsDto => ({
+  partner1Name: wedding.partner1Name,
+  partner2Name: wedding.partner2Name,
+  date: fromDbDate(wedding.date),
+  city: wedding.city,
+  timezone: wedding.timezone,
+  currency: wedding.currency,
+  locales: wedding.locales,
+  defaultLocale: wedding.defaultLocale,
+  rsvpDeadline: wedding.rsvpDeadline && fromDbDate(wedding.rsvpDeadline),
+  finderEnabled: wedding.finderEnabled,
+  finderDaysBefore: wedding.finderDaysBefore,
+  finderDaysAfter: wedding.finderDaysAfter,
 });
 
 const countActive = (weddings: { date: Date; timezone: string }[]) =>
@@ -146,5 +181,92 @@ export class WeddingsService {
       plan: { key: plan.key, source: plan.source },
       access: accessMap(facts),
     };
+  }
+
+  settings({ wedding }: WeddingContext): WeddingSettingsDto {
+    return toSettings(wedding);
+  }
+
+  async reschedule(
+    context: WeddingContext,
+    session: SessionContext,
+    input: z.output<typeof rescheduleWeddingSchema>,
+  ): Promise<WeddingSettingsDto> {
+    return this.update(context, session, input);
+  }
+
+  async update(
+    { wedding }: WeddingContext,
+    session: SessionContext,
+    input: z.output<typeof updateWeddingSchema>,
+  ): Promise<WeddingSettingsDto> {
+    const { date, rsvpDeadline, ...fields } = input;
+    const updated = await this.db.$transaction(async (tx) => {
+      await lockWedding(tx, wedding.id);
+      const current = await tx.wedding.findUniqueOrThrow({ where: { id: wedding.id } });
+      const locales = fields.locales ?? current.locales;
+      if (!locales.includes(fields.defaultLocale ?? current.defaultLocale)) {
+        throw new AppError('validation_failed', 'Request validation failed', [
+          { path: 'defaultLocale', message: 'default_locale_not_enabled' },
+        ]);
+      }
+      const before = current.rsvpDeadline && fromDbDate(current.rsvpDeadline);
+      const deadline =
+        rsvpDeadline === undefined || rsvpDeadline === before
+          ? {}
+          : {
+              rsvpDeadline: rsvpDeadline && toDbDate(rsvpDeadline),
+              // Reminder thresholds already behind this moment are skipped.
+              rsvpDeadlineSetAt: rsvpDeadline && new Date(),
+            };
+      await this.changeDate(tx, current, date, fields.timezone);
+      await this.activity.record(
+        {
+          weddingId: wedding.id,
+          actor: userActor(session),
+          action: 'wedding.updated',
+          entityType: 'wedding',
+          entityId: wedding.id,
+          meta: { fields: Object.keys(input) },
+        },
+        tx,
+      );
+      return tx.wedding.update({
+        where: { id: wedding.id },
+        data: { ...fields, ...deadline, date: date && toDbDate(date) },
+      });
+    });
+    return toSettings(updated);
+  }
+
+  /** Call before the date or the timezone is written. */
+  private async changeDate(
+    tx: Prisma.TransactionClient,
+    current: Wedding,
+    date: string | undefined,
+    timezone: string | undefined,
+  ): Promise<void> {
+    const before = fromDbDate(current.date);
+    const next = date ?? before;
+    if (next === before && (timezone ?? current.timezone) === current.timezone) return;
+    await this.plans.assertReschedule(tx, current.id, { date: next, timezone });
+    // Events of the wedding day move with it; those set on other days keep their dates.
+    await tx.event.updateMany({
+      where: { weddingId: current.id, date: current.date },
+      data: { date: toDbDate(next) },
+    });
+  }
+
+  overview({ wedding, facts }: WeddingContext): Promise<OverviewDto> {
+    const now = new Date();
+    const deadline = wedding.rsvpDeadline && fromDbDate(wedding.rsvpDeadline);
+    const today = todayIn(wedding.timezone, now);
+    return buildOverview(this.db, wedding.id, {
+      daysLeft: Math.round((wedding.date.getTime() - toDbDate(today).getTime()) / 86_400_000),
+      rsvpDeadline: deadline,
+      deadlinePassed: isDeadlinePassed(deadline, wedding.timezone, now),
+      withGuests: can(facts, 'guests', 'read'),
+      withDietary: can(facts, 'dietary', 'read'),
+    });
   }
 }
