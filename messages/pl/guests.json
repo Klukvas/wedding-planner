@@ -1,7 +1,7 @@
 {
   "title": "Goście",
-  "noAccess": "Para nie udostępniła wam listy gości.",
-  "archivedNotice": "Ślub jest w archiwum: listę można tylko przeglądać.",
+  "noAccess": "Para nie udostępniła Ci listy gości.",
+  "archivedNotice": "Wesele jest w archiwum: listę można tylko przeglądać.",
   "readOnlyNotice": "Listę można teraz tylko przeglądać.",
   "add": "Dodaj rodzinę",
   "undo": "Cofnij",
@@ -245,7 +245,7 @@
     "logisticsNote": "Notatka o dojeździe i noclegu",
     "private": "Widzicie tylko wy i pomocnicy.",
     "dietary": "Dieta i alergie",
-    "dietaryHint": "Na przykład: bez orzechów. Przechowujemy osobno i usuwamy po ślubie.",
+    "dietaryHint": "Na przykład: bez orzechów. Przechowujemy osobno i usuwamy po weselu.",
     "attest": "Ta osoba (lub jej rodzice) zgodziła się, żebym zapisał te dane o diecie",
     "attestMissing": "Bez zgody nie zapisujemy danych o diecie.",
     "addPerson": "Dodaj osobę",
@@ -258,7 +258,7 @@
     "emailInvalid": "Sprawdźcie adres e-mail.",
     "language": "Język zaproszenia",
     "languageHint": "Gość może go zmienić sam.",
-    "languageAuto": "Główny język ślubu",
+    "languageAuto": "Główny język wesela",
     "name": "Nazwa rodziny",
     "nameHint": "Można pominąć: ułożymy ją z imion.",
     "note": "Notatka",
@@ -340,7 +340,7 @@
   },
   "remote": {
     "title": "W trakcie edycji coś się zmieniło",
-    "body": "Twoje zmiany zostały. Sprawdź i zapisz jeszcze raz.",
+    "body": "Wasze zmiany zostały. Sprawdźcie i zapiszcie jeszcze raz.",
     "added": "Teraz w rodzinie: {name}",
     "removed": "Już nie w rodzinie: {name}",
     "dish": "{event} — inne danie",
@@ -381,7 +381,7 @@
   "split": {
     "open": "Podziel rodzinę",
     "title": "Podział: {name}",
-    "intro": "Zaznacz osoby, które dostaną osobne zaproszenie.",
+    "intro": "Zaznaczcie osoby, które dostaną osobne zaproszenie.",
     "who": "Kto przechodzi do nowej rodziny",
     "keepOne": "Co najmniej jedna osoba musi zostać.",
     "newName": "Nazwa nowej rodziny",
@@ -390,7 +390,7 @@
     "staying": "Zostają w „{name}”",
     "leaving": "Przechodzą do nowej rodziny",
     "answers": "Odpowiedzi każdej osoby przejdą razem z nią.",
-    "linkBoth": "Stary link zostaje u tych, którzy zostają. Nowej rodzinie utworzymy własny — wyślij go.",
+    "linkBoth": "Stary link zostaje u tych, którzy zostają. Nowej rodzinie utworzymy własny — wyślijcie go.",
     "linkNone": "Link dla nowej rodziny utworzysz przy wysyłce.",
     "seats": "Miejsca przy stołach i zasady usadzenia zostaną.",
     "confirm": "Podziel",
@@ -401,7 +401,7 @@
     "title": "Połączenie rodzin",
     "choose": "Kogo dołączyć do „{name}”?",
     "search": "Szukaj rodziny",
-    "narrow": "Doprecyzuj, aby zobaczyć innych.",
+    "narrow": "Doprecyzujcie, aby zobaczyć innych.",
     "nobody": "Nikogo nie znaleziono.",
     "stays": "Zostaje",
     "joins": "Dołącza",
@@ -436,7 +436,7 @@
     "csv": "CSV",
     "dietary": "Dodaj alergie i wymagania żywieniowe",
     "dietaryHint": "Bez zaznaczenia nie trafią do pliku.",
-    "dietaryWarning": "To dane wrażliwe. Przekaż plik tylko tym, którym są naprawdę potrzebne, i usuń go po weselu.",
+    "dietaryWarning": "To dane wrażliwe. Przekażcie plik tylko tym, którym są naprawdę potrzebne, i usuńcie go po weselu.",
     "download": "Pobierz"
   }
 }

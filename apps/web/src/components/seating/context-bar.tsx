@@ -17,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import type { ComponentProps } from 'react';
 import type { ElementDto } from '@wp/core/contracts/floor';
 import { defaultSeats, isTableType, maxSeats, TABLE_TYPES, type Alignment } from '@wp/core/floor';
 import { buttonClass } from '@/components/ui/button';
@@ -39,7 +39,7 @@ import {
 import { countTables } from '@/lib/floor/engine';
 import { isReadOnlyTable } from '@/lib/floor/seating-actions';
 import { useEditor, useEngine, useUi } from './context';
-import { NumberField } from './number-field';
+import { NumberField, useDraft } from './number-field';
 
 const ALIGNMENTS: { mode: Alignment; icon: typeof Copy }[] = [
   { mode: 'left', icon: AlignStartVertical },
@@ -58,25 +58,24 @@ function NameInput({ element }: { element: ElementDto }) {
   const { engine } = useEditor();
   const table = isTableType(element.type);
   const value = (table ? element.tableLabel : element.text) ?? '';
-  const [draft, setDraft] = useState<string | null>(null);
+  const { draft, edit, cancel, commit } = useDraft(element, (text, seen) =>
+    rename(engine, seen, text),
+  );
   return (
     <label className="flex shrink-0 items-center gap-2 font-medium">
       <span className="whitespace-nowrap">{table ? t('table') : t(`types.${element.type}`)}</span>
       <input
         aria-label={table ? t('bar.number') : t('bar.caption')}
-        value={draft ?? value}
+        value={draft?.text ?? value}
         maxLength={table ? 8 : 80}
         placeholder={table ? '—' : t(`types.${element.type}`)}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => {
-          if (draft !== null && draft !== value) rename(engine, element.id, draft);
-          setDraft(null);
-        }}
+        onChange={(event) => edit(event.target.value)}
+        onBlur={commit}
         onKeyDown={(event) => {
           if (event.key === 'Enter') event.currentTarget.blur();
           if (event.key === 'Escape') {
             event.stopPropagation();
-            setDraft(null);
+            cancel();
           }
         }}
         className={
@@ -89,12 +88,35 @@ function NameInput({ element }: { element: ElementDto }) {
   );
 }
 
+/** A number typed over a property of the element, applied to what the person was looking at. */
+function SizeField({
+  element,
+  change,
+  ...field
+}: Omit<ComponentProps<typeof NumberField>, 'onCommit'> & {
+  element: ElementDto;
+  change: (value: number) => Parameters<typeof reshape>[2];
+}) {
+  const { engine } = useEditor();
+  return (
+    <NumberField
+      {...field}
+      onCommit={(value, replaced) => {
+        const before = change(replaced);
+        const shapeParams = { ...element.shapeParams, ...before.shapeParams };
+        const seen = { ...element, ...before, shapeParams };
+        reshape(engine, element.id, change(value), { seen });
+      }}
+    />
+  );
+}
+
 function ShapeControls({ element }: { element: ElementDto }) {
   const t = useTranslations('seating');
   const { engine } = useEditor();
   const { id, type, w, h, shapeParams } = element;
   const set = (change: Parameters<typeof reshape>[2], merge?: string) =>
-    reshape(engine, id, change, merge);
+    reshape(engine, id, change, { merge });
   const table = isTableType(type);
   const unit = t('units.cm');
   return (
@@ -102,7 +124,7 @@ function ShapeControls({ element }: { element: ElementDto }) {
       {table ? (
         <Select
           aria-label={t('bar.shape')}
-          className="w-36 shrink-0"
+          className="w-44 shrink-0"
           value={type}
           onValueChange={(next) => set({ type: next as ElementDto['type'] })}
           options={TABLE_TYPES.map((value) => ({ value, label: t(`types.${value}`) }))}
@@ -138,36 +160,40 @@ function ShapeControls({ element }: { element: ElementDto }) {
         </div>
       ) : null}
       {type === 'round' || type === 'column' ? (
-        <NumberField
+        <SizeField
+          element={element}
           label={t('bar.diameter')}
           unit={unit}
           value={w}
-          onCommit={(d) => set({ w: d, h: d })}
+          change={(d) => ({ w: d, h: d })}
         />
       ) : (
         <>
-          <NumberField
+          <SizeField
+            element={element}
             label={t('bar.width')}
             unit={unit}
             value={w}
-            onCommit={(value) => set({ w: value })}
+            change={(value) => ({ w: value })}
           />
-          <NumberField
+          <SizeField
+            element={element}
             label={t('bar.depth')}
             unit={unit}
             value={h}
-            onCommit={(value) => set({ h: value })}
+            change={(value) => ({ h: value })}
           />
         </>
       )}
       {type === 't' || type === 'u' ? (
-        <NumberField
+        <SizeField
+          element={element}
           label={t('bar.arm')}
           unit={unit}
           value={shapeParams.depth ?? 100}
           min={60}
           max={400}
-          onCommit={(depth) => set({ shapeParams: { depth } })}
+          change={(depth) => ({ shapeParams: { depth } })}
         />
       ) : null}
       {table && type !== 'round' ? (
@@ -249,7 +275,8 @@ function HallControls() {
   const plan = useEngine((s) => s.plan);
   const elements = useEngine((s) => s.elements);
   const repeated = repeatedLabels(elements);
-  const meters = (cm: number) => Math.round(cm) / 100;
+  const meters = (value: number) => Math.round(value) / 100;
+  const cm = (value: number) => Math.round(value * 100);
   return (
     <>
       <span className="shrink-0 font-medium">{t('bar.hall')}</span>
@@ -260,7 +287,7 @@ function HallControls() {
         min={3}
         max={200}
         value={meters(plan.widthCm)}
-        onCommit={(m) => engine.updatePlan({ widthCm: Math.round(m * 100) })}
+        onCommit={(m, seen) => engine.updatePlan({ widthCm: cm(m) }, { widthCm: cm(seen) })}
       />
       <NumberField
         label={t('bar.length')}
@@ -269,7 +296,7 @@ function HallControls() {
         min={3}
         max={200}
         value={meters(plan.heightCm)}
-        onCommit={(m) => engine.updatePlan({ heightCm: Math.round(m * 100) })}
+        onCommit={(m, seen) => engine.updatePlan({ heightCm: cm(m) }, { heightCm: cm(seen) })}
       />
       <div className="flex shrink-0 items-center gap-2 text-text-muted">
         <span aria-hidden="true" className="whitespace-nowrap">
@@ -345,7 +372,7 @@ export function ContextBar({
               ) : locked ? (
                 <p className="truncate text-text-muted">{t('bar.locked')}</p>
               ) : (
-                <ShapeControls element={first} />
+                <ShapeControls key={`shape-${first.id}`} element={first} />
               )}
             </>
           ) : (

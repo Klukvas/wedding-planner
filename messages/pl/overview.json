@@ -1,6 +1,6 @@
 {
-  "countdown": "Do ślubu {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}",
-  "today": "Dziś Wasz ślub",
+  "countdown": "Do wesela {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}",
+  "today": "Dziś Wasze wesele",
   "past": "Gratulacje z okazji ślubu",
   "archived": "Wesele jest w archiwum: tylko do odczytu.",
   "list": {
@@ -10,7 +10,7 @@
     "create": "Utwórz wesele",
     "daysLeft": "za {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}",
     "today": "dzisiaj",
-    "past": "już po ślubie",
+    "past": "już po weselu",
     "couple": "Para",
     "helper": "Pomocnik",
     "studio": "Studio"

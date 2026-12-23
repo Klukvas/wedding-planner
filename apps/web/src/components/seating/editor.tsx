@@ -29,11 +29,10 @@ import {
 import type { FloorEngine, Notice } from '@/lib/floor/engine';
 import type { QuickStart } from '@/lib/floor/quick-start';
 import { fullName } from '@/lib/floor/scene';
-import { placeGuests, unseat, type Target } from '@/lib/floor/seating-actions';
+import { placeGuests, seatsNow, unseat, type Target } from '@/lib/floor/seating-actions';
 import { createUiStore, type Tool } from '@/lib/floor/ui-store';
 import { REFERENCE_SCALE, type View } from '@/lib/floor/view';
 import { useErrorText } from '@/lib/query/use-error-text';
-import { useUnsavedChanges } from '@/lib/unsaved';
 import type { CanvasHandle, FloorCanvasProps } from './canvas/floor-canvas';
 import type { SeatHit } from './canvas/gestures';
 import { ContextBar } from './context-bar';
@@ -111,6 +110,12 @@ const typing = (target: EventTarget | null) =>
   (target.closest('input, textarea, select, [contenteditable="true"], [role="dialog"]') !== null ||
     target.closest('[role="menu"], [role="listbox"]') !== null);
 
+/** A ticked box takes no text, so undo belongs to the plan there. */
+const ticking = (target: EventTarget | null) =>
+  target instanceof HTMLInputElement &&
+  (target.type === 'checkbox' || target.type === 'radio') &&
+  target.closest('[role="dialog"]') === null;
+
 export function Editor(props: EditorProps) {
   const { engine } = props;
   const t = useTranslations('seating');
@@ -167,16 +172,20 @@ export function Editor(props: EditorProps) {
   );
 
   useCoverPage(root);
-  useUnsavedChanges(state.pending > 0);
 
   const announce = useCallback((message: string) => {
     // A changed string is announced again even when the words repeat.
     setAnnouncement((previous) => (previous === message ? `${message} ` : message));
   }, []);
 
-  /** Goes elsewhere once everything is saved; without a connection, only when asked twice. */
+  /** Cancels a departure that waits for the connection. */
+  const stayPut = useRef(() => {});
+  useEffect(() => () => stayPut.current(), []);
+
+  /** Goes elsewhere once everything is saved. */
   const leave = useCallback(
     async (go: () => void) => {
+      stayPut.current();
       if (engine.state.pending === 0) return go();
       let stop = () => {};
       const lost = new Promise<boolean>((resolve) => {
@@ -188,6 +197,22 @@ export function Editor(props: EditorProps) {
       stop();
       if (saved) go();
       else setLeaving(() => go);
+    },
+    [engine, t, toast],
+  );
+
+  /** Without a connection no other page opens, so the move waits until the queue is empty. */
+  const leaveLater = useCallback(
+    (go: () => void) => {
+      const edits = engine.edits;
+      let cancelled = false;
+      stayPut.current = () => {
+        cancelled = true;
+      };
+      toast({ id: 'leaving', message: t('leaving.later') });
+      void engine.settled().then(() => {
+        if (!cancelled && engine.edits === edits && !engine.state.failed) go();
+      });
     },
     [engine, t, toast],
   );
@@ -205,8 +230,12 @@ export function Editor(props: EditorProps) {
   );
 
   const actions = useMemo<EditorActions>(() => {
-    const seatGuests = (guestIds: readonly string[], target: Target) => {
-      const result = placeGuests(engine, guestIds, target);
+    const seatGuests = (
+      guestIds: readonly string[],
+      target: Target,
+      seen?: Record<string, SeatRef | null>,
+    ) => {
+      const result = placeGuests(engine, guestIds, target, seen);
       const element = engine.state.elements[target.elementId];
       if (!result.ok) {
         const message =
@@ -218,7 +247,7 @@ export function Editor(props: EditorProps) {
         toast({ id: 'seat', tone: 'error', message });
         return false;
       }
-      if (result.seated === 0) return true;
+      if (result.seated === 0 || result.intent === null) return true;
       const first = engine.state.guests[guestIds[0]!];
       if (element && first) {
         announce(
@@ -235,13 +264,13 @@ export function Editor(props: EditorProps) {
         toast({
           id: 'seat',
           message: t('notice.displaced', { name: fullName(other) }),
-          action: { label: t('toolbar.undo'), onClick: () => engine.undo() },
+          action: { label: t('toolbar.undo'), onClick: () => engine.undo(result.intent!) },
         });
       }
       return true;
     };
-    const unseatGuests = (guestIds: readonly string[]) => {
-      unseat(engine, guestIds);
+    const unseatGuests = (guestIds: readonly string[], seen?: Record<string, SeatRef | null>) => {
+      unseat(engine, guestIds, seen);
       const first = engine.state.guests[guestIds[0]!];
       if (first) announce(t('notice.unseated', { name: fullName(first) }));
     };
@@ -256,6 +285,7 @@ export function Editor(props: EditorProps) {
       },
       dragGuests: (dragged, event, onTap) => {
         const from = { x: event.clientX, y: event.clientY };
+        const seen = seatsNow(engine.state, dragged.guestIds);
         let moved = false;
         const end = () => {
           window.removeEventListener('pointermove', move);
@@ -286,10 +316,10 @@ export function Editor(props: EditorProps) {
           if (!moved) return onTap?.();
           const target = canvas.current?.targetAt(e.clientX, e.clientY);
           const over = document.elementFromPoint(e.clientX, e.clientY);
-          if (target) seatGuests(dragged.guestIds, target);
+          if (target) seatGuests(dragged.guestIds, target, seen);
           // Back on the guest list: a seated guest loses the chair, anyone else is put back.
           else if (over?.closest('aside, [data-drop="unseated"]')) {
-            if (dragged.fromSeat) unseatGuests(dragged.guestIds);
+            if (dragged.fromSeat) unseatGuests(dragged.guestIds, seen);
           } else refuseDrop();
           ui.setState({ carry: null });
         };
@@ -321,12 +351,18 @@ export function Editor(props: EditorProps) {
     };
   }, [engine]);
 
+  /** The delete that the toast offers to undo. */
+  const removal = useRef<number | null>(null);
   const onNotice = useRef<(notice: Notice) => void>(() => {});
   useEffect(() => {
     onNotice.current = (notice) => {
       if (notice.kind === 'conflict') {
         const message = t('notice.conflict', { name: elementName(notice.element) });
-        toast({ id: `conflict:${notice.element.id}`, message });
+        // A refused delete takes its own "Undo" off the screen.
+        const refused = notice.intent !== undefined && notice.intent === removal.current;
+        toast({ id: refused ? 'removed' : `conflict:${notice.element.id}`, message });
+      } else if (notice.kind === 'replay_conflict') {
+        toast({ id: 'replay-conflict', message: t('notice.replayConflict') });
       } else if (notice.kind === 'seats_conflict') {
         toast({ id: 'seats-conflict', message: t('notice.seatsConflict') });
       } else if (notice.kind === 'plan_conflict') {
@@ -355,6 +391,20 @@ export function Editor(props: EditorProps) {
     [ui],
   );
 
+  // A control that goes away with what it acted on must not drop the keyboard to the page.
+  useEffect(
+    () =>
+      ui.subscribe((now, before) => {
+        const closed =
+          (before.proposal && !now.proposal) || (before.preview && !now.preview) || false;
+        if (!closed && now.selection.length >= before.selection.length) return;
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) canvas.current?.focus();
+        });
+      }),
+    [ui],
+  );
+
   // Forget a selection or a chair that no longer exists.
   useEffect(() => {
     const present = selection.filter((id) => state.elements[id]);
@@ -379,13 +429,14 @@ export function Editor(props: EditorProps) {
   );
   const remove = useCallback(
     (ids: readonly string[]) => {
-      const count = removeElements(engine, ids);
-      if (count === 0) return;
+      const { count, intent } = removeElements(engine, ids);
+      if (intent === null) return;
+      removal.current = intent;
       ui.setState({ selection: [] });
       toast({
         id: 'removed',
         message: t('notice.removed', { count }),
-        action: { label: t('toolbar.undo'), onClick: () => engine.undo() },
+        action: { label: t('toolbar.undo'), onClick: () => engine.undo(intent) },
       });
     },
     [engine, ui, t, toast],
@@ -394,14 +445,15 @@ export function Editor(props: EditorProps) {
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
   useEffect(() => {
     keys.current = (event) => {
-      if (typing(event.target) || event.defaultPrevented) return;
+      const shortcut = event.metaKey || event.ctrlKey;
+      if (event.defaultPrevented) return;
+      if (typing(event.target) && !(shortcut && ticking(event.target))) return;
       // Nothing is edited from the keyboard while the pointer holds something.
       if (canvas.current?.busy() && event.code !== 'Escape') return;
-      const mod = event.metaKey || event.ctrlKey;
       const { selection: chosen, snap, grid } = ui.getState();
       const build = canBuild && !list;
       const done = () => event.preventDefault();
-      if (mod) {
+      if (shortcut) {
         if (event.code === 'KeyZ' && state.canWrite && !looking) {
           done();
           if (event.shiftKey) engine.redo();
@@ -529,7 +581,8 @@ export function Editor(props: EditorProps) {
       const current = ui.getState();
       setHover(null);
       if (current.carry) {
-        if (actions.seat(current.carry.guestIds, chosen)) ui.setState({ carry: null });
+        const { guestIds, seen } = current.carry;
+        if (actions.seat(guestIds, chosen, seen)) ui.setState({ carry: null });
         return;
       }
       ui.setState({ seat: chosen, selection: [], guestsOpen: false });
@@ -545,7 +598,8 @@ export function Editor(props: EditorProps) {
         if (phone) canvas.current?.approach(elementId);
         return;
       }
-      if (actions.seat(current.carry.guestIds, { elementId })) ui.setState({ carry: null });
+      const { guestIds, seen } = current.carry;
+      if (actions.seat(guestIds, { elementId }, seen)) ui.setState({ carry: null });
     },
     [ui, actions, phone],
   );
@@ -572,11 +626,16 @@ export function Editor(props: EditorProps) {
     [engine, actions],
   );
 
+  // Both wait for the queue to empty first, which without a connection would look frozen.
+  const offlineError = () =>
+    void toast({ tone: 'error', message: errorText(new ApiError('network', 0)) });
+
   const autoseat = async () => {
     if (!engine.state.limits.autoseat) {
       toast({ id: 'upsell', message: t('autoseat.upsell'), action: upgrade });
       return;
     }
+    if (engine.state.offline) return offlineError();
     setAutoseatBusy(true);
     try {
       await engine.settled();
@@ -592,6 +651,7 @@ export function Editor(props: EditorProps) {
   const restore = async () => {
     const version = ui.getState().preview;
     if (!version) return;
+    if (engine.state.offline) return offlineError();
     try {
       await engine.settled();
       await engine.adapter.versions!.restore(version.id);
@@ -604,10 +664,10 @@ export function Editor(props: EditorProps) {
     }
   };
 
-  const create = async (result: QuickStart) => {
+  const create = async (result: QuickStart, seen: { widthCm: number; heightCm: number }) => {
     setCreating(true);
     try {
-      addAll(engine, result);
+      addAll(engine, result, seen);
       setBlank(true);
       requestAnimationFrame(() => canvas.current?.fit());
     } finally {
@@ -731,7 +791,7 @@ export function Editor(props: EditorProps) {
                   maxTables={Number.isFinite(room) ? room : null}
                   hall={state.plan}
                   busy={creating}
-                  onCreate={(result) => void create(result)}
+                  onCreate={(result, seen) => void create(result, seen)}
                   onEmpty={() => setBlank(true)}
                 />
               </div>
@@ -775,7 +835,9 @@ export function Editor(props: EditorProps) {
           confirmLabel={t('leaving.go')}
           cancelLabel={t('leaving.stay')}
           tone="primary"
-          onConfirm={() => leaving?.()}
+          onConfirm={() => {
+            if (leaving) leaveLater(leaving);
+          }}
         />
         {hover && !carry ? <SeatTooltip at={hover} name={hover.name} /> : null}
         <div
@@ -799,16 +861,23 @@ export function Editor(props: EditorProps) {
 }
 
 /** A quick start, the hall and everything in it, is one undo step. */
-function addAll(engine: FloorEngine, result: QuickStart) {
+function addAll(
+  engine: FloorEngine,
+  result: QuickStart,
+  seen: { widthCm: number; heightCm: number },
+) {
   const before = Object.values(engine.state.elements);
   const zStart = Math.max(0, ...before.map((e) => e.zIndex)) + 1;
   const elements = result.elements.map((body, i) =>
     completeElement(body, isTableType(body.type) ? zStart + i : 0),
   );
-  engine.change((doc) => {
-    Object.assign(doc.hall, { widthCm: result.widthCm, heightCm: result.heightCm });
-    for (const element of elements) doc.elements[element.id] = element;
-  });
+  engine.change(
+    (doc) => {
+      Object.assign(doc.hall, { widthCm: result.widthCm, heightCm: result.heightCm });
+      for (const element of elements) doc.elements[element.id] = element;
+    },
+    { seen: (doc) => void Object.assign(doc.hall, seen) },
+  );
 }
 
 /** The bar under the plan on narrow screens. */

@@ -135,7 +135,7 @@
         "remove": "Usuń pytanie {n}",
         "up": "W górę: pytanie {n}",
         "down": "W dół: pytanie {n}",
-        "incomplete": "Uzupełnij pytanie i odpowiedź, aby zapisać parę."
+        "incomplete": "Uzupełnijcie pytanie i odpowiedź, aby je zapisać."
       }
     },
     "photos": {
@@ -191,8 +191,8 @@
       "removeColor": "Usuń kolor {n}",
       "album": "Link do wspólnego albumu",
       "albumHint": "Google Photos, iCloud lub inna usługa. Tylko https.",
-      "albumError": "Podaj pełny link zaczynający się od https://",
-      "albumNotSaved": "Nie zapisano: sprawdź link do albumu w zakładce „Sekcje”."
+      "albumError": "Podajcie pełny link zaczynający się od https://",
+      "albumNotSaved": "Nie zapisano: sprawdźcie link do albumu w zakładce „Sekcje”."
     },
     "gift": {
       "hint": "Wypełnijcie to, co Wam wygodne. Goście płacą prosto do Was.",
@@ -206,14 +206,14 @@
       "purpose": "Tytuł przelewu",
       "errors": {
         "jar": "To nie jest link do skarbonki monobank.",
-        "phone": "Sprawdź numer telefonu.",
-        "iban": "Sprawdź IBAN, zawiera błąd.",
-        "recipient": "Podaj odbiorcę."
+        "phone": "Sprawdźcie numer telefonu.",
+        "iban": "Sprawdźcie IBAN, zawiera błąd.",
+        "recipient": "Podajcie odbiorcę."
       },
-      "notSaved": "Nie zapisano: sprawdź pola w zakładce „Prezent”."
+      "notSaved": "Nie zapisano: sprawdźcie pola w zakładce „Prezent”."
     },
-    "mergedConflicts": "Druga osoba też coś zmieniła. Tam, gdzie oboje zmieniliście to samo, zostało Twoje: {places}.",
+    "mergedConflicts": "Druga osoba też coś zmieniła. Tam, gdzie oboje zmieniliście to samo, zostało Wasze: {places}.",
     "faqNotSaved": "Nie zapisano: dokończcie pytanie i odpowiedź w zakładce „Teksty”.",
-    "mergedDropped": "Części Twoich zmian nie dało się połączyć ze zmianami drugiej osoby i nie zostały zapisane: {places}."
+    "mergedDropped": "Części Waszych zmian nie dało się połączyć ze zmianami drugiej osoby i nie zostały zapisane: {places}."
   }
 }

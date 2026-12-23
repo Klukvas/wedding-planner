@@ -237,9 +237,12 @@ function GuestData({ weddingId, canErase }: { weddingId: string; canErase: boole
   );
 }
 
+const CONSENTS_SHOWN = 5;
+
 function Consents({ weddingId, day }: { weddingId: string; day: (iso: string) => string }) {
   const t = useTranslations('privacy.consents');
   const errorText = useErrorText();
+  const [all, setAll] = useState(false);
   const list = useQuery({
     queryKey: ['privacy', weddingId, 'consents'],
     queryFn: ({ signal }) => api<DietaryListDto>(`/weddings/${weddingId}/dietary`, { signal }),
@@ -255,9 +258,9 @@ function Consents({ weddingId, day }: { weddingId: string; day: (iso: string) =>
         <p className="text-small text-text-muted">{t('empty')}</p>
       ) : (
         <>
-          {/* Scrolls inside itself: a large wedding must not push the deletion out of reach. */}
-          <ul tabIndex={0} className="max-h-72 w-full overflow-y-auto border-y border-line">
-            {list.data.notes.map((note) => (
+          {/* A large wedding must not push the deletion out of reach. */}
+          <ul className="w-full border-y border-line">
+            {(all ? list.data.notes : list.data.notes.slice(0, CONSENTS_SHOWN)).map((note) => (
               <li key={note.guestId} className="border-b border-line py-2 last:border-b-0">
                 <span className="block">{note.guestName}</span>
                 <span className="block text-caption text-text-muted">
@@ -266,6 +269,11 @@ function Consents({ weddingId, day }: { weddingId: string; day: (iso: string) =>
               </li>
             ))}
           </ul>
+          {!all && list.data.notes.length > CONSENTS_SHOWN ? (
+            <Button size="sm" onClick={() => setAll(true)}>
+              {t('showAll', { count: list.data.notes.length })}
+            </Button>
+          ) : null}
           <p className="text-caption text-text-muted">{t('withdraw')}</p>
           <TextLink href={`/app/w/${weddingId}/guests`}>{t('open')}</TextLink>
         </>

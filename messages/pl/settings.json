@@ -51,7 +51,7 @@
       "payments": "E-maile o płatnościach"
     }
   },
-  "noAccess": "Para nie udostępniła wam tej części.",
+  "noAccess": "Para nie udostępniła Ci tej części.",
   "access": {
     "tab": "Dostęp"
   },
@@ -59,8 +59,8 @@
     "tab": "Wydarzenia i menu"
   },
   "wedding": {
-    "tab": "Ślub",
-    "readOnly": "Dane ślubu można teraz tylko przeglądać.",
+    "tab": "Wesele",
+    "readOnly": "Dane wesela można teraz tylko przeglądać.",
     "couple": "Para i miasto",
     "first": "Pierwsze imię",
     "second": "Drugie imię",
@@ -71,14 +71,14 @@
     "dateTitle": "Data",
     "zone": "Strefa czasowa: {timezone}",
     "move": "Przesuń datę",
-    "moved": "Nowa data ślubu: {date}",
-    "moveTitle": "Przesunąć ślub",
+    "moved": "Nowa data wesela: {date}",
+    "moveTitle": "Przesunąć wesele",
     "moveConfirm": "Przesuń",
     "newDate": "Nowa data",
     "timezone": "Strefa czasowa",
     "moves": {
       "events": "Razem z datą przeniosą się: {events}.",
-      "noEvents": "W dniu ślubu nie ma wydarzeń, więc nic się nie przeniesie.",
+      "noEvents": "W dniu wesela nie ma wydarzeń, więc nic się nie przeniesie.",
       "others": "Wydarzenia w inne dni zostaną przy swoich datach.",
       "deadline": "Termin odpowiedzi zostaje: {date}. Sprawdźcie go niżej.",
       "links": "Linki gości i ich odpowiedzi się nie zmienią."
@@ -86,7 +86,7 @@
     "deadlineTitle": "Odpowiedzi gości",
     "deadline": "Odpowiedź do",
     "deadlineHint": "Po tym dniu goście nie zmienią już odpowiedzi sami.",
-    "noDeadlineHint": "Bez daty odpowiedzi przyjmujemy, dopóki ślub nie trafi do archiwum.",
+    "noDeadlineHint": "Bez daty odpowiedzi przyjmujemy, dopóki wesele nie trafi do archiwum.",
     "removeDeadline": "Usuń datę",
     "languages": "Języki",
     "languagesHint": "Języki zaproszenia i stron gości",

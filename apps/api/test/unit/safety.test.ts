@@ -1,3 +1,4 @@
+import { OperatorAlert, scrubEvent } from '../../src/providers/sentry.js';
 import { Writable } from 'node:stream';
 import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -221,5 +222,30 @@ describe('sealed payloads and mail layout', () => {
     expect(html).not.toContain('<img>');
     expect(html).toContain('A &amp; B &quot;quoted&quot;');
     expect(text).toContain('Go: https://x.test/');
+  });
+});
+
+describe('error reports', () => {
+  const event = () => ({
+    type: undefined,
+    message: 'Olena Kovalenko',
+    breadcrumbs: [{ message: 'Olena Kovalenko' }],
+    request: { url: 'https://x.test/a', data: 'Olena Kovalenko' },
+    exception: { values: [{ type: 'Error', value: 'Olena Kovalenko: peanuts' }] },
+  });
+
+  it('carry the type and a fixed code, never the message', () => {
+    const error = Object.assign(new Error('Olena Kovalenko: peanuts'), { code: 'ECONNRESET' });
+    const sent = scrubEvent(event(), { originalException: error });
+    expect(JSON.stringify(sent)).not.toMatch(/Olena|peanut/);
+    expect(sent.exception.values[0]).toEqual({ type: 'Error', value: 'ECONNRESET' });
+  });
+
+  it('keep the operator alerts we write ourselves', () => {
+    const sent = scrubEvent(
+      { type: undefined, exception: { values: [{ type: 'Error', value: 'payment 7' }] } },
+      { originalException: new OperatorAlert('payment 7') },
+    );
+    expect(sent.exception!.values![0]!.value).toBe('payment 7');
   });
 });

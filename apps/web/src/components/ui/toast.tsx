@@ -54,11 +54,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             onOpenChange={(open) => !open && close(toast.id)}
             type={toast.tone === 'error' ? 'foreground' : 'background'}
             duration={toast.tone === 'error' ? Infinity : undefined}
-            className="anim-toast pointer-events-auto flex items-center gap-3 rounded-m bg-text py-2 pr-2 pl-4 text-body text-text-on-ink shadow-lift"
+            // The action goes under the sentence: beside it, a long one squeezes the text to a word a line.
+            className="anim-toast pointer-events-auto grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 rounded-m bg-text py-2 pr-2 pl-4 text-body text-text-on-ink shadow-lift"
           >
             <Radix.Description
               role={toast.tone === 'error' ? 'alert' : undefined}
-              className="min-w-0 flex-1 py-1"
+              className="col-start-1 row-start-1 min-w-0 py-1"
             >
               {toast.message}
             </Radix.Description>
@@ -67,7 +68,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   onClick={toast.action.onClick}
-                  className="min-h-8 shrink-0 rounded-s px-2 font-medium underline underline-offset-3 outline-text-on-ink max-md:min-h-11"
+                  className="col-start-1 row-start-2 -ml-2 min-h-8 justify-self-start rounded-s px-2 text-left font-medium underline underline-offset-3 outline-text-on-ink max-md:min-h-11"
                 >
                   {toast.action.label}
                 </button>
@@ -75,7 +76,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             ) : null}
             <Radix.Close
               aria-label={t('close')}
-              className="flex size-8 shrink-0 items-center justify-center rounded-s outline-text-on-ink hover:bg-ink-hover max-md:size-11"
+              className="col-start-2 row-start-1 flex size-8 items-center self-start justify-center rounded-s outline-text-on-ink hover:bg-ink-hover max-md:size-11"
             >
               <X size={16} aria-hidden="true" />
             </Radix.Close>

@@ -93,6 +93,9 @@ function circle(ctx: Context, x: number, y: number, r: number) {
   ctx.arc(x, y, r, 0, Math.PI * 2);
 }
 
+/** Thinner than this on screen, an anti-aliased line turns into a faint grey. */
+const HAIRLINE_PX = 1.4;
+
 function chair(
   ctx: Context,
   theme: Theme,
@@ -105,7 +108,7 @@ function chair(
     circle(ctx, x, y, CHAIR_DRAW_RADIUS - 1);
     ctx.fillStyle = theme.table;
     ctx.fill();
-    ctx.lineWidth = Math.max(2, px);
+    ctx.lineWidth = Math.max(2, HAIRLINE_PX * px);
     ctx.strokeStyle = theme.control;
     ctx.stroke();
     return;
@@ -135,8 +138,8 @@ function fixture(ctx: Context, theme: Theme, look: ElementLook, path: Path2D) {
   const { element } = look;
   const { type, w, h } = element;
   ctx.fillStyle = type === 'dance_floor' ? theme.wall : theme.sunken;
-  ctx.strokeStyle = look.selected ? theme.accent : theme.lineStrong;
-  ctx.lineWidth = Math.max(look.selected ? 3 : 1.8, look.px);
+  ctx.strokeStyle = look.selected ? theme.accent : theme.control;
+  ctx.lineWidth = Math.max(look.selected ? 3 : 1.8, HAIRLINE_PX * look.px);
   ctx.fill(path);
   if (type === 'dance_floor') {
     // Floor boards, as on a drawing.
@@ -148,8 +151,8 @@ function fixture(ctx: Context, theme: Theme, look: ElementLook, path: Path2D) {
     ctx.strokeStyle = theme.line;
     ctx.lineWidth = 1.4;
     ctx.stroke();
-    ctx.strokeStyle = look.selected ? theme.accent : theme.lineStrong;
-    ctx.lineWidth = Math.max(look.selected ? 3 : 1.8, look.px);
+    ctx.strokeStyle = look.selected ? theme.accent : theme.control;
+    ctx.lineWidth = Math.max(look.selected ? 3 : 1.8, HAIRLINE_PX * look.px);
   }
   ctx.stroke(path);
 }
@@ -224,8 +227,8 @@ export function drawElement(
   const { element, seats, selected } = look;
   const drawing = describeElement({ ...element, x: 0, y: 0 });
   const table = isTableType(element.type);
-  // Outlines stay at least a screen pixel wide, or they fade away when the whole hall is shown.
-  const line = (width: number) => Math.max(width, look.px);
+  // Outlines keep a minimum on screen, or they fade away when the whole hall is shown.
+  const line = (width: number) => Math.max(width, HAIRLINE_PX * look.px);
 
   ctx.save();
   ctx.rotate((element.rotation * Math.PI) / 180);
@@ -234,7 +237,7 @@ export function drawElement(
       chair(ctx, theme, shape.cx, shape.cy, look.px, seats.get(shape.index));
     else if (shape.kind === 'circle' && shape.role === 'column') {
       circle(ctx, shape.cx, shape.cy, shape.r);
-      ctx.fillStyle = theme.lineStrong;
+      ctx.fillStyle = theme.control;
       ctx.fill();
       if (selected) {
         ctx.lineWidth = 3;
@@ -320,7 +323,7 @@ export function drawElement(
     ctx.font = `500 ${size}px ${theme.ui}`;
     spaced(ctx, `${size * 0.14}px`);
     ctx.fillStyle = theme.muted;
-    const caption = text.toLocaleUpperCase();
+    const caption = text.toUpperCase();
     // A fixture too small for readable words says nothing rather than spill over its edges.
     if (
       size <= Math.min(element.w, element.h) * 0.9 &&

@@ -13,6 +13,8 @@ export interface Carry {
   guestIds: string[];
   /** Set when a whole household was picked up. */
   householdId?: string;
+  /** Where they sat when picked up: a partner who seats them meanwhile wins. */
+  seen?: Record<string, SeatRef | null>;
 }
 
 export interface UiState {

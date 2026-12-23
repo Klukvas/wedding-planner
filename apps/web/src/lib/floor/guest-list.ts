@@ -9,18 +9,20 @@ export interface GuestGroup {
   members: SeatingGuestDto[];
 }
 
-const fold = (value: string) => value.toLocaleLowerCase().replaceAll('’', "'").trim();
+// Not the runtime's locale: the server and the browser have to agree.
+const fold = (value: string) => value.toLowerCase().replaceAll('’', "'").trim();
 
 export function matchesGuest(guest: SeatingGuestDto, household: string, query: string): boolean {
   const needle = fold(query);
   return needle === '' || fold(`${fullName(guest)} ${household}`).includes(needle);
 }
 
-/** Households in name order, each with the members that pass `keep`. */
+/** Households in the name order of the interface language, each with the members that pass `keep`. */
 export function groupGuests(
   guests: Record<string, SeatingGuestDto>,
   households: Record<string, string>,
   keep: (guest: SeatingGuestDto) => boolean,
+  locale: string,
   query = '',
 ): GuestGroup[] {
   const groups = new Map<string, GuestGroup>();
@@ -35,7 +37,7 @@ export function groupGuests(
     group.members.push(guest);
     groups.set(guest.householdId, group);
   }
-  const collator = new Intl.Collator();
+  const collator = new Intl.Collator(locale);
   return [...groups.values()].sort((a, b) => collator.compare(a.name, b.name));
 }
 

@@ -46,9 +46,25 @@ const DIRECTIONS: Record<Exclude<HandleKind, 'rotate'>, [number, number]> = {
 
 export const RESIZE_HANDLES = Object.keys(DIRECTIONS) as Exclude<HandleKind, 'rotate'>[];
 
-/** Handle centres in plan centimetres; `stem` is the distance of the rotation handle. */
-export function handlePoints(element: ElementDto, stem: number): Record<HandleKind, Point> {
-  const { halfW, halfH } = frameOf(element);
+/**
+ * Screen pixels of the handles: how far they stand outside the frame, the stem of the turning
+ * one and the radius that takes a press. Padded so that no handle's target covers a chair's.
+ */
+export const handleLayout = (coarse: boolean) =>
+  coarse ? { pad: 32, stem: 44, radius: 22 } : { pad: 12, stem: 22, radius: 9 };
+
+/**
+ * Handle centres in plan centimetres; `stem` is the distance of the rotation handle and `pad`
+ * how far outside the frame they all stand.
+ */
+export function handlePoints(
+  element: ElementDto,
+  stem: number,
+  pad = 0,
+): Record<HandleKind, Point> {
+  const frame = frameOf(element);
+  const halfW = frame.halfW + pad;
+  const halfH = frame.halfH + pad;
   const points = {} as Record<HandleKind, Point>;
   for (const kind of RESIZE_HANDLES) {
     const [dx, dy] = DIRECTIONS[kind];
@@ -92,6 +108,22 @@ export function resized(
     w = h = d;
   }
   return { w, h, seatCount: seatsAfter(element, w, h) };
+}
+
+/**
+ * The same, for a handle taken at `press` and now held at `now`: only the movement counts, not
+ * how far from the frame the handle stands or where in it the pointer is.
+ */
+export function resizedFrom(
+  element: ElementDto,
+  handle: Exclude<HandleKind, 'rotate'>,
+  press: Point,
+  now: Point,
+  step: number,
+): Pick<ElementDto, 'w' | 'h' | 'seatCount'> {
+  const corner = handlePoints(element, 0)[handle];
+  const point = { x: corner.x + now.x - press.x, y: corner.y + now.y - press.y };
+  return resized(element, handle, point, step);
 }
 
 /** Angle of the rotation handle, drawn towards 15° steps unless `free`. */

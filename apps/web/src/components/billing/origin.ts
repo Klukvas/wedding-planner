@@ -5,21 +5,28 @@ export type LockedSection = (typeof LOCKED_SECTIONS)[number];
 export const lockedSection = (value: unknown): LockedSection | null =>
   LOCKED_SECTIONS.find((section) => section === value) ?? null;
 
-// The provider's page is another site, so the way back has to outlive the navigation.
-const key = (weddingId: string) => `wp_upgrade_from:${weddingId}`;
+export const STUDIO_SECTIONS = ['weddings', 'halls', 'brand', 'team'] as const;
+export type StudioSection = (typeof STUDIO_SECTIONS)[number];
 
-export function rememberOrigin(weddingId: string, from: LockedSection | null): void {
+export const studioSection = (value: unknown): StudioSection | null =>
+  STUDIO_SECTIONS.find((section) => section === value) ?? null;
+
+// The provider's page is another site, so the way back has to outlive the navigation.
+/** `owner` is the wedding or the studio that pays. */
+const key = (owner: string) => `wp_upgrade_from:${owner}`;
+
+export function rememberOrigin(owner: string, from: LockedSection | StudioSection | null): void {
   try {
-    if (from) sessionStorage.setItem(key(weddingId), from);
-    else sessionStorage.removeItem(key(weddingId));
+    if (from) sessionStorage.setItem(key(owner), from);
+    else sessionStorage.removeItem(key(owner));
   } catch {
     // Storage switched off: only the way back is lost.
   }
 }
 
-export function recallOrigin(weddingId: string): LockedSection | null {
+export function recallOrigin(owner: string): string | null {
   try {
-    return lockedSection(sessionStorage.getItem(key(weddingId)));
+    return sessionStorage.getItem(key(owner));
   } catch {
     return null;
   }

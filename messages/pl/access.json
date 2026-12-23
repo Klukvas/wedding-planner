@@ -152,7 +152,7 @@
       "multiple_subscriptions": "Najpierw anuluj zbędną subskrypcję.",
       "subscription": "Najpierw anuluj subskrypcję studia.",
       "studio_owner": "Najpierw przekaż studio komuś innemu.",
-      "sole_owner": "Najpierw zaproś partnera albo usuń ślub."
+      "sole_owner": "Najpierw zaproś partnera albo usuń wesele."
     },
     "limit_reached": {
       "couple": "Oboje z pary są już zaproszeni.",
@@ -164,7 +164,7 @@
       "halls": "Osiągnięto limit szablonów. Usuń zbędne."
     },
     "feature_unavailable": {
-      "other": "Tej funkcji nie ma w waszym planie."
+      "other": "Tej funkcji nie ma w tym planie."
     },
     "forbidden": {
       "couple_invited": "Para zaprosiła już tę osobę z innym dostępem. Zmienić go może tylko para.",
@@ -179,7 +179,7 @@
   "join": {
     "pageTitle": "Zaproszenie",
     "couple": {
-      "title": "Przygotujmy ślub razem",
+      "title": "Przygotujmy wesele razem",
       "lead": "{inviter} zaprasza cię do wesela {couple}."
     },
     "helper": {
@@ -191,7 +191,7 @@
       "lead": "{inviter} zaprasza cię do zespołu: {studio}."
     },
     "studio_link": {
-      "title": "Para zaprasza wasze studio",
+      "title": "Para zaprasza Twoje studio",
       "lead": "{inviter} zaprasza do prowadzenia wesela {couple}."
     },
     "youGet": "Będziesz widzieć",

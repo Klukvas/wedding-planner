@@ -13,10 +13,10 @@ import { InlineError, Notice } from '@/components/ui/inline-error';
 import { SectionHeading } from '@/components/ui/page-header';
 import { Segmented } from '@/components/ui/segmented';
 import { api } from '@/lib/api/client';
+import { formatAmount } from '@/lib/format';
 import { CheckoutOpenDialog } from './checkout-open-dialog';
-import { formatPrice } from './money';
 import { lockedSection, recallOrigin, rememberOrigin, type LockedSection } from './origin';
-import { HeldWarning, PaymentHistory, PaymentNotices } from './payments';
+import { PaymentHistory, PaymentNotices } from './payments';
 import { POLL_MS, ReturnStatus, usePatience } from './return-status';
 import { useCheckout } from './use-checkout';
 
@@ -96,7 +96,7 @@ export function CoupleBilling({
   const [chosen, setChosen] = useState<string>(billing.currency);
   const offers = billing.prices.filter((p) => p.interval === 'once');
   const offer = offers.find((p) => p.currency === chosen) ?? offers[0];
-  const priceText = offer ? formatPrice(locale, offer.amountMinor, offer.currency) : '';
+  const priceText = offer ? formatAmount(offer.amountMinor, offer.currency, locale) : '';
 
   const refresh = useCallback(() => {
     void client.invalidateQueries({ queryKey: ['billing', 'wedding', weddingId] });
@@ -152,7 +152,6 @@ export function CoupleBilling({
           void query.refetch();
         }}
         paidText={t('return.paid')}
-        supportEmail={supportEmail}
       />
       <PaymentNotices
         payments={billing.payments}
@@ -160,6 +159,7 @@ export function CoupleBilling({
         returnedId={returned?.requestId ?? null}
         covered={full}
         supportEmail={supportEmail}
+        audience="couple"
       />
 
       <div className="mb-8 border-b border-line-strong pb-4">
@@ -228,7 +228,7 @@ export function CoupleBilling({
                   </p>
                   <p className="text-text-secondary">{t('price.once')}</p>
                 </div>
-                {unfinished && !confirming ? (
+                {unfinished && !confirming && !billing.heldPayment ? (
                   <Notice
                     action={
                       <Button
@@ -241,14 +241,16 @@ export function CoupleBilling({
                     }
                   >
                     {t('price.open', {
-                      price: formatPrice(locale, unfinished.amountMinor, unfinished.currency),
+                      price: formatAmount(unfinished.amountMinor, unfinished.currency, locale),
                     })}
                   </Notice>
                 ) : null}
-                <HeldWarning held={billing.heldPayment} supportEmail={supportEmail} />
-                {confirming || unfinished?.currency === offer.currency ? null : (
+                {/* Money already taken is not asked for twice. */}
+                {billing.heldPayment ||
+                confirming ||
+                unfinished?.currency === offer.currency ? null : (
                   <Button
-                    variant={billing.heldPayment ? 'secondary' : 'primary'}
+                    variant="primary"
                     size="lg"
                     loading={checkout.busy}
                     onClick={() => buy(offer.currency)}
@@ -274,7 +276,7 @@ export function CoupleBilling({
         openPrice={
           openPage
             ? openOffer
-              ? formatPrice(locale, openOffer.amountMinor, openOffer.currency)
+              ? formatAmount(openOffer.amountMinor, openOffer.currency, locale)
               : openPage.currency
             : ''
         }

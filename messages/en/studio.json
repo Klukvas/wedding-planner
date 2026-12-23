@@ -340,5 +340,10 @@
     "venue": "We host weddings at our own venue",
     "venueHint": "Couples will see you as a venue. You can change this later.",
     "submit": "Create studio"
+  },
+  "noAccess": {
+    "title": "You cannot open this page",
+    "body": "Your access may have changed: you were removed from the team or unlinked from the wedding. Or the link is out of date.",
+    "action": "To my spaces"
   }
 }

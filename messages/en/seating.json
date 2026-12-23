@@ -65,7 +65,7 @@
   },
   "limit": {
     "readOnlyTable": "This table is over the plan limit: it can only be emptied or removed.",
-    "tables": "The free plan holds {count, plural, one {# table} other {# tables}}. Full has no limit."
+    "tables": "Free plan limit: {count, plural, one {# table} other {# tables}}."
   },
   "bar": {
     "number": "Table number",
@@ -201,7 +201,7 @@
   "autoseat": {
     "button": "Suggest seating",
     "short": "Suggest",
-    "upsell": "Seating suggestions come with Full. Seating by hand always works.",
+    "upsell": "Seating suggestions come with Full.",
     "title": "Suggested seating",
     "placed": "{count, plural, one {# guest gets a seat} other {# guests get seats}}",
     "nothing": "Nothing to change",
@@ -268,6 +268,7 @@
     "conflict": "{name} was updated by your partner",
     "seatsConflict": "Your partner has just changed these seats. Showing their version.",
     "planConflict": "Your partner has just changed the hall size.",
+    "replayConflict": "Not applied: your partner has already changed this.",
     "rulesConflict": "Your partner has just changed a rule. The list is up to date.",
     "removed": "{count, plural, one {# item removed} other {# items removed}}",
     "dropNowhere": "Drop the guest on a chair or a table."
@@ -310,10 +311,11 @@
     "overlap": "Overlaps"
   },
   "leaving": {
-    "saving": "Saving changes…",
-    "title": "Changes not sent yet",
-    "body": "There is no connection. We will send them when it returns, as long as this tab stays open.",
-    "go": "Leave",
-    "stay": "Stay"
+    "saving": "Saving your changes…",
+    "title": "Not saved yet",
+    "body": "Without a connection no other page will open, and closing the tab loses the changes. You can leave once they are saved.",
+    "go": "Leave once saved",
+    "stay": "Stay",
+    "later": "We will leave once saved. Another change cancels this."
   }
 }
