@@ -36,6 +36,20 @@ const toDto = (template: HallTemplate): HallDto => ({
   elements: elementsOf(template),
 });
 
+/** Holds the template until the transaction ends, so of two changes to one revision one wins. */
+async function lockHall(
+  tx: Prisma.TransactionClient,
+  studioId: string,
+  hallId: string,
+  revision: number,
+): Promise<void> {
+  await tx.$queryRaw`SELECT 1 FROM "HallTemplate" WHERE "id" = ${hallId} FOR UPDATE`;
+  const hall = await findHall(tx, studioId, hallId);
+  if (hall.revision !== revision) {
+    throw new AppError('stale_version', 'The hall has changed', { hall: toDto(hall) });
+  }
+}
+
 @Injectable()
 export class HallsService {
   constructor(
@@ -47,12 +61,16 @@ export class HallsService {
     private readonly activity: ActivityLog,
   ) {}
 
-  async list(studioId: string): Promise<{ halls: HallSummaryDto[] }> {
+  async list(
+    studioId: string,
+    { elements: withElements, limit }: { elements?: boolean; limit?: number } = {},
+  ): Promise<{ halls: (HallSummaryDto | HallDto)[] }> {
     const templates = await this.db.hallTemplate.findMany({
       where: { studioId, deletedAt: null },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      take: limit,
     });
-    return { halls: templates.map(toHallSummary) };
+    return { halls: templates.map(withElements ? toDto : toHallSummary) };
   }
 
   async get(studioId: string, hallId: string): Promise<HallDto> {
@@ -118,28 +136,35 @@ export class HallsService {
     studio: StudioContext,
     user: User,
     hallId: string,
+    revision: number,
     input: z.output<typeof updateHallSchema>,
   ): Promise<HallDto> {
     const { studioId } = studio;
     await this.plans.assertStudioFeature(studioId, 'hallTemplates');
-    await findHall(this.db, studioId, hallId);
     const { elements, ...fields } = input;
-    const updated = await this.db.hallTemplate.update({
-      where: { id: hallId },
-      data: { ...fields, elements: elements && storedElements(elements) },
+    const updated = await this.db.$transaction(async (tx) => {
+      await lockHall(tx, studioId, hallId, revision);
+      const row = await tx.hallTemplate.update({
+        where: { id: hallId },
+        data: {
+          ...fields,
+          elements: elements && storedElements(elements),
+          revision: { increment: 1 },
+        },
+      });
+      await this.record(tx, studioId, user, 'hall.updated', hallId);
+      return row;
     });
-    await this.record(this.db, studioId, user, 'hall.updated', hallId);
     return toDto(updated);
   }
 
   /** Allowed on any plan: after a downgrade old templates can still be cleared out. */
-  async remove(studio: StudioContext, user: User, hallId: string): Promise<void> {
-    const { count } = await this.db.hallTemplate.updateMany({
-      where: { id: hallId, studioId: studio.studioId, deletedAt: null },
-      data: { deletedAt: new Date() },
+  async remove(studio: StudioContext, user: User, hallId: string, revision: number): Promise<void> {
+    await this.db.$transaction(async (tx) => {
+      await lockHall(tx, studio.studioId, hallId, revision);
+      await tx.hallTemplate.update({ where: { id: hallId }, data: { deletedAt: new Date() } });
+      await this.record(tx, studio.studioId, user, 'hall.deleted', hallId);
     });
-    if (count === 0) throw new AppError('not_found');
-    await this.record(this.db, studio.studioId, user, 'hall.deleted', hallId);
   }
 
   /**

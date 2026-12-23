@@ -1,10 +1,12 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { LOCALES, type Locale } from '@wp/config/locales';
 import type { HallDto } from '@wp/core/contracts/halls';
 import type { WeddingSummaryDto } from '@wp/core/contracts/wedding';
 import { suggestForCity } from '@wp/core/guests/cities';
 import type { Currency } from '@wp/core/money';
+import { isArchived, isLocalDate } from '@wp/core/time';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { EmailForm } from '@/components/access/email-form';
@@ -98,6 +100,7 @@ export function NewWeddingForm({
   const events = useTranslations('events.kind');
   const locale = useLocale() as Locale;
   const problem = useProblemText();
+  const client = useQueryClient();
   const hydrated = useHydrated();
   const form = useRef<HTMLFormElement>(null);
   const [draft, setDraft] = useState<WizardDraft>(() => emptyDraft(locale));
@@ -126,6 +129,19 @@ export function NewWeddingForm({
       <Created wedding={created} couple={`${created.partner1Name} & ${created.partner2Name}`} />
     );
   }
+  // A form nobody can send would only waste the typing.
+  if (blocked) {
+    return (
+      <>
+        <PageHeader title={t('title')} />
+        <Notice tone="warn" role="status" className="mb-6 max-w-xl">
+          {t(blocked)}
+        </Notice>
+        <ButtonLink href="/studio/weddings">{t('back')}</ButtonLink>
+      </>
+    );
+  }
+  const past = isLocalDate(draft.date) && isArchived(draft.date, zone.timezone, new Date());
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -136,6 +152,7 @@ export function NewWeddingForm({
       !draft.partner1.trim() ||
       !draft.partner2.trim() ||
       !draft.date ||
+      past ||
       !draft.city.trim() ||
       draft.locales.length === 0 ||
       PRESETS.some((p) => draft.events[p].on && !draft.events[p].time);
@@ -151,6 +168,8 @@ export function NewWeddingForm({
         method: 'POST',
         body: { ...toInput(draft, zone), hallTemplateId: hall?.id },
       });
+      // The dashboard keeps its list for a while; it has a new row now.
+      void client.invalidateQueries({ queryKey: ['studio', studioId, 'weddings'] });
       setCreated(wedding);
       window.scrollTo({ top: 0 });
     } catch (error) {
@@ -168,11 +187,6 @@ export function NewWeddingForm({
           quota ? t('quota', { used: quota.used, limit: quota.limit }) : t('description')
         }
       />
-      {blocked ? (
-        <Notice tone="warn" role="status" className="mb-4 max-w-xl">
-          {t(blocked)}
-        </Notice>
-      ) : null}
       <form
         ref={form}
         onSubmit={(event) => void submit(event)}
@@ -205,7 +219,10 @@ export function NewWeddingForm({
 
         <Part title={t('whenWhere')}>
           <div className="grid items-start gap-3 md:grid-cols-2">
-            <Field label={t('date')} error={error(!draft.date, t('dateMissing'))}>
+            <Field
+              label={t('date')}
+              error={error(!draft.date, t('dateMissing')) ?? (past ? t('datePast') : null)}
+            >
               <DateField value={draft.date} onChange={(e) => set('date', e.target.value)} />
             </Field>
             <Field label={t('city')} error={error(!draft.city.trim(), t('cityMissing'))}>
@@ -328,13 +345,7 @@ export function NewWeddingForm({
 
         {failure ? <InlineError className="mb-4">{failure}</InlineError> : null}
         <div className="flex flex-wrap gap-2 border-t border-line-strong pt-4">
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            loading={busy}
-            disabled={!hydrated || blocked !== null}
-          >
+          <Button type="submit" variant="primary" size="lg" loading={busy} disabled={!hydrated}>
             {t('submit')}
           </Button>
           <ButtonLink href="/studio/weddings" variant="quiet" size="lg">

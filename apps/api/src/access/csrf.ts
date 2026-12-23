@@ -29,13 +29,17 @@ export class Csrf {
     if (!origin) return false;
     const { webOrigin, extraOrigins, brand } = this.config;
     if (origin === webOrigin || extraOrigins.includes(origin)) return true;
-    if (brand.domain === 'localhost') return false;
     try {
       const url = new URL(origin);
+      const web = new URL(webOrigin);
+      // The default domain counts only on a stack that itself runs on localhost, same port.
+      if (brand.domain === 'localhost' && (web.hostname !== 'localhost' || url.port !== web.port)) {
+        return false;
+      }
       const label = url.hostname.slice(0, -(brand.domain.length + 1));
       return (
         url.origin === origin &&
-        url.protocol === new URL(webOrigin).protocol &&
+        url.protocol === web.protocol &&
         url.hostname.endsWith(`.${brand.domain}`) &&
         /^[a-z0-9-]+$/.test(label)
       );

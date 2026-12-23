@@ -4,22 +4,19 @@ import { accentStyle } from '@/components/access/accent';
 import { BrandMark } from '@/components/access/brand-mark';
 import { Sprig } from '@/components/botanical/olive-branch';
 import { Meter } from '@/components/ui/meter';
-
-export interface PreviewBrand {
-  name: string;
-  logoUrl: string | null;
-  accentColor: string | null;
-  poweredBy: boolean;
-}
+import type { PreviewBrand } from './preview-brand';
 
 /** Miniatures of what a couple and their guests will see. Pictures, not controls. */
-export function BrandPreview({ brand, product }: { brand: PreviewBrand; product: string }) {
+export function BrandPreview({ brand, product }: { brand: PreviewBrand | null; product: string }) {
   const t = useTranslations('studio.preview');
-  const credit = brand.poweredBy ? (
-    <p className="font-display text-caption text-text-muted">{t('poweredBy', { product })}</p>
-  ) : null;
+  const mark = brand ? <BrandMark brand={brand} /> : null;
+  const credit =
+    (brand?.poweredBy ?? true) ? (
+      <p className="font-display text-caption text-text-muted">{t('poweredBy', { product })}</p>
+    ) : null;
   return (
-    <div style={accentStyle(brand.accentColor)} className="grid gap-6">
+    <div style={accentStyle(brand?.accentColor ?? null)} className="grid gap-6">
+      {brand ? null : <p className="text-small text-text-muted">{t('neutral')}</p>}
       <figure className="min-w-0">
         <figcaption className="mb-2 text-small text-text-muted">{t('cabinet')}</figcaption>
         <div
@@ -35,7 +32,7 @@ export function BrandPreview({ brand, product }: { brand: PreviewBrand; product:
               <Users size={14} /> {t('guests')}
             </span>
             <div className="mt-6 grid gap-1 border-t border-line pt-3">
-              <BrandMark brand={brand} />
+              {mark}
               {credit}
             </div>
           </div>
@@ -57,7 +54,7 @@ export function BrandPreview({ brand, product }: { brand: PreviewBrand; product:
         <figcaption className="mb-2 text-small text-text-muted">{t('guestPage')}</figcaption>
         <div aria-hidden="true" className="mat rounded-l border border-line-strong p-4">
           <div className="paper grid justify-items-center gap-2 px-4 py-6 text-center shadow-lift">
-            <BrandMark brand={brand} />
+            {mark}
             <Sprig className="my-1 w-20" />
             <p className="font-display text-display-m">{t('couple')}</p>
             <p className="text-caption tracking-[0.18em] text-accent uppercase">{t('date')}</p>

@@ -20,6 +20,7 @@ export function toHallSummary(template: HallTemplate): HallSummaryDto {
     gridCm: template.gridCm,
     tables: elements.filter((e) => isTableType(e.type)).length,
     seats: elements.reduce((sum, e) => sum + e.seatCount, 0),
+    revision: template.revision,
     updatedAt: template.updatedAt.toISOString(),
   };
 }

@@ -15,6 +15,7 @@ import { Menu, MenuItem } from '@/components/ui/menu';
 import { PageHeader } from '@/components/ui/page-header';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
+import { ApiError } from '@/lib/api/error';
 import { HallDialogs, type HallDialog } from './dialogs';
 import { HallThumbnail } from './thumbnail';
 
@@ -37,10 +38,15 @@ export function HallsScreen({
   const [dialog, setDialog] = useState<HallDialog | null>(null);
   const [removing, setRemoving] = useState<HallDto | null>(null);
   const can = included && writable;
+  /** The list as it is now: after a refusal a second attempt needs the new revision. */
+  const latest = (hall: HallDto) => halls.find((item) => item.id === hall.id) ?? hall;
 
   const duplicate = async (hall: HallDto) => {
-    const { widthCm, heightCm, gridCm, elements } = hall;
     try {
+      // The card may be older than the hall it shows.
+      const { widthCm, heightCm, gridCm, elements } = await api<HallDto>(
+        `/studios/${studioId}/halls/${hall.id}`,
+      );
       await api(`/studios/${studioId}/halls`, {
         method: 'POST',
         body: {
@@ -103,7 +109,7 @@ export function HallsScreen({
               </div>
               <div className="mt-2 flex items-start gap-2">
                 <div className="min-w-0 flex-1">
-                  <h2 className="font-medium break-words">{hall.name}</h2>
+                  <h2 className="font-medium wrap-anywhere">{hall.name}</h2>
                   <p className="text-caption text-text-muted tabular-nums">
                     {t('counts', { tables: hall.tables, seats: hall.seats })} ·{' '}
                     {t('size', { width: hall.widthCm / 100, length: hall.heightCm / 100 })}
@@ -160,7 +166,7 @@ export function HallsScreen({
 
       <HallDialogs
         studioId={studioId}
-        dialog={dialog}
+        dialog={dialog && 'hall' in dialog ? { ...dialog, hall: latest(dialog.hall) } : dialog}
         onClose={() => setDialog(null)}
         onDone={() => router.refresh()}
       />
@@ -171,10 +177,16 @@ export function HallsScreen({
         description={t('deleteBody')}
         confirmLabel={t('deleteConfirm')}
         onConfirm={async () => {
+          const hall = latest(removing!);
           try {
-            await api(`/studios/${studioId}/halls/${removing!.id}`, { method: 'DELETE' });
+            await api(`/studios/${studioId}/halls/${hall.id}`, {
+              method: 'DELETE',
+              headers: { 'if-match': `${hall.revision}` },
+            });
           } catch (error) {
-            toast({ tone: 'error', message: problem(error) });
+            const stale = error instanceof ApiError && error.code === 'stale_version';
+            toast({ tone: 'error', message: stale ? t('stale') : problem(error) });
+            if (stale) router.refresh();
             throw error;
           }
           router.refresh();
