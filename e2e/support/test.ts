@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { devices, expect, test as base } from '@playwright/test';
 import type {
   Browser,
@@ -28,9 +29,18 @@ const COMMON: BrowserContextOptions = {
 export const TELEGRAM_IOS_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Telegram-iOS/11.0';
 
+const address = () => `10.${[...randomBytes(3)].join('.')}`;
+
 function opener(browser: Browser, device: BrowserContextOptions, opened: BrowserContext[]): Open {
   return async (options) => {
-    const context = await browser.newContext({ ...COMMON, ...device, ...options });
+    const context = await browser.newContext({
+      ...COMMON,
+      ...device,
+      // There is no reverse proxy here, so the test plays it: each client has its own address
+      // and the per-address limits do not add up across the run.
+      extraHTTPHeaders: { 'x-forwarded-for': address() },
+      ...options,
+    });
     opened.push(context);
     return { context, page: await context.newPage() };
   };

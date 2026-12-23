@@ -15,14 +15,14 @@ export function apiFor(context: BrowserContext) {
       headers: { origin: BASE_URL, ...(csrf ? { 'x-csrf-token': csrf } : {}), ...extra },
     });
   };
-  // The responses are the product's DTOs; specs read a few fields and assert on them.
-  const call = async <T = any>(method: string, path: string, data?: unknown): Promise<T> => {
+  // Untyped like any response body: specs read a few fields and assert on them.
+  const call = async (method: string, path: string, data?: unknown) => {
     const response = await send(method, path, data);
     const text = await response.text();
     expect(response.ok(), `${method} ${path}: ${response.status()} ${text.slice(0, 300)}`).toBe(
       true,
     );
-    return (text ? JSON.parse(text) : null) as T;
+    return text ? JSON.parse(text) : null;
   };
   return Object.assign(call, { send });
 }

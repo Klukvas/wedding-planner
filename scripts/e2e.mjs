@@ -132,11 +132,11 @@ async function freshStores(env) {
   } finally {
     await admin.end();
   }
-  execFileSync(
-    join(root, 'packages/db/node_modules/.bin/prisma'),
-    ['migrate', 'deploy'],
-    { cwd: join(root, 'packages/db'), env, stdio: 'pipe' },
-  );
+  execFileSync(join(root, 'packages/db/node_modules/.bin/prisma'), ['migrate', 'deploy'], {
+    cwd: join(root, 'packages/db'),
+    env,
+    stdio: 'pipe',
+  });
   const Redis = createRequire(join(root, 'apps/api/package.json'))('ioredis').Redis;
   const redis = new Redis(env.REDIS_URL);
   await redis.flushdb();
@@ -268,6 +268,10 @@ async function main() {
     INTERNAL_API_SECRET: secret(),
     FAKE_PAYMENTS_SECRET: secret(),
     LOG_LEVEL: 'info',
+    // The production image sets no locale; the host's must not change how the server sorts.
+    LANG: undefined,
+    LC_ALL: undefined,
+    LC_COLLATE: undefined,
   };
   await freshStores(env);
 

@@ -61,7 +61,8 @@ test('a household of five with a child and a plus-one replies on the phone', asy
       (guests as Guest[]).map((g) => [
         g.firstName,
         events.map(
-          (e: { id: string }) => g.responses.find((r) => r.eventId === e.id)?.status ?? 'unanswered',
+          (e: { id: string }) =>
+            g.responses.find((r) => r.eventId === e.id)?.status ?? 'unanswered',
         ),
       ]),
     );
@@ -152,7 +153,10 @@ test('a household of five with a child and a plus-one replies on the phone', asy
   await test.step('cannot open a revoked link', async () => {
     const { page: owner } = couple;
     await owner.goto(`/app/w/${wedding.id}/guests`);
-    await owner.getByRole('button', { name: new RegExp(FAMILY) }).first().click();
+    await owner
+      .getByRole('button', { name: new RegExp(FAMILY) })
+      .first()
+      .click();
     await owner.getByRole('button', { name: 'Інші дії з посиланням' }).click();
     await owner.getByRole('menuitem', { name: 'Вимкнути посилання' }).click();
     await owner
@@ -167,7 +171,9 @@ test('a household of five with a child and a plus-one replies on the phone', asy
     await expect(dead).toBeVisible();
     const { page: stranger } = await newPhone({ userAgent: TELEGRAM_IOS_UA });
     await stranger.goto(invitePath);
-    await expect(stranger.getByRole('heading', { name: 'Це посилання більше не діє' })).toBeVisible();
+    await expect(
+      stranger.getByRole('heading', { name: 'Це посилання більше не діє' }),
+    ).toBeVisible();
     await expect(stranger.getByText('Ковальчук')).toBeHidden();
   });
 });

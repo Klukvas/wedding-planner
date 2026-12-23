@@ -4,10 +4,6 @@ import { subscribeStudio } from './support/billing.js';
 import { email, kyivDate, PASSWORD } from './support/env.js';
 import { choose, expect, test } from './support/test.js';
 
-const LOGO = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC',
-  'base64',
-);
 const ACCENT = '#7a3e4a';
 
 test('a studio runs two weddings and hands one over with its data', async ({ newDesktop }) => {
@@ -19,7 +15,6 @@ test('a studio runs two weddings and hands one over with its data', async ({ new
   const studio = await newDesktop();
   const { page } = studio;
   const api = apiFor(studio.context);
-  let studioId = '';
   let weddingId = '';
 
   await test.step('registers the studio; without a subscription it cannot add weddings', async () => {
@@ -33,12 +28,11 @@ test('a studio runs two weddings and hands one over with its data', async ({ new
     await page.waitForURL(/\/studio\/weddings/);
     await expect(page.getByText('Немає активної підписки')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Нове весілля' })).toBeHidden();
-    studioId = (await api('GET', '/auth/me')).studios[0].id;
     await verifyEmail(page, owner.email);
   });
 
   await test.step('subscribes to Brand', async () => {
-    await subscribeStudio(api, studioId, 'studio_brand');
+    await subscribeStudio(page, 'Brand');
     await page.goto('/studio/weddings');
     await expect(page.getByText('Тариф Brand')).toBeVisible();
     await expect(page.getByText('Немає активної підписки')).toBeHidden();
@@ -47,14 +41,16 @@ test('a studio runs two weddings and hands one over with its data', async ({ new
   await test.step('sets its logo and colour', async () => {
     await page.goto('/studio/brand');
     await page.waitForLoadState('networkidle');
+    // Any real PNG will do for a logo.
+    const logo = await page.getByRole('heading', { name: 'Бренд' }).screenshot();
     await page
       .locator('input[type=file]')
-      .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: LOGO });
+      .setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: logo });
     await page.getByRole('button', { name: 'Зберегти логотип' }).click();
-    await expect(page.getByRole('img', { name: 'Логотип студії' }).first()).toBeVisible();
+    await expect(page.getByText('Логотип збережено', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: `Колір ${ACCENT}` }).click();
     await page.getByRole('button', { name: 'Зберегти колір і адресу' }).click();
-    await expect(page.getByText('Бренд збережено')).toBeVisible();
+    await expect(page.getByText('Бренд збережено', { exact: true })).toBeVisible();
   });
 
   await test.step('draws a hall template', async () => {
@@ -93,7 +89,7 @@ test('a studio runs two weddings and hands one over with its data', async ({ new
     await page.getByRole('button', { name: 'Запросити пару' }).click();
     await expect(page.getByText(couple.email).first()).toBeVisible();
     await page.goto('/studio/weddings');
-    await expect(page.getByText('2 весілля в роботі')).toBeVisible();
+    await expect(page.getByRole('main').getByText('2 весілля в роботі')).toBeVisible();
   });
 
   const pair = await newDesktop();
@@ -149,7 +145,9 @@ test('a studio runs two weddings and hands one over with its data', async ({ new
     await assistant.page.goto(`/app/w/${weddingId}/guests`);
     await expect(assistant.page.getByRole('button', { name: /Мельники/ }).first()).toBeVisible();
     await assistant.page.goto(`/app/w/${weddingId}/seating`);
-    await expect(assistant.page.getByText('Пара не відкрила вам цей розділ.')).toBeVisible();
+    await expect(
+      assistant.page.getByRole('heading', { name: 'Такої сторінки немає' }),
+    ).toBeVisible();
 
     // The server refuses too, not only the menu.
     const { path, elements } = await floorTables();
@@ -170,7 +168,7 @@ test('a studio runs two weddings and hands one over with its data', async ({ new
     await pair.page.goto(`/app/w/${weddingId}/settings/access`);
     await pair.page.waitForLoadState('networkidle');
     await pair.page.getByRole('button', { name: 'Відключити організатора' }).click();
-    const sheet = pair.page.getByRole('alertdialog', { name: /^Відключити організатора/ });
+    const sheet = pair.page.getByRole('dialog', { name: /^Відключити організатора/ });
     await expect(sheet).toContainText('Гості, відповіді, зал і бюджет залишаються у вас.');
     await expect(sheet).toContainText(helper.name);
     await sheet.getByRole('button', { name: 'Відключити', exact: true }).click();
@@ -186,7 +184,7 @@ test('a studio runs two weddings and hands one over with its data', async ({ new
     expect((await api.send('GET', `/weddings/${weddingId}`)).status()).toBe(404);
     expect((await helperApi.send('GET', `/weddings/${weddingId}`)).status()).toBe(404);
     await page.goto('/studio/weddings');
-    await expect(page.getByText('1 весілля в роботі')).toBeVisible();
+    await expect(page.getByRole('main').getByText('1 весілля в роботі')).toBeVisible();
     await expect(page.getByRole('link', { name: 'Софія і Данило' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Марія і Андрій' })).toBeHidden();
   });

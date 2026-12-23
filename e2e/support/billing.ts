@@ -1,27 +1,23 @@
-import type { Api } from './api.js';
+import type { Page } from '@playwright/test';
+import { expect } from './test.js';
 
-// REPLACE WITH THE BILLING SCREENS AFTER THE MERGE. The screens are being built on another
-// branch; until then both purchases go through the API and the fake provider. Specs buy only
-// through these two functions.
-
-async function pay(api: Api, url: string) {
-  const checkoutId = url.split('/').pop();
-  await api('POST', `/billing/fake/checkouts/${checkoutId}/complete`);
+/** The local stand-in for the provider's payment page. */
+async function payOnTestCheckout(page: Page) {
+  await page.waitForURL(/\/app\/checkout\//);
+  await expect(page.getByText('Тестова оплата. Гроші не списуються.')).toBeVisible();
+  await page.getByRole('button', { name: 'Сплачено, підтвердження одразу' }).click();
 }
 
-export async function buyCoupleFull(api: Api, weddingId: string) {
-  const { url } = await api('POST', `/weddings/${weddingId}/billing/checkout`, {});
-  await pay(api, url);
+/** Starts on the wedding's plan page and ends there, paid. */
+export async function buyCoupleFull(page: Page) {
+  await page.getByRole('button', { name: /^Сплатити / }).click();
+  await payOnTestCheckout(page);
+  await expect(page.getByText('Оплату отримано. Повний тариф увімкнено.')).toBeVisible();
 }
 
-export async function subscribeStudio(
-  api: Api,
-  studioId: string,
-  planKey: 'studio_start' | 'studio_pro' | 'studio_brand',
-) {
-  const { url } = await api('POST', `/studios/${studioId}/billing/checkout`, {
-    planKey,
-    interval: 'month',
-  });
-  await pay(api, url);
+export async function subscribeStudio(page: Page, plan: 'Start' | 'Pro' | 'Brand') {
+  await page.goto('/studio/billing');
+  await page.getByRole('button', { name: `Оформити ${plan}` }).click();
+  await payOnTestCheckout(page);
+  await expect(page.getByText(`Оплату отримано. Тариф ${plan} увімкнено.`)).toBeVisible();
 }

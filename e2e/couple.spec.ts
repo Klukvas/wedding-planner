@@ -124,7 +124,10 @@ test('a couple goes from registration to the printed plan and find-my-table', as
     const heading = preview.getByRole('heading', { name: new RegExp(`^${GUESTS} гостей у \\d+ `) });
     // Namesake families may be merged, so the number of families is the preview's to say.
     const families = (await heading.innerText()).match(/у (\d+)/)![1];
-    await page.getByRole('button', { name: /Додати/ }).last().click();
+    await page
+      .getByRole('button', { name: /Додати/ })
+      .last()
+      .click();
     await page.waitForURL(/\/guests$/);
     await expect(page.getByText(new RegExp(`${GUESTS} гостей · ${families} `))).toBeVisible();
   });
@@ -139,7 +142,7 @@ test('a couple goes from registration to the printed plan and find-my-table', as
     await page.getByRole('button', { name: 'Запропонувати оформлення' }).click();
     await expect(page.getByText('Залишилося генерацій: 2 з 3')).toBeVisible();
     await page.getByRole('button', { name: 'Застосувати' }).first().click();
-    await expect(page.getByText('Оформлення застосовано.')).toBeVisible();
+    await expect(page.getByText('Оформлення застосовано.').first()).toBeVisible();
     await page.getByRole('button', { name: 'Опублікувати сайт' }).click();
     await expect
       .poll(async () => (await api('GET', `/weddings/${weddingId}/site`)).publishedAt)
@@ -187,7 +190,10 @@ test('a couple goes from registration to the printed plan and find-my-table', as
     for (const name of ['Марта', 'Остап', 'Єва', 'Віра']) {
       await guest.getByRole('combobox', { name: `Страва: ${name}` }).selectOption({ label: DISH });
     }
-    await guest.getByRole('button', { name: 'Додати алергії чи особливості харчування' }).first().click();
+    await guest
+      .getByRole('button', { name: 'Додати алергії чи особливості харчування' })
+      .first()
+      .click();
     await guest.getByRole('textbox', { name: 'Марта', exact: true }).fill(ALLERGY);
     await guest.getByRole('checkbox', { name: /Я погоджуюся/ }).check();
     await guest.getByRole('button', { name: 'Надіслати відповідь' }).click();
@@ -209,7 +215,10 @@ test('a couple goes from registration to the printed plan and find-my-table', as
     expect(guests.filter((g: { hasDietary: boolean }) => g.hasDietary)).toHaveLength(1);
     await page.goto(at('guests'));
     await page.getByRole('searchbox', { name: 'Ім’я, родина або телефон' }).fill(FAMILY);
-    await page.getByRole('button', { name: new RegExp(FAMILY) }).first().click();
+    await page
+      .getByRole('button', { name: new RegExp(FAMILY) })
+      .first()
+      .click();
     await expect(page.getByText(`Харчування: ${ALLERGY}`)).toBeVisible();
   });
 
@@ -225,10 +234,12 @@ test('a couple goes from registration to the printed plan and find-my-table', as
     await expect(page.getByRole('button', { name: 'Створити PDF' })).toBeDisabled();
   });
 
-  await test.step('buys the full plan', async () => {
-    await buyCoupleFull(api, weddingId);
-    const billing = await api('GET', `/weddings/${weddingId}/billing`);
-    expect(billing.plan.key).toBe('couple_full');
+  await test.step('buys the full plan from the locked print page', async () => {
+    await page.getByRole('link', { name: 'Подивитися повний тариф' }).click();
+    await buyCoupleFull(page);
+    await page.getByRole('link', { name: 'Назад: Друк' }).click();
+    await page.getByText('Пакет для ресторану', { exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Створити PDF' })).toBeEnabled();
   });
 
   await test.step('builds a hall of 18 tables on the computer', async () => {
@@ -345,7 +356,7 @@ test('a couple goes from registration to the printed plan and find-my-table', as
     const kitchen = printed(-1);
     expect(kitchen).toContain(squash('Для кухні'));
     expect(kitchen).toContain(squash(DISH));
-    expect(printed(0)).toContain(squash(ALLERGY));
+    expect(kitchen).toContain(squash(ALLERGY));
     const missing = (text: string, names: string[]) =>
       names.filter((name) => !text.includes(squash(name)));
     expect(missing(printed(0, 1), list.names)).toEqual([]);
@@ -370,15 +381,14 @@ test('a couple goes from registration to the printed plan and find-my-table', as
   });
 });
 
-test('the seating page renders the same on the server and on a Ukrainian phone', async ({
-  newPhone,
+test('the unseated list has one order on the server and in a Ukrainian browser', async ({
+  newDesktop,
 }) => {
-  // Product defect (low): the unseated list is ordered with the runtime's default locale
-  // (apps/web/src/lib/floor/guest-list.ts, new Intl.Collator()), so the server (en) puts Latin
-  // names first and a uk browser Cyrillic ones: React error #418 and a client re-render.
-  test.fail();
-  const { context, page } = await newPhone();
-  const api = await register(context, { email: email('hydration'), name: 'Олена' });
+  // Product defect (low): the list is sorted with the runtime's default locale
+  // (apps/web/src/lib/floor/guest-list.ts, new Intl.Collator()), so the server puts Latin names
+  // first and a uk browser Cyrillic ones: React error #418 and a jump as the page hydrates.
+  const { context, page } = await newDesktop();
+  const api = await register(context, { email: email('order'), name: 'Олена' });
   const wedding = await api('POST', '/weddings', {
     partner1Name: 'Олена',
     partner2Name: 'Тарас',
@@ -399,9 +409,15 @@ test('the seating page renders the same on the server and on a Ukrainian phone',
   await api('PUT', floor, { widthCm: 1600, heightCm: 1000, gridCm: 20 });
   await api('POST', `${floor}/elements`, { type: 'round', x: 800, y: 500, tableLabel: '1' });
 
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(error.message));
-  await page.goto(`/app/w/${wedding.id}/seating`);
+  const url = `/app/w/${wedding.id}/seating`;
+  const html = await (await context.request.get(url)).text();
+  const fromServer = [...html.matchAll(/title="(Anna [^"]+)"/g)].map((match) => match[1]);
+  expect(fromServer).toHaveLength(2);
+  await page.goto(url);
   await seatingReady(page);
-  expect(errors).toEqual([]);
+  const names = page.getByRole('complementary', { name: 'Гості' }).getByTitle(/^Anna /);
+  await expect(names).toHaveCount(2);
+  // Marked here, not at the top, so that a broken set-up still fails the run.
+  test.fail();
+  expect(await names.allInnerTexts()).toEqual(fromServer);
 });
