@@ -57,4 +57,5 @@ export const toRuleDto = (row: SeatingRule & { members: SeatingRuleMember[] }): 
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map((m) => (m.guestId ? { guestId: m.guestId } : { householdId: m.householdId! })),
   deleted: row.deletedAt !== null,
+  revision: row.revision,
 });

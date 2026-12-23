@@ -36,6 +36,11 @@ const rectPath = (w: number, h: number): string =>
     [-w / 2, h / 2],
   ]);
 
+const ellipsePath = (rx: number, ry: number): string => {
+  const half = (x: number) => `A${round2(rx)} ${round2(ry)} 0 1 0 ${round2(x)} 0`;
+  return `M${round2(-rx)} 0 ${half(rx)} ${half(-rx)} Z`;
+};
+
 /** Outline of the whole table top, without joints between modules. */
 export function outlinePath(element: PlacedElement): string {
   const { type, w, h } = element;
@@ -72,7 +77,9 @@ function bodyShapes(element: PlacedElement): Primitive[] {
   const { type, w, h } = element;
   if (type === 'round') return [{ kind: 'circle', role: 'table', cx: 0, cy: 0, r: w / 2 }];
   if (type === 'column') {
-    return [{ kind: 'circle', role: 'column', cx: 0, cy: 0, r: Math.min(w, h) / 2 }];
+    return w === h
+      ? [{ kind: 'circle', role: 'column', cx: 0, cy: 0, r: w / 2 }]
+      : [{ kind: 'path', role: 'column', d: ellipsePath(w / 2, h / 2) }];
   }
   if (type === 'label') return [];
   const role: ShapeRole = isTableType(type) ? 'table' : type;
@@ -105,12 +112,15 @@ export function describeElement(element: DrawnElement): Drawing {
     });
   }
   if (isTableType(element.type) && element.tableLabel) {
+    // An even number of banquet modules has a joint in the middle: use the module beside it.
+    const { modules = 1 } = paramsOf(element);
+    const x = element.type === 'banquet' && modules % 2 === 0 ? round2(element.w / modules / 2) : 0;
     // T and U tables are hollow or narrow at their centre: the number sits in the head.
     const y =
       element.type === 't' || element.type === 'u'
         ? round2(-element.h / 2 + paramsOf(element).depth! / 2)
         : 0;
-    shapes.push({ kind: 'text', role: 'table-label', x: 0, y, text: element.tableLabel });
+    shapes.push({ kind: 'text', role: 'table-label', x, y, text: element.tableLabel });
   }
   if (!isTableType(element.type) && element.text) {
     shapes.push({ kind: 'text', role: 'caption', x: 0, y: 0, text: element.text });

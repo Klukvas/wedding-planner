@@ -95,9 +95,10 @@ export function hitTest(element: PlacedElement, point: Point, padding = 0): Hit 
     }
   }
   if (nearest) return { kind: 'seat', index: nearest.index };
+  // Round tables and columns are drawn as ellipses.
   const inside =
-    element.type === 'round'
-      ? Math.hypot(local.x, local.y) <= element.w / 2 + padding
+    element.type === 'round' || element.type === 'column'
+      ? Math.hypot(local.x / (element.w / 2 + padding), local.y / (element.h / 2 + padding)) <= 1
       : partsOf(element).some(
           (p) =>
             local.x >= p.x - padding &&

@@ -31,7 +31,7 @@ export async function releaseGuestSeats(
     if (!plan) continue;
     const revision = plan.revision + 1;
     await writeSeats(
-      { tx, plan, revision: () => revision, current: () => revision },
+      { tx, plan, previous: plan.revision, revision: () => revision, current: () => revision },
       seated
         .filter((s) => s.eventId === eventId)
         .map((s) => ({ guestId: s.guestId, seat: null, displacedFrom: null })),

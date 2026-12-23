@@ -6,9 +6,12 @@
  * - other tables: every shape has lines (runs of seats along outer edges). A fixed sequence of
  *   lines is derived from the geometry alone and seat i belongs to the i-th entry, so changing
  *   the seat count only adds or removes the tail; a seat never changes its side, and seats on
- *   one side keep their order. With `ends` the end seats take the first indices. On rect and
- *   banquet tables the two long sides alternate, so 2k and 2k+1 face each other, whatever the
- *   size or module count. On T and U tables a change of size or shape may move lines around.
+ *   one side keep their order. The order is: side seats at a comfortable pitch, then the end
+ *   seats (`ends`), then the tighter places. So up to the comfortable count, `ends` only adds or
+ *   removes the tail. On rect and banquet tables the two long sides alternate, so 2k and 2k+1
+ *   face each other, whatever the size or module count.
+ * - a change of geometry may renumber seats: `resizedSeatCount` keeps the end chairs from turning
+ *   into side chairs, and `remapSeats` keeps seated guests on their side.
  */
 import {
   CHAIR_OFFSET_CM,
@@ -167,13 +170,15 @@ function sequenceOf(lines: Line[]): number[] {
   };
   const ends = lines.flatMap((line, i) => (line.end ? [i] : []));
   const sides = lines.flatMap((line, i) => (line.end ? [] : [i]));
+  fill(sides, SEAT_PITCH_CM);
   for (let seat = 0; ; seat += 1) {
     const open = ends.filter((i) => seat < fits(lines[i]!, SEAT_PITCH_CM));
     if (open.length === 0) break;
     open.forEach(take);
   }
-  fill(sides, SEAT_PITCH_CM);
-  fill([...sides, ...ends], MIN_SEAT_PITCH_CM);
+  // Long sides take the squeeze first: a second chair at an end would pull people off a side.
+  fill(sides, MIN_SEAT_PITCH_CM);
+  fill(ends, MIN_SEAT_PITCH_CM);
   return sequence;
 }
 
@@ -250,6 +255,77 @@ export function localSeats(element: ElementShape): Seat[] {
     const p = positions[line]![ordinals[index]!]!;
     return { index, x: round2(p.x), y: round2(p.y), angle: lines[line]!.angle };
   });
+}
+
+/** Which side of which part of the table each seat index belongs to. */
+function sideKeys(element: ElementShape): string[] {
+  const lines = linesOf(element);
+  return sequenceOf(lines)
+    .slice(0, element.seatCount)
+    .map((i) => {
+      const { end, angle, segments } = lines[i]!;
+      return `${end}:${angle}:${Math.sign(segments[0]!.from.x)}`;
+    });
+}
+
+const sided = (e: Pick<ElementShape, 'type'>) => isTableType(e.type) && e.type !== 'round';
+const isEndKey = (key: string) => key.startsWith('true:');
+
+/**
+ * Seat count of a changed table when the caller did not choose one. End chairs survive a resize,
+ * and toggling `ends` adds or removes just them. May exceed what the new shape takes.
+ */
+export function resizedSeatCount(before: ElementShape, after: Omit<ElementShape, 'seatCount'>) {
+  const count = before.seatCount;
+  if (!sided(before) || !sided(after)) return count;
+  const had = sideKeys(before).filter(isEndKey).length;
+  if (!paramsOf(after).ends) return count - had;
+  const full = { ...after, seatCount: maxSeats(after) };
+  const ends = sideKeys(full).flatMap((key, i) => (isEndKey(key) ? [i] : []));
+  // Newly switched on: the comfortable end chairs, not the extra ones of a packed table.
+  const wanted = paramsOf(before).ends
+    ? had
+    : linesOf(full)
+        .filter((line) => line.end)
+        .reduce((sum, line) => sum + fits(line, SEAT_PITCH_CM), 0);
+  const last = ends[Math.min(wanted, ends.length) - 1];
+  return last === undefined ? count : Math.max(count, last + 1);
+}
+
+/**
+ * New seat indices for occupied ones after the table changed, so that people keep their side and
+ * their order on it. A seat whose side has no room left keeps its index, or takes the first free
+ * one. An index missing from the result has no seat any more.
+ */
+export function remapSeats(
+  before: ElementShape,
+  after: ElementShape,
+  occupied: readonly number[],
+): Map<number, number> {
+  const indices = [...occupied].sort((a, b) => a - b);
+  const result = new Map<number, number>();
+  const free = new Set(Array.from({ length: after.seatCount }, (_, i) => i));
+  const place = (from: number, to: number) => {
+    result.set(from, to);
+    free.delete(to);
+  };
+  if (sided(before) && sided(after)) {
+    const from = sideKeys(before);
+    const to = sideKeys(after);
+    for (const index of indices) {
+      const key = from[index];
+      const ordinal = from.slice(0, index).filter((k) => k === key).length;
+      const target = to.flatMap((k, i) => (k === key ? [i] : []))[ordinal];
+      if (target !== undefined) place(index, target);
+    }
+  }
+  // Seats past the new count are lost, not moved elsewhere: the count was reduced on purpose.
+  const rest = indices.filter((i) => !result.has(i) && i < after.seatCount);
+  for (const index of rest) if (free.has(index)) place(index, index);
+  for (const index of rest) {
+    if (!result.has(index) && free.size > 0) place(index, Math.min(...free));
+  }
+  return result;
 }
 
 /** Seats in plan coordinates. */

@@ -28,6 +28,8 @@ interface Snapshot {
   elements: ElementDto[];
   assignments: SeatAssignmentDto[];
   rules: RuleDto[];
+  /** Tables of the whole wedding at that moment; restoring may reach this count again. */
+  weddingTables?: number;
 }
 
 const snapshotOf = (version: FloorPlanVersion) => version.snapshot as unknown as Snapshot;
@@ -87,7 +89,7 @@ export class VersionsService {
       where: { id: versionId, planId: plan.id },
     });
     if (!version) throw new AppError('not_found');
-    const snapshot = snapshotOf(version);
+    const { weddingTables: _, ...snapshot } = snapshotOf(version);
     const invited = await this.invitedIds(this.db, ref);
     return {
       ...toVersionDto(version),
@@ -96,13 +98,24 @@ export class VersionsService {
     };
   }
 
+  remove(ref: FloorRef, user: User, versionId: string): Promise<void> {
+    return this.store.write(ref.weddingId, ref.eventId, async (ctx) => {
+      const { count } = await ctx.tx.floorPlanVersion.deleteMany({
+        where: { id: versionId, planId: ctx.plan.id },
+      });
+      if (count === 0) throw new AppError('not_found');
+      await this.record(ctx, user, 'floor.version_deleted', versionId);
+    });
+  }
+
   /**
    * The old state becomes a new revision. Guests who are gone are skipped; guests seated since
    * the version was saved go to the "lost their seat" list.
    */
   async restore(ref: FloorRef, user: User, versionId: string): Promise<RestoreResultDto> {
     const wedding = await this.plans.forWedding(ref.weddingId);
-    return this.store.write(ref.weddingId, ref.eventId, async (ctx) => {
+    const maxTables = wedding.limits.maxTables;
+    const run = async (ctx: PlanTx) => {
       const version = await ctx.tx.floorPlanVersion.findFirst({
         where: { id: versionId, planId: ctx.plan.id },
       });
@@ -111,9 +124,15 @@ export class VersionsService {
       await this.store.assertTableRoom(
         ctx,
         ref.weddingId,
-        wedding.limits.maxTables,
+        maxTables,
         snapshot.elements.filter((e) => isTableType(e.type)).length,
-        ctx.plan.id,
+        {
+          excludePlanId: ctx.plan.id,
+          allowance: Math.max(
+            await this.store.countTables(ctx, ref.weddingId),
+            snapshot.weddingTables ?? 0,
+          ),
+        },
       );
       const backup = await this.snapshot(ctx, 'before_restore', user.id);
       const revision = ctx.revision();
@@ -129,18 +148,28 @@ export class VersionsService {
       const labels = await this.restoreElements(ctx, snapshot.elements);
       const skippedGuestIds = await this.restoreSeats(ctx, snapshot.assignments, labels);
       await this.restoreRules(ctx, snapshot.rules);
-      await this.activity.record(
-        {
-          weddingId: ref.weddingId,
-          actor: { type: 'user', userId: user.id, label: user.name },
-          action: 'floor.version_restored',
-          entityType: 'floor_plan_version',
-          entityId: versionId,
-        },
-        ctx.tx,
-      );
-      return { revision, backupVersionId: backup.id, skippedGuestIds };
-    });
+      await this.record(ctx, user, 'floor.version_restored', versionId);
+      return {
+        revision,
+        previousRevision: ctx.previous,
+        backupVersionId: backup.id,
+        skippedGuestIds,
+      };
+    };
+    return this.store.write(ref.weddingId, ref.eventId, run, { lockWedding: maxTables !== null });
+  }
+
+  private record(ctx: PlanTx, user: User, action: string, versionId: string) {
+    return this.activity.record(
+      {
+        weddingId: ctx.plan.weddingId,
+        actor: { type: 'user', userId: user.id, label: user.name },
+        action,
+        entityType: 'floor_plan_version',
+        entityId: versionId,
+      },
+      ctx.tx,
+    );
   }
 
   private async invitedIds(client: Db | Prisma.TransactionClient, ref: FloorRef) {
@@ -176,6 +205,7 @@ export class VersionsService {
       elements: elements.map(toElementDto),
       assignments: assignments.map(toAssignmentDto),
       rules: rules.map(toRuleDto),
+      weddingTables: await this.store.countTables(ctx, weddingId),
     };
     const version = await ctx.tx.floorPlanVersion.create({
       data: {
@@ -246,7 +276,7 @@ export class VersionsService {
               seatIndex: row.seatIndex!,
               label: labels.get(row.elementId) ?? null,
             }
-          : null,
+          : toAssignmentDto(row).displacedFrom,
       });
     }
     await writeSeats(ctx, [...states.values()]);

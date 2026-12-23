@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { elementShapeSchema } from '../src/contracts/floor.js';
+import {
+  createElementSchema,
+  elementShapeSchema,
+  patchElementSchema,
+  saveVersionSchema,
+} from '../src/contracts/floor.js';
 import {
   alignElements,
   boundsOf,
@@ -25,6 +30,8 @@ import {
   outlinePath,
   outOfHall,
   partsOf,
+  remapSeats,
+  resizedSeatCount,
   seatsOf,
   snapMove,
   TABLE_TYPES,
@@ -131,6 +138,18 @@ describe('shape contract', () => {
   });
 });
 
+describe('free text', () => {
+  it('refuses characters the database cannot store', () => {
+    const element = { type: 'stage', x: 0, y: 0 };
+    for (const bad of ['a\u0000', '\ud800']) {
+      expect(createElementSchema.safeParse({ ...element, text: bad }).success).toBe(false);
+      expect(createElementSchema.safeParse({ ...element, tableLabel: bad }).success).toBe(false);
+      expect(patchElementSchema.safeParse({ text: bad }).success).toBe(false);
+      expect(saveVersionSchema.safeParse({ name: bad }).success).toBe(false);
+    }
+  });
+});
+
 describe('seat layout', () => {
   it.each(SHAPES)('places 1..40 chairs around a %s without overlaps', (_, shape) => {
     for (const seatCount of counts(shape)) {
@@ -187,11 +206,50 @@ describe('seat layout', () => {
     }
   });
 
-  it('gives the end seats the first indices', () => {
-    const seats = localSeats(table('rect', 240, 100, 6, { ends: true }));
-    expect(seats.slice(0, 2).map((s) => [s.x, s.y])).toEqual([
+  it('only adds or removes the tail when end seats are toggled', () => {
+    const plain = table('rect', 240, 100, 8);
+    const ends = table('rect', 240, 100, 10, { ends: true });
+    expect(localSeats(ends).slice(0, 8)).toEqual(localSeats(plain));
+    expect(
+      localSeats(ends)
+        .slice(8)
+        .map((s) => [s.x, s.y]),
+    ).toEqual([
       [-148, 0],
       [148, 0],
+    ]);
+  });
+
+  it.each([
+    ['is widened', table('rect', 320, 100, 10, { ends: true })],
+    ['gets deeper ends', table('rect', 240, 140, 10, { ends: true })],
+    ['is narrowed', table('rect', 180, 100, 10, { ends: true })],
+  ])('keeps seated guests on their side when a table with ends %s', (_, shape) => {
+    const before = table('rect', 240, 100, 10, { ends: true });
+    const after = { ...shape, seatCount: resizedSeatCount(before, shape) };
+    const moves = remapSeats(before, after, [...Array(10).keys()]);
+    expect(new Set(moves.values()).size).toBe(10);
+    const to = localSeats(after);
+    expect([...Array(10).keys()].map((i) => to[moves.get(i)!]!.angle)).toEqual(
+      localSeats(before).map((s) => s.angle),
+    );
+  });
+
+  it('adds and removes exactly the end chairs when ends are toggled without a count', () => {
+    const plain = table('rect', 240, 100, 8);
+    const ends = table('rect', 240, 100, 10, { ends: true });
+    expect(resizedSeatCount(plain, ends)).toBe(10);
+    expect(resizedSeatCount({ ...plain, seatCount: 3 }, ends)).toBe(10);
+    expect(resizedSeatCount(ends, plain)).toBe(8);
+    expect(resizedSeatCount({ ...ends, seatCount: 6 }, plain)).toBe(6);
+  });
+
+  it('keeps indices when nothing but the seat count changes', () => {
+    const before = table('banquet', 500, 100, 18, { modules: 2, ends: true });
+    const moves = remapSeats(before, { ...before, seatCount: 6 }, [0, 5, 7, 17]);
+    expect([...moves]).toEqual([
+      [0, 0],
+      [5, 5],
     ]);
   });
 
@@ -441,6 +499,34 @@ describe('drawing', () => {
       const svg = elementSvg(element);
       expect(svg).toContain('translate(10 20) rotate(30)');
       expect(svg).not.toContain('<1>');
+    }
+  });
+
+  it('draws and hits an unequal column as an ellipse', () => {
+    const element: PlacedElement = {
+      type: 'column',
+      w: 120,
+      h: 40,
+      seatCount: 0,
+      x: 0,
+      y: 0,
+      rotation: 0,
+    };
+    expect(describeElement(element).shapes).toEqual([
+      { kind: 'path', role: 'column', d: 'M-60 0 A60 20 0 1 0 60 0 A60 20 0 1 0 -60 0 Z' },
+    ]);
+    expect(hitTest(element, { x: 55, y: 0 })).toEqual({ kind: 'body' });
+    expect(hitTest(element, { x: 55, y: 18 })).toBeNull();
+    expect(describeElement({ ...element, w: 40 }).shapes[0]).toMatchObject({ kind: 'circle' });
+  });
+
+  it.each([1, 2, 3, 4, 6])('keeps the number of a %i module banquet off the joints', (modules) => {
+    const element = table('banquet', 600, 100, 0, { modules });
+    const number = describeElement({ ...element, tableLabel: '7' }).shapes.find(
+      (s) => s.kind === 'text',
+    ) as { x: number };
+    for (const part of partsOf(element).slice(1)) {
+      expect(Math.abs(number.x - part.x)).toBeGreaterThanOrEqual(part.w / 2 - 0.01);
     }
   });
 

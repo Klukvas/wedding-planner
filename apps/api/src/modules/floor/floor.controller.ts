@@ -4,6 +4,7 @@ import {
   changesQuerySchema,
   createElementSchema,
   createPlanSchema,
+  duplicateElementSchema,
   elementParamsSchema,
   floorParamsSchema,
   patchElementSchema,
@@ -62,9 +63,10 @@ export class FloorController {
   @Get('changes')
   changes(
     @ZodParams(floorParamsSchema) ref: FloorParams,
+    @CurrentWedding() context: WeddingContext,
     @ZodQuery(changesQuerySchema) query: z.output<typeof changesQuerySchema>,
   ): Promise<FloorChangesDto> {
-    return this.floor.changes(ref, query.since);
+    return this.floor.changes(context, ref, query.since);
   }
 
   @WeddingAccess('seating', 'write')
@@ -126,7 +128,8 @@ export class FloorController {
   duplicate(
     @ZodParams(elementParamsSchema) { elementId, ...ref }: ElementParams,
     @CurrentSession() session: SessionContext,
+    @ZodBody(duplicateElementSchema) body: z.output<typeof duplicateElementSchema>,
   ): Promise<ElementResultDto> {
-    return this.floor.duplicate(ref, session.user, elementId);
+    return this.floor.duplicate(ref, session.user, elementId, body.id);
   }
 }

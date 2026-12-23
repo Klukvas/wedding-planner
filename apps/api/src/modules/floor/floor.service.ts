@@ -21,6 +21,7 @@ import {
   minSize,
   outOfHall,
   paramsOf,
+  resizedSeatCount,
   TABLE_TYPES,
   type ElementType,
   type ShapeParams,
@@ -38,6 +39,7 @@ import {
   displaceSeats,
   HELD,
   invitedGuests,
+  relayoutSeats,
   reseatDisplaced,
   staleGuestIds,
 } from '../seating/assignments.js';
@@ -46,6 +48,7 @@ import { PlanStore, type PlanTx } from './plan-store.js';
 
 const MAX_ELEMENTS_PER_PLAN = 500;
 const COPY_OFFSET_CM = 40;
+const DELETED = 'floor.element_deleted';
 
 export interface FloorRef {
   weddingId: string;
@@ -99,7 +102,7 @@ function merged(current: FloorElement, patch: z.output<typeof patchElementSchema
   }
   // Guests who no longer fit go to the "lost their seat" list.
   const shape = checkShape({ type, w, h, shapeParams }, patch.seatCount, (s) =>
-    Math.min(current.seatCount, maxSeats(s)),
+    Math.min(resizedSeatCount(toElementDto(current), s), maxSeats(s)),
   );
   const table = isTableType(type);
   return {
@@ -144,7 +147,10 @@ export class FloorService {
 
   async payload(context: WeddingContext, ref: FloorRef): Promise<FloorPayloadDto> {
     const { weddingId, eventId } = ref;
-    const [wedding] = await Promise.all([this.plans.forWedding(weddingId), this.releaseStale(ref)]);
+    const [wedding] = await Promise.all([
+      this.plans.forWedding(weddingId),
+      this.releaseStale(context, ref),
+    ]);
     return this.store.read(async (tx) => {
       const plan = await this.store.find(weddingId, eventId, tx);
       const elements = await tx.floorElement.findMany({
@@ -163,12 +169,14 @@ export class FloorService {
       const invited = await invitedGuests(tx, weddingId, eventId);
       const tables = await this.store.readOnlyTables(weddingId, wedding.limits.maxTables, tx);
       const households = new Map(invited.map((g) => [g.householdId, g.householdName]));
+      // A read that may not write leaves released seats in place, so they are filtered here.
+      const known = new Set(invited.map((g) => g.id));
       return {
         plan: toPlanDto(plan),
         elements: elements.map(toElementDto),
         guests: invited.map(({ householdName: _, ...guest }) => guest),
         households: [...households].map(([id, name]) => ({ id, name })),
-        assignments: assignments.map(toAssignmentDto),
+        assignments: assignments.filter((a) => known.has(a.guestId)).map(toAssignmentDto),
         rules: rules.map(toRuleDto),
         limits: {
           maxTables: wedding.limits.maxTables,
@@ -182,9 +190,9 @@ export class FloorService {
     });
   }
 
-  async changes(ref: FloorRef, since: number): Promise<FloorChangesDto> {
+  async changes(context: WeddingContext, ref: FloorRef, since: number): Promise<FloorChangesDto> {
     const { weddingId, eventId } = ref;
-    await this.releaseStale(ref);
+    await this.releaseStale(context, ref);
     return this.store.read(async (tx) => {
       const plan = await this.store.find(weddingId, eventId, tx);
       const changed = { revision: { gt: since } };
@@ -238,6 +246,7 @@ export class FloorService {
       });
       await this.record(ctx, user, 'floor.resized', plan.id, patch);
       return {
+        previousRevision: ctx.previous,
         plan: { ...toPlanDto(plan), revision: ctx.current() },
         outOfHall: elements
           .filter((e) => outOfHall(toElementDto(e), plan).length > 0)
@@ -265,8 +274,11 @@ export class FloorService {
       input.seatCount,
       defaultSeats,
     );
-    return this.store.write(ref.weddingId, ref.eventId, async (ctx) => {
-      await this.assertRoom(ctx, ref.weddingId, table ? wedding.limits.maxTables : null);
+    const maxTables = table ? wedding.limits.maxTables : null;
+    const run = async (ctx: PlanTx) => {
+      const retried = input.id && (await this.created(ctx, input.id));
+      if (retried) return retried;
+      await this.assertRoom(ctx, ref.weddingId, maxTables);
       const top = await ctx.tx.floorElement.aggregate({
         where: { planId: ctx.plan.id, deletedAt: null },
         _max: { zIndex: true },
@@ -274,6 +286,7 @@ export class FloorService {
       const label =
         input.tableLabel === undefined && table ? await this.nextLabel(ctx) : input.tableLabel;
       return this.insert(ctx, user, 'floor.element_created', {
+        id: input.id,
         ...shape,
         shapeParams: paramsOf(shape) as Record<string, number | boolean>,
         x: input.x,
@@ -284,13 +297,21 @@ export class FloorService {
         locked: input.locked ?? false,
         zIndex: input.zIndex ?? (top._max.zIndex ?? -1) + 1,
       });
-    });
+    };
+    return this.store.write(ref.weddingId, ref.eventId, run, { lockWedding: maxTables !== null });
   }
 
   /** The copy keeps the table number; duplicates are flagged before printing. */
-  async duplicate(ref: FloorRef, user: User, elementId: string): Promise<ElementResultDto> {
+  async duplicate(
+    ref: FloorRef,
+    user: User,
+    elementId: string,
+    id: string | undefined,
+  ): Promise<ElementResultDto> {
     const wedding = await this.plans.forWedding(ref.weddingId);
-    return this.store.write(ref.weddingId, ref.eventId, async (ctx) => {
+    const run = async (ctx: PlanTx) => {
+      const retried = id && (await this.created(ctx, id));
+      if (retried) return retried;
       const source = await this.element(ctx, elementId);
       if (source.deletedAt) throw new AppError('not_found');
       await this.assertRoom(
@@ -300,6 +321,7 @@ export class FloorService {
       );
       const { type, w, h, seatCount, tableLabel, text, rotation, zIndex } = source;
       return this.insert(ctx, user, 'floor.element_duplicated', {
+        id,
         type,
         w,
         h,
@@ -313,7 +335,9 @@ export class FloorService {
         y: source.y + COPY_OFFSET_CM,
         locked: false,
       });
-    });
+    };
+    const lockWedding = wedding.limits.maxTables !== null;
+    return this.store.write(ref.weddingId, ref.eventId, run, { lockWedding });
   }
 
   async update(
@@ -333,16 +357,14 @@ export class FloorService {
         where: { id: elementId },
         data: { ...next, revision },
       });
-      const assignments =
-        element.seatCount < current.seatCount
-          ? await displaceSeats(ctx, element, element.seatCount)
-          : element.seatCount > current.seatCount
-            ? await reseatDisplaced(ctx, element)
-            : [];
+      const assignments = await relayoutSeats(ctx, toElementDto(current), toElementDto(element));
+      if (element.seatCount > current.seatCount) {
+        assignments.push(...(await reseatDisplaced(ctx, element)));
+      }
       await this.record(ctx, user, 'floor.element_updated', elementId, {
         fields: Object.keys(patch),
       });
-      return { revision, element: toElementDto(element), assignments };
+      return this.result(ctx, element, assignments);
     });
   }
 
@@ -354,14 +376,16 @@ export class FloorService {
   ): Promise<ElementResultDto> {
     return this.store.write(ref.weddingId, ref.eventId, async (ctx) => {
       await this.fresh(ctx, elementId, ifMatch, false);
+      const tables = await this.store.countTables(ctx, ref.weddingId);
       const revision = ctx.revision();
       const element = await ctx.tx.floorElement.update({
         where: { id: elementId },
         data: { deletedAt: new Date(), revision },
       });
       const assignments = await displaceSeats(ctx, element);
-      await this.record(ctx, user, 'floor.element_deleted', elementId);
-      return { revision, element: toElementDto(element), assignments };
+      // Undo may return to this count, even if a downgrade has lowered the limit since.
+      await this.record(ctx, user, DELETED, elementId, { tables });
+      return this.result(ctx, element, assignments);
     });
   }
 
@@ -373,12 +397,13 @@ export class FloorService {
     ifMatch: number,
   ): Promise<ElementResultDto> {
     const wedding = await this.plans.forWedding(ref.weddingId);
-    return this.store.write(ref.weddingId, ref.eventId, async (ctx) => {
+    const run = async (ctx: PlanTx) => {
       const current = await this.fresh(ctx, elementId, ifMatch, true);
       await this.assertRoom(
         ctx,
         ref.weddingId,
         isTableType(current.type) ? wedding.limits.maxTables : null,
+        await this.tablesBeforeDeletion(ctx, elementId),
       );
       const revision = ctx.revision();
       const element = await ctx.tx.floorElement.update({
@@ -387,8 +412,10 @@ export class FloorService {
       });
       const assignments = await reseatDisplaced(ctx, element);
       await this.record(ctx, user, 'floor.element_restored', elementId);
-      return { revision, element: toElementDto(element), assignments };
-    });
+      return this.result(ctx, element, assignments);
+    };
+    const lockWedding = wedding.limits.maxTables !== null;
+    return this.store.write(ref.weddingId, ref.eventId, run, { lockWedding });
   }
 
   /** Group drag, alignment and distribution: all elements move or none does. */
@@ -424,11 +451,43 @@ export class FloorService {
         elements.push(toElementDto(row));
       }
       await this.record(ctx, user, 'floor.elements_moved', ctx.plan.id, { count: moves.length });
-      return { revision, elements };
+      return { revision, previousRevision: ctx.previous, elements };
     });
   }
 
-  private async releaseStale(ref: FloorRef): Promise<void> {
+  private result(
+    ctx: PlanTx,
+    element: FloorElement,
+    assignments: ElementResultDto['assignments'],
+  ): ElementResultDto {
+    return {
+      revision: ctx.current(),
+      previousRevision: ctx.previous,
+      element: toElementDto(element),
+      assignments,
+    };
+  }
+
+  /** The element an earlier attempt of this request created under the client's id. */
+  private async created(ctx: PlanTx, id: string): Promise<ElementResultDto | null> {
+    const element = await ctx.tx.floorElement.findUnique({ where: { id } });
+    if (!element) return null;
+    if (element.planId !== ctx.plan.id) throw new AppError('conflict');
+    return this.result(ctx, element, []);
+  }
+
+  private async tablesBeforeDeletion(ctx: PlanTx, elementId: string): Promise<number> {
+    const entry = await ctx.tx.activityLog.findFirst({
+      where: { entityType: 'floor_element', entityId: elementId, action: DELETED },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { meta: true },
+    });
+    return (entry?.meta as { tables?: number } | null)?.tables ?? 0;
+  }
+
+  /** Reads tidy up only for callers who may write: a read-only wedding stays untouched. */
+  private async releaseStale(context: WeddingContext, ref: FloorRef): Promise<void> {
+    if (!can(context.facts, 'seating', 'write')) return;
     if ((await staleGuestIds(this.db, ref.eventId)).length === 0) return;
     // The write itself releases them.
     await this.store.write(ref.weddingId, ref.eventId, async () => undefined);
@@ -458,12 +517,17 @@ export class FloorService {
     return element;
   }
 
-  private async assertRoom(ctx: PlanTx, weddingId: string, maxTables: number | null) {
+  private async assertRoom(
+    ctx: PlanTx,
+    weddingId: string,
+    maxTables: number | null,
+    allowance = 0,
+  ) {
     const count = await ctx.tx.floorElement.count({
       where: { planId: ctx.plan.id, deletedAt: null },
     });
     this.plans.assertWithinLimit(MAX_ELEMENTS_PER_PLAN, count, 'elements');
-    await this.store.assertTableRoom(ctx, weddingId, maxTables, 1);
+    await this.store.assertTableRoom(ctx, weddingId, maxTables, 1, { allowance });
   }
 
   private async nextLabel(ctx: PlanTx): Promise<string> {
@@ -479,14 +543,14 @@ export class FloorService {
     ctx: PlanTx,
     user: User,
     action: string,
-    data: ReturnType<typeof merged>,
+    data: ReturnType<typeof merged> & { id?: string },
   ): Promise<ElementResultDto> {
     const revision = ctx.revision();
     const element = await ctx.tx.floorElement.create({
       data: { ...data, weddingId: ctx.plan.weddingId, planId: ctx.plan.id, revision },
     });
     await this.record(ctx, user, action, element.id);
-    return { revision, element: toElementDto(element), assignments: [] };
+    return this.result(ctx, element, []);
   }
 
   private record(

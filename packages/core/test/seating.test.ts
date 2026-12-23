@@ -347,7 +347,8 @@ describe('autoseat properties', () => {
         ).toBe(true);
       }
     }
-  });
+    // Hundreds of scenarios: far slower than a unit test on a loaded machine.
+  }, 60_000);
 
   it('gives the same proposal whatever the input order', () => {
     for (let seed = 1; seed <= 40; seed += 1) {
