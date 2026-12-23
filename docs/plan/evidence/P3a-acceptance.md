@@ -25,3 +25,16 @@ Verdict: FAIL on Q1. Tested at 2c02ef3. N1 (864 layouts, 366 dates, two engines)
 - Q5 Low. Restore or close of the notice drops focus to the page body.
 
 Not checked: F6 at 393x659, F8, real devices, screen reader.
+
+# Acceptance after round 5
+
+Verdict: FAIL on H1, an older defect of the answer form. Tested at 8af3cb6. Q1 to Q5 fixed (about 76,000 layouts in Chromium and 27,000 in WebKit with the tester's own names); the seat finder keeps an early name in both engines; e2e of guest pages, couple and crop 9 of 9. The round the owner allowed is used.
+
+- H1 High, blocks a release. `components/rsvp/rsvp-form.tsx:430`: what a guest changes before the scripts load never reaches the form. Saved "attending", tap "not attending" early and again later, send: the screen shows "not attending", "attending" is saved. Typed messages, ages and checkboxes are lost too, and an early press on send reloads the page. Both engines. Exposure on a first visit straight to the form: about 2 s on slow 4G, 7 s on slow 3G with a slow processor. Remedy: keep fields and button inert until `useHydrated()`, or read the values on mount; a test that holds the scripts back.
+- M1 Medium. `rsvp-form.tsx:351`: a long link in the message makes the thank-you page 540 px wide on a 360 px screen.
+- L1 Low. Surnames of 16 letters and more, or 14 capitals, still split on the envelope, the Letter signature and the Olive answer header, on narrow phones.
+- L2 Low. Paper grain lowers contrast to 4.37 with helper palettes on Olive and Letter; the check reads flat colours only.
+- L3 Low. After typing, the send bar stays at the end of the form until the next tap.
+- L4 Low. The e2e step "after typing" uses Cyrillic, which fires no `keyup` in Playwright, so it does not test the moved bar.
+
+Not checked: real devices, on-screen keyboards, screen reader, N1 to N5 as a separate pass, preview images with alternative fonts.
