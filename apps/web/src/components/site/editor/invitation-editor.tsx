@@ -5,7 +5,7 @@ import type { SiteEditorDto, TemplateKey } from '@wp/core/contracts/site';
 import { Eye, Globe, Mail } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { AiPanel, type Trial } from '@/components/studio-ai/ai-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,7 @@ import { DevicePreview, translators, type Device, type PreviewMessages } from '.
 import { GiftPanel, useGiftForm } from './gift-panel';
 import { undoPatch, type Area, type DraftState, type Patch } from './merge';
 import { PhotosPanel } from './photos-panel';
+import { offerAfter, offerStands, type Offer } from './restore-offer';
 import { SectionsPanel, useAlbumForm } from './sections-panel';
 import { StylePanel } from './style-panel';
 import { TemplatePanel } from './template-panel';
@@ -133,29 +134,23 @@ export function InvitationEditor({
     toast({ id: 'ai-applied', message: ai('undone') });
   };
 
-  // A toast outlives the render that raised it; its button has to act on the draft of now.
-  const latest = useRef(draft);
-  useEffect(() => {
-    latest.current = draft;
-  });
+  // What a change of template took away stays on offer until it is used, closed or out of date.
+  const [offer, setOffer] = useState<Offer | null>(null);
+  if (offer && !offerStands(offer, draft.state)) setOffer(null);
   /** Colours and faces belong to a template, so a new one starts with its own, and says so. */
   const chooseTemplate = (templateKey: TemplateKey) => {
-    const before = draft.state;
-    const patch: Patch = { templateKey, tokens: {} };
-    draft.change(patch);
-    if (!Object.keys(before.tokens).length) return;
-    toast({
-      id: 'template-style',
-      message: t('template.styleReset'),
-      action: {
-        label: t('template.restore'),
-        onClick: () => {
-          const now = latest.current;
-          now.change(undoPatch(now.state, before, patch));
-        },
-      },
-    });
+    const next = offerAfter(offer, draft.state, templateKey);
+    draft.change({ templateKey, tokens: {} });
+    setOffer(next);
   };
+  const restore = ({ before, templateKey }: Offer) => {
+    draft.change(undoPatch(draft.state, before, { templateKey, tokens: {} }));
+    setOffer(null);
+  };
+  // The shelf may be scrolled past the message: bring it into view when it first appears.
+  const show = useCallback((element: HTMLDivElement | null) => {
+    element?.scrollIntoView({ block: 'nearest' });
+  }, []);
 
   const openAsGuest = () =>
     void attempt(async () => {
@@ -251,6 +246,25 @@ export function InvitationEditor({
 
       <div className="lg:grid lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:items-start lg:gap-8">
         <div className={cx('min-w-0', mode === 'preview' && 'max-lg:hidden')}>
+          {offer ? (
+            <Notice
+              ref={show}
+              role="status"
+              className="mb-4 scroll-mt-4"
+              action={
+                <span className="flex flex-wrap gap-2">
+                  <Button size="xs" onClick={() => restore(offer)}>
+                    {t('template.restore')}
+                  </Button>
+                  <Button size="xs" variant="quiet" onClick={() => setOffer(null)}>
+                    {common('close')}
+                  </Button>
+                </span>
+              }
+            >
+              {t('template.styleReset')}
+            </Notice>
+          ) : null}
           <Tabs value={tab} onValueChange={setTab}>
             {/* Seven words do not fit one row in any language, so the row wraps. */}
             <TabList aria-label={t('tabsLabel')} className="flex-wrap gap-x-4! gap-y-0">

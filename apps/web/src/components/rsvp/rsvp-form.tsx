@@ -442,7 +442,8 @@ export function RsvpForm({
   );
 
   return (
-    // While typing, the button leaves the bottom edge so the keyboard never covers the field.
+    // While anything outside the bar has the keyboard's focus, which a typed field always has,
+    // the bar leaves the bottom edge: it never covers that control, however tall a message is.
     <form onSubmit={submit} noValidate className="group/form">
       {header}
       <div className="px-5 pb-6 text-center">
@@ -654,7 +655,7 @@ export function RsvpForm({
         {back}
       </div>
 
-      <div className="sticky bottom-0 z-10 grid gap-2 border-t border-line-strong bg-bg px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] group-has-[input[type=text]:focus,textarea:focus]/form:static">
+      <div className="sticky bottom-0 z-10 grid gap-2 border-t border-line-strong bg-bg px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] group-has-[:focus-visible]/form:static has-[:focus-visible]:sticky!">
         {alerts}
         <Button type="submit" variant="primary" size="guest" block loading={busy}>
           {busy ? t('sending') : view.respondedAt ? t('submitChange') : t('submit')}

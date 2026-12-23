@@ -33,13 +33,20 @@ export function mix(a: string, b: string, share: number): string {
 const worst = (color: string, grounds: readonly string[]) =>
   Math.min(...grounds.map((ground) => contrast(color, ground)));
 
+/** WCAG AA for what is not text, such as the edge of a field. */
+export const MIN_EDGE_CONTRAST = 3;
+
 /** The closest shade of `color` that is readable on every ground, or null when none is. */
-export function readable(color: string, grounds: readonly string[]): string | null {
-  if (worst(color, grounds) >= MIN_CONTRAST) return color;
+export function readable(
+  color: string,
+  grounds: readonly string[],
+  min = MIN_CONTRAST,
+): string | null {
+  if (worst(color, grounds) >= min) return color;
   for (let share = 0.04; share <= 1.001; share += 0.04) {
     for (const toward of ['#000000', '#ffffff']) {
       const shade = mix(color, toward, share);
-      if (worst(shade, grounds) >= MIN_CONTRAST) return shade;
+      if (worst(shade, grounds) >= min) return shade;
     }
   }
   return null;

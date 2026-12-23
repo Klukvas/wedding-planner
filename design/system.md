@@ -131,7 +131,7 @@ Bottom-anchored, top radius 16, grab handle 36x4, header with serif 24 title and
 Centred, max width 440, surface, radius 8, lift shadow, scrim `rgb(34 32 28 / .4)`. Serif 24 title, body 14, actions right-aligned (stacked on mobile, primary on top). Used for destructive or irreversible actions; the confirm label names the action ("Видалити гостя").
 
 ### Toast
-Ink fill, on-ink text, radius 6, lift shadow, max 360px; bottom-right on desktop, above the tab bar on mobile. The sentence, then the optional action ("Скасувати") on its own line under it, never beside it. 5s, pauses on hover and focus; errors stay until closed. `role="status"`, errors `role="alert"`. Co-editing conflict: "Стіл 7 оновлено партнером".
+Ink fill, on-ink text, radius 6, lift shadow, max 360px; bottom-right on desktop, above the tab bar on mobile. The sentence, then the optional action ("Скасувати") on its own line under it, never beside it. 5s, pauses on hover and focus; errors stay until closed. An action that cannot be had elsewhere does not go in a toast: it is a notice in the page's flow that stays until used, closed or out of date. `role="status"`, errors `role="alert"`. Co-editing conflict: "Стіл 7 оновлено партнером".
 
 ### Editor toolbar
 Top bar: back, hall name in serif, event select, save state; centre tool group (select, hand, table shapes, fixtures, label | snap, grid | undo, redo); right versions, print, autoseat. Tool button 36px (44 touch), active is sunken fill, tooltip with shortcut. Context bar below shows properties of the selection: shape, seats, size, then copy, rotate, lock, delete.
@@ -237,7 +237,10 @@ Rules for every template:
 - Galleries of 1 to 7 pictures leave no holes: an odd picture spans the row; a single one stands upright.
 - Every page works from 320px.
 - The answer form, the thank-you and the replied states are written on the template's paper in its ink and accent, the couple's names in its name face. Fields stay plain and in the reading face; dark papers bring their own danger and warning colours.
-- A new template starts with its own colours and faces. When that removes a choice the couple had made, the editor says so and offers to bring it back.
+- Colours that depend on the paper are computed, not written into a stylesheet (`sheetColors`, `tintOf` and `mayFade` in `packages/core/src/site/theme.ts`): text reaches 4.5:1 on the paper, the surfaces and the tints it lies on, a field's edge 3:1. A tint that would break this turns away from the ink, and words are faded only where the ink has room for it.
+- The answer form's send bar is sticky for touch and mouse. While a control outside it has keyboard focus it returns to the end of the page, so it never covers that control.
+- A date never breaks inside. Where the column is narrow the poster's large date is set smaller.
+- A new template starts with its own colours and faces. When that removes a choice the couple had made, the editor says so and offers to bring it back. The offer stays while other templates are tried, and ends when it is used or closed or colours are chosen anew.
 
 ### Photographs
 

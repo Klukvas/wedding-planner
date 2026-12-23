@@ -89,19 +89,26 @@
 }
 
 .block {
+  /* The width the date has: the card less the block's sides, narrower in a column of its own. */
+  --date-room: 100cqi - 40px;
+
   padding: 8px 20px 24px;
   background: var(--inv-accent);
   color: var(--inv-paper);
 }
 
 .big {
+  /* The widest "DD.MM" of either face is 2.49em. A date is one word and is never set broken. */
+  --date-fit: calc((var(--date-room)) / 2.55);
+
+  white-space: nowrap;
   padding-bottom: 8px;
   border-bottom: 1px solid color-mix(in srgb, var(--inv-paper) 55%, transparent);
   font-family: var(--inv-display);
   font-weight: var(--inv-display-weight);
   font-size: 7rem;
   font-size: 32cqi;
-  font-size: min(32cqi, calc(var(--screen-h, 100svh) * 0.17));
+  font-size: min(32cqi, calc(var(--screen-h, 100svh) * 0.17), var(--date-fit));
   font-variant-numeric: lining-nums;
   letter-spacing: -0.02em;
   line-height: 1.05;
@@ -134,7 +141,7 @@
 .pictured .big {
   padding-bottom: 0;
   border-bottom: 0;
-  font-size: min(21cqi, calc(var(--screen-h, 100svh) * 0.11), 6rem);
+  font-size: min(21cqi, calc(var(--screen-h, 100svh) * 0.11), 6rem, var(--date-fit));
 }
 
 .pictured .facts {
@@ -144,7 +151,7 @@
 @container (min-width: 460px) {
   /* The whole poster has to fit beside the programme on a 900px high screen. */
   .big {
-    font-size: min(11rem, calc(var(--screen-h, 100svh) * 0.17));
+    font-size: min(11rem, calc(var(--screen-h, 100svh) * 0.17), var(--date-fit));
   }
 
   .say {
@@ -179,9 +186,12 @@
       --room: 41.67cqi - 44px - 0.55em;
     }
 
-    /* The date is one word: it follows the narrower column. */
     .pictured.wide:not(.long) .big {
-      font-size: min(13cqi, 7.5rem);
+      font-size: min(13cqi, 7.5rem, var(--date-fit));
+    }
+
+    .pictured.wide:not(.long) .block {
+      --date-room: 41.67cqi - 40px;
     }
 
     .pictured .top {
@@ -210,6 +220,10 @@
       --room: 58.33cqi - 44px - 0.55em;
     }
 
+    .pictured.long .block {
+      --date-room: 58.33cqi - 40px;
+    }
+
     /* With both, they share the sheet. */
     .pictured.long.wide {
       grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -219,13 +233,19 @@
       --room: 50cqi - 44px - 0.55em;
     }
 
+    .pictured.long.wide .block {
+      --date-room: 50cqi - 40px;
+    }
+
     .pictured .block {
+      --date-room: 50cqi - 40px;
+
       display: block;
       padding-block: 12px 24px;
     }
 
     .pictured .big {
-      font-size: min(17cqi, 7.5rem);
+      font-size: min(17cqi, 7.5rem, var(--date-fit));
     }
 
     .pictured .facts {
