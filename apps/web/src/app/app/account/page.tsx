@@ -16,7 +16,7 @@ export default async function AccountPage() {
   const me = await requireUser();
   const t = await getTranslations('settings');
   return (
-    <ClientMessages namespaces={['settings']}>
+    <ClientMessages namespaces={['settings', 'privacy', 'access']}>
       <SimpleShell brandName={getBrand().name} user={shellUser(me)}>
         <PageHeader title={t('account.tab')} rule />
         <AccountSettings user={me.user} />

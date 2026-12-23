@@ -2,9 +2,11 @@ import { getBrand } from '@wp/config/brand';
 import { getFeatures } from '@wp/config/features';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import { AccountDeletionBanner } from '@/components/privacy/banners';
 import { CabinetShell } from '@/components/shell/cabinet-shell';
 import { requireStudio } from '@/components/studio/server';
 import { StudioSwitcher } from '@/components/studio/studio-switcher';
+import { TextLink } from '@/components/ui/button';
 import { Notice } from '@/components/ui/inline-error';
 import { Wordmark } from '@/components/ui/wordmark';
 import { STUDIO_NAV, visibleEntries } from '@/lib/nav';
@@ -14,6 +16,9 @@ export default async function StudioCabinetLayout({ children }: { children: Reac
   const { me, studio } = await requireStudio();
   const t = await getTranslations('studio');
   const brand = getBrand().name;
+  const billingLink = (
+    <TextLink href="/studio/billing">{(await getTranslations('billing'))('studio.title')}</TextLink>
+  );
   const items = visibleEntries(STUDIO_NAV, { features: getFeatures() }).map(
     ({ key, path, tab, foot }) => ({ key, tab, foot, href: `/studio/${path}` }),
   );
@@ -54,6 +59,7 @@ export default async function StudioCabinetLayout({ children }: { children: Reac
       }
     >
       {me.studios.length > 1 ? <StudioSwitcher current={studio.id} studios={me.studios} /> : null}
+      <AccountDeletionBanner />
       {studio.subscriptionActive && studio.readOnly ? (
         <Notice tone="warn" role="status" className="mb-6">
           <p className="font-medium">{t('seatLocked.title')}</p>
@@ -62,12 +68,12 @@ export default async function StudioCabinetLayout({ children }: { children: Reac
       ) : null}
       {studio.subscriptionActive ? null : studio.usage.activeWeddings === 0 ? (
         // Nothing to lose yet: an explanation, not a warning.
-        <Notice role="status" className="mb-6">
+        <Notice role="status" className="mb-6" action={billingLink}>
           <p className="font-medium">{t('noPlan.title')}</p>
           <p>{t('noPlan.body')}</p>
         </Notice>
       ) : (
-        <Notice tone="warn" role="status" className="mb-6">
+        <Notice tone="warn" role="status" className="mb-6" action={billingLink}>
           <p className="font-medium">{t('lapsed.title')}</p>
           <p>{t(studio.role === 'owner' ? 'lapsed.body' : 'lapsed.memberBody')}</p>
         </Notice>

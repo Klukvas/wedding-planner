@@ -143,7 +143,16 @@
       "studio_required": "Create a studio first to accept.",
       "owner": "Hand the studio over to someone else first.",
       "last_couple": "The only owner cannot leave the wedding.",
-      "no_couple": "Until the couple joins, the wedding stays with the studio."
+      "no_couple": "Until the couple joins, the wedding stays with the studio.",
+      "already_purchased": "The full plan is already paid. Refresh the page.",
+      "covered_by_studio": "Your organiser already provides the full plan.",
+      "already_subscribed": "The studio already has a subscription. Refresh the page.",
+      "checkout_open": "Another payment page is open. Continue there or replace it.",
+      "same_plan": "This is your current plan.",
+      "multiple_subscriptions": "Cancel the surplus subscription first.",
+      "subscription": "Cancel the studio subscription first.",
+      "studio_owner": "Hand the studio over to someone else first.",
+      "sole_owner": "Invite your partner or delete the wedding first."
     },
     "limit_reached": {
       "couple": "Both partners are already invited.",

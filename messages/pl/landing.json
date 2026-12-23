@@ -21,7 +21,7 @@
   "hero": {
     "lead": "Zaproszenie, które wygląda jak wydrukowane. Odpowiedzi gości bez dzwonienia. Sala, w której każdy zna swój stół.",
     "seeInvitations": "Zobacz zaproszenia",
-    "fine": "Goście i odpowiedzi bez limitu. Karta nie jest potrzebna.",
+    "fine": "Goście i odpowiedzi za darmo. Karta nie jest potrzebna.",
     "sample": "Przykładowa, zmyślona para: szablon „{template}” i formularz odpowiedzi w telefonie gościa.",
     "replyAlt": "Formularz odpowiedzi w telefonie: przy każdej osobie z rodziny przyciski „Będzie” i „Nie będzie”"
   },
@@ -119,7 +119,7 @@
   "pricing": {
     "title": "Cennik",
     "free": "Para, za darmo",
-    "freeText": "Goście i odpowiedzi bez limitu, strona z zaproszeniem i plan do {tables, plural, one {# stołu} few {# stołów} many {# stołów} other {# stołu}}.",
+    "freeText": "Do {guests, number} gości z odpowiedziami, strona z zaproszeniem i plan do {tables, plural, one {# stołu} few {# stołów} many {# stołów} other {# stołu}}.",
     "full": "Para, pełny plan",
     "fullText": "Płatność jednorazowa: stoły bez limitu, wydruk PDF, zasady usadzania, bez znaku wodnego.",
     "studio": "Studio organizatora",
@@ -168,39 +168,39 @@
     "title": "Pytania",
     "items": {
       "free": {
-        "q": "Co można zrobić za darmo",
-        "a": "Prowadzić listę gości, wysyłać zaproszenia i zbierać odpowiedzi bez limitu, a także usadzić gości przy {tables, plural, one {# stole} few {# stołach} many {# stołach} other {# stołu}}. Na stronie zaproszenia będzie znak wodny serwisu."
+        "q": "Co można zrobić za darmo?",
+        "a": "Prowadzić listę do {guests, number} gości, wysyłać zaproszenia i zbierać odpowiedzi, a także usadzić gości przy {tables, plural, one {# stole} few {# stołach} many {# stołach} other {# stołu}}. Na stronie zaproszenia będzie znak wodny serwisu."
       },
       "guests": {
-        "q": "Czy goście muszą się rejestrować",
+        "q": "Czy goście muszą się rejestrować?",
         "a": "Nie. Każda rodzina dostaje osobisty link i odpowiada od razu za wszystkich swoich. Odpowiedź można zmienić do wyznaczonego przez Was terminu."
       },
       "languages": {
-        "q": "W jakich językach goście widzą zaproszenie",
+        "q": "W jakich językach goście widzą zaproszenie?",
         "a": "Po polsku, ukraińsku i angielsku. Gość może zmienić język na swojej stronie."
       },
       "planner": {
-        "q": "Czy można później dołączyć organizatora",
+        "q": "Czy można później dołączyć organizatora?",
         "a": "Tak. Ślub pozostaje Wasz, a organizator staje się współautorem. Jeśli go odłączycie, wszystkie dane zostają u Was."
       },
       "diet": {
-        "q": "Jak traktujecie alergie i diety",
+        "q": "Jak traktujecie alergie i diety?",
         "a": "Gość wypełnia to pole tylko za osobną zgodą, nigdy niezaznaczoną z góry, i może ją wycofać. Pomocnicy pary nie widzą tych notatek, dopóki nie dacie im dostępu."
       },
       "after": {
-        "q": "Co dzieje się z danymi po ślubie",
+        "q": "Co dzieje się z danymi po ślubie?",
         "a": "Po {months, plural, one {# miesiącu} few {# miesiącach} many {# miesiącach} other {# miesiąca}} od daty kontakty i notatki o dietach gości są usuwane. Wcześniej do Was napiszemy, żebyście zdążyli zapisać dane."
       },
       "pay": {
-        "q": "Czy pełny plan płaci się co miesiąc",
+        "q": "Czy pełny plan płaci się co miesiąc?",
         "a": "Nie, para płaci raz za swój ślub. Co miesiąc płacą tylko studia organizatorów."
       },
       "lapse": {
-        "q": "Co ze ślubami, gdy subskrypcja studia się skończy",
+        "q": "Co ze ślubami, gdy subskrypcja studia się skończy?",
         "a": "Studio będzie je mogło tylko przeglądać, a strony, odpowiedzi gości i wyszukiwarka stołów będą działać jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po dacie ślubu. Marka studia zmieni się na neutralną."
       },
       "unlink": {
-        "q": "Czyj jest ślub, gdy para i studio się rozstają",
+        "q": "Czyj jest ślub, gdy para i studio się rozstają?",
         "a": "Pary, jeśli dołączyła do ślubu. Pełny plan otrzymany dzięki studiu zostaje przy niej do daty ślubu i jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po niej."
       }
     }

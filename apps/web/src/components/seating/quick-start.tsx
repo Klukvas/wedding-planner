@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { UpgradeLink } from '@/components/billing/plan-link';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
 import { Stepper } from '@/components/ui/stepper';
@@ -108,7 +109,10 @@ export function QuickStartCard({
         </div>
       </div>
       {maxTables !== null ? (
-        <p className="mt-3 text-caption text-text-muted">{t('freeLimit', { count: maxTables })}</p>
+        <p className="mt-3 flex flex-wrap items-center gap-x-3 text-caption text-text-muted">
+          {t('freeLimit', { count: maxTables })}
+          <UpgradeLink from="seating" />
+        </p>
       ) : null}
       <p className="mt-3 text-small tabular-nums">
         {t('result', { tables: result.tables, seats: result.seats })}
