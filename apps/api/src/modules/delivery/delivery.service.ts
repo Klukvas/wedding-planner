@@ -24,7 +24,7 @@ import { userActor } from '../guests/actor.js';
 import type { Caller } from '../guests/guests.service.js';
 import { linkStatus } from '../guests/household-view.js';
 import { InvitesService, linkVisibility } from '../invites/invites.service.js';
-import { activeToken, householdLocale, householdShare } from './household-mail.js';
+import { activeToken, householdLocale, householdShare, openDeadline } from './household-mail.js';
 import { EmailDelivery } from './email-delivery.js';
 
 /** A second click or a retried request within this time sends nothing again. */
@@ -177,6 +177,12 @@ export class DeliveryService {
     input: z.output<typeof sendEmailSchema>,
   ): Promise<SendEmailResultDto> {
     const weddingId = context.wedding.id;
+    // An address nobody proved to own must not send mail in the product's name.
+    if (!session.user.emailVerifiedAt) throw new AppError('email_not_verified');
+    const over =
+      input.purpose === 'reminder' &&
+      Boolean(context.wedding.rsvpDeadline) &&
+      !openDeadline(context.wedding);
     await this.limiter.attempt([
       { key: `delivery-email:${weddingId}`, windowSeconds: 3600, maxAttempts: 30 },
     ]);
@@ -206,7 +212,8 @@ export class DeliveryService {
         const queued: string[] = [];
         for (const household of households) {
           const skip = (reason: SkipReason) => skipped.push({ householdId: household.id, reason });
-          if (!household.email) skip('no_email');
+          if (over) skip('deadline_passed');
+          else if (!household.email) skip('no_email');
           else if (household.emailOptOutAt) skip('opted_out');
           else if (linkStatus(household.inviteTokens) === 'revoked') skip('revoked');
           else if (input.purpose === 'reminder' && household.respondedAt) skip('answered');

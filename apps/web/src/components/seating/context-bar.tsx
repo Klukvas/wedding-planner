@@ -1,0 +1,384 @@
+'use client';
+
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalDistributeCenter,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalDistributeCenter,
+  Copy,
+  Lock,
+  LockOpen,
+  RotateCw,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useState } from 'react';
+import type { ElementDto } from '@wp/core/contracts/floor';
+import { defaultSeats, isTableType, maxSeats, TABLE_TYPES, type Alignment } from '@wp/core/floor';
+import { buttonClass } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { IconButton } from '@/components/ui/icon-button';
+import { Menu, MenuItem, MenuLabel, MenuSeparator } from '@/components/ui/menu';
+import { Select } from '@/components/ui/select';
+import { Stepper } from '@/components/ui/stepper';
+import { Tooltip } from '@/components/ui/tooltip';
+import {
+  align,
+  distribute,
+  rename,
+  repeatedLabels,
+  reshape,
+  rotateElements,
+  toggleLock,
+} from '@/lib/floor/element-actions';
+import { countTables } from '@/lib/floor/engine';
+import { isReadOnlyTable } from '@/lib/floor/seating-actions';
+import { useEditor, useEngine, useUi } from './context';
+import { NumberField } from './number-field';
+
+const ALIGNMENTS: { mode: Alignment; icon: typeof Copy }[] = [
+  { mode: 'left', icon: AlignStartVertical },
+  { mode: 'centerX', icon: AlignCenterVertical },
+  { mode: 'right', icon: AlignEndVertical },
+  { mode: 'top', icon: AlignStartHorizontal },
+  { mode: 'centerY', icon: AlignCenterHorizontal },
+  { mode: 'bottom', icon: AlignEndHorizontal },
+];
+
+/** Table number or caption, applied on Enter or blur. */
+function NameInput({ element }: { element: ElementDto }) {
+  const t = useTranslations('seating');
+  const { engine } = useEditor();
+  const table = isTableType(element.type);
+  const value = (table ? element.tableLabel : element.text) ?? '';
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <label className="flex shrink-0 items-center gap-2 font-medium">
+      <span className="whitespace-nowrap">{table ? t('table') : t(`types.${element.type}`)}</span>
+      <input
+        aria-label={table ? t('bar.number') : t('bar.caption')}
+        value={draft ?? value}
+        maxLength={table ? 8 : 80}
+        placeholder={table ? '—' : t(`types.${element.type}`)}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          if (draft !== null && draft !== value) rename(engine, element.id, draft);
+          setDraft(null);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+          if (event.key === 'Escape') {
+            event.stopPropagation();
+            setDraft(null);
+          }
+        }}
+        className={
+          table
+            ? 'h-8 w-12 rounded-m border border-line-strong bg-surface px-2 text-center font-medium tabular-nums max-md:h-11'
+            : 'h-8 w-40 rounded-m border border-line-strong bg-surface px-2 font-normal max-md:h-11'
+        }
+      />
+    </label>
+  );
+}
+
+function ShapeControls({ element }: { element: ElementDto }) {
+  const t = useTranslations('seating');
+  const { engine } = useEditor();
+  const { id, type, w, h, shapeParams } = element;
+  const set = (change: Parameters<typeof reshape>[2], merge?: string) =>
+    reshape(engine, id, change, merge);
+  const table = isTableType(type);
+  const unit = t('units.cm');
+  return (
+    <>
+      {table ? (
+        <Select
+          aria-label={t('bar.shape')}
+          className="w-36 shrink-0"
+          value={type}
+          onValueChange={(next) => set({ type: next as ElementDto['type'] })}
+          options={TABLE_TYPES.map((value) => ({ value, label: t(`types.${value}`) }))}
+        />
+      ) : null}
+      {table ? (
+        <div className="flex shrink-0 items-center gap-2 text-text-muted">
+          <span aria-hidden="true">{t('bar.seats')}</span>
+          <Stepper
+            label={t('bar.seats')}
+            value={element.seatCount}
+            min={0}
+            max={maxSeats(element)}
+            onValueChange={(seatCount) => set({ seatCount }, 'seats')}
+          />
+        </div>
+      ) : null}
+      {type === 'banquet' ? (
+        <div className="flex shrink-0 items-center gap-2 text-text-muted">
+          <span aria-hidden="true">{t('bar.modules')}</span>
+          <Stepper
+            label={t('bar.modules')}
+            value={shapeParams.modules ?? 2}
+            min={1}
+            max={12}
+            onValueChange={(modules) => {
+              const each = w / (shapeParams.modules ?? 2);
+              set({ shapeParams: { modules }, w: Math.round(each * modules) }, 'modules');
+            }}
+          />
+        </div>
+      ) : null}
+      {type === 'round' || type === 'column' ? (
+        <NumberField
+          label={t('bar.diameter')}
+          unit={unit}
+          value={w}
+          onCommit={(d) => set({ w: d, h: d })}
+        />
+      ) : (
+        <>
+          <NumberField
+            label={t('bar.width')}
+            unit={unit}
+            value={w}
+            onCommit={(value) => set({ w: value })}
+          />
+          <NumberField
+            label={t('bar.depth')}
+            unit={unit}
+            value={h}
+            onCommit={(value) => set({ h: value })}
+          />
+        </>
+      )}
+      {type === 't' || type === 'u' ? (
+        <NumberField
+          label={t('bar.arm')}
+          unit={unit}
+          value={shapeParams.depth ?? 100}
+          min={60}
+          max={400}
+          onCommit={(depth) => set({ shapeParams: { depth } })}
+        />
+      ) : null}
+      {table && type !== 'round' ? (
+        <Checkbox
+          label={t('bar.ends')}
+          className="shrink-0 items-center whitespace-nowrap"
+          checked={shapeParams.ends ?? false}
+          onChange={(event) => {
+            const ends = event.target.checked;
+            const next = { ...element, shapeParams: { ...shapeParams, ends } };
+            const wasDefault = element.seatCount === defaultSeats(element);
+            set({
+              shapeParams: { ends },
+              seatCount: wasDefault ? defaultSeats(next) : element.seatCount,
+            });
+          }}
+        />
+      ) : null}
+      {type === 'u' ? (
+        <Checkbox
+          label={t('bar.inner')}
+          className="shrink-0 items-center whitespace-nowrap"
+          checked={shapeParams.inner ?? false}
+          onChange={(event) => set({ shapeParams: { inner: event.target.checked } })}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function SelectionActions({
+  ids,
+  locked,
+  onDuplicate,
+  onDelete,
+}: {
+  ids: readonly string[];
+  locked: boolean;
+  onDuplicate: () => void;
+  onDelete: () => void;
+}) {
+  const t = useTranslations('seating.bar');
+  const { engine, ui } = useEditor();
+  const lockLabel = locked ? t('unlock') : t('lock');
+  return (
+    <div className="ml-auto flex shrink-0 items-center gap-0.5 pl-2">
+      <Tooltip content={t('duplicate')} shortcut="⌘D">
+        <IconButton icon={Copy} label={t('duplicate')} onClick={onDuplicate} />
+      </Tooltip>
+      <Tooltip content={t('rotate')}>
+        <IconButton
+          icon={RotateCw}
+          label={t('rotate')}
+          disabled={locked}
+          onClick={() => rotateElements(engine, ids, 45)}
+        />
+      </Tooltip>
+      <Tooltip content={lockLabel} shortcut="⌘L">
+        <IconButton
+          icon={locked ? Lock : LockOpen}
+          label={lockLabel}
+          active={locked}
+          onClick={() => toggleLock(engine, ids)}
+        />
+      </Tooltip>
+      <Tooltip content={t('delete')} shortcut="⌫">
+        <IconButton icon={Trash2} label={t('delete')} disabled={locked} onClick={onDelete} />
+      </Tooltip>
+      <Tooltip content={t('deselect')} shortcut="Esc">
+        <IconButton icon={X} label={t('deselect')} onClick={() => ui.setState({ selection: [] })} />
+      </Tooltip>
+    </div>
+  );
+}
+
+function HallControls() {
+  const t = useTranslations('seating');
+  const { engine } = useEditor();
+  const plan = useEngine((s) => s.plan);
+  const elements = useEngine((s) => s.elements);
+  const repeated = repeatedLabels(elements);
+  const meters = (cm: number) => Math.round(cm) / 100;
+  return (
+    <>
+      <span className="shrink-0 font-medium">{t('bar.hall')}</span>
+      <NumberField
+        label={t('bar.width')}
+        unit={t('units.m')}
+        step={1}
+        min={3}
+        max={200}
+        value={meters(plan.widthCm)}
+        onCommit={(m) => engine.updatePlan({ widthCm: Math.round(m * 100) })}
+      />
+      <NumberField
+        label={t('bar.length')}
+        unit={t('units.m')}
+        step={1}
+        min={3}
+        max={200}
+        value={meters(plan.heightCm)}
+        onCommit={(m) => engine.updatePlan({ heightCm: Math.round(m * 100) })}
+      />
+      <div className="flex shrink-0 items-center gap-2 text-text-muted">
+        <span aria-hidden="true" className="whitespace-nowrap">
+          {t('bar.gridStep')}
+        </span>
+        <Select
+          aria-label={t('bar.gridStep')}
+          className="w-24"
+          value={String(plan.gridCm)}
+          onValueChange={(value) => engine.updatePlan({ gridCm: Number(value) })}
+          options={[10, 15, 20, 25].map((cm) => ({
+            value: String(cm),
+            label: `${cm} ${t('units.cm')}`,
+          }))}
+        />
+      </div>
+      {repeated.length > 0 ? (
+        <p className="min-w-0 truncate text-warn">
+          {t('bar.repeated', { numbers: repeated.join(', ') })}
+        </p>
+      ) : (
+        <p className="ml-auto shrink-0 text-text-muted tabular-nums">
+          {t('tables', { count: countTables(elements) })}
+        </p>
+      )}
+    </>
+  );
+}
+
+export function ContextBar({
+  onDuplicate,
+  onDelete,
+}: {
+  onDuplicate: () => void;
+  onDelete: () => void;
+}) {
+  const t = useTranslations('seating');
+  const { engine, canBuild } = useEditor();
+  // A proposal or a saved version has its own bar over the plan.
+  const looking = useUi((s) => s.proposal !== null || s.preview !== null);
+  const selection = useUi((s) => s.selection);
+  const elements = useEngine((s) => s.elements);
+  const readOnly = useEngine((s) => selection.some((id) => isReadOnlyTable(s, id)));
+  const chosen = selection.flatMap((id) => elements[id] ?? []);
+  const [first] = chosen;
+  const locked = chosen.length > 0 && chosen.every((e) => e.locked);
+
+  return (
+    <div
+      className="flex h-12 shrink-0 items-center gap-3 overflow-x-auto border-b border-line bg-surface-group px-3 text-small [scrollbar-width:thin] max-md:h-14"
+      data-testid="context-bar"
+    >
+      {looking ? null : !canBuild ? (
+        <p className="truncate text-text-muted">{t('viewOnlyHall')}</p>
+      ) : !first ? (
+        <HallControls />
+      ) : (
+        <>
+          {chosen.length === 1 ? (
+            <>
+              <NameInput key={first.id} element={first} />
+              {readOnly ? (
+                <p className="truncate text-warn">{t('limit.readOnlyTable')}</p>
+              ) : locked ? (
+                <p className="truncate text-text-muted">{t('bar.locked')}</p>
+              ) : (
+                <ShapeControls element={first} />
+              )}
+            </>
+          ) : (
+            <>
+              <span className="shrink-0 font-medium tabular-nums">
+                {t('bar.selected', { count: chosen.length })}
+              </span>
+              <Menu
+                trigger={
+                  <button type="button" className={buttonClass({ size: 'sm' })}>
+                    {t('bar.arrange')}
+                  </button>
+                }
+              >
+                <MenuLabel>{t('bar.align')}</MenuLabel>
+                {ALIGNMENTS.map(({ mode, icon }) => (
+                  <MenuItem key={mode} icon={icon} onSelect={() => align(engine, selection, mode)}>
+                    {t(`bar.alignments.${mode}`)}
+                  </MenuItem>
+                ))}
+                <MenuSeparator />
+                <MenuItem
+                  icon={AlignHorizontalDistributeCenter}
+                  disabled={chosen.length < 3}
+                  onSelect={() => distribute(engine, selection, 'horizontal')}
+                >
+                  {t('bar.distributeH')}
+                </MenuItem>
+                <MenuItem
+                  icon={AlignVerticalDistributeCenter}
+                  disabled={chosen.length < 3}
+                  onSelect={() => distribute(engine, selection, 'vertical')}
+                >
+                  {t('bar.distributeV')}
+                </MenuItem>
+              </Menu>
+            </>
+          )}
+          <SelectionActions
+            ids={selection}
+            locked={locked}
+            onDuplicate={onDuplicate}
+            onDelete={onDelete}
+          />
+        </>
+      )}
+    </div>
+  );
+}

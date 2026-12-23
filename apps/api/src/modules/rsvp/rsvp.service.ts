@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type {
   GuestViewDto,
+  removePlusOneSchema,
   ResponseChange,
   setResponsesSchema,
   submitRsvpSchema,
@@ -9,15 +10,19 @@ import type {
 import { AppError } from '@wp/core/errors';
 import { answersOpen } from '@wp/core/guests/rsvp-state';
 import { fromDbDate } from '@wp/core/time';
-import type { Db, Prisma } from '@wp/db';
+import type { Db, Prisma, Wedding } from '@wp/db';
 import type { z } from 'zod';
 import type { GuestContext } from '../../access/types.js';
+import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
-import { DB } from '../../infra/tokens.js';
-import { lockHouseholds, transact, type Tx } from '../../infra/transaction.js';
+import { Plans } from '../../infra/plans.js';
+import { CONFIG, DB } from '../../infra/tokens.js';
+import { lockHouseholds, lockPlans, transact, type Tx } from '../../infra/transaction.js';
 import { userActor } from '../guests/actor.js';
 import { saveDietary, withdrawDietary } from '../guests/dietary.js';
 import { assertHouseholdSize, assertRoomForGuests, type Caller } from '../guests/guests.service.js';
+import { releaseGuestSeats } from '../seating/release.js';
+import { weddingBrand } from '../studios/brand.js';
 import { applyAnswers, fullName, type Author } from './answers.js';
 import { guestView, invitedEvents } from './guest-view.js';
 
@@ -27,6 +32,16 @@ const guestAuthor: Author = { type: 'guest' };
 
 const invalid = (path: string, message: string) =>
   new AppError('validation_failed', 'Request validation failed', [{ path, message }]);
+
+function assertOpen(wedding: Pick<Wedding, 'rsvpDeadline' | 'date' | 'timezone'>): void {
+  const open = answersOpen({
+    deadline: wedding.rsvpDeadline && fromDbDate(wedding.rsvpDeadline),
+    weddingDate: fromDbDate(wedding.date),
+    timezone: wedding.timezone,
+    now: new Date(),
+  });
+  if (!open) throw new AppError('deadline_passed');
+}
 
 const answeredCount = (tx: Tx, householdId: string) =>
   tx.eventResponse.count({
@@ -45,10 +60,17 @@ export class RsvpService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly activity: ActivityLog,
+    private readonly plans: Plans,
+    @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
-  view(guest: GuestContext): Promise<GuestViewDto> {
-    return guestView(this.db, guest.householdId);
+  async view(guest: GuestContext): Promise<GuestViewDto> {
+    const context = { db: this.db, plans: this.plans, config: this.config };
+    const [view, brand] = await Promise.all([
+      guestView(this.db, guest.householdId),
+      weddingBrand(context, guest.weddingId),
+    ]);
+    return { ...view, brand };
   }
 
   /**
@@ -83,14 +105,7 @@ export class RsvpService {
         });
         if (repeated) return;
         if (household.version !== input.householdVersion) throw new AppError('stale_version');
-        const { wedding } = household;
-        const open = answersOpen({
-          deadline: wedding.rsvpDeadline && fromDbDate(wedding.rsvpDeadline),
-          weddingDate: fromDbDate(wedding.date),
-          timezone: wedding.timezone,
-          now: new Date(),
-        });
-        if (!open) throw new AppError('deadline_passed');
+        assertOpen(household.wedding);
 
         const changes = await this.applySubmission(tx, household, input);
         const answered = await answeredCount(tx, household.id);
@@ -225,6 +240,45 @@ export class RsvpService {
       }
     }
     return changes;
+  }
+
+  /** A household takes back a companion it added: the seat frees up, the history stays. */
+  async removePlusOne(
+    guest: GuestContext,
+    input: z.output<typeof removePlusOneSchema>,
+  ): Promise<GuestViewDto> {
+    this.assertSamePage(guest, input.householdPublicId);
+    await transact(this.db, async (tx) => {
+      const household = await this.lockForGuest(tx, guest);
+      if (household.version !== input.householdVersion) throw new AppError('stale_version');
+      assertOpen(household.wedding);
+      const current = await members(tx, household.id);
+      const person = current.find((g) => g.id === input.guestId);
+      if (!person) throw new AppError('not_found');
+      // Somebody invited by name answers "declined" instead.
+      if (!person.isPlusOne) throw new AppError('forbidden');
+      if (current.length === 1) throw invalid('guestId', 'cannot_remove_last');
+      const { weddingId } = household;
+      await lockPlans(tx, weddingId);
+      await releaseGuestSeats(tx, weddingId, [person.id]);
+      await withdrawDietary(tx, { weddingId, guestId: person.id });
+      await tx.guest.update({ where: { id: person.id }, data: { deletedAt: new Date() } });
+      await tx.household.update({
+        where: { id: household.id },
+        data: { version: { increment: 1 } },
+      });
+      await this.recordGuest(tx, household, 'rsvp.plus_one_removed', [
+        {
+          guestId: person.id,
+          guestName: fullName(person),
+          eventId: null,
+          field: 'plusOne',
+          from: fullName(person),
+          to: null,
+        },
+      ]);
+    });
+    return this.view(guest);
   }
 
   /** Possible at any time, deadline or not. */

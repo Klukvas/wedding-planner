@@ -8,6 +8,7 @@ import type {
   WeddingSettingsDto,
   WeddingSummaryDto,
 } from '@wp/core/contracts/wedding';
+import type { duplicateWeddingSchema } from '@wp/core/contracts/studio';
 import { AppError } from '@wp/core/errors';
 import { accessMap, can } from '@wp/core/policy';
 import { randomPublicId } from '@wp/core/tokens';
@@ -22,12 +23,16 @@ import {
 import type { Db, Prisma, User, Wedding } from '@wp/db';
 import type { z } from 'zod';
 import type { SessionContext, StudioContext, WeddingContext } from '../../access/types.js';
+import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
-import { DB } from '../../infra/tokens.js';
+import { CONFIG, DB } from '../../infra/tokens.js';
 import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
 import { newEventData } from '../events/event-data.js';
 import { userActor } from '../guests/actor.js';
+import { createPlanFrom, elementsOf, findHall } from '../halls/template.js';
+import { weddingBrand } from '../studios/brand.js';
+import { copyWedding } from './duplicate.js';
 import { buildOverview } from './overview.js';
 
 type CreateInput = z.output<typeof createWeddingSchema>;
@@ -84,6 +89,7 @@ export class WeddingsService {
     @Inject(DB) private readonly db: Db,
     private readonly plans: Plans,
     private readonly activity: ActivityLog,
+    @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
 
   async createForCouple(user: User, input: CreateInput): Promise<WeddingSummaryDto> {
@@ -117,33 +123,86 @@ export class WeddingsService {
     return toSummary(wedding, 'couple');
   }
 
-  async createForStudio(
+  createForStudio(
     studio: StudioContext,
     user: User,
     input: CreateInput,
+    { hallTemplateId }: { hallTemplateId?: string } = {},
   ): Promise<WeddingSummaryDto> {
-    const plan = await this.plans.forStudio(studio.studioId);
-    const wedding = await transact(this.db, async (tx) => {
-      await tx.$queryRaw`SELECT 1 FROM "Studio" WHERE "id" = ${studio.studioId} FOR UPDATE`;
-      const linked = await tx.wedding.findMany({
-        where: { studioLinks: { some: { studioId: studio.studioId, unlinkedAt: null } } },
-        select: { date: true, timezone: true },
+    return this.addToStudio(studio, user, async (tx) => {
+      const wedding = await tx.wedding.create({
+        data: newWedding(input, user.id),
+        include: { events: { orderBy: { sortOrder: 'asc' } } },
       });
-      this.plans.assertWithinLimit(
-        plan ? plan.limits.maxActiveWeddings : 0,
-        countActive(linked),
-        'weddings',
+      if (!hallTemplateId) return wedding;
+      await this.plans.assertStudioFeature(studio.studioId, 'hallTemplates', tx);
+      const hall = await findHall(tx, studio.studioId, hallTemplateId);
+      // The hall is where people sit down: the banquet, or else the first event.
+      const event = wedding.events.find((e) => e.kind === 'banquet') ?? wedding.events[0];
+      if (!event) {
+        throw new AppError('validation_failed', 'Request validation failed', [
+          { path: 'events', message: 'event_required_for_hall' },
+        ]);
+      }
+      await createPlanFrom(
+        tx,
+        { weddingId: wedding.id, eventId: event.id },
+        { ...hall, elements: elementsOf(hall) },
       );
-      const created = await tx.wedding.create({
+      return wedding;
+    });
+  }
+
+  /** Settings, events, menus, hall plans and design; no people, texts or answers. */
+  async duplicateForStudio(
+    studio: StudioContext,
+    user: User,
+    sourceId: string,
+    input: z.output<typeof duplicateWeddingSchema>,
+  ): Promise<WeddingSummaryDto> {
+    const source = await this.db.wedding.findFirst({
+      where: {
+        id: sourceId,
+        studioLinks: { some: { studioId: studio.studioId, unlinkedAt: null } },
+      },
+    });
+    if (!source) throw new AppError('not_found');
+    if (isArchived(input.date, source.timezone, new Date())) {
+      throw new AppError('validation_failed', 'The date is already archived', [
+        { path: 'date', message: 'date_archived' },
+      ]);
+    }
+    return this.addToStudio(studio, user, async (tx) => {
+      const { isVenue } = await tx.studio.findUniqueOrThrow({ where: { id: studio.studioId } });
+      return copyWedding(tx, source, user.id, input, { keepLocation: isVenue });
+    });
+  }
+
+  /** The one way a studio gains a new wedding: under the studio's lock and its plan limit. */
+  private async addToStudio(
+    studio: StudioContext,
+    user: User,
+    create: (tx: Tx) => Promise<Wedding>,
+  ): Promise<WeddingSummaryDto> {
+    const { studioId } = studio;
+    const plan = await this.plans.forStudio(studioId);
+    const wedding = await transact(this.db, async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM "Studio" WHERE "id" = ${studioId} FOR UPDATE`;
+      const { total } = await this.plans.studioUsage(studioId, tx);
+      this.plans.assertWithinLimit(plan ? plan.limits.maxActiveWeddings : 0, total, 'weddings');
+      const created = await create(tx);
+      await tx.weddingStudioLink.create({
         data: {
-          ...newWedding(input, user.id),
-          studioLinks: { create: { studioId: studio.studioId, linkedByUserId: user.id } },
+          weddingId: created.id,
+          studioId,
+          linkedByUserId: user.id,
+          fullProvidedAt: studio.subscriptionActive ? new Date() : null,
         },
       });
       await this.activity.record(
         {
           weddingId: created.id,
-          studioId: studio.studioId,
+          studioId,
           actor: { type: 'user', userId: user.id, label: user.name },
           action: 'wedding.created',
           entityType: 'wedding',
@@ -175,11 +234,20 @@ export class WeddingsService {
   }
 
   async get({ wedding, facts }: WeddingContext): Promise<WeddingDto> {
-    const plan = await this.plans.forWedding(wedding.id);
+    const [plan, link, brand] = await Promise.all([
+      this.plans.forWedding(wedding.id),
+      this.db.weddingStudioLink.findFirst({
+        where: { weddingId: wedding.id, unlinkedAt: null },
+        select: { studio: { select: { id: true, name: true } } },
+      }),
+      weddingBrand({ db: this.db, plans: this.plans, config: this.config }, wedding.id),
+    ]);
     return {
       ...toSummary(wedding, facts.membership?.role ?? 'studio'),
       plan: { key: plan.key, source: plan.source },
       access: accessMap(facts),
+      studio: link?.studio ?? null,
+      brand,
     };
   }
 

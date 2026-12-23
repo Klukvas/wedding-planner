@@ -4,7 +4,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DigestService } from '../../src/modules/notifications/digest.service.js';
 import { PaymentNoticeService } from '../../src/modules/notifications/payments.service.js';
 import { readFileMail, type StoredMail } from '../../src/providers/mail/file.js';
-import { addHousehold, couple, linkOf, nextIp, ok, openLink, type Fixture } from './fixtures.js';
+import {
+  addHousehold,
+  couple,
+  linkOf,
+  nextIp,
+  ok,
+  openLink,
+  verifyEmail,
+  type Fixture,
+} from './fixtures.js';
 import { errorCode, startTestApp, type TestApp } from './harness.js';
 
 const ZONE = 'Europe/Kyiv';
@@ -107,6 +116,7 @@ describe('answer digest', () => {
 
     const owner = t.client({ ip: nextIp() });
     const ownerId = await owner.register('studio-owner@example.test');
+    await verifyEmail(t, ownerId);
     const studio = await t.db.studio.create({
       data: { name: 'Studio', members: { create: { userId: ownerId, role: 'owner' } } },
     });

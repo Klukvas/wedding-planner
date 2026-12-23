@@ -5,6 +5,7 @@ import { idSchema, localeSchema, nameSchema, textSchema, versionSchema } from '.
 import { DISH_KINDS, EVENT_KINDS, localizedSchema } from './events.js';
 import { ageGroupSchema, dietaryTextSchema, rsvpStatusSchema } from './guests.js';
 import { guestSiteSchema } from './site.js';
+import { brandSchema } from './studio.js';
 
 const publicId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 export const guestParamsPublicSchema = z.object({ publicId });
@@ -60,6 +61,8 @@ export const submitRsvpSchema = z.object({
   message: textSchema(1000).optional(),
 });
 export const withdrawDietarySchema = z.object({ ...guestMutation, guestId: idSchema });
+/** A companion the household added earlier and now takes back. */
+export const removePlusOneSchema = z.object({ ...guestMutation, guestId: idSchema });
 export const openedSchema = z.object({ householdPublicId: publicId });
 
 /** Answers entered by the couple or their team for a household. */
@@ -155,6 +158,7 @@ export const guestViewSchema = z.strictObject({
   message: z.string().nullable(),
   /** Template, texts and wedding site; absent means the built-in defaults. */
   site: guestSiteSchema.optional(),
+  brand: brandSchema,
 });
 export type GuestViewDto = z.infer<typeof guestViewSchema>;
 
@@ -170,6 +174,7 @@ export const publicWeddingSchema = z.strictObject({
   defaultLocale: localeSchema,
   /** Only what a link preview and the neutral page need: no photos, gift or texts of the site. */
   site: guestSiteSchema.optional(),
+  brand: brandSchema,
 });
 export type PublicWeddingDto = z.infer<typeof publicWeddingSchema>;
 
@@ -229,5 +234,6 @@ export const feedQuerySchema = z.object({
 });
 
 export type SubmitRsvpInput = z.input<typeof submitRsvpSchema>;
+export type RemovePlusOneInput = z.input<typeof removePlusOneSchema>;
 export type WithdrawDietaryInput = z.input<typeof withdrawDietarySchema>;
 export type SetResponsesInput = z.input<typeof setResponsesSchema>;

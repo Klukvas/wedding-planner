@@ -3,6 +3,7 @@ import type { PersonalLinkDto, PublicWeddingDto, GuestViewDto } from '@wp/core/c
 import {
   guestParamsPublicSchema,
   openedSchema,
+  removePlusOneSchema,
   submitRsvpSchema,
   withdrawDietarySchema,
 } from '@wp/core/contracts/rsvp';
@@ -16,10 +17,12 @@ import type { GuestContext } from '../../access/types.js';
 import { clientIp } from '../../common/client-ip.js';
 import { ZodBody, ZodParams } from '../../common/zod.js';
 import type { AppConfig } from '../../config/env.js';
+import { Plans } from '../../infra/plans.js';
 import { RateLimiter } from '../../infra/rate-limiter.js';
 import { CONFIG, DB } from '../../infra/tokens.js';
 import { InvitesService } from '../invites/invites.service.js';
 import { SiteService } from '../site/site.service.js';
+import { weddingBrand } from '../studios/brand.js';
 import { RsvpService } from './rsvp.service.js';
 
 const HOUR = 3600;
@@ -82,6 +85,17 @@ export class GuestController {
     return this.withSite(guest, await this.rsvp.withdraw(guest, body));
   }
 
+  @GuestAccess()
+  @Post('plus-ones/remove')
+  @HttpCode(200)
+  async removePlusOne(
+    @CurrentGuest() guest: GuestContext,
+    @ZodBody(removePlusOneSchema) body: z.output<typeof removePlusOneSchema>,
+  ): Promise<GuestViewDto> {
+    await this.throttle(guest);
+    return this.withSite(guest, await this.rsvp.removePlusOne(guest, body));
+  }
+
   /** The way back when the page was opened inside a messenger's browser (D15). */
   @GuestAccess()
   @Get('personal-link')
@@ -102,6 +116,7 @@ export class PublicWeddingController {
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly limiter: RateLimiter,
     private readonly site: SiteService,
+    private readonly plans: Plans,
   ) {}
 
   @Public()
@@ -123,6 +138,10 @@ export class PublicWeddingController {
       locales: wedding.locales,
       defaultLocale: wedding.defaultLocale,
       site: await this.site.forPublic(wedding.id),
+      brand: await weddingBrand(
+        { db: this.db, plans: this.plans, config: this.config },
+        wedding.id,
+      ),
     };
   }
 }

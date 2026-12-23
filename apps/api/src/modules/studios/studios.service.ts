@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { createStudioSchema, StudioDto } from '@wp/core/contracts/studio';
+import type { createStudioSchema, StudioDto, updateStudioSchema } from '@wp/core/contracts/studio';
 import { AppError } from '@wp/core/errors';
-import type { Db, User } from '@wp/db';
+import type { Db, Studio, User } from '@wp/db';
 import type { z } from 'zod';
 import type { StudioContext } from '../../access/types.js';
 import { ActivityLog } from '../../infra/activity-log.js';
@@ -38,25 +38,67 @@ export class StudiosService {
       );
       return created;
     });
-    return {
-      id: studio.id,
-      name: studio.name,
-      isVenue: studio.isVenue,
-      subdomain: studio.subdomain,
-      role: 'owner',
-      subscriptionActive: false,
-    };
+    return this.describe(studio, { role: 'owner', subscriptionActive: false, overLimit: false });
   }
 
   async get(context: StudioContext): Promise<StudioDto> {
     const studio = await this.db.studio.findUniqueOrThrow({ where: { id: context.studioId } });
+    return this.describe(studio, context);
+  }
+
+  async update(
+    context: StudioContext,
+    user: User,
+    input: z.output<typeof updateStudioSchema>,
+  ): Promise<StudioDto> {
+    const studio = await this.db.$transaction(async (tx) => {
+      const updated = await tx.studio.update({ where: { id: context.studioId }, data: input });
+      await this.activity.record(
+        {
+          studioId: updated.id,
+          actor: { type: 'user', userId: user.id, label: user.name },
+          action: 'studio.updated',
+          entityType: 'studio',
+          entityId: updated.id,
+          meta: { fields: Object.keys(input) },
+        },
+        tx,
+      );
+      return updated;
+    });
+    return this.describe(studio, context);
+  }
+
+  private async describe(
+    studio: Studio,
+    { role, subscriptionActive, overLimit }: Omit<StudioContext, 'studioId'>,
+  ): Promise<StudioDto> {
+    const [plan, members, usage] = await Promise.all([
+      this.plans.forStudio(studio.id),
+      this.db.studioMember.count({ where: { studioId: studio.id } }),
+      this.plans.studioUsage(studio.id),
+    ]);
     return {
       id: studio.id,
       name: studio.name,
       isVenue: studio.isVenue,
       subdomain: studio.subdomain,
-      role: context.role,
-      subscriptionActive: context.subscriptionActive,
+      role,
+      subscriptionActive,
+      readOnly: overLimit,
+      locale: studio.locale,
+      contactEmail: studio.contactEmail,
+      contactPhone: studio.contactPhone,
+      website: studio.website,
+      plan: plan && {
+        key: plan.key as NonNullable<StudioDto['plan']>['key'],
+        maxActiveWeddings: plan.limits.maxActiveWeddings,
+        teamSize: plan.limits.teamSize,
+        hallTemplates: plan.features.hallTemplates,
+        studioBranding: plan.features.studioBranding,
+        hidePoweredBy: plan.features.hidePoweredBy,
+      },
+      usage: { activeWeddings: usage.total, graceWeddings: usage.grace, members },
     };
   }
 
@@ -92,11 +134,20 @@ export class StudiosService {
       await this.plans.recordStudioCover(now, studioId, tx);
       const active = { studioId, unlinkedAt: null };
       const ended = { unlinkedAt: now, unlinkedByUserId: userId };
-      await tx.weddingStudioLink.updateMany({
-        where: { ...active, fullProvidedAt: { not: null } },
-        data: { ...ended, fullAccessAtUnlink: true },
+      const links = await tx.weddingStudioLink.findMany({
+        where: active,
+        select: { id: true, fullProvidedAt: true, wedding: { select: { date: true } } },
       });
-      await tx.weddingStudioLink.updateMany({ where: active, data: ended });
+      for (const link of links) {
+        await tx.weddingStudioLink.update({
+          where: { id: link.id },
+          data: {
+            ...ended,
+            dateAtUnlink: link.wedding.date,
+            fullAccessAtUnlink: link.fullProvidedAt !== null,
+          },
+        });
+      }
       await tx.deletionRequest.create({
         data: {
           kind: 'studio',

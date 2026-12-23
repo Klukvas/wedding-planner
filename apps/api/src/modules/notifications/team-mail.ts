@@ -3,9 +3,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { Locale } from '@wp/config/locales';
 import type { NotificationCategory } from '@wp/core/contracts/notifications';
 import type { Db } from '@wp/db';
+import type { Redis } from 'ioredis';
 import type { AppConfig } from '../../config/env.js';
 import { NotificationLease } from '../../infra/notification-lease.js';
-import { CONFIG, DB } from '../../infra/tokens.js';
+import { Sealer } from '../../infra/sealer.js';
+import { CONFIG, DB, REDIS } from '../../infra/tokens.js';
 import { Mailer } from '../../mail/mailer.js';
 import type { RenderedEmail } from '../../mail/templates.js';
 import { unsubscribeMail } from '../../mail/unsubscribe.js';
@@ -23,20 +25,33 @@ type Build = (
   unsubscribeUrl: string,
 ) => RenderedEmail;
 
+/** Longer than the provider remembers an idempotency key. */
+const SNAPSHOT_SECONDS = 2 * 86_400;
+
 @Injectable()
 export class TeamMail {
+  private readonly sealer: Sealer;
+
   constructor(
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly lease: NotificationLease,
     private readonly mailer: Mailer,
     private readonly preferences: PreferencesService,
-  ) {}
+    @Inject(REDIS) private readonly redis: Redis,
+  ) {
+    this.sealer = new Sealer(config.appSecret);
+  }
 
-  /** The couple, and the owners of the studio that runs the wedding. Helpers are not written to. */
+  /**
+   * The couple, and the owners of the studio that runs the wedding, once their address is
+   * verified. Helpers are not written to.
+   */
   async recipients(weddingId: string): Promise<TeamRecipient[]> {
     const users = await this.db.user.findMany({
       where: {
+        // Mail with wedding data goes only to addresses their owners confirmed.
+        emailVerifiedAt: { not: null },
         OR: [
           { weddingMemberships: { some: { weddingId, role: 'couple' } } },
           {
@@ -76,16 +91,29 @@ export class TeamMail {
       this.db,
       this.lease,
       { key: message.key(recipient.userId), kind: category, weddingId },
-      (idempotencyKey) =>
+      async (idempotencyKey) =>
         this.mailer.sendNow({
           to: recipient.email,
-          ...message.build(
-            { locale: recipient.locale, brandName: this.config.brand.name },
-            unsubscribe.pageUrl,
-          ),
+          ...(await this.snapshot(idempotencyKey, () =>
+            message.build(
+              { locale: recipient.locale, brandName: this.config.brand.name },
+              unsubscribe.pageUrl,
+            ),
+          )),
           headers: unsubscribe.headers,
           idempotencyKey,
         }),
     );
+  }
+
+  /**
+   * The provider rejects a key that comes back with another body, so the first rendering is
+   * what every retry sends. Encrypted: it names guests.
+   */
+  private async snapshot(key: string, render: () => RenderedEmail): Promise<RenderedEmail> {
+    const slot = `wp:mail-snapshot:${key}`;
+    await this.redis.set(slot, this.sealer.seal(render()), 'EX', SNAPSHOT_SECONDS, 'NX');
+    const stored = await this.redis.get(slot);
+    return stored ? this.sealer.open<RenderedEmail>(stored) : render();
   }
 }

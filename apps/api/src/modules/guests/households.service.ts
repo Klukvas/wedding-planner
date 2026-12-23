@@ -28,6 +28,7 @@ import {
   type Tx,
 } from '../../infra/transaction.js';
 import { InvitesService } from '../invites/invites.service.js';
+import { carryReminders } from '../reminders/reminder-keys.js';
 import { userActor } from './actor.js';
 import { GuestsService, toPhone, type Caller } from './guests.service.js';
 import { linkStatus } from './household-view.js';
@@ -165,6 +166,9 @@ export class HouseholdsService {
         to: createdId,
         movedGuestIds: input.guestIds,
       });
+      if (email && email === original.email) {
+        await carryReminders(tx, householdId, createdId);
+      }
       await this.record(tx, caller, 'household.split', householdId, {
         newHouseholdId: createdId,
         guests: movers.length,
@@ -367,6 +371,9 @@ export class HouseholdsService {
       });
       await lockPlans(tx, weddingId);
       await rewriteRulesForMerge(tx, weddingId, sourceId, targetId);
+      if (fields.email && fields.email === source.email) {
+        await carryReminders(tx, sourceId, targetId);
+      }
       await this.record(tx, caller, 'household.merged', targetId, {
         sourceHouseholdId: sourceId,
         guests: source.guests.length,

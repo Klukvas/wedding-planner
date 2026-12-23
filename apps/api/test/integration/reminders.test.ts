@@ -136,9 +136,13 @@ describe('who is reminded', () => {
     const board = reminderBoardSchema.parse(
       await ok(f.client.get<ReminderBoardDto>(`${f.base}/reminders`)),
     );
-    expect(board).toMatchObject({ deadline: '2030-06-20', unanswered: 2 });
-    expect(board.households.map((h) => [h.householdId, h.reason])).toEqual([[silent, 'no_email']]);
-    expect(board.households[0]!.links!.whatsapp).toContain('wa.me/380671112233');
+    expect(board).toMatchObject({ deadline: '2030-06-20', unanswered: 3 });
+    // Opting out of mail does not stop the couple from writing in a messenger.
+    expect(board.households.map((h) => [h.householdId, h.reason])).toEqual([
+      [optedOut, 'opted_out'],
+      [silent, 'no_email'],
+    ]);
+    expect(board.households[1]!.links!.whatsapp).toContain('wa.me/380671112233');
     await settle(f);
   });
 
