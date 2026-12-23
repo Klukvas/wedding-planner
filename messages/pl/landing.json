@@ -1,5 +1,247 @@
 {
-  "title": "Wesele zebrane w jednym miejscu",
+  "meta": {
+    "homeTitle": "Zaproszenia ślubne, goście i plan stołów",
+    "homeDescription": "Zaproszenie jako strona, odpowiedzi gości przez osobisty link, sala w metrach i plan stołów. Po polsku, ukraińsku i angielsku.",
+    "pricingTitle": "Cennik dla par i organizatorów",
+    "pricingDescription": "Para zaczyna za darmo i płaci raz za pełny plan. Studia organizatorów płacą co miesiąc, a ich pary nie płacą nic.",
+    "studiosTitle": "Dla organizatorów ślubów i sal weselnych",
+    "studiosDescription": "Wszystkie śluby studia na jednej liście, szablony sal, Wasza marka i pełny dostęp dla par bez opłat.",
+    "ogKicker": "Zaproszenia, goście, sala"
+  },
+  "nav": {
+    "label": "Sekcje strony",
+    "couples": "Dla par",
+    "studios": "Dla organizatorów",
+    "pricing": "Cennik",
+    "footer": "Linki w stopce"
+  },
+  "title": "Cały ślub w jednym miejscu",
   "signIn": "Zaloguj się",
-  "start": "Zacznij"
+  "start": "Zacznij za darmo",
+  "hero": {
+    "lead": "Zaproszenie, które wygląda jak wydrukowane. Odpowiedzi gości bez dzwonienia. Sala, w której każdy zna swój stół.",
+    "seeInvitations": "Zobacz zaproszenia",
+    "fine": "Goście i odpowiedzi bez limitu. Karta nie jest potrzebna.",
+    "sample": "Przykładowa, zmyślona para: szablon „{template}” i formularz odpowiedzi w telefonie gościa.",
+    "replyAlt": "Formularz odpowiedzi w telefonie: przy każdej osobie z rodziny przyciski „Będzie” i „Nie będzie”"
+  },
+  "sample": {
+    "first": "Zofia",
+    "second": "Jakub",
+    "city": "Kraków",
+    "venue": "Ratusz"
+  },
+  "templates": {
+    "title": "{count, plural, one {# zaproszenie z charakterem} few {# zaproszenia, każde z innym charakterem} many {# zaproszeń, każde z innym charakterem} other {# zaproszenia, każde z innym charakterem}}",
+    "lead": "To te same kartki, które zobaczy gość. Długie imiona i podwójne nazwiska układają się równo, a kolory i kroje pisma można zmienić.",
+    "assistant": "Pomocnik od wyglądu podpowie paletę, kroje pisma i teksty na podstawie Waszego opisu.",
+    "list": "Szablony zaproszeń, przewijane w bok",
+    "preview": "Szablon zaproszenia „{name}”"
+  },
+  "hall": {
+    "title": "Narysujcie salę w metrach i usadźcie wszystkich",
+    "lead": "Podajcie wymiary, ustawcie stoły, scenę i parkiet. Krzesła ustawiają się same.",
+    "alt": "Edytor sali: ściany w skali, okrągłe stoły z imionami gości i lista osób bez miejsca",
+    "altPhone": "Plan sali w telefonie: stoły z imionami gości",
+    "caption": "Zrzut edytora z danymi demonstracyjnymi.",
+    "points": {
+      "family": {
+        "term": "Rodzina jednym ruchem",
+        "text": "Przeciągnijcie wszystkich razem, a usiądą obok siebie."
+      },
+      "rules": {
+        "term": "Zasady",
+        "text": "Zaznaczcie, kto siedzi razem, a kto osobno. Plan ostrzeże i może zaproponować układ."
+      },
+      "versions": {
+        "term": "Wersje",
+        "text": "Zapiszcie wariant, spróbujcie innego i wróćcie, jeśli pierwszy był lepszy."
+      }
+    }
+  },
+  "guests": {
+    "title": "Jeden link na rodzinę",
+    "lead": "Wyślijcie go przez Telegram, Viber lub WhatsApp. Gość odpowiada bez rejestracji, a Wy widzicie, kto będzie na każdym wydarzeniu i co ma przygotować kuchnia.",
+    "alt": "Lista gości według rodzin: odpowiedzi na każde wydarzenie, danie i numer stołu",
+    "altPhone": "Lista gości w telefonie: karty rodzin z odpowiedziami",
+    "caption": "Zrzut panelu z danymi demonstracyjnymi."
+  },
+  "paths": {
+    "title": "Dla pary i dla tego, kto prowadzi ślub",
+    "couple": {
+      "title": "Bierzecie ślub",
+      "lead": "Jedna droga od daty do wieczoru wesela. Ekran startowy pokazuje, co zostało.",
+      "steps": {
+        "date": "Data, miasto i wydarzenia dnia",
+        "guests": "Goście ręcznie lub z arkusza",
+        "invite": "Zaproszenie i wysyłka linków",
+        "answers": "Odpowiedzi, dania i pilnowanie terminów",
+        "seat": "Plan stołów i wydruk"
+      },
+      "alt": "Ekran startowy pary: ile dni do ślubu i lista tego, co zostało"
+    },
+    "studio": {
+      "title": "Prowadzicie śluby",
+      "lead": "Panel studia ze wszystkimi parami. Zaproszone przez Was pary mają pełny dostęp bez opłat.",
+      "alt": "Panel studia: lista ślubów z odpowiedziami, gośćmi bez miejsca i następnym krokiem",
+      "steps": {
+        "studio": "Studio i zespół",
+        "couple": "Ślub i zaproszenie dla pary",
+        "halls": "Sale obiektów jako szablony",
+        "watch": "Stan każdego ślubu na jednej liście",
+        "brand": "Wasza marka na stronach pary"
+      },
+      "more": "Więcej dla organizatorów"
+    }
+  },
+  "day": {
+    "title": "Gdy przychodzi ten dzień",
+    "items": {
+      "print": {
+        "term": "Wydruk",
+        "text": "Plan sali w skali, listy i winietki w PDF."
+      },
+      "finder": {
+        "term": "Znajdź swój stół",
+        "text": "Gość skanuje kod QR przy wejściu, wpisuje imię i widzi swój stół."
+      },
+      "budget": {
+        "term": "Budżet i usługodawcy",
+        "text": "Kwoty, zaliczki i terminy płatności obok reszty przygotowań."
+      },
+      "timeline": {
+        "term": "Plan dnia",
+        "text": "Kto i kiedy: harmonogram można wysłać usługodawcom linkiem."
+      }
+    },
+    "full": "Pełny plan"
+  },
+  "pricing": {
+    "title": "Cennik",
+    "free": "Para, za darmo",
+    "freeText": "Goście i odpowiedzi bez limitu, strona z zaproszeniem i plan do {tables, plural, one {# stołu} few {# stołów} many {# stołów} other {# stołu}}.",
+    "full": "Para, pełny plan",
+    "fullText": "Płatność jednorazowa: stoły bez limitu, wydruk PDF, zasady usadzania, bez znaku wodnego.",
+    "studio": "Studio organizatora",
+    "studioText": "Co miesiąc. Wasze pary mają pełny dostęp bez opłat.",
+    "from": "od {price}",
+    "all": "Porównaj plany",
+    "lead": "Para płaci raz. Studio płaci co miesiąc, a jego pary nie płacą.",
+    "couplesTitle": "Dla pary",
+    "studiosTitle": "Dla studia",
+    "couplesCaption": "Porównanie planów dla pary",
+    "studiosCaption": "Porównanie planów dla studia",
+    "feature": "Co obejmuje",
+    "planFree": "Darmowy",
+    "planFull": "Pełny",
+    "planStart": "Start",
+    "planPro": "Pro",
+    "planBrand": "Brand",
+    "once": "jednorazowo",
+    "monthly": "miesięcznie",
+    "yearly": "lub {price} rocznie",
+    "free0": "bez opłat",
+    "yes": "Tak",
+    "no": "Nie",
+    "unlimited": "Bez limitu",
+    "rows": {
+      "guests": "Goście i odpowiedzi",
+      "site": "Strona z zaproszeniem",
+      "tables": "Stoły na planie sali",
+      "ai": "Generacje pomocnika od wyglądu",
+      "pdf": "Wydruk do PDF",
+      "rules": "Zasady i automatyczny plan",
+      "budget": "Budżet",
+      "timeline": "Plan dnia",
+      "watermark": "Bez znaku wodnego",
+      "weddings": "Aktywne śluby",
+      "team": "Osoby w zespole",
+      "couplesFull": "Pełny plan dla Waszych par",
+      "hallTemplates": "Szablony sal",
+      "branding": "Wasza marka i subdomena",
+      "poweredBy": "Bez podpisu serwisu"
+    },
+    "currencyNote": "Ceny dla pary podane są w złotych. Plany studiów są rozliczane w dolarach amerykańskich.",
+    "activeNote": "Aktywny ślub: data jest przed Wami albo minęło nie więcej niż {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Starsze śluby są dostępne tylko do odczytu."
+  },
+  "faq": {
+    "title": "Pytania",
+    "items": {
+      "free": {
+        "q": "Co można zrobić za darmo",
+        "a": "Prowadzić listę gości, wysyłać zaproszenia i zbierać odpowiedzi bez limitu, a także usadzić gości przy {tables, plural, one {# stole} few {# stołach} many {# stołach} other {# stołu}}. Na stronie zaproszenia będzie znak wodny serwisu."
+      },
+      "guests": {
+        "q": "Czy goście muszą się rejestrować",
+        "a": "Nie. Każda rodzina dostaje osobisty link i odpowiada od razu za wszystkich swoich. Odpowiedź można zmienić do wyznaczonego przez Was terminu."
+      },
+      "languages": {
+        "q": "W jakich językach goście widzą zaproszenie",
+        "a": "Po polsku, ukraińsku i angielsku. Gość może zmienić język na swojej stronie."
+      },
+      "planner": {
+        "q": "Czy można później dołączyć organizatora",
+        "a": "Tak. Ślub pozostaje Wasz, a organizator staje się współautorem. Jeśli go odłączycie, wszystkie dane zostają u Was."
+      },
+      "diet": {
+        "q": "Jak traktujecie alergie i diety",
+        "a": "Gość wypełnia to pole tylko za osobną zgodą, nigdy niezaznaczoną z góry, i może ją wycofać. Pomocnicy pary nie widzą tych notatek, dopóki nie dacie im dostępu."
+      },
+      "after": {
+        "q": "Co dzieje się z danymi po ślubie",
+        "a": "Po {months, plural, one {# miesiącu} few {# miesiącach} many {# miesiącach} other {# miesiąca}} od daty kontakty i notatki o dietach gości są usuwane. Wcześniej do Was napiszemy, żebyście zdążyli zapisać dane."
+      },
+      "pay": {
+        "q": "Czy pełny plan płaci się co miesiąc",
+        "a": "Nie, para płaci raz za swój ślub. Co miesiąc płacą tylko studia organizatorów."
+      },
+      "lapse": {
+        "q": "Co ze ślubami, gdy subskrypcja studia się skończy",
+        "a": "Studio będzie je mogło tylko przeglądać, a strony, odpowiedzi gości i wyszukiwarka stołów będą działać jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po dacie ślubu. Marka studia zmieni się na neutralną."
+      },
+      "unlink": {
+        "q": "Czyj jest ślub, gdy para i studio się rozstają",
+        "a": "Pary, jeśli dołączyła do ślubu. Pełny plan otrzymany dzięki studiu zostaje przy niej do daty ślubu i jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po niej."
+      }
+    }
+  },
+  "end": {
+    "title": "Zacznijcie od daty",
+    "cta": "Utwórz ślub"
+  },
+  "footer": {
+    "contact": "Napiszcie do nas"
+  },
+  "studios": {
+    "title": "Wszystkie śluby studia w jednym panelu",
+    "lead": "Dla organizatorów i sal weselnych, którzy prowadzą kilka par naraz i chcą widzieć, gdzie trzeba zajrzeć.",
+    "cta": "Załóż panel studia",
+    "plans": "Plany dla studiów",
+    "caption": "Zrzut panelu studia z danymi demonstracyjnymi.",
+    "altPhone": "Lista ślubów studia w telefonie",
+    "end": "Zacznijcie od następnego ślubu",
+    "work": "Jak to działa",
+    "items": {
+      "list": {
+        "term": "Jedna lista",
+        "text": "Data, etap, odpowiedzi, goście bez miejsca i następny krok każdej pary. Listę można pobrać jako CSV."
+      },
+      "invite": {
+        "term": "Para obok",
+        "text": "Zaproście parę jako współautorów: widzicie tych samych gości i plan, a oni nie płacą."
+      },
+      "halls": {
+        "term": "Szablony sal",
+        "text": "Narysujcie salę raz i otwierajcie ją przy każdym nowym ślubie. Plan Pro i wyższy."
+      },
+      "team": {
+        "term": "Zespół",
+        "text": "Współpracownicy z własnymi kontami i uprawnieniami."
+      },
+      "brand": {
+        "term": "Wasza marka",
+        "text": "Logo, kolor i subdomena studia w panelu pary i na stronie ślubu. Plan Brand."
+      }
+    }
+  }
 }

@@ -106,6 +106,8 @@ model WeddingStudioLink {
   /// First time an active subscription was seen during the link: the couple had Full through it.
   fullProvidedAt     DateTime? @db.Timestamptz(3)
   fullAccessAtUnlink Boolean   @default(false)
+  /// The studio put the wedding away in its own list; dates, access and limits are untouched.
+  archivedAt         DateTime? @db.Timestamptz(3)
 
   @@index([weddingId])
   @@index([studioId, unlinkedAt])

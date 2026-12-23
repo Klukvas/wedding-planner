@@ -9,12 +9,13 @@ import type {
   FinderEventDto,
   FinderInfoDto,
   FinderResultDto,
+  FinderSettingsDto,
   FinderTableDto,
 } from '@wp/core/contracts/finder';
 import type { LocalizedText } from '@wp/core/contracts/events';
 import type { ThemeOverrides } from '@wp/core/contracts/site';
 import { AppError } from '@wp/core/errors';
-import { findPeople, finderState } from '@wp/core/finder';
+import { findPeople, finderState, tableLabelProblems } from '@wp/core/finder';
 import { describeElement, isTableType } from '@wp/core/floor';
 import { fromDbDate } from '@wp/core/time';
 import type { Db, Event, Wedding } from '@wp/db';
@@ -69,7 +70,32 @@ export class FinderService {
     };
   }
 
-  async search(slug: string, query: string, now = new Date()): Promise<FinderResultDto> {
+  async settings(wedding: Wedding): Promise<FinderSettingsDto> {
+    const plans = await this.db.floorPlan.findMany({
+      where: { weddingId: wedding.id },
+      orderBy: [{ event: { sortOrder: 'asc' } }, { event: { date: 'asc' } }, { eventId: 'asc' }],
+      select: {
+        eventId: true,
+        elements: { where: { deletedAt: null }, select: { type: true, tableLabel: true } },
+      },
+    });
+    return {
+      enabled: wedding.finderEnabled,
+      slug: wedding.finderEnabled ? wedding.finderSlug : null,
+      daysBefore: wedding.finderDaysBefore,
+      daysAfter: wedding.finderDaysAfter,
+      tableWarnings: plans
+        .map(({ eventId, elements }) => ({ eventId, ...tableLabelProblems(elements) }))
+        .filter((w) => w.duplicates.length > 0 || w.unlabelled > 0),
+    };
+  }
+
+  async search(
+    slug: string,
+    query: string,
+    now = new Date(),
+    { exactOnly = false } = {},
+  ): Promise<FinderResultDto> {
     const wedding = await this.wedding(slug);
     const open = this.window(wedding, now)
       .open.map(({ event }) => event)
@@ -111,6 +137,7 @@ export class FinderService {
     const found = findPeople(query, [...people.values()], {
       limit: LIMITS.finderMaxResults,
       minLength: LIMITS.finderMinQueryLength,
+      exactOnly,
     });
     if (found.length === 0) return none;
 

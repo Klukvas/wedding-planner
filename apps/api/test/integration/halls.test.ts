@@ -16,6 +16,12 @@ const table = { type: 'round', x: 300, y: 300, w: 150, h: 150, seatCount: 8 };
 const createHall = (s: Studio, body: object = {}) =>
   s.client.post<HallDto>(`${s.base}/halls`, { name: 'Зала', elements: [table], ...body });
 
+/** A change or deletion says which revision it was made on. */
+const change = <T = HallDto>(s: Studio, id: string, revision: number, body: object) =>
+  s.client.request<T>('PATCH', `${s.base}/halls/${id}`, body, { 'if-match': `"${revision}"` });
+const drop = (s: Studio, id: string, revision: number) =>
+  s.client.request('DELETE', `${s.base}/halls/${id}`, undefined, { 'if-match': `${revision}` });
+
 /** A studio wedding whose banquet has a plan with one table and one seated guest. */
 async function seatedWedding(s: Studio) {
   const weddingId = await studioWedding(s, {
@@ -54,17 +60,56 @@ describe('hall templates', () => {
     const s = await studio(t, 'studio_pro');
     const hall = await ok(createHall(s), 201);
     expect(hall).toMatchObject({ tables: 1, seats: 8, widthCm: expect.any(Number) });
+    expect(hall.revision).toBe(1);
     const changed = await ok(
-      s.client.patch<HallDto>(`${s.base}/halls/${hall.id}`, {
+      change(s, hall.id, hall.revision, {
         name: 'Тераса',
         elements: [table, { ...table, x: 700 }],
       }),
     );
-    expect(changed).toMatchObject({ name: 'Тераса', tables: 2 });
+    expect(changed).toMatchObject({ name: 'Тераса', tables: 2, revision: 2 });
     const { halls } = await ok(s.client.get<{ halls: HallSummaryDto[] }>(`${s.base}/halls`));
     expect(halls.map((h) => h.name)).toEqual(['Тераса']);
-    expect((await s.client.request('DELETE', `${s.base}/halls/${hall.id}`)).status).toBe(204);
+    expect((await drop(s, hall.id, changed.revision)).status).toBe(204);
     expect((await s.client.get(`${s.base}/halls/${hall.id}`)).status).toBe(404);
+  });
+
+  it('refuse a change made on an older revision and say what is there now', async () => {
+    const s = await studio(t, 'studio_pro');
+    const hall = await ok(createHall(s), 201);
+    await ok(change(s, hall.id, 1, { elements: [table, { ...table, x: 700 }] }));
+    const stale = await change(s, hall.id, 1, { elements: [] });
+    expect([stale.status, errorCode(stale)]).toEqual([409, 'stale_version']);
+    expect(stale.body).toMatchObject({ error: { details: { hall: { revision: 2, tables: 2 } } } });
+    const gone = await drop(s, hall.id, 1);
+    expect([gone.status, errorCode(gone)]).toEqual([409, 'stale_version']);
+    const blind = await s.client.patch(`${s.base}/halls/${hall.id}`, { name: 'X' });
+    expect(errorCode(blind)).toBe('validation_failed');
+    const now = await ok(s.client.get<HallDto>(`${s.base}/halls/${hall.id}`));
+    expect(now).toMatchObject({ name: 'Зала', tables: 2, revision: 2 });
+  });
+
+  it('let only one of two simultaneous changes through', async () => {
+    const s = await studio(t, 'studio_pro');
+    const hall = await ok(createHall(s), 201);
+    for (let revision = 1; revision <= 5; revision += 1) {
+      const replies = await Promise.all(
+        [300, 700].map((x) => change(s, hall.id, revision, { elements: [{ ...table, x }] })),
+      );
+      expect(replies.map((r) => r.status).sort()).toEqual([200, 409]);
+    }
+  });
+
+  it('come with their shapes in one request when asked', async () => {
+    const s = await studio(t, 'studio_pro');
+    await ok(createHall(s), 201);
+    const bare = await ok(s.client.get<{ halls: object[] }>(`${s.base}/halls`));
+    expect(bare.halls[0]).not.toHaveProperty('elements');
+    const full = await ok(s.client.get<{ halls: HallDto[] }>(`${s.base}/halls?elements=true`));
+    expect(full.halls[0]!.elements).toMatchObject([{ type: 'round' }]);
+    await ok(createHall(s), 201);
+    const first = await ok(s.client.get<{ halls: HallDto[] }>(`${s.base}/halls?limit=1`));
+    expect(first.halls).toHaveLength(1);
   });
 
   it('keeps the element rules of a floor plan', async () => {
@@ -84,10 +129,10 @@ describe('hall templates', () => {
     await subscribe(t, s.studioId, 'studio_pro');
     const hall = await ok(createHall(s), 201);
     await subscribe(t, s.studioId, 'studio_start');
-    const patched = await s.client.patch(`${s.base}/halls/${hall.id}`, { name: 'X' });
+    const patched = await change(s, hall.id, 1, { name: 'X' });
     expect(errorCode(patched)).toBe('feature_unavailable');
     // Old templates can still be cleared out.
-    expect((await s.client.request('DELETE', `${s.base}/halls/${hall.id}`)).status).toBe(204);
+    expect((await drop(s, hall.id, 1)).status).toBe(204);
     await lapse(t, s.studioId);
     expect(errorCode(await createHall(s))).toBe('read_only');
   });

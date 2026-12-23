@@ -49,7 +49,7 @@ const CSS = `
 .card-names{width:73mm;flex:1;min-height:0;overflow:hidden;margin-top:2.5mm;font-size:11pt;line-height:1.5}
 .card-names.two{columns:2;column-gap:4mm;column-fill:balance;font-size:10pt}
 .card-names div{break-inside:avoid;line-height:1.25;padding:.04em 0;text-wrap:balance}
-.card-foot{flex:none;width:100%}
+.card-foot{flex:none;width:100%;margin-top:3.5mm}
 .card-couple{width:73mm;height:8mm;line-height:7.5mm;overflow:hidden;font-size:13pt}
 .card-qr{width:21mm;height:21mm;margin:1.5mm auto 0}
 .card-qr svg{display:block;width:100%;height:100%}

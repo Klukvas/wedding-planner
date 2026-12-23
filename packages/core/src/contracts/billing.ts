@@ -1,2 +1,149 @@
 /** Request and response contracts of the billing area. */
-export {};
+import { z } from 'zod';
+import type { PlanSource } from '../entitlements.js';
+import type { SubscriptionStatus } from '../entitlements.js';
+import { currencySchema, idSchema, localeSchema } from './common.js';
+
+export const STUDIO_PLAN_KEYS = ['studio_start', 'studio_pro', 'studio_brand'] as const;
+export type StudioPlanKey = (typeof STUDIO_PLAN_KEYS)[number];
+
+export const pricingQuerySchema = z.object({
+  currency: currencySchema.optional(),
+  /** Currency of the wedding being planned, used when no currency is chosen. */
+  weddingCurrency: currencySchema.optional(),
+  locale: localeSchema.optional(),
+});
+
+export const coupleCheckoutSchema = z.strictObject({ currency: currencySchema.optional() });
+
+export const studioCheckoutSchema = z.strictObject({
+  planKey: z.enum(STUDIO_PLAN_KEYS),
+  interval: z.enum(['month', 'year']).default('month'),
+  currency: currencySchema.optional(),
+});
+
+export const changePlanSchema = z.strictObject({
+  planKey: z.enum(STUDIO_PLAN_KEYS),
+  interval: z.enum(['month', 'year']).default('month'),
+});
+
+export const FAKE_EVENT_TYPES = [
+  'checkout.completed',
+  'refund.created',
+  'dispute.created',
+  'subscription.active',
+  'subscription.paid',
+  'subscription.canceled',
+  'subscription.scheduled_cancel',
+  'subscription.past_due',
+  'subscription.unpaid',
+  'subscription.expired',
+  'subscription.trialing',
+  'subscription.paused',
+  'subscription.update',
+] as const;
+export type FakeEventType = (typeof FAKE_EVENT_TYPES)[number];
+
+/** Development only: makes the fake provider emit one signed event. */
+export const fakeEventSchema = z.strictObject({
+  type: z.enum(FAKE_EVENT_TYPES),
+  /** The purchase the event is about. */
+  requestId: idSchema,
+  /** Repeating an id imitates a redelivery. */
+  eventId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{1,100}$/)
+    .optional(),
+  /** When the provider says it happened; a past value imitates a late delivery. */
+  occurredAt: z.iso.datetime().optional(),
+  /** false changes the provider's state but loses the webhook, for reconciliation. */
+  deliver: z.boolean().default(true),
+  /** New plan of a `subscription.update`. */
+  planKey: z.enum(STUDIO_PLAN_KEYS).optional(),
+  /** Refunded amount; the whole payment when omitted. */
+  refundAmountMinor: z.number().int().positive().optional(),
+});
+export type FakeEventInput = z.infer<typeof fakeEventSchema>;
+
+export const requestIdParamsSchema = z.object({ requestId: idSchema });
+
+export type Currency = z.infer<typeof currencySchema>;
+export type PriceIntervalDto = 'once' | 'month' | 'year';
+export type PaymentStatusDto = 'pending' | 'paid' | 'failed' | 'refunded' | 'disputed';
+
+export interface PriceDto {
+  currency: Currency;
+  interval: PriceIntervalDto;
+  amountMinor: number;
+}
+
+export interface PlanOfferDto {
+  key: 'couple_free' | 'couple_full' | StudioPlanKey;
+  audience: 'couple' | 'studio';
+  limits: {
+    maxTables: number | null;
+    aiGenerations: number | null;
+    maxActiveWeddings: number | null;
+    teamSize: number | null;
+  };
+  features: Record<string, boolean>;
+  /** Only what can be bought now: yearly prices appear with annual billing on. */
+  prices: PriceDto[];
+}
+
+export interface PricingDto {
+  /** The currency to show first. */
+  currency: Currency;
+  currencies: Currency[];
+  annualBilling: boolean;
+  plans: PlanOfferDto[];
+}
+
+export interface CheckoutDto {
+  requestId: string;
+  /** The provider's payment page. */
+  url: string;
+}
+
+export interface PaymentDto {
+  requestId: string;
+  status: PaymentStatusDto;
+  planKey: string;
+  interval: PriceIntervalDto;
+  currency: Currency;
+  amountMinor: number;
+  createdAt: string;
+  paidAt: string | null;
+  refundedAt: string | null;
+}
+
+export interface WeddingBillingDto {
+  plan: { key: 'couple_free' | 'couple_full'; source: PlanSource };
+  /** Currency to offer first, and the price of the Full plan in every sold currency. */
+  currency: Currency;
+  prices: PriceDto[];
+  purchasable: boolean;
+  unavailableReason: 'already_purchased' | 'covered_by_studio' | null;
+  payments: PaymentDto[];
+}
+
+export interface SubscriptionDto {
+  planKey: StudioPlanKey;
+  interval: PriceIntervalDto;
+  currency: Currency;
+  status: SubscriptionStatus;
+  /** Whether it grants the plan right now, grace periods included. */
+  active: boolean;
+  currentPeriodEnd: string | null;
+  canceledAt: string | null;
+}
+
+export interface StudioBillingDto {
+  subscription: SubscriptionDto | null;
+  plans: PlanOfferDto[];
+  currency: Currency;
+  annualBilling: boolean;
+  usage: { activeWeddings: number; members: number };
+  portalAvailable: boolean;
+  payments: PaymentDto[];
+}

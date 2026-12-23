@@ -1,0 +1,94 @@
+import type { Locale } from '@wp/config/locales';
+import type { PublicTimelineDto } from '@wp/core/contracts/timeline';
+import { zoneCaption } from '@wp/core/print';
+import type { Metadata } from 'next';
+import { notFound } from 'next/navigation';
+import { NextIntlClientProvider } from 'next-intl';
+import { getLocale, getMessages, getTranslations } from 'next-intl/server';
+import { cache } from 'react';
+import { eventName } from '@/components/events/event-text';
+import { LanguageLinks } from '@/components/finder/language-links';
+import { PublicPlan } from '@/components/timeline/public-plan';
+import { longDate } from '@/lib/format';
+import { ApiError, apiGet } from '@/lib/server/api';
+
+type Props = {
+  params: Promise<{ token: string }>;
+  searchParams: Promise<{ lang?: string | string[] }>;
+};
+
+/** Read once per request: the endpoint is rate limited. */
+const load = cache(async (token: string): Promise<PublicTimelineDto | 'revoked' | 'busy'> => {
+  try {
+    return await apiGet<PublicTimelineDto>(`/public/timeline-shares/${encodeURIComponent(token)}`);
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    if (error.status === 404 || error.status === 400) notFound();
+    if (error.status === 410) return 'revoked';
+    if (error.status === 429) return 'busy';
+    throw error;
+  }
+});
+
+export async function generateMetadata(): Promise<Metadata> {
+  const t = await getTranslations('timeline.public');
+  return { title: t('metaTitle'), robots: { index: false, follow: false } };
+}
+
+export default async function SharedTimelinePage({ params, searchParams }: Props) {
+  const plan = await load((await params).token);
+  if (plan === 'revoked' || plan === 'busy') {
+    const t = await getTranslations('timeline.public');
+    return (
+      <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-12 text-center">
+        <h1 className="font-display text-display-l">{t(`${plan}Title`)}</h1>
+        <p className="mt-3 text-body-touch text-text-secondary">{t(`${plan}Body`)}</p>
+      </main>
+    );
+  }
+  const { lang } = await searchParams;
+  const locale =
+    ([lang, await getLocale()].find((value) => plan.locales.includes(value as Locale)) as
+      Locale | undefined) ?? plan.defaultLocale;
+  const [t, kinds, messages] = await Promise.all([
+    getTranslations({ locale, namespace: 'timeline.public' }),
+    getTranslations({ locale, namespace: 'events.kind' }),
+    getMessages({ locale }),
+  ]);
+  return (
+    <main lang={locale} className="mx-auto grid max-w-2xl grid-cols-1 gap-6 px-4 py-6">
+      <header>
+        <div className="flex items-center justify-between gap-3 print:hidden">
+          <span />
+          <LanguageLinks locales={plan.locales} current={locale} label={t('language')} />
+        </div>
+        <p className="font-display text-display-s break-words">
+          {t('couple', { first: plan.partner1Name, second: plan.partner2Name })}
+        </p>
+        <h1 className="font-display text-display-l">{t('heading')}</h1>
+      </header>
+      <NextIntlClientProvider
+        locale={locale}
+        messages={{
+          common: messages.common,
+          errors: messages.errors,
+          timeline: messages.timeline,
+        }}
+      >
+        <PublicPlan
+          events={plan.events.map((event) => ({
+            name: eventName(
+              { kind: event.kind as Parameters<typeof kinds>[0], title: event.title },
+              locale,
+              (kind) => kinds(kind),
+            ),
+            date: longDate(event.date, locale),
+            zone: zoneCaption(event.zone.timezone, locale, event.zone.label),
+            offsetMinutes: event.zone.offsetMinutes,
+            items: event.items,
+          }))}
+        />
+      </NextIntlClientProvider>
+    </main>
+  );
+}

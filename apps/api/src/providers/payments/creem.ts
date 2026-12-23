@@ -12,9 +12,18 @@ export interface CreemOptions {
   apiBase: string;
 }
 
+interface Page {
+  items?: Record<string, unknown>[];
+  pagination?: { next_page?: number | null };
+}
+
+const PAGE_SIZE = 100;
+/** A guard against a provider that never says "last page". */
+const MAX_PAGES = 200;
+
 /**
- * Client per docs/plan/evidence/creem-api.md. The exact schema of request_id and the field
- * names of the list and portal answers must be confirmed against a test account.
+ * Client per the reference at docs.creem.io. Not yet run against a test account: the owner has
+ * no keys (see docs/plan/OWNER-QUEUE.md).
  */
 export class CreemPayments implements PaymentProvider {
   readonly name = 'creem';
@@ -24,13 +33,18 @@ export class CreemPayments implements PaymentProvider {
     private readonly fetcher: typeof fetch = fetch,
   ) {}
 
-  private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-    const response = await this.fetcher(`${this.options.apiBase.replace(/\/$/, '')}${path}`, {
+  private request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Response> {
+    return this.fetcher(`${this.options.apiBase.replace(/\/$/, '')}${path}`, {
       method,
       signal: AbortSignal.timeout(20_000),
       headers: { 'x-api-key': this.options.apiKey, 'Content-Type': 'application/json' },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
+  }
+
+  private async call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+    const response = await this.request(method, path, body);
+    // The path may carry ids, never the body: provider errors can quote the buyer's address.
     if (!response.ok) throw new Error(`Payment provider answered ${response.status} on ${path}`);
     return (await response.json()) as T;
   }
@@ -53,7 +67,17 @@ export class CreemPayments implements PaymentProvider {
   }
 
   async cancelSubscription(subscriptionId: string): Promise<void> {
-    await this.call('POST', `/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, {});
+    await this.call('POST', `/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, {
+      mode: 'scheduled',
+      onExecute: 'cancel',
+    });
+  }
+
+  async changeSubscription(subscriptionId: string, productId: string): Promise<void> {
+    await this.call('POST', `/subscriptions/${encodeURIComponent(subscriptionId)}/upgrade`, {
+      product_id: productId,
+      update_behavior: 'proration-charge-immediately',
+    });
   }
 
   async customerPortalUrl(customerId: string): Promise<string> {
@@ -64,20 +88,37 @@ export class CreemPayments implements PaymentProvider {
     return json.customer_portal_link;
   }
 
-  async listSubscriptions(status?: string): Promise<Record<string, unknown>[]> {
-    const query = status ? `?status=${encodeURIComponent(status)}` : '';
-    const json = await this.call<{ items?: Record<string, unknown>[] }>(
+  async getCheckout(checkoutId: string): Promise<Record<string, unknown> | null> {
+    const response = await this.request(
       'GET',
-      `/subscriptions/search${query}`,
+      `/checkouts?checkout_id=${encodeURIComponent(checkoutId)}`,
     );
-    return json.items ?? [];
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      throw new Error(`Payment provider answered ${response.status} on /checkouts`);
+    }
+    return (await response.json()) as Record<string, unknown>;
   }
 
-  async listTransactions(limit: number): Promise<Record<string, unknown>[]> {
-    const json = await this.call<{ items?: Record<string, unknown>[] }>(
-      'GET',
-      `/transactions/search?limit=${limit}`,
-    );
-    return json.items ?? [];
+  private async pages(path: string, limit: number): Promise<Record<string, unknown>[]> {
+    const items: Record<string, unknown>[] = [];
+    let page: number | null = 1;
+    for (let read = 0; page !== null && read < MAX_PAGES && items.length < limit; read += 1) {
+      const json: Page = await this.call(
+        'GET',
+        `${path}?page_number=${page}&page_size=${PAGE_SIZE}`,
+      );
+      items.push(...(json.items ?? []));
+      page = json.pagination?.next_page ?? null;
+    }
+    return items.slice(0, limit);
+  }
+
+  listSubscriptions(): Promise<Record<string, unknown>[]> {
+    return this.pages('/subscriptions/search', PAGE_SIZE * MAX_PAGES);
+  }
+
+  listTransactions(limit: number): Promise<Record<string, unknown>[]> {
+    return this.pages('/transactions/search', limit);
   }
 }

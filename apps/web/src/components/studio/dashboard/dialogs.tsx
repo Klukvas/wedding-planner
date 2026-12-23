@@ -2,6 +2,7 @@
 
 import type { StudioWeddingRow } from '@wp/core/contracts/studio';
 import type { WeddingSummaryDto } from '@wp/core/contracts/wedding';
+import { isArchived, isLocalDate } from '@wp/core/time';
 import { useTranslations } from 'next-intl';
 import { useState, type FormEvent } from 'react';
 import { EmailForm } from '@/components/access/email-form';
@@ -76,13 +77,15 @@ function DuplicateForm({
   const [tried, setTried] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // The server decides in the wedding's own zone; this is for the obvious wrong year.
+  const past = isLocalDate(date) && isArchived(date, 'UTC', new Date());
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy) return;
     setTried(true);
     setFailure(null);
-    if (!first.trim() || !second.trim() || !date) {
+    if (!first.trim() || !second.trim() || !date || past) {
       requestAnimationFrame(() =>
         document.querySelector<HTMLElement>('[role="dialog"] [aria-invalid]')?.focus(),
       );
@@ -112,7 +115,10 @@ function DuplicateForm({
       <Field label={form('second')} error={missing(second, form('nameMissing'))}>
         <Input value={second} maxLength={80} onChange={(e) => setSecond(e.target.value)} />
       </Field>
-      <Field label={form('date')} error={missing(date, form('dateMissing'))}>
+      <Field
+        label={form('date')}
+        error={missing(date, form('dateMissing')) ?? (past ? form('datePast') : null)}
+      >
         <DateField value={date} onChange={(e) => setDate(e.target.value)} />
       </Field>
       <div className="flex justify-end">

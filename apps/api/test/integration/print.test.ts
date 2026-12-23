@@ -2,8 +2,9 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ExportDto, ExportListDto } from '@wp/core/contracts/print';
 import { planLayout } from '@wp/core/print';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ExportWorker } from '../../src/modules/print/export.worker.js';
+import { STORAGE, type StorageProvider } from '../../src/providers/storage/storage.js';
 import { PdfBrowser } from '../../src/print/browser.js';
 import { createScene } from './floor-fixtures.js';
 import { errorCode, startTestApp, type TestApp } from './harness.js';
@@ -220,6 +221,80 @@ describe('access and lifetime', () => {
     expect((await fetchFile(t, scene.client, sensitive.downloadUrl!)).response.status).toBe(404);
   });
 
+  it('removes the other expired files when the storage refuses one', async () => {
+    const files = [
+      await exported(scene, { kind: 'kitchen_csv', dietary: true }),
+      await exported(scene, { kind: 'kitchen_csv', dietary: true }),
+    ];
+    const rows = await t.db.exportJob.findMany({
+      where: { id: { in: files.map((f) => f.id) } },
+      include: { file: true },
+    });
+    const stuck = rows[0]!.file!;
+    const storage = t.app.get<StorageProvider>(STORAGE);
+    const remove = storage.delete.bind(storage);
+    const spy = vi.spyOn(storage, 'delete').mockImplementation(async (key) => {
+      if (key === stuck.storageKey) throw new Error('refused');
+      await remove(key);
+    });
+    const later = new Date(Date.now() + 25 * 3_600_000);
+    const deleted = async (id: string) =>
+      (await t.db.storedFile.findUniqueOrThrow({ where: { id } })).deletedAt !== null;
+    await worker.cleanup(later);
+    expect([await deleted(stuck.id), await deleted(rows[1]!.file!.id)]).toEqual([false, true]);
+    spy.mockRestore();
+    await worker.cleanup(later);
+    expect(await deleted(stuck.id)).toBe(true);
+  }, 30_000);
+
+  it('marks a file as outdated once the data it was made from has changed', async () => {
+    const list = async () => (await scene.client.get<ExportListDto>(url())).body.exports;
+    const made = await exported(scene, { kind: 'seating_list', eventId: scene.eventId });
+    expect(made.outdated).toBe(false);
+    // Asking for another document changes nothing in this one.
+    await exported(scene, { kind: 'kitchen_csv' });
+    expect((await list()).find((e) => e.id === made.id)!.outdated).toBe(false);
+
+    const { household } = await t.db.guest.findUniqueOrThrow({
+      where: { id: scene.guests[1]! },
+      select: { household: { select: { version: true } } },
+    });
+    const renamed = await scene.client.patch(
+      `/weddings/${scene.weddingId}/guests/${scene.guests[1]}`,
+      { householdVersion: household.version, firstName: 'Ярина' },
+    );
+    expect(renamed.status, JSON.stringify(renamed.body)).toBeLessThan(300);
+    expect((await list()).find((e) => e.id === made.id)!.outdated).toBe(true);
+    const single = await scene.client.get<ExportDto>(`${url()}/${made.id}`);
+    expect(single.body.outdated).toBe(true);
+    const fresh = await exported(scene, { kind: 'seating_list', eventId: scene.eventId });
+    expect(fresh.outdated).toBe(false);
+  }, 60_000);
+
+  it('says that a plan is too large to draw, instead of failing half way', async () => {
+    const hall = await createScene(t, { hall: { widthCm: 20_000, heightCm: 20_000 } });
+    const plan = await t.db.floorPlan.findUniqueOrThrow({ where: { eventId: hall.eventId } });
+    await t.db.floorElement.createMany({
+      data: Array.from({ length: 500 }, (_, i) => ({
+        id: `${hall.eventId}-t${i}`,
+        weddingId: hall.weddingId,
+        planId: plan.id,
+        type: 'round' as const,
+        x: 400 + (i % 25) * 750,
+        y: 400 + Math.floor(i / 25) * 900,
+        w: 150,
+        h: 150,
+        seatCount: 100,
+        tableLabel: String(i + 1),
+      })),
+    });
+    const done = await exported(hall, { kind: 'floor_plan', eventId: hall.eventId, paper: 'a4' });
+    expect(done).toMatchObject({ status: 'failed', errorCode: 'plan_too_large' });
+    // Documents that do not draw the chairs still work.
+    const cards = await exported(hall, { kind: 'table_cards', eventId: hall.eventId });
+    expect(cards.status).toBe('done');
+  }, 60_000);
+
   it('holds back a fourth export while three are waiting', async () => {
     await t.db.exportJob.createMany({
       data: [0, 1, 2].map(() => ({
@@ -236,6 +311,17 @@ describe('access and lifetime', () => {
     // Jobs that no worker will ever finish are closed after a while.
     await worker.cleanup(new Date(Date.now() + 3_600_000));
     expect(await t.db.exportJob.count({ where: { status: 'queued' } })).toBe(0);
+  });
+
+  it('tells the print page where the finder is, while it is on', async () => {
+    const slug = async () => (await scene.client.get<ExportListDto>(url())).body.finderSlug;
+    const where = { id: scene.weddingId };
+    const wedding = await t.db.wedding.findUniqueOrThrow({ where });
+    await t.db.wedding.update({ where, data: { finderEnabled: true } });
+    expect(await slug()).toBe(wedding.finderSlug);
+    await t.db.wedding.update({ where, data: { finderEnabled: false } });
+    expect(await slug()).toBeNull();
+    await t.db.wedding.update({ where, data: { finderEnabled: wedding.finderEnabled } });
   });
 
   it('keeps PDF for the full plan, and the kitchen table free', async () => {

@@ -126,15 +126,18 @@ export function RenameHallForm({
   studioId,
   hall,
   onDone,
+  onStale,
 }: {
   studioId: string;
   hall: HallDto;
   onDone: () => void;
+  onStale: () => void;
 }) {
   const t = useTranslations('studio.halls');
   const common = useTranslations('common');
   const [name, setName] = useState(hall.name);
   const [missing, setMissing] = useState(false);
+  const [stale, setStale] = useState(false);
   return (
     <DialogForm
       submitLabel={common('save')}
@@ -143,13 +146,23 @@ export function RenameHallForm({
           setMissing(true);
           return false;
         }
-        await api(`/studios/${studioId}/halls/${hall.id}`, {
-          method: 'PATCH',
-          body: { name: name.trim() },
-        });
+        setStale(false);
+        try {
+          await api(`/studios/${studioId}/halls/${hall.id}`, {
+            method: 'PATCH',
+            body: { name: name.trim() },
+            headers: { 'if-match': `${hall.revision}` },
+          });
+        } catch (error) {
+          if (!(error instanceof ApiError && error.code === 'stale_version')) throw error;
+          setStale(true);
+          onStale();
+          return;
+        }
         onDone();
       }}
     >
+      {stale ? <InlineError>{t('stale')}</InlineError> : null}
       <Field label={t('name')} error={missing ? t('nameMissing') : null}>
         <Input autoFocus value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
       </Field>
@@ -296,7 +309,7 @@ export function HallDialogs({
         <FromWeddingForm studioId={studioId} onDone={done} />
       ) : null}
       {dialog?.kind === 'rename' ? (
-        <RenameHallForm studioId={studioId} hall={dialog.hall} onDone={done} />
+        <RenameHallForm studioId={studioId} hall={dialog.hall} onDone={done} onStale={onDone} />
       ) : null}
       {dialog?.kind === 'apply' ? (
         <ApplyForm studioId={studioId} hall={dialog.hall} onDone={done} />
