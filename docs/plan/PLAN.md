@@ -91,5 +91,51 @@ Parallel worktrees set `WP_SLOT=n`: web port `3000+10n`, api `4000+10n`, databas
 | Font glyph whitelist | unit | P0 |
 | Couple path, studio path | e2e | final |
 
-## 5. Decisions
-See the council section below; every decision has a reason.
+## 5. Council decisions (these override sections 1–3 where they differ)
+
+Two independent auditors (architecture; security and law) answered approve-with-changes. Accepted:
+
+### Data
+- D1 `WeddingSite {weddingId unique, templateKey, tokens, content per locale, gift, photoAlbumUrl, publishedAt}`: invitation and site content had no home.
+- D2 Full Prisma schema with every field lands in P0 (multi-file). Later migrations are created only by the orchestrator's assignment, one package at a time.
+- D3 `Wedding.date` (local date) is stored apart from event dates and drives entitlement, archive and retention. Finder window uses event dates. `Wedding` also has `publicId`, `finderSlug`, `finderEnabled`, `finderDaysBefore/After`, `rsvpDeadline`, `retentionNoticeAt`, `purgedAt`.
+- D4 `Household {plusOnesAllowed, version, firstOpenedAt, emailOptOutAt}`; `Guest {needsTransfer, needsLodging, logisticsNote}`; `EventResponse` unique `(eventId, guestId)`.
+- D5 `SeatingRuleMember {ruleId, guestId XOR householdId}` instead of id arrays: referential integrity.
+- D6 `TimelineItem.dayOffset`: 00:30 belongs after the banquet, not before the ceremony.
+- D7 `PlanPrice {planKey, currency, interval, amountMinor, providerProductId}`: the provider has one currency per product.
+- D8 `Studio {isVenue, subdomain unique}`. `WeddingStudioLink {linkedAt, unlinkedAt, fullAccessAtUnlink}` is kept after unlink; partial unique on active link. If the studio lapsed before unlink the couple still keeps Full until date + 30 days (the couple must not pay for the studio's lapse).
+- D9 Account deletion removes membership only while another owner exists; deleting a wedding is a separate action; an active subscription is cancelled first.
+- D10 `config/features.ts` flags, enforced in navigation and API: the cut line needs a clean switch.
+- D11 Table labels are not unique (brief: kept on copy); warn about duplicates before print and finder use.
+
+### Tokens and guests
+- D12 One `InviteToken` row per issue `{householdId, tokenHash unique, keyVersion, generation, revokedAt}`, several active allowed (merge keeps both links). A revoked token is recognised and gets its own page.
+- D13 `GuestSession` references the InviteToken and is checked on each request; revoke or reissue kills it. Household is resolved through the token, guests through the current household.
+- D14 Guest mutations carry `householdPublicId` and `householdVersion`; mismatch gives 409 and reload (two families on one phone, two relatives at once). RSVP submit has an idempotency key.
+- D15 `/i/{token}` redirects to `/g/{publicId}`. The guest page has "copy my personal link", derived on the server from the session, so "open in Safari" from an in-app browser has a way back. Without a cookie the page explains which message to open.
+- D16 HMAC secrets have key versions; old keys stay readable.
+- D17 Dietary text lives only in `DietaryNote` (CHECK: text requires consent). History and activity log store "changed". Section permission `dietary`, off by default for helpers. Withdrawal is on the guest page at any time, deadline or not, in P1. Couple-entered notes need the same attestation. Exports containing it are marked and expire in 24 h.
+- D18 Mutations use `fetch` (with `keepalive` for the open beacon), never native form posts or sendBeacon: under `no-referrer` Origin becomes `null`. Origin is compared with configured origins.
+- D19 Rate limits: client IP travels from Next to the API in a header authenticated by an internal secret; failures are throttled strictly, successes generously (venue Wi-Fi, NAT); the finder also has a per-slug cap.
+- D20 Guest links and QR codes always use the canonical host; studio subdomain only brands the cabinet and login, so downgrade cannot break printed codes. `__Host-` cookies in production.
+
+### Floor
+- D21 Every floor or seating transaction first locks the FloorPlan row `FOR UPDATE`, validates, then bumps `revision`. This closes shrink-versus-seat races and keeps the feed gapless.
+- D22 The element's last-touch `revision` is its `If-Match` value; no separate version. Revisions only grow, restore included. Seating does not touch element revisions.
+- D23 `/changes?since` returns touched elements (tombstones too), assignments and rules changed since, with tombstones for removals.
+- D24 `POST …/seating/batch` is atomic `{expectedRevision?, ops[]}`: family seating, swap, autoseat apply. Each op carries the guest's expected current seat; a stale one gives 409 with the current state.
+- D25 `SeatAssignment {elementId?, seatIndex?, displacedFromElementId, displacedFromSeatIndex, displacedFromLabel}`; CHECK both null or both set. Undo restores the same element id and reseats displaced guests when seats are free. Undo entries for elements changed by somebody else are dropped.
+- D26 Quotas (5 tables, AI generations, active weddings) are checked or reserved under a lock. Data over the limit after a downgrade is read-only, never deleted.
+
+### Jobs, billing, content
+- D27 `NotificationLog {key unique, status pending|sent, leaseUntil}`; key includes the target date; thresholds already past at creation are skipped; provider idempotency key is passed.
+- D28 Webhook event and its effect commit together; subscription changes apply only if newer than `lastProviderEventAt`; grants are idempotent by checkout or subscription id.
+- D29 Uploads are re-encoded to raster (sharp), only `https:` external links, CSV/XLSX cells starting with `= + - @` are escaped, PDF pages have network blocked.
+- D30 Token masking covers API logs, Next, reverse proxy, Sentry and job payloads. A backup restore replays the deletion journal.
+- D31 DST: a non-existing local time moves forward, a repeated one takes the first occurrence.
+- D32 Team invites are single use, expire in 14 days and must be accepted by an account with the same verified email.
+
+### Work split
+- P0a: tooling, db, core, API foundation, worker, providers, seed. P0b: web shell, primitives, auth pages, i18n (starts after P0d). P0 pre-registers empty Nest modules, queues, contract files, message namespaces and navigation entries for all packages and installs their dependencies, so parallel packages do not edit shared files.
+- P3a: templates, wedding site, AI helper, gift block. P3b: delivery, reminders, split and merge, change feed (takes over `guests invites rsvp` after P1).
+- P5 also owns web `print budget timeline find t`; P6 owns web `billing`, privacy settings and landing. Settings has one folder per section.
