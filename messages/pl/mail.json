@@ -100,6 +100,14 @@
     "action": "Zobacz zaproszenie",
     "note": "Link działa jeden raz, liczba dni ważności: {days}. Jeśli nie czekasz na tę wiadomość, nie musisz nic robić."
   },
+  "studioCoupleNotice": {
+    "subject": "{inviter} zaprasza parę na wesele {couple}",
+    "eyebrow": "Wiadomość dla właściciela studia",
+    "heading": "{couple}",
+    "body": "{inviter} z Twojego zespołu wysyła zaproszenie dla pary na adres {email}. Po dołączeniu para może odłączyć studio najwcześniej po 72 godzinach. Jeśli nie znasz tego adresu, otwórz zespół wesela i cofnij zaproszenie",
+    "action": "Otwórz wesele",
+    "note": "Takie wiadomości wysyłamy za każdym razem, gdy parę zaprasza ktoś inny niż właściciel studia."
+  },
   "weddingExport": {
     "couple": "Para",
     "date": "Data",

@@ -71,8 +71,8 @@ export interface EntitlementFacts {
     /** An active subscription was observed during the link, so the couple had Full through it. */
     coveredDuringLink: boolean;
   } | null;
-  /** True when some past link ended while the studio was providing Full. */
-  fullAccessAtUnlink: boolean;
+  /** For each past link that ended while the studio was providing Full: the date back then. */
+  unlinkDates: readonly LocalDate[];
 }
 
 export interface EffectivePlan {
@@ -84,13 +84,36 @@ export function withinStudioGrace(weddingDate: LocalDate, timezone: string, now:
   return todayIn(timezone, now) <= addDays(weddingDate, LIMITS.studioGraceDaysAfterWedding);
 }
 
+/** How far past the date at unlink a postponed wedding still carries the grace. */
+export const UNLINK_POSTPONE_LIMIT_DAYS = 365;
+
+/** Last day of the Full plan an unlinked studio leaves behind. */
+export function unlinkGraceEnd(weddingDate: LocalDate, dateAtUnlink: LocalDate): LocalDate {
+  const latest = addDays(dateAtUnlink, UNLINK_POSTPONE_LIMIT_DAYS);
+  // A real postponement counts, an endless one does not.
+  const counted = weddingDate < latest ? weddingDate : latest;
+  return addDays(counted, LIMITS.studioGraceDaysAfterWedding);
+}
+
+export function withinUnlinkGrace(
+  weddingDate: LocalDate,
+  dateAtUnlink: LocalDate,
+  timezone: string,
+  now: Date,
+): boolean {
+  return todayIn(timezone, now) <= unlinkGraceEnd(weddingDate, dateAtUnlink);
+}
+
 export function effectiveWeddingPlan(facts: EntitlementFacts): EffectivePlan {
   const full = (source: PlanSource): EffectivePlan => ({ key: 'couple_full', source });
   if (facts.purchased) return full('purchase');
   if (facts.studio?.subscriptionActive) return full('studio');
-  if (withinStudioGrace(facts.weddingDate, facts.timezone, facts.now)) {
-    if (facts.studio?.coveredDuringLink) return full('studio_grace');
-    if (facts.fullAccessAtUnlink) return full('unlink_grace');
+  const { weddingDate, timezone, now } = facts;
+  if (facts.studio?.coveredDuringLink && withinStudioGrace(weddingDate, timezone, now)) {
+    return full('studio_grace');
+  }
+  if (facts.unlinkDates.some((then) => withinUnlinkGrace(weddingDate, then, timezone, now))) {
+    return full('unlink_grace');
   }
   return { key: 'couple_free', source: 'free' };
 }

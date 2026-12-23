@@ -10,7 +10,8 @@ import {
 } from '@wp/core/policy';
 import { fromDbDate, isArchived } from '@wp/core/time';
 import type { PlanKey } from '@wp/config/plans';
-import type { Db, StudioSubscription } from '@wp/db';
+import type { Db, DbClient, StudioSubscription } from '@wp/db';
+import { Plans } from '../infra/plans.js';
 import { DB } from '../infra/tokens.js';
 import type { StudioContext, WeddingContext } from './types.js';
 
@@ -23,11 +24,21 @@ export const hasActiveSubscription = (subscriptions: StudioSubscription[], now =
 /** Gathers the facts that core/policy decides on. */
 @Injectable()
 export class WeddingAccessService {
-  constructor(@Inject(DB) private readonly db: Db) {}
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly plans: Plans,
+  ) {}
 
-  /** null when the wedding does not exist. */
-  async load(weddingId: string, userId: string): Promise<WeddingContext | null> {
-    const row = await this.db.wedding.findUnique({
+  /**
+   * null when the wedding does not exist. Pass the open transaction to decide again under its
+   * locks: access may have been taken away since the guard looked.
+   */
+  async load(
+    weddingId: string,
+    userId: string,
+    client: DbClient = this.db,
+  ): Promise<WeddingContext | null> {
+    const row = await client.wedding.findUnique({
       where: { id: weddingId },
       include: {
         members: { where: { OR: [{ userId }, { role: 'couple' }] } },
@@ -45,6 +56,13 @@ export class WeddingAccessService {
     const link = studioLinks[0];
     const studioMember = link?.studio?.members[0];
 
+    const subscriptionActive =
+      studioMember !== undefined && hasActiveSubscription(link!.studio!.subscriptions);
+    const overLimit =
+      subscriptionActive &&
+      ((await this.plans.memberOverLimit(link!.studioId!, userId, client)) ||
+        (await this.plans.studioOverLimit(link!.studioId!, client)).has(weddingId));
+
     const facts: WeddingFacts = {
       archived: isArchived(fromDbDate(wedding.date), wedding.timezone, new Date()),
       hasCouple: members.some((m) => m.role === 'couple'),
@@ -58,12 +76,7 @@ export class WeddingAccessService {
                 (HELPER_SECTIONS as readonly string[]).includes(s),
               ),
             },
-      studio: studioMember
-        ? {
-            role: studioMember.role,
-            subscriptionActive: hasActiveSubscription(link!.studio!.subscriptions),
-          }
-        : null,
+      studio: studioMember ? { role: studioMember.role, subscriptionActive, overLimit } : null,
     };
     return { wedding, facts, linkedStudioId: link?.studioId ?? null };
   }
@@ -101,6 +114,7 @@ export class WeddingAccessService {
       studioId,
       role: member.role,
       subscriptionActive: hasActiveSubscription(member.studio.subscriptions),
+      overLimit: await this.plans.memberOverLimit(studioId, userId),
     };
   }
 }

@@ -1,3 +1,4 @@
+import type { SessionDto } from '@wp/core/contracts/auth';
 import { hashToken } from '@wp/core/tokens';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { errorCode, startTestApp, type TestApp } from './harness.js';
@@ -124,5 +125,86 @@ describe('e-mail links', () => {
   it('answers the same for an unknown address', async () => {
     const reply = await t.client().post('/auth/forgot', { email: 'ghost@example.test' });
     expect(reply.status).toBe(204);
+  });
+});
+
+describe('account security', () => {
+  const next = 'another-long-passphrase';
+  const signIn = async (email: string, secret: string, userAgent = 'test') => {
+    const client = t.client();
+    const reply = await client.request<{ csrfToken?: string }>(
+      'POST',
+      '/auth/login',
+      { email, password: secret },
+      { 'user-agent': userAgent },
+    );
+    client.csrf = reply.body.csrfToken;
+    return { client, status: reply.status };
+  };
+  const sessionsOf = async (client: ReturnType<TestApp['client']>) => {
+    const reply = await client.get<{ sessions: SessionDto[] }>('/auth/sessions');
+    expect(reply.status).toBe(200);
+    return reply.body.sessions;
+  };
+  const iphone =
+    'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 ' +
+    '(KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+  it('changes the password only with the current one and signs out the rest', async () => {
+    const email = 'change@example.test';
+    const here = t.client();
+    await here.register(email);
+    const other = (await signIn(email, password)).client;
+    await t.client().post('/auth/password/forgot', { email });
+
+    const wrong = await here.post('/auth/password', {
+      currentPassword: 'nope-nope-nope',
+      newPassword: next,
+    });
+    expect([wrong.status, errorCode(wrong)]).toEqual([400, 'validation_failed']);
+    expect((await other.get('/auth/me')).status).toBe(200);
+
+    const done = await here.post('/auth/password', {
+      currentPassword: password,
+      newPassword: next,
+    });
+    expect(done.status).toBe(204);
+    expect((await here.get('/auth/me')).status).toBe(200);
+    expect((await other.get('/auth/me')).status).toBe(401);
+    expect((await signIn(email, password)).status).toBe(401);
+    expect((await signIn(email, next)).status).toBe(200);
+    // A reset link mailed before the change cannot undo it.
+    const open = await t.db.emailToken.count({
+      where: { user: { email }, type: 'reset', usedAt: null },
+    });
+    expect(open).toBe(0);
+  });
+
+  it('lists sessions by device and revokes one or all others', async () => {
+    const email = 'devices@example.test';
+    const here = t.client();
+    await here.register(email);
+    const phone = (await signIn(email, password, iphone)).client;
+    const spare = (await signIn(email, password)).client;
+
+    const list = await sessionsOf(here);
+    expect(list).toHaveLength(3);
+    expect(list.filter((s) => s.current)).toHaveLength(1);
+    const onPhone = list.find((s) => s.device === 'Safari, iPhone')!;
+    expect(onPhone.current).toBe(false);
+    expect(Date.parse(onPhone.lastSeenAt)).toBeGreaterThan(Date.now() - 60_000);
+
+    const stranger = t.client();
+    await stranger.register('not-mine@example.test');
+    const revoke = (client: ReturnType<TestApp['client']>, path = '') =>
+      client.request('DELETE', `/auth/sessions${path}`);
+    expect((await revoke(stranger, `/${onPhone.id}`)).status).toBe(404);
+    expect((await revoke(here, `/${onPhone.id}`)).status).toBe(204);
+    expect((await phone.get('/auth/me')).status).toBe(401);
+    expect((await spare.get('/auth/me')).status).toBe(200);
+
+    expect((await revoke(here)).status).toBe(204);
+    expect((await spare.get('/auth/me')).status).toBe(401);
+    expect(await sessionsOf(here)).toMatchObject([{ current: true }]);
   });
 });

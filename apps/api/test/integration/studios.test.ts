@@ -248,6 +248,48 @@ describe('new weddings of a studio', () => {
     expect(foreign.status).toBe(404);
   });
 
+  it('copies no free text, and the address only for a venue', async () => {
+    const s = await studio(t);
+    const source = await studioWedding(s, { events: [{ kind: 'banquet', startTime: '16:00' }] });
+    await t.db.event.updateMany({
+      where: { weddingId: source },
+      data: {
+        description: { uk: 'Подзвоніть тітці: +380671112233' },
+        venueName: 'Садиба',
+        address: 'вул. Садова, 1',
+        mapUrl: 'https://maps.example.test/1',
+        latitude: 50.45,
+        longitude: 30.52,
+      },
+    });
+    const copyEvent = async () => {
+      const copy = await ok(
+        s.client.post<{ id: string }>(`${s.base}/weddings/${source}/duplicate`, {
+          partner1Name: 'A',
+          partner2Name: 'B',
+          date: '2031-07-20',
+        }),
+        201,
+      );
+      return t.db.event.findFirstOrThrow({ where: { weddingId: copy.id } });
+    };
+    expect(await copyEvent()).toMatchObject({
+      description: null,
+      venueName: null,
+      address: null,
+      mapUrl: null,
+      latitude: null,
+      longitude: null,
+    });
+    await t.db.studio.update({ where: { id: s.studioId }, data: { isVenue: true } });
+    expect(await copyEvent()).toMatchObject({
+      description: null,
+      venueName: 'Садиба',
+      address: 'вул. Садова, 1',
+      mapUrl: 'https://maps.example.test/1',
+    });
+  });
+
   it('starts from a hall template where the plan allows', async () => {
     const s = await studio(t);
     const hall = await ok(

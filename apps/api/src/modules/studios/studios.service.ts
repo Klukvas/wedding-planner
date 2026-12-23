@@ -1,7 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import type { createStudioSchema, StudioDto, updateStudioSchema } from '@wp/core/contracts/studio';
 import { AppError } from '@wp/core/errors';
-import { fromDbDate, isActiveWedding } from '@wp/core/time';
 import type { Db, Studio, User } from '@wp/db';
 import type { z } from 'zod';
 import type { StudioContext } from '../../access/types.js';
@@ -39,7 +38,7 @@ export class StudiosService {
       );
       return created;
     });
-    return this.describe(studio, { role: 'owner', subscriptionActive: false });
+    return this.describe(studio, { role: 'owner', subscriptionActive: false, overLimit: false });
   }
 
   async get(context: StudioContext): Promise<StudioDto> {
@@ -72,17 +71,13 @@ export class StudiosService {
 
   private async describe(
     studio: Studio,
-    { role, subscriptionActive }: Pick<StudioContext, 'role' | 'subscriptionActive'>,
+    { role, subscriptionActive, overLimit }: Omit<StudioContext, 'studioId'>,
   ): Promise<StudioDto> {
-    const [plan, members, weddings] = await Promise.all([
+    const [plan, members, usage] = await Promise.all([
       this.plans.forStudio(studio.id),
       this.db.studioMember.count({ where: { studioId: studio.id } }),
-      this.db.wedding.findMany({
-        where: { studioLinks: { some: { studioId: studio.id, unlinkedAt: null } } },
-        select: { date: true, timezone: true },
-      }),
+      this.plans.studioUsage(studio.id),
     ]);
-    const now = new Date();
     return {
       id: studio.id,
       name: studio.name,
@@ -90,6 +85,7 @@ export class StudiosService {
       subdomain: studio.subdomain,
       role,
       subscriptionActive,
+      readOnly: overLimit,
       locale: studio.locale,
       contactEmail: studio.contactEmail,
       contactPhone: studio.contactPhone,
@@ -102,11 +98,7 @@ export class StudiosService {
         studioBranding: plan.features.studioBranding,
         hidePoweredBy: plan.features.hidePoweredBy,
       },
-      usage: {
-        activeWeddings: weddings.filter((w) => isActiveWedding(fromDbDate(w.date), w.timezone, now))
-          .length,
-        members,
-      },
+      usage: { activeWeddings: usage.total, graceWeddings: usage.grace, members },
     };
   }
 
@@ -142,11 +134,20 @@ export class StudiosService {
       await this.plans.recordStudioCover(now, studioId, tx);
       const active = { studioId, unlinkedAt: null };
       const ended = { unlinkedAt: now, unlinkedByUserId: userId };
-      await tx.weddingStudioLink.updateMany({
-        where: { ...active, fullProvidedAt: { not: null } },
-        data: { ...ended, fullAccessAtUnlink: true },
+      const links = await tx.weddingStudioLink.findMany({
+        where: active,
+        select: { id: true, fullProvidedAt: true, wedding: { select: { date: true } } },
       });
-      await tx.weddingStudioLink.updateMany({ where: active, data: ended });
+      for (const link of links) {
+        await tx.weddingStudioLink.update({
+          where: { id: link.id },
+          data: {
+            ...ended,
+            dateAtUnlink: link.wedding.date,
+            fullAccessAtUnlink: link.fullProvidedAt !== null,
+          },
+        });
+      }
       await tx.deletionRequest.create({
         data: {
           kind: 'studio',

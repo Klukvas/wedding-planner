@@ -1,7 +1,7 @@
 import { Controller, Delete, Get, HttpCode, Patch, Post } from '@nestjs/common';
-import { confirmQuerySchema } from '@wp/core/contracts/events';
 import {
   createWeddingInviteSchema,
+  unlinkQuerySchema,
   updateHelperSchema,
   weddingInviteParamsSchema,
   weddingMemberParamsSchema,
@@ -114,8 +114,8 @@ export class WeddingTeamController {
     @ZodParams(weddingParamsSchema) _params: unknown,
     @CurrentWedding() context: WeddingContext,
     @CurrentSession() { user }: SessionContext,
-    @ZodQuery(confirmQuerySchema) query: z.output<typeof confirmQuerySchema>,
+    @ZodQuery(unlinkQuerySchema) query: z.output<typeof unlinkQuerySchema>,
   ): Promise<UnlinkConsequencesDto> {
-    return this.link.unlink(context, user, query.confirm);
+    return this.link.unlink(context, user, query);
   }
 }

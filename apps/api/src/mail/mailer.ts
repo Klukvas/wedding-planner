@@ -16,8 +16,10 @@ import {
 import { renderEmail } from './layout.js';
 import { fill, mailStrings } from './messages.js';
 import {
+  studioCoupleNoticeEmail,
   studioInviteEmail,
   teamInviteEmail,
+  type StudioCoupleNoticeData,
   type StudioInviteData,
   type TeamInviteData,
 } from './templates.js';
@@ -95,6 +97,15 @@ export class Mailer implements OnModuleInit {
   async sendTeamInvite(to: string, locale: Locale, data: TeamInviteData): Promise<void> {
     const envelope = { locale, brandName: this.config.brand.name };
     await this.enqueue({ to, ...teamInviteEmail(envelope, data) });
+  }
+
+  async sendStudioCoupleNotice(
+    to: string,
+    locale: Locale,
+    data: StudioCoupleNoticeData,
+  ): Promise<void> {
+    const envelope = { locale, brandName: this.config.brand.name };
+    await this.enqueue({ to, ...studioCoupleNoticeEmail(envelope, data) });
   }
 
   async sendStudioInvite(to: string, locale: Locale, data: StudioInviteData): Promise<void> {

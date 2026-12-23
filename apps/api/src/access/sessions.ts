@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { LIMITS } from '@wp/config/limits';
 import { hashToken, randomSecret } from '@wp/core/tokens';
-import type { Db } from '@wp/db';
+import type { Db, DbClient } from '@wp/db';
 import { DB } from '../infra/tokens.js';
 import type { SessionContext } from './types.js';
 
@@ -54,5 +54,24 @@ export class Sessions {
 
   async destroy(sessionId: string): Promise<void> {
     await this.db.session.deleteMany({ where: { id: sessionId } });
+  }
+
+  /** Sessions that still work, most recently used first. */
+  list(userId: string) {
+    return this.db.session.findMany({
+      where: { userId, expiresAt: { gt: new Date() } },
+      orderBy: [{ lastSeenAt: 'desc' }, { id: 'desc' }],
+      select: { id: true, userAgent: true, createdAt: true, lastSeenAt: true },
+    });
+  }
+
+  /** false when the user has no such session, so foreign ids look like missing ones. */
+  async destroyOwn(userId: string, sessionId: string): Promise<boolean> {
+    const { count } = await this.db.session.deleteMany({ where: { id: sessionId, userId } });
+    return count > 0;
+  }
+
+  async destroyOthers(userId: string, keepSessionId: string, client: DbClient = this.db) {
+    await client.session.deleteMany({ where: { userId, id: { not: keepSessionId } } });
   }
 }

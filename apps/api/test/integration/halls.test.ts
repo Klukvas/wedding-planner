@@ -1,4 +1,4 @@
-import type { FloorPayloadDto } from '@wp/core/contracts/floor';
+import type { FloorPayloadDto, VersionDto } from '@wp/core/contracts/floor';
 import type { ApplyHallDto, HallDto, HallSummaryDto } from '@wp/core/contracts/halls';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ok } from './fixtures.js';
@@ -141,6 +141,11 @@ describe('hall templates', () => {
 
     const done = await ok(s.client.post<ApplyHallDto>(`${path}?confirm=true`, body));
     expect(done.displaced).toBe(1);
+    // The seating being replaced can be looked up and brought back.
+    const { versions } = await ok(
+      s.client.get<{ versions: VersionDto[] }>(`${target.base}/floor/versions`),
+    );
+    expect(versions.map((v) => v.reason)).toContain('before_template');
     const after = await ok(s.client.get<FloorPayloadDto>(`${target.base}/floor`));
     expect(after.elements).toMatchObject([{ type: 'rect', tableLabel: '7' }]);
     expect(after.elements[0]!.id).not.toBe(before.elements[0]!.id);

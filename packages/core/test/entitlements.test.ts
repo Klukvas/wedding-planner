@@ -3,6 +3,7 @@ import {
   activeSubscription,
   effectiveWeddingPlan,
   fitsLimit,
+  unlinkGraceEnd,
   isSubscriptionActive,
   type EntitlementFacts,
 } from '../src/entitlements.js';
@@ -13,7 +14,7 @@ const facts: EntitlementFacts = {
   timezone: 'Europe/Kyiv',
   purchased: false,
   studio: null,
-  fullAccessAtUnlink: false,
+  unlinkDates: [],
 };
 const afterGrace = new Date('2027-07-13T00:00:00Z');
 const lastGraceDay = new Date('2027-07-12T12:00:00Z');
@@ -47,9 +48,30 @@ describe('effective wedding plan', () => {
   });
 
   it('keeps full after unlink until 30 days after the date', () => {
-    const unlinked = { ...facts, fullAccessAtUnlink: true };
+    const unlinked = { ...facts, unlinkDates: ['2027-06-12'] };
     expect(effectiveWeddingPlan({ ...unlinked, now: lastGraceDay }).source).toBe('unlink_grace');
     expect(effectiveWeddingPlan({ ...unlinked, now: afterGrace }).key).toBe('couple_free');
+  });
+});
+
+describe('a wedding postponed after the unlink', () => {
+  const unlinked = { ...facts, unlinkDates: ['2027-06-12'] };
+
+  it('keeps full until 30 days after the new date', () => {
+    const moved = { ...unlinked, weddingDate: '2028-05-01' };
+    expect(unlinkGraceEnd('2028-05-01', '2027-06-12')).toBe('2028-05-31');
+    const plan = effectiveWeddingPlan({ ...moved, now: new Date('2028-05-31T12:00:00Z') });
+    expect(plan.source).toBe('unlink_grace');
+  });
+
+  it('counts at most a year of postponement', () => {
+    const moved = { ...unlinked, weddingDate: '2035-01-01' };
+    // 2027-06-12 plus 365 days (a leap year lies between) plus 30.
+    expect(unlinkGraceEnd('2035-01-01', '2027-06-12')).toBe('2028-07-11');
+    const at = (day: string) =>
+      effectiveWeddingPlan({ ...moved, now: new Date(`${day}T12:00:00Z`) }).key;
+    expect(at('2028-07-11')).toBe('couple_full');
+    expect(at('2028-07-12')).toBe('couple_free');
   });
 });
 

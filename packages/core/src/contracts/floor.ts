@@ -244,7 +244,7 @@ export interface PlanResultDto {
 export interface VersionDto {
   id: string;
   name: string | null;
-  reason: 'manual' | 'export' | 'before_restore';
+  reason: 'manual' | 'export' | 'before_restore' | 'before_template';
   revision: number;
   createdAt: string;
 }

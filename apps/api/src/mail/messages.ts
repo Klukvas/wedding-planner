@@ -93,6 +93,8 @@ export interface MailStrings {
   };
   studioMemberInvite: InviteStrings;
   studioLinkInvite: InviteStrings;
+  /** To the studio owner when a team member invites a couple. */
+  studioCoupleNotice: InviteStrings;
   /** Column headings and states of the studio's wedding list export. */
   weddingExport: Record<
     | 'couple'

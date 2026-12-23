@@ -41,6 +41,8 @@ export interface StudioDto {
   subdomain: string | null;
   role: 'owner' | 'member';
   subscriptionActive: boolean;
+  /** The caller is a member above the team size of the current plan. */
+  readOnly: boolean;
   locale: z.infer<typeof localeSchema>;
   contactEmail: string | null;
   contactPhone: string | null;
@@ -54,7 +56,13 @@ export interface StudioDto {
     studioBranding: boolean;
     hidePoweredBy: boolean;
   } | null;
-  usage: { activeWeddings: number; members: number };
+  usage: {
+    /** Places taken in the plan: linked active weddings and graceWeddings. */
+    activeWeddings: number;
+    /** Unlinked weddings whose couple still has the Full plan the studio provided. */
+    graceWeddings: number;
+    members: number;
+  };
 }
 
 // --- Brand ----------------------------------------------------------------------
@@ -158,6 +166,8 @@ export interface StudioWeddingRow {
   /** Days from today in the wedding timezone; negative once the day has passed. */
   daysLeft: number;
   status: StudioWeddingStatus;
+  /** Read-only because a downgrade left it above the plan limit (linked last, locked first). */
+  overPlanLimit: boolean;
   hasCouple: boolean;
   coupleInvitePending: boolean;
   rsvpDeadline: string | null;

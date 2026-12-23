@@ -16,6 +16,25 @@ export const RESERVED_SUBDOMAINS: ReadonlySet<string> = new Set(
   ).split(' '),
 );
 
+/** Words a phishing page would put in its address, also inside a longer name. */
+const DECEPTIVE = new Set(['signin', 'login', 'secure', 'support']);
+
+/** A product name this short would refuse ordinary words if matched inside longer ones. */
+const EMBEDDED_NAME_MIN = 5;
+
+const squash = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/**
+ * Looked for as whole hyphen-separated words ("sign-in" counts as one), not as substrings:
+ * "design-inn" is a fine name although its letters contain "signin".
+ */
+function isDeceptive(value: string): boolean {
+  const words = value.split('-');
+  return words.some(
+    (word, i) => DECEPTIVE.has(word) || DECEPTIVE.has(`${word}${words[i + 1] ?? ''}`),
+  );
+}
+
 export type SubdomainProblem = 'subdomain_format' | 'subdomain_reserved';
 
 /** `productNames` adds the configured brand, which this module cannot know. */
@@ -25,8 +44,14 @@ export function subdomainProblem(
 ): SubdomainProblem | null {
   // Double hyphens are refused to keep punycode look-alikes (xn--) out.
   if (!FORMAT.test(value) || value.includes('--')) return 'subdomain_format';
-  const squash = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const own = productNames.map(squash).filter(Boolean);
-  if (RESERVED_SUBDOMAINS.has(value) || own.includes(squash(value))) return 'subdomain_reserved';
+  const squashed = squash(value);
+  const imitates = productNames
+    .map(squash)
+    .filter(Boolean)
+    .some((name) =>
+      name.length < EMBEDDED_NAME_MIN ? squashed === name : squashed.includes(name),
+    );
+  const reserved = [...RESERVED_SUBDOMAINS].some((name) => squash(name) === squashed);
+  if (imitates || reserved || isDeceptive(value)) return 'subdomain_reserved';
   return null;
 }

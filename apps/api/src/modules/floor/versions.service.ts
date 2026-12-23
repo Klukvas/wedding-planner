@@ -177,7 +177,8 @@ export class VersionsService {
     return new Set(guests.map((g) => g.id));
   }
 
-  private async snapshot(
+  /** Also for a module that is about to overwrite a plan inside its own write. */
+  async snapshot(
     ctx: PlanTx,
     reason: PlanVersionReason,
     userId: string | undefined,

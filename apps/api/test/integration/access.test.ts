@@ -164,7 +164,7 @@ describe('studio', () => {
 
     await t.db.weddingStudioLink.updateMany({
       where: { weddingId: id },
-      data: { unlinkedAt: new Date(), fullAccessAtUnlink: true },
+      data: { unlinkedAt: new Date(), fullAccessAtUnlink: true, dateAtUnlink: new Date() },
     });
     expect((await open(client, id)).status).toBe(404);
   });

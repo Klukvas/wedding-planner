@@ -101,6 +101,8 @@ model WeddingStudioLink {
   linkedAt           DateTime  @default(now()) @db.Timestamptz(3)
   unlinkedAt         DateTime? @db.Timestamptz(3)
   unlinkedByUserId   String?
+  /// Wedding date when the link ended; caps how far a postponement can stretch the grace.
+  dateAtUnlink       DateTime? @db.Date
   /// First time an active subscription was seen during the link: the couple had Full through it.
   fullProvidedAt     DateTime? @db.Timestamptz(3)
   fullAccessAtUnlink Boolean   @default(false)

@@ -135,6 +135,7 @@ enum PlanVersionReason {
   manual
   export
   before_restore
+  before_template
 }
 
 model FloorPlanVersion {

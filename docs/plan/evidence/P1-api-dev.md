@@ -44,11 +44,11 @@ City table and suggestion for the wizard: `CITIES`, `suggestForCity(city, locale
 | GET `W/guests` | `GuestListQuery` | `GuestListDto` | | guests read |
 | GET `W/households/:householdId` | | `HouseholdDto` | | guests read |
 | POST `W/households` | `CreateHouseholdInput` | `HouseholdDto` | `limit_reached` | guests write |
-| PATCH `W/households/:householdId` | `UpdateHouseholdInput` | `HouseholdDto` | `stale_version`, `confirmation_required` (`{seats}`) | guests write |
+| PATCH `W/households/:householdId` | `UpdateHouseholdInput` (`version` required) | `HouseholdDto` | `stale_version` (`{household}`), `confirmation_required` (`{seats}`) | guests write |
 | DELETE `W/households/:householdId?confirm=true` | | 204 | `confirmation_required` (`{seats, dietaryNotes}`) | guests delete |
 | POST `W/households/:householdId/restore` | | `HouseholdDto` | `limit_reached`, `not_found` (merged) | guests write |
 | POST `W/households/:householdId/guests` | `CreateGuestInput` | `HouseholdDto` | `limit_reached` | guests write |
-| PATCH `W/guests/:guestId` | `UpdateGuestInput` | `HouseholdDto` | | guests write |
+| PATCH `W/guests/:guestId` | `UpdateGuestInput` (`householdVersion` required) | `HouseholdDto` | `stale_version` (`{household}`) | guests write |
 | DELETE `W/guests/:guestId?confirm=true` | | 204 | `confirmation_required` (`{seats, dietaryNotes}`) | guests delete |
 | POST `W/guests/:guestId/restore` | | `HouseholdDto` | `limit_reached`, `not_found` (merged) | guests write |
 | POST `W/guests/bulk` | `BulkGuestsInput` (`invite uninvite tags delete restore`) | `BulkResultDto` | `confirmation_required` (delete: `{seats, dietaryNotes}`; uninvite: `{seats}`), `limit_reached`, `not_found` | guests write; `delete` needs guests delete |
@@ -108,6 +108,12 @@ retries.
 
 ## Behaviour worth knowing
 
+- Cabinet edits of a household or a guest carry the household version the form was filled from
+  (`version` on the household, `householdVersion` on a guest). Without it the call is
+  `validation_failed`; with an old one it is 409 `stale_version` and `details.household` is the
+  current `HouseholdDto`, so the form can show what changed (for example the family's answer)
+  and be submitted again. Every successful call returns the new version: chain it when one save
+  makes several calls.
 - The guest view never returns dietary text, only `hasDietary`, because links get forwarded. An omitted
   `dietary` keeps the stored note.
 - Callers without the dietary permission get `hasDietary: null`, and dietary entries are removed from the

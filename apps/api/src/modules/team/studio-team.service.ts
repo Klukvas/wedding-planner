@@ -1,16 +1,22 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { LIMITS } from '@wp/config/limits';
-import type { InviteDto, StudioTeamDto } from '@wp/core/contracts/team';
+import type {
+  InvitedHelperDto,
+  InviteDto,
+  RemovedStudioMemberDto,
+  StudioTeamDto,
+} from '@wp/core/contracts/team';
 import { AppError } from '@wp/core/errors';
-import type { Db, StudioMember, User } from '@wp/db';
+import type { Db, DbClient, StudioMember, User } from '@wp/db';
 import type { StudioContext } from '../../access/types.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
 import { DB } from '../../infra/tokens.js';
 import { transact, type Tx } from '../../infra/transaction.js';
 import { Mailer } from '../../mail/mailer.js';
+import { grantKey, helperGrants } from './grants.js';
 import { InviteTokens, type Issued } from './invite-tokens.js';
-import { OPEN, toInviteDto } from './mapping.js';
+import { helperSections, OPEN, toInviteDto } from './mapping.js';
 
 const conflict = (reason: string, message: string) => new AppError('conflict', message, { reason });
 
@@ -44,13 +50,16 @@ export class StudioTeamService {
     ]);
     const now = new Date();
     return {
-      members: members.map((member) => ({
-        id: member.id,
-        name: member.user.name,
-        email: member.user.email,
-        role: member.role,
-        you: member.userId === user.id,
-      })),
+      members: await Promise.all(
+        members.map(async (member) => ({
+          id: member.id,
+          name: member.user.name,
+          email: member.user.email,
+          role: member.role,
+          you: member.userId === user.id,
+          readOnly: await this.plans.memberOverLimit(studioId, member.userId),
+        })),
+      ),
       invites: invites.map((invite) => toInviteDto(invite, now)),
       teamSize: plan?.limits.teamSize ?? null,
     };
@@ -124,12 +133,83 @@ export class StudioTeamService {
     await this.record(this.db, studioId, user, 'team.invite_revoked', inviteId);
   }
 
-  async remove({ studioId }: StudioContext, user: User, memberId: string): Promise<void> {
-    await transact(this.db, async (tx) => {
+  /** What removing the member would leave behind, to ask about before removing. */
+  async invitedHelpers(
+    { studioId }: StudioContext,
+    memberId: string,
+  ): Promise<{ helpers: InvitedHelperDto[] }> {
+    const member = await this.db.studioMember.findFirst({ where: { id: memberId, studioId } });
+    if (!member) throw new AppError('not_found');
+    return { helpers: await this.helpersInvitedBy(this.db, member) };
+  }
+
+  /** The helpers the member brought in keep their access unless `revokeHelpers` is set. */
+  async remove(
+    { studioId }: StudioContext,
+    user: User,
+    memberId: string,
+    revokeHelpers: boolean,
+  ): Promise<RemovedStudioMemberDto> {
+    return transact(this.db, async (tx) => {
       await lockStudio(tx, studioId);
       const member = await tx.studioMember.findFirst({ where: { id: memberId, studioId } });
       if (!member) throw new AppError('not_found');
+      const invitedHelpers = await this.helpersInvitedBy(tx, member);
       await this.drop(tx, user, member, 'team.removed');
+      if (revokeHelpers && invitedHelpers.length > 0) {
+        await tx.weddingMember.deleteMany({
+          where: { id: { in: invitedHelpers.map((h) => h.memberId) } },
+        });
+        for (const helper of invitedHelpers) {
+          await this.activity.record(
+            {
+              studioId,
+              weddingId: helper.weddingId,
+              actor: { type: 'user', userId: user.id, label: user.name },
+              action: 'team.removed',
+              entityType: 'team',
+              entityId: helper.memberId,
+              meta: { role: 'helper' },
+            },
+            tx,
+          );
+        }
+      }
+      return { invitedHelpers, revoked: revokeHelpers };
+    });
+  }
+
+  private async helpersInvitedBy(
+    client: DbClient,
+    { studioId, userId }: StudioMember,
+  ): Promise<InvitedHelperDto[]> {
+    const helpers = await client.weddingMember.findMany({
+      where: {
+        role: 'helper',
+        userId: { not: userId },
+        wedding: { studioLinks: { some: { studioId, unlinkedAt: null } } },
+      },
+      include: {
+        user: { select: { name: true, email: true } },
+        wedding: { select: { partner1Name: true, partner2Name: true } },
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    const grants = await helperGrants(
+      client,
+      helpers.map((h) => h.weddingId),
+    );
+    return helpers.flatMap((helper) => {
+      const grant = grants.get(grantKey(helper.weddingId, helper.userId));
+      if (grant?.studioId !== studioId || grant.invitedByUserId !== userId) return [];
+      return {
+        weddingId: helper.weddingId,
+        couple: `${helper.wedding.partner1Name} & ${helper.wedding.partner2Name}`,
+        memberId: helper.id,
+        name: helper.user.name,
+        email: helper.user.email,
+        sections: helperSections(helper.sections),
+      };
     });
   }
 
