@@ -146,7 +146,7 @@ test('a studio runs two weddings and hands one over with its data', async ({ new
     await expect(assistant.page.getByRole('button', { name: /Мельники/ }).first()).toBeVisible();
     await assistant.page.goto(`/app/w/${weddingId}/seating`);
     await expect(
-      assistant.page.getByRole('heading', { name: 'Такої сторінки немає' }),
+      assistant.page.getByRole('heading', { name: 'Ця сторінка вам недоступна' }),
     ).toBeVisible();
 
     // The server refuses too, not only the menu.
