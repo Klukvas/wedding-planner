@@ -128,7 +128,8 @@
     "uninvite": "Remove from invitation",
     "tagsTitle": "Tags for {count, plural, one {# family} other {# families}}",
     "addTags": "Add tags",
-    "removeTags": "Remove tags"
+    "removeTags": "Remove tags",
+    "skippedRevoked": "Not marked, link switched off: {count, plural, one {# household} other {# households}}."
   },
   "link": {
     "title": "Invitation link",
@@ -187,13 +188,15 @@
     "replies": "Replies",
     "enterReplies": "Enter replies",
     "dietary": "Diet: {text}",
-    "plusOnes": "Can still add {count, plural, one {# plus-one} other {# plus-ones}}",
+    "plusOnes": "Room for {count, plural, one {# more companion} other {# more companions}}",
     "contacts": "Contacts",
     "noContacts": "No phone or email yet.",
     "language": "Guest language: {language}",
-    "history": "Reply history",
+    "history": "Household history",
     "showAll": "Show all ({count})",
-    "people": "{count, plural, one {# person} other {# people}}"
+    "people": "{count, plural, one {# person} other {# people}}",
+    "household": "Who belongs together",
+    "plusOnesNone": "All companions are named"
   },
   "actor": {
     "user": "entered by hand",
@@ -214,7 +217,8 @@
     "message": "Left you a note",
     "dietary": "diet details updated",
     "renamed": "Now on the list: {name}",
-    "ageGroup": "age updated"
+    "ageGroup": "age updated",
+    "plusOneRemoved": "Companion removed: {name}"
   },
   "answers": {
     "title": "Enter replies",
@@ -256,7 +260,9 @@
     "languageAuto": "The wedding’s main language",
     "name": "Family name on the list",
     "nameHint": "Optional: we build it from the first names.",
-    "note": "Note"
+    "note": "Note",
+    "restoredDraft": "We brought back what you had not saved yet.",
+    "discardDraft": "Discard"
   },
   "import": {
     "open": "Import",
@@ -327,5 +333,101 @@
     "children": "Children coming",
     "of": "{count} of {total}",
     "noDish": "No dish"
+  },
+  "remote": {
+    "title": "Something changed while you were editing",
+    "body": "Your changes are still here. Check them and save again.",
+    "added": "Now in the household: {name}",
+    "removed": "No longer in the household: {name}",
+    "dish": "{event} — another dish",
+    "household": "Household: {fields}",
+    "field": {
+      "name": "name changed",
+      "age": "age corrected",
+      "transfer": "transfer changed",
+      "lodging": "lodging changed",
+      "other": "other details",
+      "contacts": "contacts",
+      "plusOnes": "number of companions",
+      "events": "invited events",
+      "message": "a new message"
+    }
+  },
+  "historyLog": {
+    "empty": "Nothing has happened yet.",
+    "failed": "We could not show the history.",
+    "older": "Show older",
+    "sent": "Invitation sent · {channel}",
+    "reminded": "Reminder sent · {channel}",
+    "queued": "Invitation queued · {channel}",
+    "reminderQueued": "Reminder queued · {channel}",
+    "failedSend": "Invitation did not arrive · {channel}",
+    "reminderFailed": "Reminder did not arrive · {channel}",
+    "link": {
+      "issued": "Link created",
+      "revoked": "Link switched off",
+      "opened": "Invitation opened for the first time"
+    }
+  },
+  "split": {
+    "open": "Split household",
+    "title": "Split: {name}",
+    "intro": "Tick the people who get their own invitation.",
+    "who": "Who moves to the new household",
+    "keepOne": "At least one person has to stay.",
+    "newName": "Name of the new household",
+    "sameLanguage": "The same",
+    "preview": "What happens",
+    "staying": "Stay in “{name}”",
+    "leaving": "Move to the new household",
+    "answers": "Each person keeps their replies.",
+    "linkBoth": "The old link stays with those who remain. The new household gets its own — send it to them.",
+    "linkNone": "Create a link for the new household when you send it.",
+    "seats": "Seats and seating rules are kept.",
+    "confirm": "Split",
+    "done": "Created “{name}”"
+  },
+  "merge": {
+    "open": "Merge with another",
+    "title": "Merge households",
+    "choose": "Who joins “{name}”?",
+    "search": "Search households",
+    "narrow": "Type more to see the others.",
+    "nobody": "Nobody found.",
+    "stays": "Stays",
+    "joins": "Joins",
+    "swap": "Swap them",
+    "preview": "What happens",
+    "result": "“{name}”: {count, plural, one {# person} other {# people}}",
+    "answers": "Each person keeps their replies.",
+    "links": "Both working links will lead to the shared household.",
+    "invited": "{name}: will also be invited to {events}",
+    "rulesRewritten": "Seating rules move to the shared household.",
+    "rulesRemoved": "The rule between these two households goes away.",
+    "confirm": "Merge",
+    "done": "Now one household: “{name}”",
+    "conflict": {
+      "phone": "The phone stays {kept}, not {dropped}.",
+      "email": "The e-mail stays {kept}, not {dropped}.",
+      "locale": "The first household’s invitation language is kept.",
+      "note": "Notes are combined or the first one is kept: check afterwards.",
+      "message": "The first household’s message is kept.",
+      "opted_out": "One household unsubscribed: we will not write to that address.",
+      "link_revoked": "This household’s link is off: the other family’s link will open the shared one.",
+      "plus_ones_capped": "Companions are limited to the allowed maximum.",
+      "too_large": "Together there are too many people for one household."
+    }
+  },
+  "export": {
+    "open": "Export",
+    "title": "Guest list as a file",
+    "intro": "Every guest with contacts and replies for each event.",
+    "format": "Format",
+    "xlsx": "Excel spreadsheet (XLSX)",
+    "csv": "CSV",
+    "dietary": "Include allergies and diet notes",
+    "dietaryHint": "Without the tick they stay out of the file.",
+    "dietaryWarning": "This is sensitive data. Share the file only with those who really need it, and delete it after the wedding.",
+    "download": "Download"
   }
 }

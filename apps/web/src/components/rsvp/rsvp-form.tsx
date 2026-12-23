@@ -5,8 +5,9 @@ import type { GuestViewDto } from '@wp/core/contracts/rsvp';
 import { UserPlus, X } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, ApiError } from '@/lib/api/client';
+import { readDraft, useDraft } from '@/lib/query/draft';
 import { PersonalLink, type PersonalLinkLabels } from '../invitation/personal-link';
 import { SummaryList } from '../invitation/summary-list';
 import { dayMonth, nameList, shortNames } from '../invitation/text';
@@ -18,15 +19,18 @@ import { DietarySection, StoredNote } from './dietary-section';
 import { EventBlock, NativeSelect } from './event-block';
 import { Need } from './extras';
 import {
+  asSummaryPeople,
   formFromView,
   hasAnyAnswer,
   mergeForms,
   newCompanion,
   toRequest,
+  withoutPrivate,
   type Answer,
   type Form,
   type Person,
 } from './form-state';
+import { RemoveCompanion } from './remove-companion';
 import { summarize } from './summary';
 
 const AGES = ['adult', 'teen', 'child', 'infant'] as const;
@@ -38,8 +42,15 @@ const newKey = (): string =>
     b.toString(16).padStart(2, '0'),
   ).join('');
 
+interface Saved {
+  base: Form;
+  form: Form;
+}
+
 type Problem =
-  { kind: 'error'; text: string } | { kind: 'conflict'; names: string[] } | { kind: 'withdrawn' };
+  | { kind: 'error'; text: string }
+  | { kind: 'conflict'; names: string[] }
+  | { kind: 'withdrawn' | 'removed' | 'otherFamily' | 'restored' };
 
 export function RsvpForm({
   initial,
@@ -66,6 +77,9 @@ export function RsvpForm({
   const [withdrawing, setWithdrawing] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [nameError, setNameError] = useState(false);
+  // The deadline passed with answers on the page: they stay readable, to be passed on by hand.
+  const [unsent, setUnsent] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
   const attempt = useRef<{ body: string; key: string } | null>(null);
   const thanks = useRef<HTMLHeadingElement>(null);
   const alert = useRef<HTMLDivElement>(null);
@@ -84,6 +98,24 @@ export function RsvpForm({
     if (done) thanks.current?.focus();
   }, [done]);
 
+  const draftKey = `rsvp:${view.householdPublicId}`;
+  // Answers typed before the page was reloaded, folded into what the server holds now.
+  useEffect(() => {
+    const saved = readDraft<Saved>(`rsvp:${initial.householdPublicId}`, 'device');
+    if (!saved || initial.answers !== 'open') return;
+    const theirs = formFromView(initial);
+    queueMicrotask(() => {
+      setForm(mergeForms(saved.base, saved.form, theirs, initial.plusOnes.remaining).form);
+      setProblem({ kind: 'restored' });
+    });
+  }, [initial]);
+  const copy = useMemo(
+    () => ({ base: withoutPrivate(base), form: withoutPrivate(form) }),
+    [base, form],
+  );
+  const changed = JSON.stringify(copy.base) !== JSON.stringify(copy.form);
+  const forget = useDraft(draftKey, copy, changed, 'device');
+
   /** Takes a newer state from the server without losing what was typed here. */
   const adopt = (next: GuestViewDto) => {
     const theirs = formFromView(next);
@@ -98,8 +130,14 @@ export function RsvpForm({
 
   const fail = async (error: unknown) => {
     const code = error instanceof ApiError ? error.code : 'network';
+    // Another family's link was opened here since: reloading on our own would swap the names
+    // under the person's hands, so it is explained and left to them.
+    if (code === 'household_mismatch') {
+      setProblem({ kind: 'otherFamily' });
+      return;
+    }
     // The cookie now stands for something else: only a freshly rendered page can say what.
-    if (['link_revoked', 'unauthenticated', 'household_mismatch', 'csrf_failed'].includes(code)) {
+    if (['link_revoked', 'unauthenticated', 'csrf_failed'].includes(code)) {
       window.location.reload();
       return;
     }
@@ -112,7 +150,12 @@ export function RsvpForm({
         return;
       }
     }
-    if (code === 'deadline_passed') setView({ ...view, answers: 'contact_couple' });
+    if (code === 'deadline_passed') {
+      setView({ ...view, answers: 'contact_couple' });
+      setUnsent(changed);
+      // The block of unsent answers says it all; an error box above it would only repeat.
+      if (changed) return;
+    }
     if (code === 'plus_one_limit') await reload().catch(() => undefined);
     setProblem({ kind: 'error', text: `${errors(code)} ${t('kept')}` });
   };
@@ -150,6 +193,7 @@ export function RsvpForm({
       });
       const saved = formFromView(next);
       attempt.current = null;
+      forget();
       setView(next);
       setBase(saved);
       // Text that was not sent for lack of consent is not kept around either.
@@ -189,6 +233,30 @@ export function RsvpForm({
     }
   };
 
+  const removeCompanion = async (guestId: string) => {
+    setRemoving(guestId);
+    setProblem(null);
+    try {
+      const next = await api<GuestViewDto>(`/guest/${publicId}/plus-ones/remove`, {
+        method: 'POST',
+        body: {
+          householdPublicId: view.householdPublicId,
+          householdVersion: view.householdVersion,
+          guestId,
+        },
+        guest: publicId,
+      });
+      adopt(next);
+      setProblem({ kind: 'removed' });
+      showProblem();
+    } catch (error) {
+      await fail(error);
+      showProblem();
+    } finally {
+      setRemoving(null);
+    }
+  };
+
   const patch = (key: string, change: (person: Person) => Partial<Person>) =>
     setForm((current) => ({
       ...current,
@@ -209,6 +277,17 @@ export function RsvpForm({
     <div ref={alert} tabIndex={-1} role="alert" className="outline-none empty:hidden">
       {problem?.kind === 'error' ? <Notice tone="danger">{problem.text}</Notice> : null}
       {problem?.kind === 'withdrawn' ? <Notice tone="ok">{t('dietary.withdrawn')}</Notice> : null}
+      {problem?.kind === 'removed' ? <Notice tone="ok">{t('companion.removed')}</Notice> : null}
+      {problem?.kind === 'restored' ? <Notice>{t('restored')}</Notice> : null}
+      {problem?.kind === 'otherFamily' ? (
+        <Notice tone="warn">
+          <strong className="block font-medium">{t('otherFamily.title')}</strong>
+          {t('otherFamily.body')}
+          <Button className="mt-2 flex" onClick={() => window.location.reload()}>
+            {t('otherFamily.reload')}
+          </Button>
+        </Notice>
+      ) : null}
       {problem?.kind === 'conflict' ? (
         <Notice tone="warn">
           <strong className="block font-medium">{t('conflict.title')}</strong>
@@ -221,8 +300,8 @@ export function RsvpForm({
     </div>
   );
 
-  const summaryOf = () => {
-    const summary = summarize(eventIds, view.guests);
+  const summaryOf = (people: Parameters<typeof summarize>[1], message: string | null) => {
+    const summary = summarize(eventIds, people);
     return (
       <>
         <SummaryList
@@ -245,9 +324,9 @@ export function RsvpForm({
           {summary.lodging.length ? (
             <p>{t('summary.lodging', { names: nameList(summary.lodging, locale) })}</p>
           ) : null}
-          {view.message ? (
+          {message ? (
             <p className="break-words">
-              {t('summary.message')}: <q>{view.message}</q>
+              {t('summary.message')}: <q>{message}</q>
             </p>
           ) : null}
         </div>
@@ -280,8 +359,22 @@ export function RsvpForm({
             </p>
           </div>
           {alerts}
+          {unsent ? (
+            <section aria-labelledby="unsent-title" className="border-y border-warn py-5">
+              <h2 id="unsent-title" className="font-display text-display-m">
+                {t('unsent.title')}
+              </h2>
+              <p className="mt-1 mb-4 text-body-touch text-text-secondary">{t('unsent.body')}</p>
+              {summaryOf(asSummaryPeople(form), form.message.trim() || null)}
+            </section>
+          ) : null}
           {view.respondedAt ? (
-            <div className="border-y border-line-strong py-5">{summaryOf()}</div>
+            <div className="border-y border-line-strong py-5">
+              {unsent ? (
+                <p className="mb-3 text-small text-text-muted">{t('unsent.saved')}</p>
+              ) : null}
+              {summaryOf(view.guests, view.message)}
+            </div>
           ) : null}
           {closed && stored.length ? (
             <div className="grid gap-3">
@@ -410,7 +503,13 @@ export function RsvpForm({
                       </label>
                     ))}
                   </div>
-                  {person.id === null ? (
+                  {person.id !== null ? (
+                    <RemoveCompanion
+                      name={personName(person)}
+                      busy={removing === person.id}
+                      onRemove={() => removeCompanion(person.id!)}
+                    />
+                  ) : (
                     <button
                       type="button"
                       onClick={() =>
@@ -424,7 +523,7 @@ export function RsvpForm({
                       <X size={16} aria-hidden="true" />
                       {t('companion.remove')}
                     </button>
-                  ) : null}
+                  )}
                 </fieldset>
               ))}
             {canAdd ? (

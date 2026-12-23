@@ -1,9 +1,10 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
+import type { BulkMarkResultDto } from '@wp/core/contracts/delivery';
 import type { EventDto } from '@wp/core/contracts/events';
 import type { BulkGuestsInput, BulkResultDto, HouseholdDto } from '@wp/core/contracts/guests';
-import { CalendarPlus, Check, Tags, Trash2, X } from 'lucide-react';
+import { CalendarPlus, Check, Combine, Split, Tags, Trash2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -18,17 +19,8 @@ import { api } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/error';
 import { CHANNELS, type Channel } from './model';
 import { useRefreshGuests, weddingPath } from './queries';
+import { parseTags } from './tags';
 import { useEventLabel } from './toolbar';
-
-export const parseTags = (value: string) =>
-  [
-    ...new Set(
-      value
-        .split(',')
-        .map((tag) => tag.trim())
-        .filter(Boolean),
-    ),
-  ].map((tag) => tag.slice(0, 40));
 
 export function BulkBar({
   weddingId,
@@ -37,6 +29,8 @@ export function BulkBar({
   canDelete,
   canSend,
   onClear,
+  onSplit,
+  onMerge,
 }: {
   weddingId: string;
   /** The ticked households. */
@@ -45,6 +39,9 @@ export function BulkBar({
   canDelete: boolean;
   canSend: boolean;
   onClear: () => void;
+  /** Present when the selection can be split or merged. */
+  onSplit?: () => void;
+  onMerge?: () => void;
 }) {
   const t = useTranslations('guests');
   const common = useTranslations('common');
@@ -96,18 +93,21 @@ export function BulkBar({
     },
   });
 
-  // There is no bulk endpoint for delivery marks, so they go one household at a time.
   const mark = useMutation({
-    mutationFn: async (channel: Channel) => {
-      for (const id of householdIds) {
-        await api(`${weddingPath(weddingId)}/households/${id}/deliveries`, {
-          method: 'POST',
-          body: { channel },
+    mutationFn: (channel: Channel) =>
+      api<BulkMarkResultDto>(`${weddingPath(weddingId)}/delivery/mark-sent`, {
+        method: 'POST',
+        body: { householdIds, channel },
+      }),
+    onSuccess: (result) => {
+      toast({ message: t('bulk.marked', { count: result.marked }) });
+      // A withdrawn link is never silently replaced.
+      if (result.skipped.length > 0) {
+        toast({
+          tone: 'error',
+          message: t('bulk.skippedRevoked', { count: result.skipped.length }),
         });
       }
-    },
-    onSuccess: () => {
-      toast({ message: t('bulk.marked', { count }) });
       onClear();
     },
     onSettled: () => refresh(),
@@ -133,6 +133,24 @@ export function BulkBar({
         </span>
         {/* On a phone: who and delete on the first line, the rest on the second. */}
         <span aria-hidden="true" className="order-2 basis-full md:hidden" />
+        {onSplit ? (
+          <IconButton
+            icon={Split}
+            label={t('split.open')}
+            className="order-3 md:order-none"
+            onClick={onSplit}
+            size="sm"
+          />
+        ) : null}
+        {onMerge ? (
+          <IconButton
+            icon={Combine}
+            label={t('merge.open')}
+            className="order-3 md:order-none"
+            onClick={onMerge}
+            size="sm"
+          />
+        ) : null}
         {canSend ? (
           <Menu
             align="end"

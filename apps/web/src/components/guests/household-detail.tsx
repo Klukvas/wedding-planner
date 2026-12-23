@@ -1,23 +1,18 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
 import type { Locale } from '@wp/config/locales';
 import type { EventDto } from '@wp/core/contracts/events';
 import type { HouseholdDto } from '@wp/core/contracts/guests';
-import type { FeedDto } from '@wp/core/contracts/rsvp';
 import { Mail, Phone } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { localized } from '@/components/events/event-text';
-import { describeChanges } from '@/components/overview/changes';
-import { when } from '@/components/wedding/when';
 import { Tag } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { api } from '@/lib/api/client';
 import { LOCALE_NAMES } from '@/lib/locales';
+import { HouseholdHistory } from './household-history';
 import { HouseholdLink } from './household-link';
 import { eventState, guestName } from './model';
-import { guestKeys, weddingPath } from './queries';
 import { State } from './status';
 import { useEventLabel } from './toolbar';
 
@@ -41,70 +36,6 @@ function Section({
   );
 }
 
-function History({
-  weddingId,
-  householdId,
-  events,
-  timezone,
-}: {
-  weddingId: string;
-  householdId: string;
-  events: readonly EventDto[];
-  timezone: string;
-}) {
-  const t = useTranslations('guests');
-  const changes = useTranslations('guests.changes');
-  const locale = useLocale() as Locale;
-  const label = useEventLabel();
-  const [all, setAll] = useState(false);
-  const feed = useQuery({
-    queryKey: [...guestKeys.all(weddingId), 'feed'],
-    queryFn: ({ signal }) => api<FeedDto>(`${weddingPath(weddingId)}/feed?limit=100`, { signal }),
-  });
-  if (!feed.data) return null;
-  const names = {
-    event: (id: string) => {
-      const event = events.find((e) => e.id === id);
-      return event && label(event);
-    },
-    dish: (id: string) => {
-      const dish = feed.data.dishes.find((d) => d.id === id);
-      return dish && localized(dish.label, locale);
-    },
-  };
-  const entries = feed.data.entries
-    .filter((entry) => entry.householdId === householdId)
-    .map((entry) => ({
-      entry,
-      lines: describeChanges(entry, (key, values) => changes(key as 'message', values), names),
-    }))
-    .filter((item) => item.lines.length > 0);
-  if (entries.length === 0) return null;
-  return (
-    <Section title={t('detail.history')}>
-      <ol className="grid gap-3">
-        {(all ? entries : entries.slice(0, 3)).map(({ entry, lines }) => (
-          <li key={entry.seq}>
-            <p className="text-caption text-text-muted tabular-nums">
-              {when(entry.createdAt, locale, timezone)} · {t(`actor.${entry.actorType}`)}
-            </p>
-            {lines.map((line, index) => (
-              <p key={index} className="text-small wrap-anywhere">
-                {line}
-              </p>
-            ))}
-          </li>
-        ))}
-      </ol>
-      {entries.length > 3 && !all ? (
-        <Button size="xs" variant="quiet" className="mt-2 -ml-2" onClick={() => setAll(true)}>
-          {t('detail.showAll', { count: entries.length })}
-        </Button>
-      ) : null}
-    </Section>
-  );
-}
-
 export function HouseholdDetail({
   weddingId,
   household,
@@ -115,6 +46,7 @@ export function HouseholdDetail({
   canWrite,
   linkAccess,
   onAnswers,
+  actions,
 }: {
   weddingId: string;
   household: HouseholdDto;
@@ -126,11 +58,18 @@ export function HouseholdDetail({
   /** null without access to invitations. */
   linkAccess: { write: boolean } | null;
   onAnswers: () => void;
+  /** Split and merge, for those who may. */
+  actions?: ReactNode;
 }) {
   const t = useTranslations('guests');
   const locale = useLocale() as Locale;
   const label = useEventLabel();
   const invited = events.filter((e) => household.eventIds.includes(e.id));
+  // The allowance covers the companions already named, so only the rest is still free.
+  const plusOnesLeft = Math.max(
+    0,
+    household.plusOnesAllowed - household.guests.filter((g) => g.isPlusOne).length,
+  );
   const dish = (eventId: string, optionId: string | null) => {
     const option = events.find((e) => e.id === eventId)?.menu.find((o) => o.id === optionId);
     return option && localized(option.label, locale);
@@ -227,7 +166,9 @@ export function HouseholdDetail({
         </ul>
         {household.plusOnesAllowed > 0 ? (
           <p className="mt-1 text-caption text-text-muted">
-            {t('detail.plusOnes', { count: household.plusOnesAllowed })}
+            {plusOnesLeft > 0
+              ? t('detail.plusOnes', { count: plusOnesLeft })
+              : t('detail.plusOnesNone')}
           </p>
         ) : null}
       </Section>
@@ -266,12 +207,15 @@ export function HouseholdDetail({
         </div>
       </Section>
 
-      <History
-        weddingId={weddingId}
-        householdId={household.id}
-        events={events}
-        timezone={timezone}
-      />
+      <Section title={t('detail.history')}>
+        <HouseholdHistory weddingId={weddingId} householdId={household.id} timezone={timezone} />
+      </Section>
+
+      {actions ? (
+        <Section title={t('detail.household')}>
+          <div className="flex flex-wrap gap-2">{actions}</div>
+        </Section>
+      ) : null}
     </div>
   );
 }

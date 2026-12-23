@@ -40,7 +40,12 @@ function QueryProvider({ children }: { children: ReactNode }) {
   const [client] = useState(
     () =>
       new QueryClient({
-        defaultOptions: { queries: { staleTime: 30_000, retry: worthRetrying } },
+        // "always": offline a request fails at once and says so. The default would queue it,
+        // spin forever and send it later, even after the person gave up and pressed cancel.
+        defaultOptions: {
+          queries: { staleTime: 30_000, retry: worthRetrying, networkMode: 'always' },
+          mutations: { networkMode: 'always' },
+        },
         queryCache: new QueryCache({ onError: (error) => void signInAgain(error) }),
         mutationCache: new MutationCache({
           onError: (error, _variables, _context, mutation) => {

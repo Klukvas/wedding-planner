@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { Locale } from '@wp/config/locales';
 import type { EventListDto } from '@wp/core/contracts/events';
 import type { GuestListDto, HouseholdDto } from '@wp/core/contracts/guests';
-import { Plus, Upload } from 'lucide-react';
+import { Download, Plus, Upload } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
@@ -20,6 +20,7 @@ import { ApiError } from '@/lib/api/error';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { BulkBar } from './bulk-bar';
 import { EventSummary } from './event-summary';
+import { ExportDialog } from './export-dialog';
 import { seatedEventIds } from './model';
 import { applyFilters, guestCount, NO_FILTERS, QUICK, type Filters, type Quick } from './filtering';
 import { HouseholdList, type RowAction } from './household-list';
@@ -33,6 +34,7 @@ import {
   useStoreHousehold,
   weddingPath,
 } from './queries';
+import { MergeDialog, SplitDialog } from './split-merge';
 import { EventTabs, Toolbar, useEventLabel } from './toolbar';
 
 export interface GuestsScreenProps {
@@ -88,6 +90,12 @@ export function GuestsScreen(props: GuestsScreenProps) {
     return params.has('new') && access.write ? { id: null, mode: 'edit' } : null;
   });
   const [seated, setSeated] = useState<{ household: HouseholdDto; seats: number } | null>(null);
+  const [regroup, setRegroup] = useState<
+    | { kind: 'split'; household: HouseholdDto }
+    | { kind: 'merge'; household: HouseholdDto; other?: HouseholdDto }
+    | null
+  >(null);
+  const [exporting, setExporting] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const deletedList = useDeletedGuests(weddingId, deleted);
 
@@ -132,14 +140,19 @@ export function GuestsScreen(props: GuestsScreenProps) {
     [events, deferred.eventId, seats],
   );
 
-  const open = useCallback((next: Panel | null) => {
-    setPanel(next);
+  const open = setPanel;
+  // The address names the open panel, so it survives a reload. The panel has its own history
+  // entry (see SidePanel), which is why the address is written after it has mounted.
+  useEffect(() => {
     const url = new URL(window.location.href);
     url.searchParams.delete('new');
-    if (next?.id) url.searchParams.set('household', next.id);
-    else url.searchParams.delete('household');
-    window.history.replaceState(null, '', url);
-  }, []);
+    url.searchParams.delete('household');
+    if (panel?.id) url.searchParams.set('household', panel.id);
+    else if (panel) url.searchParams.set('new', '1');
+    if (url.href !== window.location.href) {
+      window.history.replaceState(window.history.state, '', url);
+    }
+  }, [panel]);
 
   const restore = useCallback(
     async (household: HouseholdDto) => {
@@ -216,6 +229,19 @@ export function GuestsScreen(props: GuestsScreenProps) {
     [remove, open],
   );
 
+  // Back from a panel may land on an entry that still names it, after a reload for instance.
+  useEffect(() => {
+    const onPop = () => {
+      const url = new URL(window.location.href);
+      if (!url.searchParams.has('household') && !url.searchParams.has('new')) return;
+      url.searchParams.delete('household');
+      url.searchParams.delete('new');
+      window.history.replaceState(window.history.state, '', url);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
   // "/" reaches the search from anywhere on the page.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -265,14 +291,19 @@ export function GuestsScreen(props: GuestsScreenProps) {
             </span>
           }
           actions={
-            access.write ? (
-              <>
-                <ButtonLink href={importHref} icon={Upload}>
-                  {t('import.open')}
-                </ButtonLink>
-                {add}
-              </>
-            ) : null
+            <>
+              <Button icon={Download} onClick={() => setExporting(true)}>
+                {t('export.open')}
+              </Button>
+              {access.write ? (
+                <>
+                  <ButtonLink href={importHref} icon={Upload}>
+                    {t('import.open')}
+                  </ButtonLink>
+                  {add}
+                </>
+              ) : null}
+            </>
           }
         />
       )}
@@ -334,6 +365,17 @@ export function GuestsScreen(props: GuestsScreenProps) {
               canDelete={access.delete}
               canSend={Boolean(access.invitation?.write)}
               onClear={() => setSelected(new Set())}
+              onSplit={
+                access.write && selection.length === 1 && selection[0]!.guests.length > 1
+                  ? () => setRegroup({ kind: 'split', household: selection[0]! })
+                  : undefined
+              }
+              onMerge={
+                access.write && access.delete && selection.length === 2
+                  ? () =>
+                      setRegroup({ kind: 'merge', household: selection[0]!, other: selection[1]! })
+                  : undefined
+              }
             />
           ) : null}
           <p role="status" className="sr-only">
@@ -389,6 +431,44 @@ export function GuestsScreen(props: GuestsScreenProps) {
           onClose={() => open(null)}
           onCreated={(created) => open({ id: created.id, mode: 'view' })}
           onDelete={(household) => void remove(household, false)}
+          onSplit={(household) => setRegroup({ kind: 'split', household })}
+          onMerge={(household) => setRegroup({ kind: 'merge', household })}
+        />
+      ) : null}
+
+      {regroup?.kind === 'split' ? (
+        <SplitDialog
+          weddingId={weddingId}
+          household={regroup.household}
+          onClose={() => setRegroup(null)}
+          onDone={({ original }) => {
+            setRegroup(null);
+            setSelected(new Set());
+            store(original);
+          }}
+        />
+      ) : regroup?.kind === 'merge' ? (
+        <MergeDialog
+          weddingId={weddingId}
+          first={regroup.household}
+          second={regroup.other}
+          households={list.households}
+          events={events}
+          onClose={() => setRegroup(null)}
+          onDone={(merged) => {
+            setRegroup(null);
+            setSelected(new Set());
+            store(merged);
+            // The panel may have shown the household that no longer exists.
+            if (panel) open({ id: merged.id, mode: 'view' });
+          }}
+        />
+      ) : null}
+      {exporting ? (
+        <ExportDialog
+          weddingId={weddingId}
+          dietary={access.dietary !== null}
+          onClose={() => setExporting(false)}
         />
       ) : null}
 
