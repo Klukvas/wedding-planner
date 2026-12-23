@@ -13,10 +13,10 @@
 | P3b сервер рассылки и уведомлений | merged | feat/initial-build | review: 14 исправлены, api 261 |
 | P4 сервер студий | merged | feat/initial-build | review: 14 исправлены |
 | P4 интерфейс | принят (проверка, круг 3: PASS) | feat/initial-build | R4 шаблонов без связи чинится с редактором |
-| P5 сервер печати, бюджета, таймлайна | приёмка после круга 2 (J1, J2) | feat/initial-build | unit 1039, api 564, e2e 7 из 7 |
+| P5 сервер печати, бюджета, таймлайна | J1, J2 приняты (PASS); fix 3 (последний): 7 замечаний | fix/p5-api-3 | P5-api-acceptance.md |
 | P5 интерфейс | принят (приёмка: PASS); 2 замечания остаются (H5, H6 в P5-qa4.md) | feat/initial-build | unit 954, api 488, e2e 6 из 6 |
 | P6 сервер биллинга, приватности, эксплуатации | принят (ревью, круг 3: PASS) | feat/initial-build | unit 646, api 483 |
-| P6 интерфейс оплаты и приватности, лендинг | принят, кроме J1 сервера печати; J3–J5 остаются (P6-acceptance.md) | feat/initial-build | снимки лендинга в конце |
+| P6 интерфейс оплаты и приватности, лендинг | принят; J3–J5 остаются (P6-acceptance.md) | feat/initial-build | снимки лендинга в конце |
 | Сквозные сценарии (WebKit iPhone, Chromium) | merged | feat/initial-build | 6 из 6 |
 | Финал: e2e, замеры, отчёт | e2e пишутся | feat/e2e | |
 
