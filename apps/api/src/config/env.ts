@@ -117,6 +117,16 @@ const DEV_SECRETS = {
   INTERNAL_API_SECRET: runtime.DEV_INTERNAL_API_SECRET,
 };
 
+const DEV_VALUES = new Set<string>([
+  ...Object.values(DEV_SECRETS),
+  'dev-only-fake-payments-secret',
+]);
+
+function secretProblem(value: string): string | null {
+  if (DEV_VALUES.has(value)) return 'must not be a public development value';
+  return value.length < 32 ? 'must be at least 32 characters' : null;
+}
+
 export class ConfigError extends Error {
   constructor(readonly problems: string[]) {
     super(`Invalid configuration:\n- ${problems.join('\n- ')}`);
@@ -141,9 +151,14 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   const secret = (name: keyof typeof DEV_SECRETS): string => {
     const value = env[name];
     if (!production) return value ?? DEV_SECRETS[name];
-    if (!value) problems.push(`${name} is required in production`);
-    else if (value.length < 32) problems.push(`${name} must be at least 32 characters`);
-    return value ?? '';
+    if (!value) {
+      problems.push(`${name} is required in production`);
+      return '';
+    }
+    // The invite secret is a keyring; its entries are checked one by one after parsing.
+    const problem = name === 'INVITE_TOKEN_SECRET' ? null : secretProblem(value);
+    if (problem) problems.push(`${name} ${problem}`);
+    return value;
   };
   const json = (name: 'LLM_EXTRA_HEADERS' | 'LLM_EXTRA_BODY'): Record<string, never> => {
     if (!env[name]) return {};
@@ -169,8 +184,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       if (env.MAIL_DRIVER === 'file') problems.push('MAIL_DRIVER=file in production');
     }
     // Anyone who knows the signing secret can grant themselves a paid plan.
-    if (env.PAYMENTS_DRIVER === 'fake' && (env.FAKE_PAYMENTS_SECRET?.length ?? 0) < 32) {
-      problems.push('FAKE_PAYMENTS_SECRET must be at least 32 characters in production');
+    const fakeSecretProblem = secretProblem(env.FAKE_PAYMENTS_SECRET ?? '');
+    if (env.PAYMENTS_DRIVER === 'fake' && fakeSecretProblem) {
+      problems.push(`FAKE_PAYMENTS_SECRET ${fakeSecretProblem} in production`);
     }
   }
 
@@ -179,6 +195,12 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     if (inviteSecret) inviteKeyring = parseKeyring(inviteSecret);
   } catch (error) {
     problems.push(`INVITE_TOKEN_SECRET: ${(error as Error).message}`);
+  }
+  if (production) {
+    for (const [version, key] of inviteKeyring.keys) {
+      const problem = secretProblem(key);
+      if (problem) problems.push(`INVITE_TOKEN_SECRET key ${version} ${problem}`);
+    }
   }
 
   const storage: AppConfig['storage'] =
@@ -232,6 +254,13 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
           webhookSecret: env.FAKE_PAYMENTS_SECRET ?? 'dev-only-fake-payments-secret',
         };
 
+  let features = {} as Features;
+  try {
+    features = getFeatures(source);
+  } catch (error) {
+    problems.push((error as Error).message);
+  }
+
   if (problems.length > 0) throw new ConfigError(problems);
 
   return {
@@ -239,7 +268,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     isProduction: production,
     logLevel: env.LOG_LEVEL,
     brand: getBrand(source),
-    features: getFeatures(source),
+    features,
     webOrigin: new URL(runtime.webOrigin(source)).origin,
     extraOrigins: (env.EXTRA_ORIGINS ?? '')
       .split(',')

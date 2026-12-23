@@ -5,9 +5,12 @@ import type { Request } from 'express';
 import { describe, expect, it } from 'vitest';
 import { AccessGuard } from '../../src/access/access.guard.js';
 import { Csrf } from '../../src/access/csrf.js';
-import { clientIp } from '../../src/common/client-ip.js';
-import { createLogger, serializeRequest } from '../../src/common/logger.js';
+import { clientIp, normalizeIp } from '../../src/common/client-ip.js';
+import { createLogger, NestPinoLogger, serializeRequest } from '../../src/common/logger.js';
 import { loadConfig } from '../../src/config/env.js';
+import { runWithDeadline } from '../../src/infra/queues.js';
+import { RateLimiter } from '../../src/infra/rate-limiter.js';
+import { createRedis } from '../../src/infra/redis.js';
 import { Sealer } from '../../src/infra/sealer.js';
 import { renderEmail } from '../../src/mail/layout.js';
 
@@ -49,6 +52,82 @@ describe('logging', () => {
   it('keeps only method, URL and harmless headers of a request', () => {
     const out = serializeRequest({ method: 'GET', url: '/a', headers: { cookie: 'x' } });
     expect(JSON.stringify(out)).not.toContain('cookie');
+  });
+});
+
+describe('database errors', () => {
+  // Shaped like the driver adapter errors: the values sit in the message and in the metadata.
+  class PrismaClientKnownRequestError extends Error {
+    code = 'P2002';
+    meta = {
+      driverAdapterError: {
+        cause: {
+          originalCode: '23505',
+          originalMessage: 'key (text)=(ROWSECRET)',
+          constraint: { index: 'DietaryNote_guestId_key' },
+        },
+      },
+    };
+  }
+  const error = new PrismaClientKnownRequestError('Invalid invocation:\n  ROWSECRET\n');
+
+  it('are logged as type, code, constraint and frames only', () => {
+    const { stream, read } = capture();
+    const logger = createLogger('info', stream);
+    logger.error({ err: error }, 'x');
+    const nest = new NestPinoLogger(logger);
+    nest.error(error.message, error.stack, 'Context');
+    nest.error(error);
+    expect(read().split('\n')[0]).not.toContain('ROWSECRET');
+    expect(read().split('\n')[2]).not.toContain('ROWSECRET');
+    expect(JSON.parse(read().split('\n')[0]!).err).toMatchObject({
+      type: 'PrismaClientKnownRequestError',
+      message: 'Database error',
+      code: 'P2002',
+      constraint: 'DietaryNote_guestId_key',
+      stack: expect.stringContaining('safety.test'),
+    });
+  });
+});
+
+describe('address normalisation', () => {
+  it('reduces IPv6 to its /64 and unwraps mapped IPv4', () => {
+    expect(normalizeIp('2001:DB8:1:2:aaaa:bbbb:cccc:dddd')).toBe('2001:db8:1:2::/64');
+    expect(normalizeIp('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(normalizeIp('::ffff:203.0.113.9')).toBe('203.0.113.9');
+    expect(normalizeIp('::ffff:cb00:7109')).toBe('203.0.113.9');
+    expect(normalizeIp('fe80::1%eth0')).toBe('fe80:0:0:0::/64');
+    expect(normalizeIp('203.0.113.9')).toBe('203.0.113.9');
+    expect(normalizeIp('unknown')).toBe('unknown');
+  });
+});
+
+describe('rate limiter without Redis', () => {
+  it('answers unavailable, not an internal error', async () => {
+    const redis = createRedis('redis://127.0.0.1:1/0', 'commands');
+    redis.on('error', () => {});
+    const attempt = new RateLimiter(redis).attempt([
+      { key: 'k', windowSeconds: 60, maxAttempts: 1 },
+    ]);
+    await expect(attempt).rejects.toMatchObject({ code: 'unavailable', status: 503 });
+    redis.disconnect();
+  });
+});
+
+describe('job time limit', () => {
+  it('aborts the signal and waits for the handler before giving up the slot', async () => {
+    let finish!: () => void;
+    let signal!: AbortSignal;
+    let settled = false;
+    const run = runWithDeadline((given) => {
+      signal = given;
+      return new Promise<void>((resolve) => (finish = resolve));
+    }, 5).finally(() => (settled = true));
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect([signal.aborted, settled]).toEqual([true, false]);
+    finish();
+    await run;
+    expect(settled).toBe(true);
   });
 });
 

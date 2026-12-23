@@ -7,7 +7,7 @@ import { LOGGER, REPORTER } from './tokens.js';
  * A periodic scan. It runs every 15 minutes and decides by itself, in wedding time, what is
  * due; NotificationLease makes repeated runs harmless.
  */
-export type CronScan = (now: Date) => Promise<void>;
+export type CronScan = (now: Date, signal?: AbortSignal) => Promise<void>;
 
 @Injectable()
 export class CronRegistry {
@@ -24,12 +24,17 @@ export class CronRegistry {
   }
 
   /** One failing scan must not stop the others. */
-  async runAll(now: Date = new Date()): Promise<{ ran: string[]; failed: string[] }> {
+  async runAll(
+    now: Date = new Date(),
+    signal?: AbortSignal,
+  ): Promise<{ ran: string[]; failed: string[] }> {
     const ran: string[] = [];
     const failed: string[] = [];
     for (const [name, scan] of this.scans) {
+      // What did not start in time is picked up by the next run.
+      if (signal?.aborted) break;
       try {
-        await scan(now);
+        await scan(now, signal);
         ran.push(name);
       } catch (error) {
         failed.push(name);

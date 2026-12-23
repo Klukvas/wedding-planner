@@ -33,7 +33,8 @@ export class Sessions {
     return { token, sessionId: session.id, expiresAt: session.expiresAt };
   }
 
-  async resolve(token: string): Promise<ResolvedSession | null> {
+  /** `slide: false` for callers that cannot deliver the renewed cookie to the browser. */
+  async resolve(token: string, { slide = true } = {}): Promise<ResolvedSession | null> {
     const session = await this.db.session.findUnique({
       where: { tokenHash: hashToken(token) },
       include: { user: true },
@@ -41,7 +42,7 @@ export class Sessions {
     if (!session || session.expiresAt.getTime() <= Date.now()) return null;
     const resolved: ResolvedSession = { sessionId: session.id, user: session.user };
     // Writing once a day is enough for a 30 day sliding window.
-    if (Date.now() - session.lastSeenAt.getTime() > DAY_MS) {
+    if (slide && Date.now() - session.lastSeenAt.getTime() > DAY_MS) {
       resolved.refreshedExpiry = this.expiry();
       await this.db.session.updateMany({
         where: { id: session.id },

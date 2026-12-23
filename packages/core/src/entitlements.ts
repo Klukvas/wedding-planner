@@ -68,7 +68,7 @@ export interface EntitlementFacts {
   /** The linked studio, if any. */
   studio: {
     subscriptionActive: boolean;
-    /** A subscription period overlapped the link, so the couple already had Full through it. */
+    /** An active subscription was observed during the link, so the couple had Full through it. */
     coveredDuringLink: boolean;
   } | null;
   /** True when some past link ended while the studio was providing Full. */

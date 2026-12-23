@@ -36,7 +36,7 @@ export class WeddingAccessService {
     const { members, studioLinks, ...wedding } = row;
     const own = members.find((m) => m.userId === userId);
     const link = studioLinks[0];
-    const studioMember = link?.studio.members[0];
+    const studioMember = link?.studio?.members[0];
 
     const facts: WeddingFacts = {
       archived: isArchived(fromDbDate(wedding.date), wedding.timezone, new Date()),
@@ -54,7 +54,7 @@ export class WeddingAccessService {
       studio: studioMember
         ? {
             role: studioMember.role,
-            subscriptionActive: hasActiveSubscription(link!.studio.subscriptions),
+            subscriptionActive: hasActiveSubscription(link!.studio!.subscriptions),
           }
         : null,
     };

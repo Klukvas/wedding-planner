@@ -1,6 +1,7 @@
 import 'server-only';
 import { apiInternalUrl, webOrigin } from '@wp/config/runtime';
 import type { MeResponse } from '@wp/core/contracts/auth';
+import { SERVER_RENDER_HEADER } from '@wp/core/http';
 import { cookies, headers } from 'next/headers';
 import { internalHeaders } from '../security/forwarding';
 import { ApiError, readReply } from '../api/error';
@@ -13,6 +14,7 @@ export async function apiRequest(path: string, init: RequestInit = {}): Promise<
   const outgoing = new Headers(init.headers);
   const cookie = jar.toString();
   if (cookie) outgoing.set('cookie', cookie);
+  outgoing.set(SERVER_RENDER_HEADER, '1');
   const userAgent = incoming.get('user-agent');
   if (userAgent) outgoing.set('user-agent', userAgent);
   for (const [name, value] of Object.entries(internalHeaders(incoming.get('x-forwarded-for')))) {

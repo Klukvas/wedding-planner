@@ -21,8 +21,10 @@ export type Section = (typeof SECTIONS)[number];
 /**
  * read: view and export. write: create and edit, including removing elements from a layout.
  * delete: destroy records that belong to the wedding (guests, households, members, the wedding).
+ * reschedule: correct the wedding date; exists only in `settings` and, unlike write, stays
+ * allowed after archiving, so a mistyped date can be fixed.
  */
-export type Action = 'read' | 'write' | 'delete';
+export type Action = 'read' | 'write' | 'delete' | 'reschedule';
 
 /** Sections a helper can be granted. Overview is always readable; the rest are off by default. */
 export const HELPER_SECTIONS = [
@@ -78,11 +80,14 @@ function studioDecision(
 
 /** Removing access and deleting the wedding stay possible after archiving. */
 const allowedWhenReadOnly = (section: Section, action: Action): boolean =>
-  action === 'read' || (action === 'delete' && (section === 'settings' || section === 'team'));
+  action === 'read' ||
+  action === 'reschedule' ||
+  (action === 'delete' && (section === 'settings' || section === 'team'));
 
 export function decide(facts: WeddingFacts, section: Section, action: Action): Decision {
   const { membership, studio } = facts;
   if (!membership && !studio) return deny('no_access');
+  if (action === 'reschedule' && section !== 'settings') return deny('forbidden');
 
   // Membership and studio role add up: take the most permissive of the two.
   const results: Decision[] = [];

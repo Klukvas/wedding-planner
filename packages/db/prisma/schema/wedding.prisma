@@ -94,12 +94,15 @@ model WeddingStudioLink {
   id                 String    @id @default(uuid(7))
   weddingId          String
   wedding            Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
-  studioId           String
-  studio             Studio    @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  /// Empty once the studio account was deleted; an active link always has its studio (CHECK).
+  studioId           String?
+  studio             Studio?   @relation(fields: [studioId], references: [id], onDelete: SetNull)
   linkedByUserId     String?
   linkedAt           DateTime  @default(now()) @db.Timestamptz(3)
   unlinkedAt         DateTime? @db.Timestamptz(3)
   unlinkedByUserId   String?
+  /// First time an active subscription was seen during the link: the couple had Full through it.
+  fullProvidedAt     DateTime? @db.Timestamptz(3)
   fullAccessAtUnlink Boolean   @default(false)
 
   @@index([weddingId])

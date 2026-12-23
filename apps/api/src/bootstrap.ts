@@ -6,6 +6,7 @@ import { pinoHttp } from 'pino-http';
 import { AppModule } from './app.module.js';
 import { ErrorFilter } from './common/error.filter.js';
 import { createLogger, NestPinoLogger, serializeRequest, type Logger } from './common/logger.js';
+import { describeError } from './common/safe-error.js';
 import { securityHeaders } from './common/security-headers.js';
 import type { AppConfig } from './config/env.js';
 import { REPORTER } from './infra/tokens.js';
@@ -34,6 +35,8 @@ export function configureApp(app: NestExpressApplication, config: AppConfig, log
       serializers: {
         req: serializeRequest,
         res: (res: { statusCode: number }) => ({ statusCode: res.statusCode }),
+        // pino-http would otherwise replace the logger's serializer with the default one.
+        err: describeError,
       },
       autoLogging: { ignore: (req) => req.url === '/api/v1/health' },
     }),

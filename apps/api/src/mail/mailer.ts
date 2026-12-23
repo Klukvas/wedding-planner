@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Locale } from '@wp/config/locales';
 import type { AppConfig } from '../config/env.js';
@@ -33,9 +34,13 @@ export class Mailer implements OnModuleInit {
     });
   }
 
-  /** The payload is encrypted because it usually carries a secret link. */
+  /**
+   * The payload is encrypted because it usually carries a secret link. The idempotency key is
+   * fixed here, so every retry of the job presents the same one to the provider.
+   */
   async enqueue(message: MailMessage): Promise<void> {
-    await this.queues.add('mail', JOB, { sealed: this.sealer.seal(message) });
+    const keyed = { ...message, idempotencyKey: message.idempotencyKey ?? randomUUID() };
+    await this.queues.add('mail', JOB, { sealed: this.sealer.seal(keyed) });
   }
 
   /** For callers that must know the message left, such as scheduled scans under a lease. */
