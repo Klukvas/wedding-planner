@@ -4,18 +4,25 @@ import { LIMITS } from '@wp/config/limits';
 import type { Locale } from '@wp/config/locales';
 import type { PrintKind } from '@wp/core/contracts/print';
 import type { ThemeOverrides } from '@wp/core/contracts/site';
-import { AppError } from '@wp/core/errors';
-import { printTheme, type PaperSize } from '@wp/core/print';
+import { AppError, type ErrorCode } from '@wp/core/errors';
+import { planBox, planLayout, printTheme, type PaperSize } from '@wp/core/print';
 import { todayIn } from '@wp/core/time';
 import type { Db, ExportJob } from '@wp/db';
 import type { Logger } from '../../common/logger.js';
+import { describeError } from '../../common/safe-error.js';
 import type { AppConfig } from '../../config/env.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
 import { JobRegistry, type JobContext } from '../../infra/job-registry.js';
 import { Plans } from '../../infra/plans.js';
 import { CONFIG, DB, LOGGER } from '../../infra/tokens.js';
 import { PdfBrowser } from '../../print/browser.js';
-import { composeHtml, kitchenCsv, type PrintData, type PrintOptions } from '../../print/compose.js';
+import {
+  composeHtml,
+  kitchenCsv,
+  type HallSnapshot,
+  type PrintData,
+  type PrintOptions,
+} from '../../print/compose.js';
 import type { DocumentContext } from '../../print/html.js';
 import { qrSvg } from '../../print/qr.js';
 import { printStrings } from '../../print/strings.js';
@@ -28,6 +35,11 @@ const DAY_MS = 86_400_000;
 /** Files without health data are kept longer; either way they can be generated again. */
 const KEEP_DAYS = 7;
 const STALE_MS = 15 * 60_000;
+/**
+ * Every sheet of a tiled plan carries the whole drawing, so the renderer's memory and time grow
+ * with chairs times sheets. A few hundred thousand still render; 1500 real guests stay far below.
+ */
+const MAX_DRAWN_SHAPES = 500_000;
 
 export interface ExportParams {
   locale: Locale;
@@ -39,8 +51,18 @@ export interface ExportParams {
   progress: number;
 }
 
-/** Nothing on the plan or the list to put on paper; trying again cannot help. */
-class NothingToPrint extends Error {}
+/** The data itself is the obstacle; trying again cannot help. */
+class CannotPrint extends Error {
+  constructor(readonly code: ErrorCode) {
+    super(code);
+  }
+}
+
+function tooLargeToDraw(hall: HallSnapshot, paper: PaperSize): boolean {
+  const sheets = planLayout(planBox(hall), paper).tiles.length;
+  const shapes = hall.elements.reduce((sum, e) => sum + 1 + (e.seatCount ?? 0), 0);
+  return sheets * shapes > MAX_DRAWN_SHAPES;
+}
 
 @Injectable()
 export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
@@ -86,21 +108,17 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
     try {
       await this.produce(job, signal);
     } catch (error) {
-      const empty = error instanceof NothingToPrint;
-      if (!empty && attempt < PDF_ATTEMPTS) throw error;
+      const final = error instanceof CannotPrint;
+      if (!final && attempt < PDF_ATTEMPTS) throw error;
       await this.db.exportJob.updateMany({
         where: { id: job.id },
         data: {
           status: 'failed',
-          errorCode: empty
-            ? 'nothing_to_print'
-            : error instanceof AppError
-              ? error.code
-              : 'internal_error',
+          errorCode: final || error instanceof AppError ? error.code : 'internal_error',
           finishedAt: new Date(),
         },
       });
-      if (!empty) throw error;
+      if (!final) throw error;
     }
   }
 
@@ -139,6 +157,10 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
       const url = `${this.config.webOrigin}/find/${wedding.finderSlug}`;
       data.qr = await qrSvg(url, context.theme.ink);
     }
+    const hall = data.events[0]?.hall;
+    if (hall && (kind === 'floor_plan' || kind === 'print_package')) {
+      if (tooLargeToDraw(hall, params.paper)) throw new CannotPrint('plan_too_large');
+    }
     await this.progress(job, 30);
 
     const options: PrintOptions = {
@@ -151,11 +173,11 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
     let file: Buffer;
     if (csv) {
       const text = kitchenCsv(data, options, context);
-      if (text === null) throw new NothingToPrint();
+      if (text === null) throw new CannotPrint('nothing_to_print');
       file = Buffer.from(text, 'utf8');
     } else {
       const html = composeHtml(kind, data, options, context);
-      if (html === null) throw new NothingToPrint();
+      if (html === null) throw new CannotPrint('nothing_to_print');
       const rendered = await this.browser.render(html, signal);
       if (rendered.overflow > 0) {
         this.logger.warn({ exportId: job.id, count: rendered.overflow }, 'Text did not fit');
@@ -221,15 +243,30 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
     }
   }
 
-  /** Expired files are removed, and jobs that a dead worker left behind are closed. */
+  /**
+   * Expired files are removed, and jobs that a dead worker left behind are closed. Contracts
+   * carry an expiry only once they were dropped and the storage did not delete them then.
+   */
   async cleanup(now: Date): Promise<void> {
     const expired = await this.db.storedFile.findMany({
-      where: { purpose: 'export', deletedAt: null, expiresAt: { lte: now } },
+      where: {
+        purpose: { in: ['export', 'vendor_contract'] },
+        deletedAt: null,
+        expiresAt: { lte: now },
+      },
       take: 500,
     });
     for (const file of expired) {
-      await this.storage.delete(file.storageKey);
-      await this.db.storedFile.update({ where: { id: file.id }, data: { deletedAt: now } });
+      // One file the storage refuses must not keep the others past their time.
+      try {
+        await this.storage.delete(file.storageKey);
+        await this.db.storedFile.update({ where: { id: file.id }, data: { deletedAt: now } });
+      } catch (error) {
+        this.logger.error(
+          { fileId: file.id, err: describeError(error) },
+          'Expired file was not deleted',
+        );
+      }
     }
     await this.db.exportJob.updateMany({
       where: {

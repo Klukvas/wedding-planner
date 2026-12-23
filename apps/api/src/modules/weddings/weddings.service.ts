@@ -278,6 +278,9 @@ export class WeddingsService {
           { path: 'defaultLocale', message: 'default_locale_not_enabled' },
         ]);
       }
+      if (fields.currency && fields.currency !== current.currency) {
+        await this.assertNoAmounts(tx, wedding.id);
+      }
       const before = current.rsvpDeadline && fromDbDate(current.rsvpDeadline);
       const deadline =
         rsvpDeadline === undefined || rsvpDeadline === before
@@ -305,6 +308,20 @@ export class WeddingsService {
       });
     });
     return toSettings(updated);
+  }
+
+  /** Amounts are stored without a currency: changing it would silently revalue them. */
+  private async assertNoAmounts(tx: Tx, weddingId: string): Promise<void> {
+    const found = await Promise.all([
+      tx.budgetItem.count({
+        where: { weddingId, OR: [{ plannedMinor: { not: 0 } }, { actualMinor: { not: 0 } }] },
+      }),
+      tx.vendor.count({ where: { weddingId, totalMinor: { not: 0 } } }),
+      tx.vendorPayment.count({ where: { weddingId } }),
+    ]);
+    if (found.some((count) => count > 0)) {
+      throw new AppError('currency_locked', 'The budget already has amounts');
+    }
   }
 
   /** Call before the date or the timezone is written. */

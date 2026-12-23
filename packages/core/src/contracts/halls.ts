@@ -86,6 +86,15 @@ export const applyHallSchema = z.strictObject({ weddingId: idSchema, eventId: id
 
 export const hallParamsSchema = z.object({ studioId: idSchema, hallId: idSchema });
 
+/** `elements=true` adds every shape, so a list with thumbnails takes one request. */
+export const hallListQuerySchema = z.object({
+  elements: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => value === 'true'),
+  limit: z.coerce.number().int().min(1).max(MAX_HALL_TEMPLATES).optional(),
+});
+
 export interface HallSummaryDto {
   id: string;
   name: string;
@@ -94,6 +103,8 @@ export interface HallSummaryDto {
   gridCm: number;
   tables: number;
   seats: number;
+  /** Sent back as If-Match with a change or a deletion. */
+  revision: number;
   updatedAt: string;
 }
 

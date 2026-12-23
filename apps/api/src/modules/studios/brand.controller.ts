@@ -17,6 +17,7 @@ import {
   logoParamsSchema,
   studioParamsSchema,
   subdomainParamsSchema,
+  type SubdomainAvailabilityDto,
   updateBrandSchema,
   type BrandDto,
   type StudioBrandDto,
@@ -33,7 +34,7 @@ import {
 } from '../../access/decorators.js';
 import type { SessionContext, StudioContext } from '../../access/types.js';
 import { clientIp } from '../../common/client-ip.js';
-import { ZodBody, ZodParams } from '../../common/zod.js';
+import { ZodBody, ZodParams, ZodQuery } from '../../common/zod.js';
 import type { AppConfig } from '../../config/env.js';
 import { RateLimiter } from '../../infra/rate-limiter.js';
 import { CONFIG } from '../../infra/tokens.js';
@@ -58,6 +59,21 @@ export class BrandController {
     @CurrentStudio() studio: StudioContext,
   ): Promise<StudioBrandDto> {
     return this.brand.get(studio.studioId);
+  }
+
+  /** The same name in the query as in the public route. */
+  @StudioAccess('member', 'brand', 'read')
+  @Get('availability')
+  async availability(
+    @ZodParams(studioParamsSchema) _params: unknown,
+    @CurrentStudio() studio: StudioContext,
+    @CurrentSession() { user }: SessionContext,
+    @ZodQuery(subdomainParamsSchema) query: z.output<typeof subdomainParamsSchema>,
+  ): Promise<SubdomainAvailabilityDto> {
+    await this.limiter.attempt([
+      { key: `subdomain:${user.id}`, windowSeconds: 900, maxAttempts: 300 },
+    ]);
+    return this.brand.availability(studio.studioId, query.subdomain);
   }
 
   @StudioAccess('owner', 'brand', 'write')

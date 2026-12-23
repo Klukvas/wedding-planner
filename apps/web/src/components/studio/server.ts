@@ -1,5 +1,5 @@
 import 'server-only';
-import type { HallDto, HallSummaryDto } from '@wp/core/contracts/halls';
+import type { HallDto } from '@wp/core/contracts/halls';
 import type { StudioDto } from '@wp/core/contracts/studio';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -18,9 +18,9 @@ export const requireStudio = cache(async () => {
   return { me, studio };
 });
 
-/** The list carries no shapes, so thumbnails read each template. */
+/** With their shapes, for the thumbnails. */
 export async function loadHalls(studioId: string, limit?: number): Promise<HallDto[]> {
-  const base = `/studios/${studioId}/halls`;
-  const { halls } = await apiGet<{ halls: HallSummaryDto[] }>(base);
-  return Promise.all(halls.slice(0, limit).map((hall) => apiGet<HallDto>(`${base}/${hall.id}`)));
+  const query = limit ? `elements=true&limit=${limit}` : 'elements=true';
+  const { halls } = await apiGet<{ halls: HallDto[] }>(`/studios/${studioId}/halls?${query}`);
+  return halls;
 }

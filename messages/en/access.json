@@ -126,7 +126,12 @@
     "lastPartner": "As the only owner you cannot leave. Invite your partner first."
   },
   "archived": "This wedding is archived: inviting and changing access are closed, removing access still works.",
-  "studioViewOnly": "For the studio this wedding is view only right now. The couple edits as usual, and the studio cabinet says why.",
+  "studioViewOnly": {
+    "lapsed": "This wedding is view only for the studio: the studio’s subscription is not active. The couple edits as usual.",
+    "seat": "This wedding is view only for you: the studio team is larger than the plan allows. The owner can change the plan or the team.",
+    "limit": "This wedding is view only for the studio: it is above the plan’s limit of active weddings. The couple edits as usual.",
+    "other": "For the studio this wedding is view only right now. The couple edits as usual, and the studio cabinet says why."
+  },
   "brand": {
     "poweredBy": "Powered by {product}"
   },

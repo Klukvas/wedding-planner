@@ -79,7 +79,7 @@
     "noMatchTitle": "Nothing found",
     "noneTitle": "Nothing here yet",
     "noMatchBody": "Try another name or city, or remove the filters.",
-    "noneBody": "Weddings move to the archive 30 days after the day.",
+    "noneBody": "Weddings more than 30 days past their date are here, and the ones you move yourself.",
     "reset": "Remove filters",
     "pages": "List pages",
     "pageOf": "Page {page} of {pages}",
@@ -87,7 +87,18 @@
     "next": "Next",
     "duplicated": "Copy created",
     "overLimit": "Above the plan limit: {count, plural, one {# wedding} other {# weddings}}. The studio can only view, couples edit as usual. A bigger plan brings changes back.",
-    "emptySeat": "You cannot create weddings right now. Ask the studio owner."
+    "emptySeat": "You cannot create weddings right now. Ask the studio owner.",
+    "archiveOne": "Move to archive",
+    "restoreOne": "Return from archive",
+    "archiveSelected": "Move to archive",
+    "restoreSelected": "Return from archive",
+    "putAway": "{count, plural, one {# wedding} other {# weddings}} moved to the archive. Access and plan places are unchanged.",
+    "restored": "{count, plural, one {# wedding} other {# weddings}} returned from the archive",
+    "restoredSome": "Returned: {count}. Staying in the archive by their date: {left}.",
+    "undo": "Undo",
+    "removedTitle": "You are no longer in this studio",
+    "removedBody": "The owner removed you from the team, or your access changed. Your other spaces are still there.",
+    "removedAction": "Continue"
   },
   "stage": {
     "overLimit": "Over the limit",
@@ -151,7 +162,8 @@
     "createdBody": "{couple}. Invite the couple now to work together from day one.",
     "open": "Open the wedding",
     "back": "Back to weddings",
-    "later": "Invite later"
+    "later": "Invite later",
+    "datePast": "This date is more than 30 days ago. Check the year."
   },
   "attention": {
     "title": "Needs attention",
@@ -204,7 +216,8 @@
     "actionsFor": "Actions for “{name}”",
     "editor": {
       "phoneHint": "The hall is easier to build on a tablet or computer. Here you can look at it.",
-      "canvasHelp": "The list of tables opens from the top bar. A question mark shows all shortcuts."
+      "canvasHelp": "The list of tables opens from the top bar. A question mark shows all shortcuts.",
+      "conflict": "“{name}” was changed elsewhere. This is the latest version; your last change was not saved."
     },
     "rename": "Rename",
     "renameTitle": "Rename template",
@@ -215,7 +228,8 @@
     "delete": "Delete",
     "deleteTitle": "Delete “{name}”?",
     "deleteBody": "The template leaves the list. Halls already made from it stay as they are.",
-    "deleteConfirm": "Delete template"
+    "deleteConfirm": "Delete template",
+    "stale": "This template was just changed elsewhere. The list is up to date, try again."
   },
   "picker": {
     "wedding": "Wedding",
@@ -258,7 +272,7 @@
     "subdomainHint": "Couples sign in here under your brand. Guest links stay as they are.",
     "subdomainLabel": "Subdomain",
     "address": "The address will be {address}",
-    "subdomainFree": "Looks free. We check again on saving.",
+    "subdomainFree": "Free. The address will be {address}",
     "subdomainTaken": "This address is taken. Choose another.",
     "subdomain_format": "3 to 32 Latin letters, digits or hyphens.",
     "subdomain_reserved": "This address is reserved. Choose another.",
@@ -278,7 +292,8 @@
     "link": "Guest list",
     "date": "12 June",
     "reply": "Reply",
-    "poweredBy": "Powered by {product}"
+    "poweredBy": "Powered by {product}",
+    "neutral": "On this plan couples and guests see the neutral look, without the studio’s logo or name."
   },
   "team": {
     "title": "Team",

@@ -76,6 +76,8 @@ export const exportSchema = z.strictObject({
   /** The file is deleted at this moment. */
   expiresAt: z.string().nullable(),
   expired: z.boolean(),
+  /** What it was made from has changed since; make it again. */
+  outdated: z.boolean(),
   fileName: z.string().nullable(),
   sizeBytes: z.number().nullable(),
   /** Signed for the caller and short lived; fetch the list again for a fresh one. */
@@ -87,5 +89,7 @@ export const exportListSchema = z.strictObject({
   exports: z.array(exportSchema),
   /** PDF documents need the Full plan; the kitchen CSV does not. */
   pdfIncluded: z.boolean(),
+  /** For the link to /find/{slug}; null while the finder is off. */
+  finderSlug: z.string().nullable(),
 });
 export type ExportListDto = z.infer<typeof exportListSchema>;

@@ -116,7 +116,7 @@ export function WeddingTable({
                 key={row.id}
                 data-row={row.id}
                 selected={selected.has(row.id)}
-                className="hover:bg-surface-group aria-selected:hover:bg-accent-soft [&>td]:h-14"
+                className="hover:bg-surface-group aria-selected:hover:bg-accent-soft [&>td]:h-14 [&>td]:py-2"
               >
                 <Td>
                   <Checkbox
@@ -125,11 +125,11 @@ export function WeddingTable({
                     onChange={(event) => onSelect([row.id], event.target.checked)}
                   />
                 </Td>
-                <Td className="!whitespace-normal">
+                <Td className="min-w-48 wrap-anywhere !whitespace-normal">
                   <GuardedLink
                     href={weddingHref(row)}
                     data-row-link
-                    className="block rounded-xs text-body font-medium break-words hover:underline"
+                    className="block rounded-xs text-body font-medium hover:underline"
                   >
                     {couple}
                   </GuardedLink>
@@ -171,7 +171,7 @@ export function WeddingCards({ rows, selected, onSelect, ...actions }: ListProps
   const common = useTranslations('common');
   const date = useDate();
   return (
-    <ul className="grid gap-3">
+    <ul className="grid grid-cols-1 gap-3">
       {rows.map((row) => {
         const couple = coupleLabel(row, common('and'));
         return (
@@ -188,8 +188,11 @@ export function WeddingCards({ rows, selected, onSelect, ...actions }: ListProps
                 checked={selected.has(row.id)}
                 onChange={(event) => onSelect([row.id], event.target.checked)}
               />
-              <GuardedLink href={weddingHref(row)} className="min-w-0 flex-1 rounded-s py-1.5">
-                <span className="block text-body-touch font-medium break-words">{couple}</span>
+              <GuardedLink
+                href={weddingHref(row)}
+                className="min-w-0 flex-1 rounded-s py-1.5 wrap-anywhere"
+              >
+                <span className="block text-body-touch font-medium">{couple}</span>
                 <span className="block text-small text-text-muted tabular-nums">
                   {date(row.date)} · <Countdown days={row.daysLeft} />
                 </span>

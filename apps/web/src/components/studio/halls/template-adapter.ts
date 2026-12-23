@@ -1,10 +1,12 @@
 /**
  * A hall template behind the floor editor. A template has no element ids, revisions or partial
- * writes, so they live here and every change saves the whole hall.
+ * writes, so they live here and every change saves the whole hall, on top of the revision it
+ * last saw.
  */
 import type { ElementDto, FloorPayloadDto, PlanDto } from '@wp/core/contracts/floor';
 import type { HallDto, HallElement } from '@wp/core/contracts/halls';
 import { DEFAULT_PARAMS, isTableType } from '@wp/core/floor';
+import { ApiError } from '../../../lib/api/error';
 import type { FloorAdapter } from '../../../lib/floor/adapter';
 
 export interface TemplateBody {
@@ -21,6 +23,22 @@ interface State {
 
 const copy = ({ plan, elements }: State): State => ({ plan, elements: new Map(elements) });
 
+/** Key order is not part of a shape: the database hands JSON back in its own. */
+const canonical = (value: unknown): string =>
+  JSON.stringify(value, (_, item: unknown) =>
+    item && typeof item === 'object' && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b)))
+      : item,
+  );
+
+const holds = ({ widthCm, heightCm, gridCm, elements }: HallDto, body: TemplateBody) =>
+  canonical({ widthCm, heightCm, gridCm, elements }) === canonical(body);
+
+const hallNow = (error: unknown): HallDto | undefined =>
+  error instanceof ApiError && error.code === 'stale_version'
+    ? (error.details as { hall?: HallDto } | undefined)?.hall
+    : undefined;
+
 const bodyOf = ({ plan, elements }: State): TemplateBody => ({
   widthCm: plan.widthCm,
   heightCm: plan.heightCm,
@@ -30,9 +48,19 @@ const bodyOf = ({ plan, elements }: State): TemplateBody => ({
     .map(({ id: _, revision: __, deleted: ___, ...element }) => element),
 });
 
+export interface TemplateOptions {
+  canWrite: boolean;
+  save: (body: TemplateBody, revision: number) => Promise<{ revision: number }>;
+  /**
+   * Somebody else changed the hall. The adapter sends nothing from now on: the owner of the
+   * editor builds a new one from what is there.
+   */
+  onConflict: (theirs: HallDto) => void;
+}
+
 export function templateFloorAdapter(
   hall: HallDto,
-  { canWrite, save }: { canWrite: boolean; save: (body: TemplateBody) => Promise<unknown> },
+  { canWrite, save, onConflict }: TemplateOptions,
 ): FloorAdapter & { initial: FloorPayloadDto } {
   let current: State = {
     plan: {
@@ -58,6 +86,35 @@ export function templateFloorAdapter(
   let tail: Promise<unknown> = Promise.resolve();
   let failures = 0;
   let failure: unknown;
+  let saved = hall.revision;
+  /** Sent, and never answered: it may have arrived. */
+  let unanswered: TemplateBody | null = null;
+  let outdated = false;
+
+  const send = async (body: TemplateBody): Promise<void> => {
+    if (outdated) return;
+    try {
+      saved = (await save(body, saved)).revision;
+    } catch (error) {
+      const theirs = hallNow(error);
+      if (!theirs) {
+        if (error instanceof ApiError && error.code === 'network') unanswered = body;
+        throw error;
+      }
+      // Our own earlier request arrived and only its reply was lost.
+      if (unanswered && holds(theirs, unanswered)) {
+        unanswered = null;
+        saved = theirs.revision;
+        return send(body);
+      }
+      if (holds(theirs, body)) saved = theirs.revision;
+      else {
+        outdated = true;
+        onConflict(theirs);
+      }
+    }
+    unanswered = null;
+  };
 
   /** Saves in turn; changes made while one is on its way share the next. */
   const persist = (): Promise<void> => {
@@ -69,7 +126,7 @@ export function templateFloorAdapter(
       if (born !== failures) throw failure;
       const sent = copy(current);
       try {
-        await save(bodyOf(sent));
+        await send(bodyOf(sent));
         confirmed = sent;
       } catch (error) {
         failures += 1;

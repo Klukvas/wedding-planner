@@ -50,7 +50,7 @@ export function AttentionList({ rows }: { rows: readonly StudioWeddingRow[] }) {
                 >
                   <Leaf date={byDeadline ? row.rsvpDeadline! : row.date} />
                   <span className="min-w-0">
-                    <span className="block font-medium break-words">
+                    <span className="block font-medium wrap-anywhere">
                       {coupleLabel(row, common('and'))}
                     </span>
                     <span className="block text-small text-text-secondary">
