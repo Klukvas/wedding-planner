@@ -32,6 +32,7 @@ import type { SessionContext, WeddingContext } from '../../access/types.js';
 import type { Logger } from '../../common/logger.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
+import { briefly } from '../../infra/stored-files.js';
 import { DB, LOGGER } from '../../infra/tokens.js';
 import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
@@ -335,7 +336,7 @@ export class BudgetService {
       }
       return { entityId: id, result: vendor.contractFile };
     });
-    if (file) await dropFile(this.db, this.storage, this.logger, file);
+    if (file) await briefly(dropFile(this.db, this.storage, this.logger, file));
   }
 
   createPayment(caller: Caller, input: z.output<typeof createPaymentSchema>): Promise<CreatedDto> {

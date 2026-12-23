@@ -3,7 +3,7 @@
  * requests made after the backup come back.
  */
 import { Inject, Injectable } from '@nestjs/common';
-import type { Db } from '@wp/db';
+import { DeletionKind, type Db } from '@wp/db';
 import { Plans } from '../../infra/plans.js';
 import { DB } from '../../infra/tokens.js';
 import { transact, type Tx } from '../../infra/transaction.js';
@@ -19,11 +19,34 @@ import {
   withdrawNote,
   type StorageCleanup,
 } from './erase.js';
-import { DeletionJournal, mergeJournal, type JournalEntry } from './journal.js';
+import { DeletionJournal, mergeJournal, parseJournal, type JournalEntry } from './journal.js';
 
 export interface ReplayResult {
   executed: number;
   restored: number;
+}
+
+/** The database has everything the journal asks for; files of deleted people may remain. */
+export class StorageUnconfirmed extends Error {
+  constructor() {
+    super('Storage did not confirm every removal: run the replay again');
+  }
+}
+
+/** Throws on a journal that a replay could not follow to the letter; returns its length. */
+export function checkJournal(text: string): number {
+  const time = (value: Date | null) => value !== null && !Number.isNaN(value.getTime());
+  const entries = parseJournal(text);
+  for (const [index, entry] of entries.entries()) {
+    const sound =
+      typeof entry.id === 'string' &&
+      Object.hasOwn(DeletionKind, entry.kind) &&
+      time(entry.requestedAt) &&
+      time(entry.executeAt) &&
+      [entry.cancelledAt, entry.executedAt].every((at) => at === null || time(at));
+    if (!sound) throw new Error(`Entry ${index + 1} of the journal is damaged`);
+  }
+  return entries.length;
 }
 
 @Injectable()
@@ -62,9 +85,12 @@ export class Replay {
       });
       if (!known) result.restored += 1;
     }
-    await this.journal.sync();
+    // By now the database is complete: a journal that cannot be written is the storage's trouble.
+    await this.journal.sync().catch(() => {
+      confirmed = false;
+    });
     // A restore must not look finished while files of deleted people may still be there.
-    if (!confirmed) throw new Error('Storage did not confirm every removal: run the replay again');
+    if (!confirmed) throw new StorageUnconfirmed();
     return result;
   }
 

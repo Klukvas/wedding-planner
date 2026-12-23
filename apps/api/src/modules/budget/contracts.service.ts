@@ -15,6 +15,7 @@ import { Plans } from '../../infra/plans.js';
 import {
   abandonUpload,
   activateUpload,
+  briefly,
   dropFile,
   pendingUpload,
   upload,
@@ -138,7 +139,8 @@ export class ContractsService {
     }
     // Assigned inside the transaction, which narrowing does not follow.
     const replaced = previous as StoredFile | null;
-    if (replaced) await dropFile(this.db, this.storage, this.logger, replaced);
+    // A storage that hangs keeps nobody waiting: the cleanup scan finishes the removal.
+    if (replaced) await briefly(dropFile(this.db, this.storage, this.logger, replaced));
     return { name: originalName, sizeBytes: data.length, mimeType };
   }
 
@@ -183,6 +185,6 @@ export class ContractsService {
       );
       return vendor.contractFile;
     });
-    await dropFile(this.db, this.storage, this.logger, file);
+    await briefly(dropFile(this.db, this.storage, this.logger, file));
   }
 }
