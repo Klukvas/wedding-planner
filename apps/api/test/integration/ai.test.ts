@@ -76,6 +76,8 @@ describe('design proposals', () => {
     llm.register(DESIGN_TASK, fakeDesign);
     expect(failed.status).toBe('failed');
     expect((await state(f)).quota.used).toBe(0);
+    // A page opened or polled afterwards has to be able to say so.
+    expect((await state(f)).generations[0]).toMatchObject({ id: failed.id, status: 'failed' });
   });
 
   it('stops at the money set aside for a wedding', async () => {

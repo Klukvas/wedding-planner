@@ -196,7 +196,8 @@
     "showAll": "Pokaż wszystkie ({count})",
     "people": "{count, plural, one {# osoba} few {# osoby} many {# osób} other {# osoby}}",
     "household": "Skład rodziny",
-    "plusOnesNone": "Wszystkie osoby towarzyszące mają już imiona"
+    "plusOnesNone": "Wszystkie osoby towarzyszące mają już imiona",
+    "languageOff": "Język {language} nie jest włączony: zaproszenie w języku {fallback}"
   },
   "actor": {
     "user": "wpisane ręcznie",
@@ -262,7 +263,8 @@
     "nameHint": "Można pominąć: ułożymy ją z imion.",
     "note": "Notatka",
     "restoredDraft": "Przywróciliśmy to, czego nie udało się zapisać.",
-    "discardDraft": "Odrzuć"
+    "discardDraft": "Odrzuć",
+    "languageOff": "{language} (wyłączony)"
   },
   "import": {
     "open": "Import",
@@ -325,7 +327,9 @@
     "andMore": "i jeszcze {count, plural, one {# rodzina} few {# rodziny} many {# rodzin} other {# rodziny}}",
     "commit": "Dodaj {count, plural, one {# gościa} few {# gości} many {# gości} other {# gości}}",
     "nothing": "Nie ma kogo dodać",
-    "added": "Dodano {guests, plural, one {# gościa} few {# gości} many {# gości} other {# gości}} w {households, plural, one {# rodzinie} few {# rodzinach} many {# rodzinach} other {# rodzinach}}"
+    "added": "Dodano {guests, plural, one {# gościa} few {# gości} many {# gości} other {# gości}} w {households, plural, one {# rodzinie} few {# rodzinach} many {# rodzinach} other {# rodzinach}}",
+    "languageOff": "Rodziny z językiem {language}: {count}. Nie jest włączony, więc dostaną zaproszenie w języku {fallback}.",
+    "enableLanguages": "Włącz: {languages}"
   },
   "summary": {
     "opened": "Otworzyli",
@@ -367,6 +371,11 @@
       "issued": "Utworzono link",
       "revoked": "Link wyłączony",
       "opened": "Pierwsze otwarcie zaproszenia"
+    },
+    "regroup": {
+      "split": "Podzielono: do „{name}” przeszło osób: {count}",
+      "splitFrom": "Wydzielono z „{name}”",
+      "merged": "Połączono z „{name}”"
     }
   },
   "split": {

@@ -420,7 +420,8 @@ export function RsvpForm({
   }
 
   const pending = form.people.filter((p) => eventIds.some((id) => !p.answers[id]?.status));
-  const children = form.people.filter((p) => p.ageGroup !== 'adult' || p.id === null);
+  // A companion's age is asked next to their name.
+  const children = form.people.filter((p) => !p.isPlusOne && p.ageGroup !== 'adult');
   const first = view.events[0];
   const household = nameList(
     view.guests.map((g) => shortNames(view.guests).get(g.id)!),
@@ -503,6 +504,24 @@ export function RsvpForm({
                       </label>
                     ))}
                   </div>
+                  {person.id === null || person.ageGroup !== 'adult' ? (
+                    <label className="grid min-w-0 gap-1.5">
+                      <span className="text-small text-text-secondary">{t('companion.age')}</span>
+                      <NativeSelect
+                        label={t('ageFor', { name: personName(person) })}
+                        value={person.ageGroup}
+                        onChange={(value) =>
+                          patch(person.key, () => ({ ageGroup: value as Person['ageGroup'] }))
+                        }
+                      >
+                        {AGES.map((age) => (
+                          <option key={age} value={age}>
+                            {t(`ages.${age}`)}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    </label>
+                  ) : null}
                   {person.id !== null ? (
                     <RemoveCompanion
                       name={personName(person)}

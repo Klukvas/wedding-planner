@@ -42,6 +42,7 @@ export function HouseholdDetail({
   events,
   timezone,
   defaultLocale,
+  locales,
   dietary,
   canWrite,
   linkAccess,
@@ -53,6 +54,7 @@ export function HouseholdDetail({
   events: readonly EventDto[];
   timezone: string;
   defaultLocale: Locale;
+  locales: readonly Locale[];
   dietary: ReadonlyMap<string, string> | null;
   canWrite: boolean;
   /** null without access to invitations. */
@@ -82,7 +84,11 @@ export function HouseholdDetail({
           weddingId={weddingId}
           household={household}
           timezone={timezone}
-          guestLocale={household.preferredLocale ?? defaultLocale}
+          guestLocale={
+            household.preferredLocale && locales.includes(household.preferredLocale)
+              ? household.preferredLocale
+              : defaultLocale
+          }
           canWrite={linkAccess.write}
         />
       ) : null}
@@ -198,7 +204,14 @@ export function HouseholdDetail({
           ) : null}
           {household.preferredLocale ? (
             <p className="text-small text-text-muted">
-              {t('detail.language', { language: LOCALE_NAMES[household.preferredLocale].name })}
+              {locales.includes(household.preferredLocale)
+                ? t('detail.language', {
+                    language: LOCALE_NAMES[household.preferredLocale].name,
+                  })
+                : t('detail.languageOff', {
+                    language: LOCALE_NAMES[household.preferredLocale].name,
+                    fallback: LOCALE_NAMES[defaultLocale].name,
+                  })}
             </p>
           ) : null}
           {household.note ? (

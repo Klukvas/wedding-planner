@@ -88,13 +88,6 @@
   "removeConfirm": "Видалити файл",
   "stale": "Немає зв’язку, список міг застаріти.",
   "document": {
-    "eventKinds": {
-      "ceremony": "Церемонія",
-      "banquet": "Банкет",
-      "afterparty": "Афтерпаті",
-      "second_day": "Другий день",
-      "other": "Подія"
-    },
     "planTitle": "План зали",
     "planScale": "Масштаб 1:{scale} · {paper}",
     "planNote": "Друкуйте в масштабі 100 %, без підгонки під розмір сторінки",

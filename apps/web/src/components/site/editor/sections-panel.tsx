@@ -1,7 +1,6 @@
 'use client';
 
-import { DRESS_COLOR_LIMIT, type SectionSetting } from '@wp/core/contracts/site';
-import { httpsUrlSchema } from '@wp/core/contracts/common';
+import { albumUrlSchema, DRESS_COLOR_LIMIT, type SectionSetting } from '@wp/core/contracts/site';
 import { normalizeSections } from '@wp/core/site/sections';
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
@@ -20,7 +19,7 @@ export function SectionsPanel({ draft }: PanelProps) {
   const sections = normalizeSections(view.sections);
   const [album, setAlbum] = useState(view.photoAlbumUrl ?? '');
   const [checked, setChecked] = useState(false);
-  const albumValid = !album.trim() || httpsUrlSchema.safeParse(album.trim()).success;
+  const albumValid = !album.trim() || albumUrlSchema.safeParse(album.trim()).success;
 
   const move = (from: number, to: number) => {
     const list = [...sections];
@@ -125,7 +124,7 @@ export function SectionsPanel({ draft }: PanelProps) {
           setAlbum(value);
           const url = value.trim();
           if (!url) change({ photoAlbumUrl: null });
-          else if (httpsUrlSchema.safeParse(url).success) change({ photoAlbumUrl: url });
+          else if (albumUrlSchema.safeParse(url).success) change({ photoAlbumUrl: url });
         }}
       />
     </div>

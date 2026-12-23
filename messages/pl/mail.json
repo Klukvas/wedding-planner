@@ -149,14 +149,7 @@
       "child": "dziecko",
       "infant": "niemowlę"
     },
-    "both": "oboje",
-    "eventKinds": {
-      "ceremony": "Ceremonia",
-      "banquet": "Przyjęcie",
-      "afterparty": "Afterparty",
-      "second_day": "Poprawiny",
-      "other": "Inne wydarzenie"
-    }
+    "both": "oboje"
   },
   "privacy": {
     "weddingDeletion": {

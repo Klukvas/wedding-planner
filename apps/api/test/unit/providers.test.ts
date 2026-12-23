@@ -8,6 +8,7 @@ import { FakeImage } from '../../src/providers/image/fake.js';
 import { FalImage } from '../../src/providers/image/fal.js';
 import { FakeLlm } from '../../src/providers/llm/fake.js';
 import { HttpLlm, type HttpLlmOptions } from '../../src/providers/llm/http.js';
+import { designOutputSchema } from '../../src/modules/ai/design.js';
 import { ResendMail } from '../../src/providers/mail/resend.js';
 import { CreemPayments } from '../../src/providers/payments/creem.js';
 import { signBody } from '../../src/providers/payments/signature.js';
@@ -63,6 +64,49 @@ describe('text generation', () => {
     expect(called).toBe(url);
     expect(String(init!.body)).toContain('"json_schema"');
     expect(init!.headers).toMatchObject({ 'x-version': '1' });
+  });
+
+  it.each(['messages', 'chat_completions'] as const)(
+    'sends only keywords structured output accepts: %s',
+    async (format) => {
+      const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json({}, 500));
+      const llm = new HttpLlm({ ...options, format }, fetcher);
+      for (const sent of [designOutputSchema, schema]) {
+        await expect(llm.generate({ ...request, schema: sent })).rejects.toThrow('500');
+      }
+      const allowed = new Set(
+        'type properties required items enum const anyOf allOf $ref $defs additionalProperties description title format minItems'.split(
+          ' ',
+        ),
+      );
+      const check = (node: unknown): void => {
+        if (Array.isArray(node)) return node.forEach(check);
+        if (typeof node !== 'object' || node === null) return;
+        for (const [key, value] of Object.entries(node)) {
+          expect(allowed, key).toContain(key);
+          if (key === 'properties' || key === '$defs')
+            Object.values(value as object).forEach(check);
+          else if (key === 'minItems') expect(value).toBeLessThanOrEqual(1);
+          else if (key === 'additionalProperties') expect(value).toBe(false);
+          else if (!['enum', 'const', 'required'].includes(key)) check(value);
+        }
+      };
+      for (const [, init] of fetcher.mock.calls) {
+        const body = JSON.parse(String(init!.body));
+        check(body.output_config?.format.schema ?? body.response_format.json_schema.schema);
+      }
+      expect(fetcher).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('still holds the answer to the constraints it did not send', async () => {
+    const long = { ...answer, title: 'x'.repeat(41) };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        json({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(long) }] }),
+      );
+    await expect(new HttpLlm(options, fetcher).generate(request)).rejects.toThrow('title');
   });
 
   it('rejects a cut-off answer and a provider error', async () => {

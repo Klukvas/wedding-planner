@@ -1,5 +1,7 @@
 .grid {
   display: grid;
+  /* Pictures still loading have no width of their own, and a centred grid would close up. */
+  width: 100%;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }

@@ -1,4 +1,5 @@
 import type { SiteImage } from '@wp/core/contracts/site';
+import { preload } from 'react-dom';
 
 const sources = (image: SiteImage, format: string) =>
   image.widths.map((width) => `${image.src}/${width}.${format} ${width}w`).join(', ');
@@ -17,6 +18,16 @@ export function Picture({
   priority?: boolean;
   alt?: string;
 }) {
+  // The browser does not look ahead into <picture>, so the largest paint is announced by hand.
+  if (priority) {
+    preload(`${image.src}/${image.widths.at(-1)}.avif`, {
+      as: 'image',
+      type: 'image/avif',
+      imageSrcSet: sources(image, 'avif'),
+      imageSizes: sizes,
+      fetchPriority: 'high',
+    });
+  }
   return (
     <picture className={className}>
       <source type="image/avif" srcSet={sources(image, 'avif')} sizes={sizes} />

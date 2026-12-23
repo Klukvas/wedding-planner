@@ -88,13 +88,6 @@
   "removeConfirm": "Delete file",
   "stale": "No connection; the list may be out of date.",
   "document": {
-    "eventKinds": {
-      "ceremony": "Ceremony",
-      "banquet": "Reception",
-      "afterparty": "Afterparty",
-      "second_day": "Second day",
-      "other": "Event"
-    },
     "planTitle": "Floor plan",
     "planScale": "Scale 1:{scale} · {paper}",
     "planNote": "Print at 100 %, do not fit to page",
