@@ -388,9 +388,17 @@ test('a couple goes from registration to the printed plan and find-my-table', as
       .getByRole('link', { name: 'Відкрити сторінку пошуку' })
       .getAttribute('href');
     const { page: guest } = await newPhone();
-    await guest.goto(href!);
+    // On a slow connection the name is typed before the page's scripts arrive, and must stay.
+    let release = () => {};
+    const typed = new Promise<void>((resolve) => (release = resolve));
+    await guest.route(/\.js(\?|$)/, async (route) => {
+      await typed;
+      await route.continue();
+    });
+    await guest.goto(href!, { waitUntil: 'commit' });
     await expect(guest.getByRole('heading', { name: 'Знайдіть свій стіл' })).toBeVisible();
     await guest.getByRole('textbox', { name: /^Ім’я та прізвище/ }).fill(MARTA!);
+    release();
     await guest.getByRole('button', { name: 'Знайти' }).click();
     // A public page: the surname is cut to its initial.
     await expect(guest.getByRole('heading', { name: 'Марта Г.' })).toBeVisible();
