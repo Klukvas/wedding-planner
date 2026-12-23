@@ -33,9 +33,16 @@ const OVERLAY = '[role="dialog"], [role="alertdialog"], [role="menu"]';
 const STEP_MS = 50;
 const TRIES = 60;
 
+export const isTyping = (target: EventTarget | null): boolean =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) &&
+  (target as HTMLInputElement).type !== 'checkbox';
+
 const lost = () => {
   const active = document.activeElement;
-  return !active || active === document.body || active.tagName === 'MAIN';
+  if (!active || active === document.body || active.tagName === 'MAIN') return true;
+  // A toast leaving with its button hands focus to the toast list, which is nowhere.
+  return active.closest('ol[tabindex="-1"]') !== null;
 };
 
 /**
