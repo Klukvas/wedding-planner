@@ -15,9 +15,70 @@
     "helper": "Helper",
     "studio": "Studio"
   },
-  "newWedding": {
-    "title": "New wedding",
-    "body": "The setup steps will live here: date, city, events. They are not ready yet.",
-    "back": "Back to the list"
+  "deadline": {
+    "see": "Show them",
+    "soon": "Replies are open until {date}. Still waiting for {count, plural, one {# family} other {# families}}.",
+    "passed": "The reply date was {date}. No answer from {count, plural, one {# family} other {# families}}."
+  },
+  "checklist": {
+    "title": "What’s left",
+    "progress": "{done} of {total} done",
+    "events": {
+      "title": "Date, city and events",
+      "action": "Add events",
+      "done": "{count, plural, one {# event} other {# events}}",
+      "todo": "Add the ceremony and dinner"
+    },
+    "guests": {
+      "title": "Guest list",
+      "action": "Add guests",
+      "done": "{guests, plural, one {# guest} other {# guests}} in {households, plural, one {# family} other {# families}}",
+      "todo": "Add by hand or bring in a spreadsheet"
+    },
+    "deadline": {
+      "title": "Reply date",
+      "action": "Choose a date",
+      "done": "Guests reply by {date}",
+      "todo": "How long you will wait for replies"
+    },
+    "invitation": {
+      "title": "Invitation design",
+      "action": "Design it",
+      "done": "The invitation is ready",
+      "todo": "Template, wording and languages"
+    },
+    "send": {
+      "title": "Send invitations",
+      "action": "Send",
+      "empty": "Once there are guests",
+      "done": "Every family has its link",
+      "todo": "Without a link yet: {count, plural, one {# family} other {# families}}"
+    },
+    "responses": {
+      "title": "Collect replies",
+      "action": "View",
+      "empty": "Once there are guests",
+      "progress": "{count} of {total} families replied"
+    },
+    "seating": {
+      "title": "Seat your guests",
+      "action": "Open the hall",
+      "empty": "Once guests confirm",
+      "done": "Everyone coming has a seat",
+      "todo": "Without a seat: {count, plural, one {# guest} other {# guests}}"
+    }
+  },
+  "replies": {
+    "title": "Replies",
+    "all": "All guests",
+    "of": "{coming} of {invited}",
+    "nobody": "Nobody invited yet",
+    "rest": "Not coming: {declined} · no answer: {pending}"
+  },
+  "latest": {
+    "title": "Latest changes",
+    "empty": "New replies and changes will appear here.",
+    "more": "and {count, plural, one {# more change} other {# more changes}}",
+    "byTeam": "entered by hand"
   }
 }
