@@ -84,7 +84,8 @@
 }
 
 .page [data-part='names'] {
-  font-size: 1.125rem;
+  /* A long surname stays whole on a narrow phone. */
+  font-size: min(1.125rem, 5.2cqi);
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
