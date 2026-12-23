@@ -1,3 +1,5 @@
+import { focusOf } from '@wp/core/site/media';
+import { seamClear } from '@/components/site/crop';
 import { fitFontSize } from '@/lib/fit';
 import { Picture } from '../picture';
 import { hasLongName, idealSize } from '../names';
@@ -55,9 +57,14 @@ export function PhotoCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
     );
   }
   return (
-    <article className={css.card}>
+    <article className={seamClear(focusOf(photo)) ? css.card : `${css.card} ${css.below}`}>
       <div className={css.photo}>
-        <Picture image={photo} sizes="(min-width: 900px) 50vw, 100vw" priority />
+        <Picture
+          image={photo}
+          sizes="(min-width: 900px) 50vw, 100vw"
+          focus={focusOf(photo)}
+          priority
+        />
       </div>
       <div className={css.band}>
         {hasLongName(data.partners)

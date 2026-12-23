@@ -134,6 +134,10 @@ Confirming a lost request: same version means it never arrived; everything found
 means it did; otherwise merge against the old state and then lay what was typed since over it, so
 a value taken back is not forgotten.
 
+A photograph's chosen point is one more item of the draft (`focus`, by file id), sent in `PATCH` and
+merged whole: two points for one picture are a conflict, a point for a removed picture is dropped.
+The point inside a gallery entry is still ignored, so a screen that never saw it cannot undo it.
+
 Merge notices: "conflicts" (both changed it, own kept) and "dropped" (own change could not be kept)
 stay until closed; the plain "merged" one also goes after the next save without a partner's change.
 
@@ -156,8 +160,8 @@ room, the longest removed are purged early, so only pictures in use can refuse a
 ## Design findings, round 2 (P3a-P1-qa2)
 
 - Photos carry a focal point (migration `20261224150000_photo_focus`, two nullable columns), set by
-  tapping the picture or with arrow keys; `PUT .../site/media/:fileId/focus`. No version bump. The
-  gallery in `PATCH` accepts the point and ignores it, so a stale screen cannot undo a newer one.
+  tapping the picture or with arrow keys. Since fix round 3 it is saved by `PATCH .../site`
+  (`focus`), with the version bump of any edit; the separate `PUT` endpoint is gone.
 - Design items 1 to 9 and the leftovers: see `design/system.md` section 9 and `design/templates/`.
 - N3: the studio logo sits on a light plate on dark templates. N4: `/t/<token>` carries the studio
   brand (`PublicTimelineDto.brand`). N5: `/find` and `/t` titles name the studio, the logo shows once.
@@ -171,3 +175,22 @@ text and caption saves from a tab that never saw it). Guest scripts, gzip: 17233
 with the answer form 183988 to 183988.
 
 Not covered: WebKit, real devices, a screen reader, load time.
+
+## Fix round 3 (P3a-qa3)
+
+- F1: one crop rule (`components/site/crop.ts`), drawn in CSS with container units; `e2e/crop.spec.ts`
+  holds the stylesheet to the function, `apps/web/test/site-crop.test.ts` tries it on random shapes.
+  Without container units (old browsers) the point is used as `object-position`, as before.
+- F2: see the autosave section above.
+- F5: a new template starts with its own colours and faces; a toast says so and brings them back.
+- F9: the answer form and its states use the template's tokens (`components/rsvp/paper.module.css`).
+- The templates' card layouts changed for short screens (F6) and the ticket stub (F4); renders in
+  `design/templates/` are redone.
+
+Checked on slot 1: all eight templates at 360x560, 393x659, 390x844, 768, 1440x900 and 1920x1080
+with short and very long names, with and without portrait and landscape photographs; no horizontal
+scroll at 320, CLS 0, axe 0 violations on the card, the answer form and the editor's photo and
+template tabs; 935 unit and web tests, 488 API tests, 7 browser scenarios (phone steps in WebKit).
+Guest scripts, gzip: 172294 bytes before and after; with the answer form 184099 before and after.
+
+Not covered: real devices, a screen reader, load time.

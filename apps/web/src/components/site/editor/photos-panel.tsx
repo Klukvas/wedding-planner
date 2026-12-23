@@ -1,12 +1,13 @@
 'use client';
 
 import { LIMITS } from '@wp/config/limits';
-import type { Focus, MediaSlot, SiteEditorDto, SiteImage } from '@wp/core/contracts/site';
-import { GALLERY_LIMIT } from '@wp/core/site/media';
+import type { MediaSlot, SiteEditorDto, SiteImage } from '@wp/core/contracts/site';
+import { GALLERY_LIMIT, focusOf } from '@wp/core/site/media';
 import { ArrowDown, ArrowUp, Crosshair, ImagePlus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Notice } from '@/components/ui/inline-error';
 import { IconButton } from '@/components/ui/icon-button';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
@@ -14,6 +15,7 @@ import { ApiError } from '@/lib/api/error';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { Picture } from '@/templates/picture';
 import { getTemplate } from '@/templates/registry';
+import { tooSmall } from '../crop';
 import { FocusPicker } from '../focus-picker';
 import { TextField } from './text-field';
 import type { PanelProps } from './types';
@@ -57,7 +59,8 @@ function Thumb({ image }: { image: SiteImage }) {
     <Picture
       image={image}
       sizes="96px"
-      className="block size-24 shrink-0 overflow-hidden rounded-m bg-surface-sunken [&_img]:size-full [&_img]:object-cover"
+      className="size-24 shrink-0 rounded-m bg-surface-sunken"
+      focus={focusOf(image)}
     />
   );
 }
@@ -134,19 +137,6 @@ export function PhotosPanel({ weddingId, draft }: PanelProps) {
     }
   };
 
-  const saveFocus = async (id: string, focus: Focus) => {
-    try {
-      await draft.run(() =>
-        api<SiteEditorDto>(`/weddings/${weddingId}/site/media/${id}/focus`, {
-          method: 'PUT',
-          body: focus,
-        }),
-      );
-    } catch (error) {
-      const message = errorText(error);
-      toast({ id: message, tone: 'error', message });
-    }
-  };
   const frameButton = (image: SiteImage, name: string) => (
     <FrameButton
       image={image}
@@ -155,6 +145,12 @@ export function PhotosPanel({ weddingId, draft }: PanelProps) {
       onToggle={() => setFraming(framing === image.id ? null : image.id)}
     />
   );
+  const small = (image: SiteImage) =>
+    tooSmall(image) ? (
+      <Notice tone="warn" role="status" className="w-full">
+        {t('small', { width: image.width, height: image.height })}
+      </Notice>
+    ) : null;
   const picker = (image: SiteImage) =>
     framing === image.id ? (
       <div className="grid w-full gap-2">
@@ -163,7 +159,7 @@ export function PhotosPanel({ weddingId, draft }: PanelProps) {
           key={image.id}
           image={image}
           label={(x, y) => t('focusArea', { x, y })}
-          onSave={(focus) => void saveFocus(image.id, focus)}
+          onChange={(focus) => change({ focus: { [image.id]: focus } })}
         />
         <Button className="justify-self-start" onClick={() => setFraming(null)}>
           {t('focusDone')}
@@ -198,6 +194,7 @@ export function PhotosPanel({ weddingId, draft }: PanelProps) {
             </Button>
           ) : null}
         </div>
+        {image ? small(image) : null}
         {image && slot === 'hero' ? picker(image) : null}
       </section>
     );
@@ -259,6 +256,7 @@ export function PhotosPanel({ weddingId, draft }: PanelProps) {
                     />
                   </div>
                 </div>
+                {small(image)}
                 {picker(image)}
               </li>
             ))}

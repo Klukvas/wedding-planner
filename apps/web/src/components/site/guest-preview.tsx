@@ -5,6 +5,7 @@ import { invitationTranslator, siteTranslator } from '@/components/invitation/ca
 import { Envelope } from '@/components/invitation/envelope';
 import { InvitationBody } from '@/components/invitation/invitation-body';
 import css from '@/components/invitation/invitation.module.css';
+import { longInEnvelope } from '@/templates/names';
 import { dayMonth, nameList } from '@/components/invitation/text';
 import { LOCALE_NAMES } from '@/lib/locales';
 import { getTemplate } from '@/templates/registry';
@@ -38,7 +39,12 @@ export async function GuestPreview({
   return (
     <PreviewDialog label={labels.title} back={base}>
       <TemplateScope look={look} template={template} className={css.page}>
-        <div id="invitation" lang={locale} className={css.main}>
+        <div
+          id="invitation"
+          lang={locale}
+          className={css.main}
+          data-long-names={longInEnvelope(wedding.partner1Name, wedding.partner2Name)}
+        >
           <span id="start" className={css.start} />
           {view.envelopeEnabled ? (
             <Envelope

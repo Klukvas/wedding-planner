@@ -20,8 +20,9 @@
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  gap: 24px;
-  padding: 36px 24px 28px;
+  gap: min(24px, calc(var(--screen-h, 100svh) * 0.029));
+  padding: min(36px, calc(var(--screen-h, 100svh) * 0.043)) 24px
+    min(28px, calc(var(--screen-h, 100svh) * 0.033));
   border: 1px solid var(--inv-rule);
   outline: 1px solid var(--inv-rule);
   outline: 1px solid color-mix(in srgb, var(--inv-rule) 55%, var(--inv-paper));
@@ -32,6 +33,8 @@
 
 /* The drawings lean right of their own boxes; this puts their ink on the card's axis. */
 .branch {
+  width: min(100%, calc(var(--screen-h, 100svh) * 0.5));
+  height: auto;
   translate: -4%;
   color: var(--inv-accent);
 }

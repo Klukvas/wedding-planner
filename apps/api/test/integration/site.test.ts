@@ -172,44 +172,41 @@ describe('pictures', () => {
     const picture = site.media.gallery[0]!;
     // Upright, so until somebody chooses, the upper third is kept.
     expect(picture.focus).toEqual({ x: 0.5, y: 1 / 3 });
-    const path = `${f.base}/site/media/${picture.id}/focus`;
 
-    const chosen = await ok(f.client.request<SiteEditorDto>('PUT', path, { x: 0.25, y: 0.1 }));
+    const chosen = await ok(patch({ focus: { [picture.id]: { x: 0.25, y: 0.1 } } }));
     expect(chosen.media.gallery[0]!.focus).toEqual({ x: 0.25, y: 0.1 });
-    // It is not part of the edited row, so a partner's autosave is not made stale by it.
-    expect(chosen.version).toBe(site.version);
+    // An edit like any other: a partner holding the version before it is asked to read again.
+    expect(chosen.version).toBe(site.version + 1);
     expect((await guest.view()).site?.media.gallery[0]!.focus).toEqual({ x: 0.25, y: 0.1 });
 
     for (const bad of [{ x: 1.2, y: 0 }, { x: 0.5 }, { x: 0.5, y: 0.5, z: 1 }]) {
-      expect(errorCode(await f.client.request('PUT', path, bad))).toBe('validation_failed');
+      expect(errorCode(await patch({ focus: { [picture.id]: bad } }))).toBe('validation_failed');
     }
+    // Nobody else's photograph, and none that is not shown, can be aimed at.
     const other = await couple(t, 'focus-other@example.test');
-    expect((await other.client.request('PUT', path, { x: 0, y: 0 })).status).toBe(404);
-    expect(
-      (
-        await other.client.request('PUT', `${other.base}/site/media/${picture.id}/focus`, {
-          x: 0,
-          y: 0,
-        })
-      ).status,
-    ).toBe(404);
+    const { version } = await ok(other.client.get<SiteEditorDto>(`${other.base}/site`));
+    const theirs = await other.client.request('PATCH', `${other.base}/site`, {
+      version,
+      focus: { [picture.id]: { x: 0, y: 0 } },
+    });
+    expect(errorCode(theirs)).toBe('not_found');
+    expect(errorCode(await patch({ focus: { unknown: { x: 0, y: 0 } } }))).toBe('not_found');
+    expect((await editor()).media.gallery[0]!.focus).toEqual({ x: 0.25, y: 0.1 });
   });
 
   it('takes a picture back as the editor read it, without undoing the chosen point', async () => {
     const site = await editor();
     const [picture] = site.media.gallery;
-    const path = `${f.base}/site/media/${picture!.id}/focus`;
-    await ok(f.client.request('PUT', path, { x: 0.7, y: 0.2 }));
-    const save = (gallery: object[], version: number) =>
-      f.client.request<SiteEditorDto>('PATCH', `${f.base}/site`, { version, gallery });
+    await ok(patch({ focus: { [picture!.id]: { x: 0.7, y: 0.2 } } }));
+    const save = async (gallery: object[]) => patch({ gallery });
 
     // This screen read the picture before the point was chosen, and only changes the text.
     const items = site.media.gallery.map(({ id, focus }) => ({ id, alt: 'Ми в горах', focus }));
-    const saved = await ok(save(items, site.version));
+    const saved = await ok(save(items));
     expect(saved.media.gallery[0]).toMatchObject({ alt: 'Ми в горах', focus: { x: 0.7, y: 0.2 } });
     expect((await guest.view()).site?.media.gallery[0]!.focus).toEqual({ x: 0.7, y: 0.2 });
 
-    const bad = await save([{ id: picture!.id, alt: '', focus: { x: 2, y: 0 } }], saved.version);
+    const bad = await save([{ id: picture!.id, alt: '', focus: { x: 2, y: 0 } }]);
     expect(errorCode(bad)).toBe('validation_failed');
   });
 

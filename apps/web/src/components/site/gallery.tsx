@@ -1,6 +1,6 @@
 'use client';
 
-import type { SiteImage } from '@wp/core/contracts/site';
+import type { Focus, SiteImage } from '@wp/core/contracts/site';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { Picture } from '@/templates/picture';
@@ -15,7 +15,8 @@ export function Gallery({
   names,
   labels,
 }: {
-  images: readonly SiteImage[];
+  /** Each with its point resolved, so the rule for the default stays out of the guest's script. */
+  images: readonly (SiteImage & { focus: Focus })[];
   /** Accessible name of every picture, in order. */
   names: readonly string[];
   labels: SectionLabels;
@@ -51,7 +52,12 @@ export function Gallery({
         {images.map((image, i) => (
           <li key={image.id}>
             <button type="button" onClick={() => open(i)} aria-label={names[i]}>
-              <Picture image={image} sizes="(min-width: 900px) 440px, 92vw" alt="" />
+              <Picture
+                image={image}
+                sizes="(min-width: 900px) 440px, 92vw"
+                alt=""
+                focus={image.focus}
+              />
             </button>
           </li>
         ))}

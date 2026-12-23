@@ -51,6 +51,14 @@ export function cardModel(source: CardSource): CardData {
     solo,
     single: addressees.length === 1,
     addressees: addressees.length ? nameList(addressees, locale) : t('card.guests'),
+    seats: addressees.length || null,
+    labels: {
+      guest: t(addressees.length > 1 ? 'card.stub.guests' : 'card.stub.guest'),
+      place: t('card.stub.place'),
+      city: t('card.stub.city'),
+      start: t('card.stub.start'),
+      seats: t('card.stub.seats'),
+    },
     photos: media?.slots,
   };
 }

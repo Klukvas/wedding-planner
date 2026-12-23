@@ -143,6 +143,15 @@ test('a couple goes from registration to the printed plan and find-my-table', as
     await expect(page.getByText('Залишилося генерацій: 2 з 3')).toBeVisible();
     await page.getByRole('button', { name: 'Застосувати' }).first().click();
     await expect(page.getByText('Оформлення застосовано.').first()).toBeVisible();
+    // Another template takes the chosen colours off, says so, and can give them back.
+    const styled = async () => (await api('GET', `/weddings/${weddingId}/site`)).tokens;
+    await expect.poll(async () => Object.keys(await styled()).length).toBeGreaterThan(0);
+    const proposed = await styled();
+    await page.getByRole('tab', { name: 'Шаблон' }).click();
+    await page.getByText('Оливка', { exact: true }).click();
+    await expect.poll(styled).toEqual({});
+    await page.getByRole('button', { name: 'Повернути як було' }).click();
+    await expect.poll(styled).toEqual(proposed);
     await page.getByRole('button', { name: 'Опублікувати сайт' }).click();
     await expect
       .poll(async () => (await api('GET', `/weddings/${weddingId}/site`)).publishedAt)
@@ -240,6 +249,14 @@ test('a couple goes from registration to the printed plan and find-my-table', as
     await page.getByRole('link', { name: 'Назад: Друк' }).click();
     await page.getByText('Пакет для ресторану', { exact: true }).click();
     await expect(page.getByRole('button', { name: 'Створити PDF' })).toBeEnabled();
+  });
+
+  await test.step('shares the plan of the day under a title in the language asked for', async () => {
+    await api('PATCH', `/weddings/${weddingId}/settings`, { locales: ['uk', 'pl'] });
+    const share = await api('POST', `/weddings/${weddingId}/timeline/shares`, { label: 'Фото' });
+    const { page: stranger } = await newPhone();
+    await stranger.goto(`${new URL(share.url).pathname}?lang=pl`);
+    await expect(stranger).toHaveTitle(/^Plan dnia/);
   });
 
   await test.step('builds a hall of 18 tables on the computer', async () => {

@@ -3,6 +3,7 @@ import type { Locale } from '@wp/config/locales';
 import { LOCALES } from '@wp/config/locales';
 import type { GuestSiteDto, InvitationTexts, SectionKey } from '@wp/core/contracts/site';
 import { ArrowUpRight, ChevronDown, Images } from 'lucide-react';
+import { focusOf } from '@wp/core/site/media';
 import type { ReactNode } from 'react';
 import { noWidow } from '@/components/invitation/text';
 import type { Translate } from '@/components/invitation/translator';
@@ -151,7 +152,7 @@ export function SiteSections({
       return (
         <Section id="gallery" title={t('gallery.title')}>
           <Gallery
-            images={gallery}
+            images={gallery.map((image) => ({ ...image, focus: focusOf(image) }))}
             names={gallery.map(
               (image, i) => image.alt || t('gallery.photo', { n: i + 1, total: gallery.length }),
             )}

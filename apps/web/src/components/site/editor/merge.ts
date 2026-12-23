@@ -11,6 +11,7 @@ import {
   DRESS_COLOR_LIMIT,
   FAQ_LIMIT,
   type FaqItem,
+  type Focus,
   type SectionSetting,
   type SiteContent,
   type SiteEditorDto,
@@ -21,6 +22,9 @@ export type Patch = Omit<SiteUpdateInput, 'version'>;
 
 /** Where in the editor something was changed by both; the names of its tabs. */
 export type Area = 'template' | 'style' | 'texts' | 'photos' | 'sections' | 'gift';
+
+/** The chosen point of each photograph, by id. */
+type Points = Record<string, Focus>;
 
 /** Everything a patch can change, with pictures reduced to their ids. */
 export interface DraftState {
@@ -34,12 +38,17 @@ export interface DraftState {
   envelopeEnabled: boolean;
   slots: Record<string, string>;
   gallery: Picture[];
+  focus: Points;
 }
 
 /** A gallery entry. It may hold more about a photo than this editor knows of; that travels along. */
 export type Picture = { id: string; alt: string };
 
+const shownIds = (state: DraftState) =>
+  new Set([...Object.values(state.slots), ...state.gallery.map((picture) => picture.id)]);
+
 export function stateOf(dto: SiteEditorDto): DraftState {
+  const images = [...Object.values(dto.media.slots ?? {}), ...(dto.media.gallery ?? [])];
   return {
     templateKey: dto.templateKey,
     tokens: dto.tokens,
@@ -54,7 +63,11 @@ export function stateOf(dto: SiteEditorDto): DraftState {
     ),
     // Size and addresses describe the file and are never sent back.
     gallery: (dto.media.gallery ?? []).map(
-      ({ src: _src, width: _width, height: _height, widths: _widths, ...own }) => own,
+      ({ src: _src, width: _width, height: _height, widths: _widths, focus: _focus, ...own }) =>
+        own,
+    ),
+    focus: Object.fromEntries(
+      images.flatMap((image) => (image.focus ? [[image.id, image.focus]] : [])),
     ),
   };
 }
@@ -82,6 +95,7 @@ export function applyToState(state: DraftState, patch: Patch): DraftState {
           ...entry,
         }))
       : state.gallery,
+    focus: patch.focus ? { ...state.focus, ...patch.focus } : state.focus,
   };
 }
 
@@ -99,8 +113,12 @@ export function applyPatch(server: SiteEditorDto, patch: Patch): SiteEditorDto {
         return image ? [{ ...image, ...entry }] : [];
       })
     : server.media.gallery;
-  const { slots: _slots, gallery: _gallery, ...fields } = next;
-  return { ...server, ...fields, media: { slots, gallery } };
+  const { slots: _slots, gallery: _gallery, focus, ...fields } = next;
+  const aimed = <T extends { id: string }>(image: T): T =>
+    focus[image.id] ? { ...image, focus: focus[image.id] } : image;
+  for (const slot of Object.keys(slots) as (keyof typeof slots)[])
+    slots[slot] = aimed(slots[slot]!);
+  return { ...server, ...fields, media: { slots, gallery: gallery.map(aimed) } };
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -265,6 +283,34 @@ function mergeContent(
   return out as SiteContent;
 }
 
+/**
+ * A point is taken whole from one side: across from one and down from the other is a point nobody
+ * chose. It goes with its photograph.
+ */
+function mergeFocus(base: Points, theirs: Points, mine: Points, report: Report): Points {
+  const out: Points = {};
+  for (const id of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
+    const [before, there, here] = [base[id], theirs[id], mine[id]];
+    if (here === undefined || same(here, before)) {
+      if (there) out[id] = there;
+    } else if (there === undefined && before !== undefined) report.drop();
+    else {
+      if (there && !same(there, before) && !same(there, here)) report.clash();
+      out[id] = here;
+    }
+  }
+  return out;
+}
+
+/** The points to send: those that differ, of photographs that are still shown. */
+function newPoints(from: DraftState, to: DraftState): Points | null {
+  const shown = shownIds(to);
+  const changed = Object.entries(to.focus).filter(
+    ([id, focus]) => shown.has(id) && !same(from.focus[id], focus),
+  );
+  return changed.length ? Object.fromEntries(changed) : null;
+}
+
 export interface Rebased {
   /** What is still to be saved on top of `theirs`. */
   patch: Patch;
@@ -328,13 +374,16 @@ export function rebaseState(
       { id: (picture) => picture.id },
       report('photos'),
     ),
+    focus: mergeFocus(base.focus, theirs.focus, mine.focus, report('photos')),
   };
 
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(patch) as (keyof Patch)[]) {
-    if (key === 'slots') continue;
+    if (key === 'slots' || key === 'focus') continue;
     if (!same(merged[key], theirs[key])) out[key] = merged[key];
   }
+  const points = patch.focus && newPoints(theirs, merged);
+  if (points) out.focus = points;
   if (patch.slots) {
     const slots: Record<string, string | null> = {};
     for (const slot of new Set([...Object.keys(theirs.slots), ...Object.keys(merged.slots)])) {
@@ -373,9 +422,11 @@ export function undoPatch(now: DraftState, before: DraftState, applied: Patch): 
 export function diff(from: DraftState, to: DraftState): Patch {
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(to) as (keyof DraftState)[]) {
-    if (key === 'slots' || same(from[key], to[key])) continue;
+    if (key === 'slots' || key === 'focus' || same(from[key], to[key])) continue;
     out[key] = to[key];
   }
+  const points = newPoints(from, to);
+  if (points) out.focus = points;
   const slots: Record<string, string | null> = {};
   for (const slot of new Set([...Object.keys(from.slots), ...Object.keys(to.slots)])) {
     if (from.slots[slot] !== to.slots[slot]) slots[slot] = to.slots[slot] ?? null;

@@ -95,7 +95,9 @@
         "ticket": "Bilet z odcinkiem i planem",
         "monogram": "Duże inicjały i dużo światła",
         "photo": "Wasze zdjęcie na pierwszym planie"
-      }
+      },
+      "styleReset": "Kolory i czcionki są teraz z nowego szablonu. Wasze własne ustawienia zostały usunięte.",
+      "restore": "Przywróć poprzedni wygląd"
     },
     "style": {
       "palette": "Paleta",
@@ -167,7 +169,8 @@
       "focusOpen": "Wybierz najważniejsze miejsce: {name}",
       "focusHint": "Dotknij twarzy: przycięte zdjęcie zachowa to miejsce. Z klawiatury przesuwaj strzałkami.",
       "focusArea": "Najważniejsze miejsce: {x}% od lewej, {y}% od góry. Strzałki przesuwają.",
-      "focusDone": "Gotowe"
+      "focusDone": "Gotowe",
+      "small": "Zdjęcie jest za małe ({width}×{height}): na ekranie będzie nieostre. Wybierz większy plik, najlepiej od 1200 pikseli po krótszym boku."
     },
     "sections": {
       "legend": "Sekcje strony i ich kolejność",

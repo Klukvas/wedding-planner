@@ -1,0 +1,35 @@
+/*
+ * The frame is whatever size the layout gives this element; its picture fills it by the rule of
+ * crop.ts. `--hidden` is set by a layout that lays something over the foot of the frame.
+ */
+picture[style*='--ar'] {
+  display: block;
+  overflow: hidden;
+  container-type: size;
+}
+
+/* Without container units: the plain crop, leaning towards the point. */
+picture[style*='--ar'] img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: calc(var(--fx) * 100%) calc(var(--fy) * 100%);
+}
+
+@supports (width: 1cqw) {
+  picture[style*='--ar'] img {
+    --w: max(100cqw, 100cqh * var(--ar));
+    --h: max(100cqh, 100cqw / var(--ar));
+
+    max-width: none;
+    width: var(--w);
+    height: var(--h);
+    margin-left: clamp(100cqw - var(--w), 50cqw - var(--w) * var(--fx), 0px);
+    margin-top: clamp(
+      100cqh - var(--h),
+      (100cqh - var(--hidden, 0px)) / 2 - var(--h) * var(--fy),
+      0px
+    );
+  }
+}

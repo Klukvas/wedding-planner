@@ -20,7 +20,7 @@
 
 .top span {
   display: flex;
-  min-height: 52px;
+  min-height: min(52px, calc(var(--screen-h, 100svh) * 0.068));
   align-items: center;
   padding: 8px 16px;
 }
@@ -34,10 +34,10 @@
   --room: 100cqi - 48px - 0.55em;
 
   display: flex;
-  min-height: 250px;
+  min-height: min(250px, calc(var(--screen-h, 100svh) * 0.26));
   flex: 1;
   align-items: center;
-  padding: 32px 20px;
+  padding: min(32px, calc(var(--screen-h, 100svh) * 0.038)) 20px;
 }
 
 .names {
@@ -65,32 +65,25 @@
 /* Takes what the names and the date leave of the screen, so both stay above the fold. */
 .photo {
   position: relative;
-  min-height: 150px;
-  flex: 1 1 150px;
+  min-height: min(150px, calc(var(--screen-h, 100svh) * 0.2));
+  flex: 1 1 0;
   border-bottom: 1px solid var(--inv-ink);
-}
-
-.photo img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
 }
 
 .pictured .stage {
   min-height: 0;
   flex: none;
-  padding-block: 16px;
+  padding-block: min(16px, calc(var(--screen-h, 100svh) * 0.02));
 }
 
 .say {
-  padding: 18px 20px 20px;
+  padding: min(18px, calc(var(--screen-h, 100svh) * 0.022)) 20px
+    min(20px, calc(var(--screen-h, 100svh) * 0.024));
   border-top: 1px solid var(--inv-ink);
   font-family: var(--inv-display);
   font-weight: var(--inv-display-weight);
-  font-size: 1.375rem;
-  line-height: 1.75rem;
+  font-size: clamp(1.125rem, calc(var(--screen-h, 100svh) * 0.035), 1.375rem);
+  line-height: 1.27;
   text-wrap: balance;
   white-space: pre-line;
 }
@@ -108,7 +101,7 @@
   font-weight: var(--inv-display-weight);
   font-size: 7rem;
   font-size: 32cqi;
-  font-size: min(32cqi, calc(var(--screen-h, 100svh) * 0.2));
+  font-size: min(32cqi, calc(var(--screen-h, 100svh) * 0.17));
   font-variant-numeric: lining-nums;
   letter-spacing: -0.02em;
   line-height: 1.05;
@@ -177,6 +170,20 @@
       grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
     }
 
+    /* A couple photographed side by side needs the width; long names need it more. */
+    .pictured.wide:not(.long) {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    }
+
+    .pictured.wide:not(.long) .stage {
+      --room: 41.67cqi - 44px - 0.55em;
+    }
+
+    /* The date is one word: it follows the narrower column. */
+    .pictured.wide:not(.long) .big {
+      font-size: min(13cqi, 7.5rem);
+    }
+
     .pictured .top {
       grid-column: 1 / -1;
     }
@@ -201,6 +208,15 @@
 
     .pictured.long .stage {
       --room: 58.33cqi - 44px - 0.55em;
+    }
+
+    /* With both, they share the sheet. */
+    .pictured.long.wide {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .pictured.long.wide .stage {
+      --room: 50cqi - 44px - 0.55em;
     }
 
     .pictured .block {

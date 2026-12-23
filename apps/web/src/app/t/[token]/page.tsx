@@ -33,9 +33,23 @@ const load = cache(async (token: string): Promise<PublicTimelineDto | 'revoked' 
   }
 });
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+/** The language asked for if the wedding has it, else the wedding's own. */
+async function planLocale(
+  plan: PublicTimelineDto,
+  searchParams: Props['searchParams'],
+): Promise<Locale> {
+  const asked = [(await searchParams).lang, await getLocale()];
+  const found = asked.find((value) => plan.locales.includes(value as Locale));
+  return (found as Locale | undefined) ?? plan.defaultLocale;
+}
+
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const plan = await load((await params).token);
-  const t = await getTranslations('timeline.public');
+  const locale = typeof plan === 'string' ? undefined : await planLocale(plan, searchParams);
+  const t = await getTranslations({
+    locale: locale ?? (await getLocale()),
+    namespace: 'timeline.public',
+  });
   const title =
     typeof plan === 'string' ? t('metaTitle') : brandedTitle(t('metaTitle'), plan.brand);
   return { title, robots: { index: false, follow: false } };
@@ -52,10 +66,7 @@ export default async function SharedTimelinePage({ params, searchParams }: Props
       </main>
     );
   }
-  const { lang } = await searchParams;
-  const locale =
-    ([lang, await getLocale()].find((value) => plan.locales.includes(value as Locale)) as
-      Locale | undefined) ?? plan.defaultLocale;
+  const locale = await planLocale(plan, searchParams);
   const [t, kinds, messages] = await Promise.all([
     getTranslations({ locale, namespace: 'timeline.public' }),
     getTranslations({ locale, namespace: 'events.kind' }),

@@ -1,4 +1,6 @@
 .card {
+  --margin: clamp(44px, 14cqi, 60px);
+
   position: relative;
   isolation: isolate;
   display: flex;
@@ -17,7 +19,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 34px;
+  left: calc(var(--margin) - 26px);
   width: 4px;
   border-inline: 1px solid var(--inv-accent);
   content: '';
@@ -30,7 +32,8 @@
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  padding: 32px 28px 36px 60px;
+  padding: min(32px, calc(var(--screen-h, 100svh) * 0.036)) 28px
+    min(36px, calc(var(--screen-h, 100svh) * 0.04)) var(--margin);
 }
 
 .date {
@@ -51,11 +54,11 @@
 
 .salutation {
   margin-top: auto;
-  padding-top: 40px;
+  padding-top: min(40px, calc(var(--screen-h, 100svh) * 0.034));
   font-family: var(--inv-display);
   font-weight: var(--inv-display-weight);
-  font-size: 1.875rem;
-  line-height: 2.375rem;
+  font-size: clamp(1.375rem, calc(var(--screen-h, 100svh) * 0.043), 1.875rem);
+  line-height: 1.27;
   text-wrap: balance;
 }
 
@@ -72,10 +75,10 @@
 
 .body {
   max-width: 30ch;
-  margin-top: 20px;
+  margin-top: min(20px, calc(var(--screen-h, 100svh) * 0.022));
   font-family: var(--inv-text);
-  font-size: 1.0625rem;
-  line-height: 1.75rem;
+  font-size: clamp(0.9375rem, calc(var(--screen-h, 100svh) * 0.027), 1.0625rem);
+  line-height: 1.55;
   color: var(--inv-muted);
   text-wrap: balance;
   white-space: pre-line;
@@ -87,7 +90,7 @@
   flex-direction: column;
   align-items: flex-start;
   margin-top: auto;
-  padding-top: 44px;
+  padding-top: min(44px, calc(var(--screen-h, 100svh) * 0.03));
   font-family: var(--inv-display);
   font-weight: var(--inv-display-weight);
   line-height: 1.15;

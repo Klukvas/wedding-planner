@@ -11,6 +11,8 @@ import {
   type Patch,
 } from '../src/components/site/editor/merge';
 
+const MIDDLE = { x: 0.5, y: 0.5 };
+
 /** `focal` stands for anything a later release puts on a photo: the engine must not lose it. */
 const picture = (id: string, alt = '', focal = `focal-${id}`) => ({
   id,
@@ -20,6 +22,7 @@ const picture = (id: string, alt = '', focal = `focal-${id}`) => ({
   widths: [9],
   alt,
   focal,
+  focus: MIDDLE,
 });
 
 const site = (gallery: string[] = []) =>
@@ -33,7 +36,7 @@ const site = (gallery: string[] = []) =>
     gift: null,
     photoAlbumUrl: null,
     envelopeEnabled: true,
-    media: { slots: {}, gallery: gallery.map((id) => picture(id)) },
+    media: { slots: { hero: picture('h') }, gallery: gallery.map((id) => picture(id)) },
   }) as unknown as SiteEditorDto;
 
 const failure = (code: string) => new Error(code);
@@ -71,18 +74,22 @@ function world(photos: string[]) {
 
   const write = (client: string, patch: Patch, meant: Intents = new Map()) => {
     const before = stateOf(now);
-    const { slots, gallery, ...fields } = applyToState(before, patch);
+    const { slots, gallery, focus = {}, ...fields } = applyToState(before, patch);
+    const chosen = (id: string) => ({ focus: focus[id] ?? MIDDLE });
     now = {
       ...now,
       ...fields,
       version: now.version + 1,
       media: {
-        slots: Object.fromEntries(Object.entries(slots).map(([k, id]) => [k, picture(id)])),
+        slots: Object.fromEntries(
+          Object.entries(slots).map(([k, id]) => [k, { ...picture(id), ...chosen(id) }]),
+        ),
         // What was sent is what is stored, extra fields included.
         gallery: (patch.gallery ?? gallery).map((entry) => ({
           ...picture(entry.id),
           focal: undefined as unknown as string,
           ...entry,
+          ...chosen(entry.id),
         })),
       },
     } as unknown as SiteEditorDto;
@@ -101,6 +108,10 @@ function world(photos: string[]) {
     if (version !== now.version) throw failure('stale_version');
     const present = new Set(now.media.gallery.map((image) => image.id));
     if (patch.gallery?.some(({ id }) => !present.has(id))) throw failure('not_found');
+    // A point is taken only for a photograph the site shows once the patch is applied.
+    const next = applyToState(stateOf(now), patch);
+    const shown = new Set([...Object.values(next.slots), ...next.gallery.map((p) => p.id)]);
+    if (Object.keys(patch.focus ?? {}).some((id) => !shown.has(id))) throw failure('not_found');
     return write(client, patch, meant);
   };
 
@@ -396,6 +407,77 @@ describe('the status', () => {
   });
 });
 
+describe('the chosen point of a photograph', () => {
+  const at = (x: number, y: number) => ({ x, y });
+  const stored = (api: World) => api.state().focus;
+  const shown = (draft: ReturnType<typeof editor>['draft']) => {
+    const { slots, gallery } = draft.snapshot().view.media;
+    return Object.fromEntries([...Object.values(slots), ...gallery].map((p) => [p!.id, p!.focus]));
+  };
+
+  it('is an edit like any other: shown at once, unsaved until the server has it', async () => {
+    const api = world(['a']);
+    const me = editor(api, 'me');
+    me.draft.change({ focus: { a: at(0.2, 0.3) } });
+    expect(me.draft.snapshot().status).toBe('dirty');
+    expect(shown(me.draft).a).toEqual(at(0.2, 0.3));
+    const saving = me.flush();
+    // Sent at once, as a page that is closing needs.
+    expect(api.queue).toHaveLength(1);
+    expect(me.draft.snapshot().status).toBe('saving');
+    await settle(api);
+    await saving;
+    expect(stored(api)).toMatchObject({ a: at(0.2, 0.3), h: MIDDLE });
+    expect(me.draft.snapshot().status).toBe('saved');
+  });
+
+  it('waits while the network is away and is sent again', async () => {
+    const api = world([]);
+    const me = editor(api, 'me');
+    api.offline.add('me');
+    me.draft.change({ focus: { h: at(0.9, 0.1) } });
+    await me.save();
+    expect(me.draft.snapshot()).toMatchObject({ status: 'error', failures: 1 });
+    expect(shown(me.draft).h).toEqual(at(0.9, 0.1));
+    api.offline.clear();
+    await me.save();
+    expect(stored(api)).toMatchObject({ h: at(0.9, 0.1) });
+    expect(me.draft.snapshot().status).toBe('saved');
+  });
+
+  it('keeps theirs for another photograph, and takes one whole point where both chose', async () => {
+    const api = world(['a', 'b']);
+    const me = editor(api, 'me');
+    api.put({ focus: { a: at(0.1, 0.5), b: at(0.7, 0.7) } });
+    me.draft.change({ focus: { a: at(0.5, 0.9) } });
+    await me.save();
+    // Never theirs across and mine down: that is a point nobody chose.
+    expect(stored(api)).toMatchObject({ a: at(0.5, 0.9), b: at(0.7, 0.7) });
+    expect(me.draft.snapshot()).toMatchObject({ status: 'saved', conflicts: ['photos'] });
+    expect(shown(me.draft).b).toEqual(at(0.7, 0.7));
+  });
+
+  it('is dropped with a word when the partner removed the photograph', async () => {
+    const api = world(['a', 'b']);
+    const me = editor(api, 'me');
+    api.put(arrange('a'));
+    me.draft.change({ focus: { b: at(0.1, 0.1) } });
+    await me.save();
+    expect(me.draft.snapshot()).toMatchObject({ status: 'saved', dropped: ['photos'] });
+    expect(api.queue).toEqual([]);
+  });
+
+  it('is forgotten with a photograph its own editor removes', async () => {
+    const api = world(['a', 'b']);
+    const me = editor(api, 'me');
+    me.draft.change({ focus: { b: at(0.1, 0.1) } });
+    me.draft.change(arrange('a'));
+    await me.save();
+    expect(ids(api.state())).toEqual(['a']);
+    expect(me.draft.snapshot()).toMatchObject({ status: 'saved', dropped: [], conflicts: [] });
+  });
+});
+
 describe('the list of questions on screen', () => {
   const pair = (question: string, answer: string) => ({ question, answer });
 
@@ -422,6 +504,12 @@ describe('the list of questions on screen', () => {
 const LANGUAGES = ['uk', 'pl', 'en'] as const;
 const FIELDS = ['intro', 'lead', 'transfer', 'lodging'] as const;
 
+const point = ({ x, y }: { x: number; y: number }) => `${x},${y}`;
+const onSite = (state: DraftState) =>
+  new Set([...Object.values(state.slots), ...state.gallery.map((photo) => photo.id)]);
+/** The photograph a value hangs on, for values that go when it does. */
+const photoOf = (key: string) => key.match(/^photos\.(?:alt|focus)\.(.+)$/)?.[1];
+
 /** Every value that can be followed on its own, with the editor tab it belongs to. */
 function atoms(state: DraftState) {
   const out = new Map<string, string>();
@@ -439,6 +527,7 @@ function atoms(state: DraftState) {
     out.set(`photos.photo.${photo.id}`, 'here');
     if (photo.alt) out.set(`photos.alt.${photo.id}`, photo.alt);
   }
+  for (const id of onSite(state)) out.set(`photos.focus.${id}`, point(state.focus[id]!));
   return out;
 }
 
@@ -481,8 +570,14 @@ async function session(seed: number) {
       const { view, state } = screen;
       const change = (patch: Patch) => tab.draft.change(patch, state);
       count += 1;
-      const kind = r.below(12);
-      if (kind < 6) {
+      const kind = r.below(14);
+      if (kind >= 12) {
+        const all = [...Object.values(view.media.slots), ...view.media.gallery];
+        const { id } = r.pick(all)!;
+        const focus = { x: r.below(1000) / 1000, y: (count % 1000) / 1000 };
+        intend(`photos.focus.${id}`, point(focus));
+        change({ focus: { [id]: focus } });
+      } else if (kind < 6) {
         const locale = r.pick(LANGUAGES);
         const field = r.pick(FIELDS);
         const value = `${name}${count}`;
@@ -560,9 +655,9 @@ async function session(seed: number) {
   const people = [person('a'), person('b')];
   const problems: string[] = [];
   const removed = () => {
-    const live = new Set(api.state().gallery.map((photo) => photo.id));
+    const live = onSite(api.state());
     return (key: string) => {
-      const id = key.match(/^photos\.alt\.(.+)$/)?.[1];
+      const id = photoOf(key);
       return id !== undefined && !live.has(id);
     };
   };
@@ -576,12 +671,14 @@ async function session(seed: number) {
       const who = people.find((p) => p.name === client);
       if (!who) continue;
       const [was, now] = [atoms(before), atoms(after)];
-      const photos = new Set(after.gallery.map((photo) => photo.id));
+      const photos = onSite(after);
       for (const key of new Set([...was.keys(), ...now.keys()])) {
         const value = now.get(key) ?? null;
         if (was.get(key) === now.get(key)) continue;
-        const id = key.match(/^photos\.alt\.(.+)$/)?.[1];
+        const id = photoOf(key);
         if (id && !photos.has(id)) continue;
+        // A photograph arrives with its point: the upload asked for both.
+        if (id && !was.has(key) && meant.get(`photos.photo.${id}`) === 'here') continue;
         if (!(meant.has(key) && meant.get(key) === value))
           problems.push(`${client} changed ${key} from ${was.get(key)} to ${value} unasked`);
       }

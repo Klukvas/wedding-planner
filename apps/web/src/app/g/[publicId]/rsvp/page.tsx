@@ -1,13 +1,17 @@
+import { isDarkPaper } from '@wp/core/site/color';
 import { redirect } from 'next/navigation';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages, getTranslations } from 'next-intl/server';
 import { eventTitle } from '@/components/invitation/event-details';
 import { GuestCredit } from '@/components/invitation/guest-credit';
-import { guestLocale, loadGuest } from '@/components/invitation/guest-data';
+import { guestLocale, loadGuest, siteOf } from '@/components/invitation/guest-data';
 import { LanguageSwitch } from '@/components/invitation/language-switch';
 import { StatusView } from '@/components/invitation/status-view';
+import paper from '@/components/rsvp/paper.module.css';
 import { RsvpForm } from '@/components/rsvp/rsvp-form';
 import { longDate } from '@/lib/format';
+import { getTemplate } from '@/templates/registry';
+import { templateLook, TemplateScope } from '@/templates/scope';
 
 export default async function RsvpPage({ params }: { params: Promise<{ publicId: string }> }) {
   const { publicId } = await params;
@@ -32,51 +36,60 @@ export default async function RsvpPage({ params }: { params: Promise<{ publicId:
     getTranslations({ locale, namespace: 'common' }),
   ]);
   const messages = { common: all.common, errors: all.errors, rsvp: all.rsvp };
+  const site = siteOf(view);
+  const template = getTemplate(site?.templateKey);
+  const look = templateLook(template, site?.tokens);
 
   return (
     <NextIntlClientProvider locale={locale} messages={messages}>
-      <main lang={locale} className="mx-auto min-h-dvh max-w-[32.5rem]">
-        <RsvpForm
-          initial={view}
-          locale={locale}
-          titles={view.events.map((event) => [
-            event.id,
-            eventTitle(event, locale, wedding.defaultLocale, t),
-          ])}
-          header={
-            <header className="px-5 pt-[env(safe-area-inset-top)] pb-6 text-center">
-              <div className="flex min-h-11 justify-end">
-                <LanguageSwitch
-                  current={locale}
-                  locales={wedding.locales}
-                  publicId={publicId}
-                  back="rsvp"
-                  label={c('language')}
-                />
-              </div>
-              <p className="font-display text-display-m text-balance wrap-anywhere">
-                <span className="inline-block">{wedding.partner1Name}</span>{' '}
-                <em className="text-[0.7em] text-text-muted">{t('card.connector')}</em>{' '}
-                <span className="inline-block">{wedding.partner2Name}</span>
-              </p>
-              <p className="mt-1 text-caption tracking-[0.14em] text-text-muted uppercase">
-                {longDate(wedding.date, locale)}
-              </p>
-              <hr className="mx-2 mt-6 border-line-strong" />
-            </header>
-          }
-          personalLinkLabels={{
-            title: t('personal.title'),
-            body: t('personal.body'),
-            warning: t('personal.warning'),
-            copy: t('personal.copy'),
-            copied: t('personal.copied'),
-            manual: t('personal.manual'),
-            failed: t('personal.failed'),
-          }}
-        />
-        <GuestCredit view={view} locale={locale} />
-      </main>
+      <TemplateScope look={look} template={template} className={paper.ground}>
+        <main
+          lang={locale}
+          className={paper.sheet}
+          data-dark={isDarkPaper(look.tokens.paper) || undefined}
+        >
+          <RsvpForm
+            initial={view}
+            locale={locale}
+            titles={view.events.map((event) => [
+              event.id,
+              eventTitle(event, locale, wedding.defaultLocale, t),
+            ])}
+            header={
+              <header className="px-5 pt-[env(safe-area-inset-top)] pb-6 text-center">
+                <div className="flex min-h-11 justify-end">
+                  <LanguageSwitch
+                    current={locale}
+                    locales={wedding.locales}
+                    publicId={publicId}
+                    back="rsvp"
+                    label={c('language')}
+                  />
+                </div>
+                <p className={`${paper.names} text-display-m text-balance wrap-anywhere`}>
+                  <span className="inline-block">{wedding.partner1Name}</span>{' '}
+                  <em className="text-[0.7em] text-text-muted">{t('card.connector')}</em>{' '}
+                  <span className="inline-block">{wedding.partner2Name}</span>
+                </p>
+                <p className="mt-1 text-caption tracking-[0.14em] text-text-muted uppercase">
+                  {longDate(wedding.date, locale)}
+                </p>
+                <hr className="mx-2 mt-6 border-line-strong" />
+              </header>
+            }
+            personalLinkLabels={{
+              title: t('personal.title'),
+              body: t('personal.body'),
+              warning: t('personal.warning'),
+              copy: t('personal.copy'),
+              copied: t('personal.copied'),
+              manual: t('personal.manual'),
+              failed: t('personal.failed'),
+            }}
+          />
+          <GuestCredit view={view} locale={locale} />
+        </main>
+      </TemplateScope>
     </NextIntlClientProvider>
   );
 }
