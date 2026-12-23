@@ -4,6 +4,8 @@
 import { Maximize, Minus, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
+import { useStore } from 'zustand';
+import type { StoreApi } from 'zustand/vanilla';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { countTables } from '@/lib/floor/engine';
@@ -11,7 +13,8 @@ import { fullName } from '@/lib/floor/scene';
 import { REFERENCE_SCALE } from '@/lib/floor/view';
 import { useEditor, useEngine, useUi } from './context';
 
-export function ZoomControls({ scale }: { scale: number }) {
+export function ZoomControls({ zoom }: { zoom: StoreApi<number> }) {
+  const scale = useStore(zoom);
   const t = useTranslations('seating.zoom');
   const { canvas } = useEditor();
   const percent = Math.round((scale / REFERENCE_SCALE) * 100);

@@ -3,6 +3,7 @@
 import type { ElementDto, PlanDto } from '@wp/core/contracts/floor';
 import { describeElement, rotatePoint, type Primitive } from '@wp/core/floor';
 import { Spinner } from '@/components/ui/spinner';
+import { memo } from 'react';
 import { contentBox, drawOrder } from '@/lib/floor/scene';
 
 const FILL: Record<string, string> = {
@@ -32,7 +33,7 @@ function Shape({ shape, taken }: { shape: Primitive; taken: boolean }) {
  * The plan as the server draws it: on screen with the first paint, until the canvas has painted.
  * It sits where the canvas will fit the plan, so nothing jumps.
  */
-export function PlanPreview({
+export const PlanPreview = memo(function PlanPreview({
   plan,
   elements,
   taken,
@@ -116,4 +117,4 @@ export function PlanPreview({
       </p>
     </>
   );
-}
+});
