@@ -31,6 +31,7 @@ import {
   transact,
   type Tx,
 } from '../../infra/transaction.js';
+import { releaseGuestSeats } from '../seating/release.js';
 import { userActor } from './actor.js';
 import { guestStatistics, loadHouseholds } from './household-view.js';
 import { withdrawDietary } from './dietary.js';
@@ -264,7 +265,7 @@ export class GuestsService {
         dietaryNotes: notes.length,
       });
     }
-    await freeSeats(tx, guestIds);
+    await releaseGuestSeats(tx, weddingId, guestIds);
     for (const { guestId } of notes) {
       await withdrawDietary(tx, { weddingId, guestId, userId: caller.session.user.id });
     }

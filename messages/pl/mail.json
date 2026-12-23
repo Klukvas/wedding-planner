@@ -17,5 +17,71 @@
     "body": "{name}, proszono o przywrócenie dostępu. Kliknij przycisk i ustaw nowe hasło.",
     "action": "Ustaw hasło",
     "note": "Link działa 60 minut. Jeśli to nie Twoja prośba, nic się nie zmieni."
+  },
+  "share": {
+    "title": "Zaproszenie na ślub",
+    "invitation": "{partner1} i {partner2} zapraszają na swój ślub, {date}\nOtwórzcie zaproszenie i dajcie znać, czy będziecie z nami",
+    "invitationDeadline": "{partner1} i {partner2} zapraszają na swój ślub, {date}\nOtwórzcie zaproszenie i odpowiedzcie do {deadline}",
+    "reminder": "Przypominamy o ślubie {date}, {partner1} i {partner2}\nDajcie znać, czy będziecie z nami",
+    "reminderDeadline": "Przypominamy o ślubie {date}, {partner1} i {partner2}\nCzekamy na odpowiedź do {deadline}"
+  },
+  "householdInvite": {
+    "subject": "{partner1} i {partner2}: zaproszenie na ślub",
+    "eyebrow": "Zaproszenie na ślub",
+    "body": "Zapraszamy, abyście spędzili ten dzień z nami",
+    "when": "{date}, {city}",
+    "deadline": "Prosimy o odpowiedź do {deadline}",
+    "action": "Otwórz zaproszenie",
+    "note": "Ten link jest przeznaczony tylko dla Waszej rodziny. Nie przesyłajcie go dalej, aby nikt nie odpowiedział za Was."
+  },
+  "householdReminder": {
+    "subject": "{partner1} i {partner2} czekają na Waszą odpowiedź",
+    "eyebrow": "Przypomnienie",
+    "body": "Nie mamy jeszcze Waszej odpowiedzi na zaproszenie",
+    "when": "{date}, {city}",
+    "deadline": "Odpowiedzieć można do {deadline} włącznie",
+    "action": "Odpowiedz",
+    "note": "Ten link jest przeznaczony tylko dla Waszej rodziny. Nie przesyłajcie go dalej, aby nikt nie odpowiedział za Was."
+  },
+  "digest": {
+    "subject": "Nowe odpowiedzi gości: {count}",
+    "heading": "Nowe odpowiedzi gości",
+    "body": "Liczba rodzin, które odpowiedziały lub zmieniły odpowiedź: {count}",
+    "answers": "{name}: będzie {yes}, nie będzie {no}",
+    "other": "{name}: są zmiany",
+    "message": "{name}: jest wiadomość dla Was",
+    "more": "Pozostałe rodziny: {count}",
+    "action": "Zobacz odpowiedzi",
+    "note": "Te wiadomości można otrzymywać rzadziej lub wyłączyć w ustawieniach powiadomień."
+  },
+  "deadline": {
+    "subject": "Na odpowiedzi gości czekamy do {deadline}",
+    "heading": "Zbliża się termin odpowiedzi",
+    "body": "{couple}: goście mogą odpowiedzieć do {deadline} włącznie",
+    "unanswered": "Rodziny bez odpowiedzi: {count}",
+    "emailed": "Przypomnienie e-mailem otrzymało: {count}",
+    "manual": "Do osobistego przypomnienia: {count}",
+    "action": "Otwórz listę",
+    "note": "Przy każdej rodzinie na liście jest gotowa wiadomość do komunikatora."
+  },
+  "payment": {
+    "subjectSoon": "Płatność {date}: {vendor}",
+    "subjectToday": "Dzisiaj płatność: {vendor}",
+    "heading": "Przypomnienie o płatności",
+    "bodySoon": "Termin płatności przypada {date}",
+    "bodyToday": "Termin płatności przypada dzisiaj, {date}",
+    "vendor": "Usługodawca: {vendor}",
+    "amount": "Kwota: {amount}",
+    "action": "Otwórz budżet",
+    "note": "Oznacz płatność jako opłaconą, aby przypomnienia przestały przychodzić."
+  },
+  "teamInvite": {
+    "subject": "{inviter} zaprasza do wspólnych przygotowań do ślubu",
+    "eyebrow": "Zaproszenie do przygotowań",
+    "heading": "{couple}",
+    "bodyCouple": "{inviter} zaprasza Cię do prowadzenia tego ślubu jako para",
+    "bodyHelper": "{inviter} zaprasza Cię do pomocy w przygotowaniach do ślubu",
+    "action": "Przyjmij zaproszenie",
+    "note": "Link jest jednorazowy, liczba dni jego ważności: {days}. Jeśli ta wiadomość jest niespodziewana, nie trzeba nic robić."
   }
 }

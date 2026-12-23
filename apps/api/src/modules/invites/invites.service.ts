@@ -28,7 +28,7 @@ const iso = (value: Date | null) => value?.toISOString() ?? null;
  * Contacts are guest data, and a link opens the household's page: both need access to guests,
  * the link also the right to send invitations.
  */
-const visibility = ({ context }: Caller) => {
+export const linkVisibility = ({ context }: Caller) => {
   const contacts = can(context.facts, 'guests', 'read');
   return { contacts, url: contacts && can(context.facts, 'invitation', 'write') };
 };
@@ -85,7 +85,7 @@ export class InvitesService {
 
   async status(caller: Caller, householdId: string): Promise<InviteLinkDto> {
     const row = await this.load(caller.context.wedding.id, householdId);
-    return this.toDto(row, visibility(caller));
+    return this.toDto(row, linkVisibility(caller));
   }
 
   async sendList(caller: Caller): Promise<SendListDto> {
@@ -95,7 +95,7 @@ export class InvitesService {
       include,
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
-    const show = visibility(caller);
+    const show = linkVisibility(caller);
     return {
       households: rows.map((row) => ({
         ...this.toDto(row, show),
@@ -137,14 +137,20 @@ export class InvitesService {
     });
   }
 
-  private async activeOrNew(tx: Tx, weddingId: string, householdId: string): Promise<string> {
+  /** A further link for a household, inside the caller's transaction and locks. */
+  async createLink(tx: Tx, weddingId: string, householdId: string): Promise<string> {
+    const created = await tx.inviteToken.create({ data: this.newRow(weddingId, householdId) });
+    return created.id;
+  }
+
+  /** The newest link that can still be shown, issued when there is none. */
+  async activeOrNew(tx: Tx, weddingId: string, householdId: string): Promise<string> {
     const active = await tx.inviteToken.findFirst({
       where: { householdId, revokedAt: null },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     });
     if (active && this.config.inviteKeyring.keys.has(active.keyVersion)) return active.id;
-    const created = await tx.inviteToken.create({ data: this.newRow(weddingId, householdId) });
-    return created.id;
+    return this.createLink(tx, weddingId, householdId);
   }
 
   async issue(caller: Caller, householdId: string): Promise<InviteLinkDto> {

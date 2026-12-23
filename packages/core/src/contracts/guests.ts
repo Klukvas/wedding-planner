@@ -226,6 +226,92 @@ export const dietaryListSchema = z.strictObject({
 });
 export type DietaryListDto = z.infer<typeof dietaryListSchema>;
 
+// --- Split and merge ----------------------------------------------------------
+
+export const splitHouseholdSchema = z.object({
+  /** The household's version as last read. */
+  version: versionSchema,
+  /** The people who leave. The household they leave keeps its link. */
+  guestIds: z
+    .array(idSchema)
+    .min(1)
+    .max(LIMITS.maxHouseholdSize)
+    .transform((ids) => [...new Set(ids)]),
+  name: householdFields.name,
+  preferredLocale: householdFields.preferredLocale,
+  phone: householdFields.phone,
+  email: householdFields.email,
+  /** Defaults to the companions who move. */
+  plusOnesAllowed: householdFields.plusOnesAllowed,
+});
+export const splitResultSchema = z.strictObject({
+  original: householdSchema,
+  created: householdSchema,
+});
+export type SplitResultDto = z.infer<typeof splitResultSchema>;
+
+/** The household in the path stays; `sourceId` is folded into it. */
+export const mergePreviewSchema = z.object({ sourceId: idSchema });
+export const mergeHouseholdsSchema = z.object({
+  sourceId: idSchema,
+  version: versionSchema,
+  sourceVersion: versionSchema,
+  name: householdFields.name,
+  preferredLocale: householdFields.preferredLocale,
+  phone: householdFields.phone,
+  email: householdFields.email,
+});
+
+export const MERGE_CONFLICTS = [
+  'phone',
+  'email',
+  'locale',
+  'note',
+  'message',
+  'opted_out',
+  /** The kept household's link was withdrawn; the other family's link will open the result. */
+  'link_revoked',
+  'plus_ones_capped',
+  'too_large',
+] as const;
+
+export const mergePreviewResultSchema = z.strictObject({
+  version: z.number(),
+  sourceVersion: z.number(),
+  /** False when the merge would be refused (too_large). */
+  allowed: z.boolean(),
+  result: z.strictObject({
+    name: z.string(),
+    preferredLocale: localeSchema.nullable(),
+    phoneE164: z.string().nullable(),
+    email: z.string().nullable(),
+    plusOnesAllowed: z.number(),
+    eventIds: z.array(z.string()),
+    guests: z.number(),
+  }),
+  /** Events a person gets invited to by this merge; their answers start as pending. */
+  addedInvites: z.array(z.strictObject({ guestId: z.string(), eventIds: z.array(z.string()) })),
+  conflicts: z.array(
+    z.strictObject({
+      code: z.enum(MERGE_CONFLICTS),
+      kept: z.string().nullable(),
+      dropped: z.string().nullable(),
+    }),
+  ),
+  /** Seating rules that will be rewritten, or removed because one party remains. */
+  rules: z.array(
+    z.strictObject({
+      ruleId: z.string(),
+      eventId: z.string(),
+      type: z.enum(['apart', 'together']),
+      outcome: z.enum(['rewritten', 'removed']),
+    }),
+  ),
+});
+export type MergePreviewDto = z.infer<typeof mergePreviewResultSchema>;
+export type SplitHouseholdInput = z.input<typeof splitHouseholdSchema>;
+export type MergeHouseholdsInput = z.input<typeof mergeHouseholdsSchema>;
+
 // --- Import -------------------------------------------------------------------
 
 export const columnMappingSchema = z.partialRecord(

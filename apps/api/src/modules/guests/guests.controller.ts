@@ -7,12 +7,17 @@ import {
   guestListQuerySchema,
   guestParamsSchema,
   householdParamsSchema,
+  mergeHouseholdsSchema,
+  mergePreviewSchema,
+  splitHouseholdSchema,
   updateGuestSchema,
   updateHouseholdSchema,
   type BulkResultDto,
   type DietaryListDto,
   type GuestListDto,
   type HouseholdDto,
+  type MergePreviewDto,
+  type SplitResultDto,
 } from '@wp/core/contracts/guests';
 import { confirmQuerySchema } from '@wp/core/contracts/events';
 import { weddingParamsSchema } from '@wp/core/contracts/wedding';
@@ -22,6 +27,7 @@ import type { SessionContext, WeddingContext } from '../../access/types.js';
 import { ZodBody, ZodParams, ZodQuery } from '../../common/zod.js';
 import { DietaryService } from './dietary.service.js';
 import { GuestsService } from './guests.service.js';
+import { HouseholdsService } from './households.service.js';
 
 type HouseholdParams = z.output<typeof householdParamsSchema>;
 type GuestParams = z.output<typeof guestParamsSchema>;
@@ -32,7 +38,46 @@ export class GuestsController {
   constructor(
     private readonly guests: GuestsService,
     private readonly dietary: DietaryService,
+    private readonly households: HouseholdsService,
   ) {}
+
+  @WeddingAccess('guests', 'write')
+  @Post('households/:householdId/split')
+  @HttpCode(200)
+  split(
+    @ZodParams(householdParamsSchema) params: HouseholdParams,
+    @CurrentWedding() context: WeddingContext,
+    @CurrentSession() session: SessionContext,
+    @ZodBody(splitHouseholdSchema) body: z.output<typeof splitHouseholdSchema>,
+  ): Promise<SplitResultDto> {
+    return this.households.split({ context, session }, params.householdId, body);
+  }
+
+  @WeddingAccess('guests', 'delete')
+  @Post('households/:householdId/merge/preview')
+  @HttpCode(200)
+  previewMerge(
+    @ZodParams(householdParamsSchema) params: HouseholdParams,
+    @CurrentWedding() context: WeddingContext,
+    @CurrentSession() session: SessionContext,
+    @ZodBody(mergePreviewSchema) body: z.output<typeof mergePreviewSchema>,
+  ): Promise<MergePreviewDto> {
+    const caller = { context, session };
+    return this.households.previewMerge(caller, params.householdId, body.sourceId);
+  }
+
+  /** Removes a household for good, so it takes the same right as deleting one. */
+  @WeddingAccess('guests', 'delete')
+  @Post('households/:householdId/merge')
+  @HttpCode(200)
+  merge(
+    @ZodParams(householdParamsSchema) params: HouseholdParams,
+    @CurrentWedding() context: WeddingContext,
+    @CurrentSession() session: SessionContext,
+    @ZodBody(mergeHouseholdsSchema) body: z.output<typeof mergeHouseholdsSchema>,
+  ): Promise<HouseholdDto> {
+    return this.households.merge({ context, session }, params.householdId, body);
+  }
 
   @WeddingAccess('guests', 'read')
   @Get('guests')
