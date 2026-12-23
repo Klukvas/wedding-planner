@@ -26,6 +26,7 @@ import { linkStatus } from '../guests/household-view.js';
 import { InvitesService, linkVisibility } from '../invites/invites.service.js';
 import { activeToken, householdLocale, householdShare, openDeadline } from './household-mail.js';
 import { EmailDelivery } from './email-delivery.js';
+import { readSite } from '../site/stored.js';
 
 /** A second click or a retried request within this time sends nothing again. */
 export const EMAIL_RESEND_MINUTES = 10;
@@ -74,11 +75,14 @@ export class DeliveryService {
       }),
     ]);
     const emailStatus = new Map(emails.map((e) => [e.householdId, e.status]));
+    const texts = readSite(
+      await this.db.weddingSite.findUnique({ where: { weddingId: wedding.id } }),
+    ).texts;
     const show = linkVisibility(caller);
     const rows: SendRowDto[] = households.map((household) => {
       const token = activeToken(household.inviteTokens);
       const url = show.url && token ? this.invites.linkFor(token) : null;
-      const share = url ? householdShare(wedding, household, url, query.purpose) : null;
+      const share = url ? householdShare(wedding, household, url, query.purpose, texts) : null;
       const last = household.deliveries[0];
       return {
         householdId: household.id,

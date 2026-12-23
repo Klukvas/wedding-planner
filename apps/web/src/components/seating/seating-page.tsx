@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Spinner } from '@/components/ui/spinner';
 import { FloorEngine } from '@/lib/floor/engine';
 import { weddingFloorAdapter } from '@/lib/floor/http-adapter';
+import { useLiveFeed } from '@/lib/query/live';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { Editor } from './editor';
 import type { EventChoice } from './top-bar';
@@ -19,6 +20,7 @@ export function SeatingPage({
   initial,
   canCreate,
   versions,
+  live,
 }: {
   weddingId: string;
   eventId: string;
@@ -26,6 +28,8 @@ export function SeatingPage({
   initial: FloorPayloadDto | null;
   canCreate: boolean;
   versions: boolean;
+  /** False without the right to read guests: there is no feed to follow then. */
+  live: boolean;
 }) {
   const t = useTranslations('seating');
   const router = useRouter();
@@ -61,6 +65,10 @@ export function SeatingPage({
     void engine.poll();
     return disconnect;
   }, [engine]);
+
+  // Replies do not move the plan's revision, so a new one reads the guests again. The poll
+  // goes first: it drops undo steps a co-editor has made stale.
+  useLiveFeed(weddingId, () => void engine?.poll().then(() => engine.reload()), live);
 
   if (engine) {
     const base = `/app/w/${weddingId}`;

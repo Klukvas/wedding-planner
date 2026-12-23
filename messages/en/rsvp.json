@@ -25,6 +25,7 @@
     "title": "Plus-one",
     "firstName": "First name",
     "lastName": "Last name",
+    "age": "Age",
     "remove": "Remove the plus-one",
     "nameRequired": "Enter the plus-one’s first name.",
     "question": "Remove your companion “{name}”?",

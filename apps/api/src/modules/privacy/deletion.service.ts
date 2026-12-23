@@ -22,7 +22,7 @@ import { formatDate, PrivacyMail } from './privacy-mail.js';
 
 const DAY_MS = 86_400_000;
 /** While billed: deletion would leave a subscription charging for nothing. */
-const BILLED = ['incomplete', 'trialing', 'active', 'past_due', 'unpaid', 'paused'] as const;
+const BILLED = ['trialing', 'active', 'past_due', 'unpaid', 'paused'] as const;
 /** Storage removal is repeated this long, in case the process died right after the commit. */
 const SWEEP_MS = 2 * DAY_MS;
 
@@ -130,7 +130,7 @@ export class DeletionService implements OnModuleInit {
           select: {
             id: true,
             members: { select: { userId: true, role: true } },
-            subscriptions: { select: { status: true } },
+            subscriptions: { select: { status: true, paymentHeld: true } },
           },
         },
       },
@@ -139,7 +139,9 @@ export class DeletionService implements OnModuleInit {
     const alone = owned.filter((m) => m.studio.members.length === 1).map((m) => m.studio.id);
     const billed = owned
       .filter((m) => m.studio.members.every((x) => x.userId === userId || x.role !== 'owner'))
-      .filter((m) => m.studio.subscriptions.some((s) => BILLED.includes(s.status as never)))
+      .filter((m) =>
+        m.studio.subscriptions.some((s) => s.paymentHeld || BILLED.includes(s.status as never)),
+      )
       .map((m) => m.studio.id);
     const abandoned = owned
       .filter(

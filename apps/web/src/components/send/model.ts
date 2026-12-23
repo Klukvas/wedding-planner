@@ -62,6 +62,10 @@ export const sendQueue = (rows: readonly SendRowDto[]): string[] =>
 export const canEmail = (row: SendRowDto) =>
   Boolean(row.email) && !row.emailOptedOut && row.linkStatus !== 'revoked';
 
+/** Whether one of these is still listed only because its letter has not gone yet. */
+export const awaitsLetter = (rows: readonly ReminderRow[], ids: readonly string[]) =>
+  rows.some((r) => r.reason !== 'email_failed' && ids.includes(r.householdId));
+
 export const chunk = <T>(list: readonly T[], size: number): T[][] =>
   Array.from({ length: Math.ceil(list.length / size) }, (_, i) =>
     list.slice(i * size, (i + 1) * size),

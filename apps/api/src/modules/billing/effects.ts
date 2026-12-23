@@ -1,12 +1,14 @@
 /**
  * What provider events do to our data. Every effect runs inside the transaction that records the
  * event, takes the owner's lock first, and is harmless when repeated or delivered out of order.
- * Nothing here calls the provider.
+ * The provider is only ever called after the commit.
  *
- * The money rule: a purchase grants only when the order is in the ordered currency, carries no
- * discount and charged at least the ordered price. Tax comes on top of the price or is part of
- * it, so it never lowers the total; one minor unit is left to the provider's rounding. A payment
- * that fails the rule, or says nothing about money, is kept as `held` with what was paid.
+ * The money rule: a buyer who paid what the page asked for gets what they bought. The order has
+ * to be for the product and currency ordered, carry no discount and have charged in total at
+ * least the ordered or today's price, whichever is lower. Tax comes on top or is inside, so
+ * only the total counts; a buyer exempt from tax inside the price pays less, and is accepted
+ * when the order says no tax was taken. One minor unit is left to rounding. Anything else is
+ * kept as `held` and reported, for the operator to accept or refund.
  */
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { BillingInterval, PlanKey, PriceCurrency } from '@wp/config/plans';
@@ -16,6 +18,7 @@ import {
   SUBSCRIPTION_STATUSES,
   type SubscriptionStatus,
 } from '@wp/core/entitlements';
+import { AppError } from '@wp/core/errors';
 import type { Payment, Prisma, StudioSubscription } from '@wp/db';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
@@ -26,7 +29,7 @@ import {
   type PaymentProvider,
   type ProviderEvent,
 } from '../../providers/payments/payments.js';
-import type { Alert } from './alerts.js';
+import type { Alert, Defer } from './alerts.js';
 import {
   checkoutObject,
   reversalObject,
@@ -52,6 +55,8 @@ const statusOf = (value: string | undefined): SubscriptionStatus | undefined =>
   SUBSCRIPTION_STATUSES.find((status) => status === value);
 
 const ROUNDING_MINOR = 1;
+/** The highest VAT rate in the EU: the most an exempt buyer can save on a price with tax in. */
+const HIGHEST_TAX = 0.27;
 /** Reasons for which a purchase grants nothing. */
 const HELD = new Set<string>(['underpaid', 'currency', 'unverified', 'product', 'orphaned']);
 /** Charged, or about to be: a cancellation has to reach every one of these. */
@@ -70,22 +75,24 @@ export const subscriptionIsActive = (sub: StudioSubscription, now = new Date()) 
 /** Charging and not running out: buying another one would be paying twice. */
 export const isBilled = (sub: StudioSubscription, now = new Date()) =>
   sub.status !== 'scheduled_cancel' &&
-  (['incomplete', 'past_due', 'unpaid', 'paused'].includes(sub.status) ||
+  // An `incomplete` one counts only when we know money was taken: a failed first charge does not.
+  (sub.paymentHeld ||
+    ['past_due', 'unpaid', 'paused'].includes(sub.status) ||
     subscriptionIsActive(sub, now));
 
-export function moneyProblem(
-  ordered: Pick<Payment, 'amountMinor' | 'currency'>,
+/** What is wrong with the money of an order; `exempt` when it is right only without tax. */
+function checkMoney(
+  currency: PriceCurrency,
+  price: number,
   order: OrderObject | undefined,
-): RefundReason | null {
+): RefundReason | 'exempt' | null {
   const charged = order?.amount_paid ?? order?.amount_due ?? order?.amount;
   if (!order?.currency || charged === undefined) return 'unverified';
-  if (order.currency.toUpperCase() !== ordered.currency) return 'currency';
-  const least = ordered.amountMinor - ROUNDING_MINOR;
-  const listed = order.amount ?? charged;
-  if ((order.discount_amount ?? 0) > ROUNDING_MINOR || charged < least || listed < least) {
-    return 'underpaid';
-  }
-  return null;
+  if (order.currency.toUpperCase() !== currency) return 'currency';
+  if ((order.discount_amount ?? 0) > ROUNDING_MINOR) return 'underpaid';
+  if (charged >= price - ROUNDING_MINOR) return null;
+  const net = Math.floor(price / (1 + HIGHEST_TAX));
+  return order.tax_amount === 0 && charged >= net - ROUNDING_MINOR ? 'exempt' : 'underpaid';
 }
 
 export const lockStudioRow = async (tx: Tx, studioId: string): Promise<void> => {
@@ -102,10 +109,10 @@ export class PaymentEffects implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.webhooks.register((event, tx, alert) => this.apply(event, tx, alert));
+    this.webhooks.register((event, tx, alert, defer) => this.apply(event, tx, alert, defer));
   }
 
-  async apply(event: ProviderEvent, tx: Tx, alert: Alert): Promise<void> {
+  async apply(event: ProviderEvent, tx: Tx, alert: Alert, defer: Defer): Promise<void> {
     const unreadable = () => alert(`Unreadable payment event ${event.id} (${event.type})`);
     const { type, occurredAt, object } = event;
     if (type === 'checkout.completed') {
@@ -116,7 +123,7 @@ export class PaymentEffects implements OnModuleInit {
       const reversal = reversalObject.safeParse(object);
       const kind = type === 'refund.created' ? 'refund' : 'dispute';
       if (!reversal.success) unreadable();
-      else await this.reversed(reversal.data, kind, tx, alert);
+      else await this.reversed(reversal.data, kind, tx, alert, defer);
     } else if (type.startsWith('subscription.')) {
       const subscription = subscriptionObject.safeParse(object);
       if (!subscription.success) return unreadable();
@@ -148,23 +155,28 @@ export class PaymentEffects implements OnModuleInit {
   }
 
   /**
-   * A restored backup does not know the purchases made after it. The metadata we signed the
-   * checkout with says whose it was, so a resent event can put the row back.
+   * A restored backup does not know the purchases made after it. The metadata we gave the
+   * checkout says whose it was and what was ordered, so a resent event can put the row back.
    */
   private async rebuild(checkout: CheckoutObject, tx: Tx, alert: Alert): Promise<Payment | null> {
-    const { userId, weddingId, studioId } = checkout.metadata;
+    const { userId, weddingId, studioId, order } = checkout.metadata;
     const requestId = checkout.request_id ?? checkout.metadata.requestId;
-    const product = await this.product(checkout.product, tx);
+    // A product since replaced is unknown to us; the row then waits for the operator.
+    const known = await this.product(checkout.product, tx);
+    const product =
+      known ??
+      (order && { planKey: order.planKey, currency: order.currency, interval: order.interval });
     if (!requestId || !product || !(weddingId || studioId)) return null;
     const price = await tx.planPrice.findFirst({ where: product });
-    if (!price) return null;
+    const amountMinor = order?.amountMinor ?? price?.amountMinor;
+    if (amountMinor === undefined) return null;
     const exists = async (count: Promise<number>) => (await count) > 0;
     const data = {
       ...product,
-      amountMinor: price.amountMinor,
+      amountMinor,
       requestId,
       provider: this.provider.name,
-      providerProductId: checkout.product,
+      providerProductId: known ? checkout.product : null,
       providerCheckoutId: checkout.id,
       // Not pending: a newer page may be open for the same wedding or studio.
       status: 'failed' as const,
@@ -201,13 +213,24 @@ export class PaymentEffects implements OnModuleInit {
         providerSubscriptionId: { not: subscriptionId },
       },
     });
-    // One surplus subscription, one payment to give back.
-    const flagged = await tx.payment.count({
-      where: { studioId, status: 'paid', refundDue: 'duplicate' },
-    });
     // A held one is already waiting for the operator and must not make this one look surplus.
-    const real = others.filter((other) => other.status !== 'incomplete' && isBilled(other));
-    return real.length > flagged;
+    const billed = others.filter((other) => other.status !== 'incomplete' && isBilled(other));
+    // Of two that arrived together the one judged second is the surplus one: a subscription
+    // whose own payment is still to be judged does not count yet.
+    const waiting = await tx.payment.count({
+      where: {
+        requestId: { in: billed.flatMap((other) => other.purchaseRequestId ?? []) },
+        status: { in: ['pending', 'failed'] },
+      },
+    });
+    return billed.length > waiting;
+  }
+
+  /** The price the money is held against: the ordered one, or today's if it is lower. */
+  private async priceFor(payment: Payment, tx: Tx): Promise<number> {
+    const { planKey, currency, interval, amountMinor } = payment;
+    const today = await tx.planPrice.findFirst({ where: { planKey, currency, interval } });
+    return Math.min(amountMinor, today?.amountMinor ?? amountMinor);
   }
 
   async checkoutCompleted(checkout: CheckoutObject, at: Date, tx: Tx, alert: Alert): Promise<void> {
@@ -229,14 +252,15 @@ export class PaymentEffects implements OnModuleInit {
 
     const first = payment.status === 'pending' || payment.status === 'failed';
     // Judged once; a later event with fuller facts may lift a hold, never add one.
+    const money = checkMoney(payment.currency, await this.priceFor(payment, tx), checkout.order);
     const problem =
       !payment.weddingId && !payment.studioId
         ? 'orphaned'
-        : checkout.product &&
-            payment.providerProductId &&
-            checkout.product !== payment.providerProductId
+        : checkout.product && checkout.product !== payment.providerProductId
           ? 'product'
-          : moneyProblem(payment, checkout.order);
+          : money === 'exempt'
+            ? null
+            : money;
     const judged = first || (payment.status === 'held' && problem === null);
     const verdict = !judged
       ? null
@@ -262,6 +286,9 @@ export class PaymentEffects implements OnModuleInit {
     });
     if (!judged) return;
     if (first) await this.record(updated, 'billing.paid', tx);
+    if (money === 'exempt' && !held) {
+      alert(`Payment accepted below the price, no tax was charged: payment ${updated.id}`);
+    }
     if (verdict) {
       alert(
         `Payment needs a refund or a check (${verdict}): payment ${updated.id}, ` +
@@ -278,15 +305,17 @@ export class PaymentEffects implements OnModuleInit {
       };
       const status = statusOf(sub.status) ?? 'active';
       await this.subscriptionChanged({ ...sub, metadata }, status, at, tx, alert);
-      // The subscription's own events may have come first and started the plan.
+      // The subscription's own events may have come first: they are linked here, and a plan
+      // they started is taken back.
+      const own = { provider, providerSubscriptionId: sub.id };
+      await tx.studioSubscription.updateMany({
+        where: own,
+        data: { purchaseRequestId: updated.requestId },
+      });
       if (held) {
         await tx.studioSubscription.updateMany({
-          where: {
-            provider,
-            providerSubscriptionId: sub.id,
-            status: { notIn: ['canceled', 'expired', 'scheduled_cancel'] },
-          },
-          data: { status: 'incomplete' },
+          where: { ...own, status: { notIn: ['canceled', 'expired', 'scheduled_cancel'] } },
+          data: { status: 'incomplete', paymentHeld: true },
         });
       }
     }
@@ -311,9 +340,9 @@ export class PaymentEffects implements OnModuleInit {
       provider_providerSubscriptionId: { provider, providerSubscriptionId: incoming.id },
     };
     const known = await tx.studioSubscription.findUnique({ where: id });
-    const purchase = incoming.metadata.requestId
-      ? await tx.payment.findUnique({ where: { requestId: incoming.metadata.requestId } })
-      : null;
+    // Our own link first: an event need not carry metadata.
+    const requestId = known?.purchaseRequestId ?? incoming.metadata.requestId;
+    const purchase = requestId ? await tx.payment.findUnique({ where: { requestId } }) : null;
     const studioId = known?.studioId ?? purchase?.studioId ?? incoming.metadata.studioId;
     if (!studioId || !(await tx.studio.findUnique({ where: { id: studioId } }))) {
       alert(`Subscription without a studio: ${incoming.id}`);
@@ -322,12 +351,20 @@ export class PaymentEffects implements OnModuleInit {
     await lockStudioRow(tx, studioId);
     // A subscription whose first payment is held grants nothing until that is settled.
     const held = purchase?.refundDue != null && HELD.has(purchase.refundDue);
+    const takenBack = held && ['refunded', 'disputed'].includes(purchase.status);
+    const stopping = ENDED.includes(reported) || reported === 'scheduled_cancel';
     const status: SubscriptionStatus =
       !held || ENDED.includes(reported)
         ? reported
-        : reported === 'scheduled_cancel'
+        : takenBack || stopping
           ? 'canceled'
           : 'incomplete';
+    if (takenBack && !stopping) {
+      alert(
+        `Subscription ${incoming.id} is still charged at the provider although its held ` +
+          `payment was taken back: cancel it there`,
+      );
+    }
     const current = await tx.studioSubscription.findUnique({ where: id });
     const last = current?.lastProviderEventAt?.getTime();
     if (last !== undefined) {
@@ -366,6 +403,8 @@ export class PaymentEffects implements OnModuleInit {
       interval: product.interval,
       currency: product.currency,
       status,
+      purchaseRequestId: purchase?.requestId ?? current?.purchaseRequestId ?? null,
+      paymentHeld: held && status === 'incomplete',
       providerCustomerId: incoming.customer ?? current?.providerCustomerId ?? null,
       currentPeriodStart: incoming.current_period_start_date ?? current?.currentPeriodStart ?? null,
       currentPeriodEnd:
@@ -435,15 +474,36 @@ export class PaymentEffects implements OnModuleInit {
   }
 
   /**
+   * The money of a held subscription went back, so it ends: here at once, and at the provider,
+   * which would otherwise charge again next period.
+   */
+  private async close({ requestId }: Payment, tx: Tx, defer: Defer): Promise<void> {
+    const where = { purchaseRequestId: requestId, status: { notIn: [...ENDED] } };
+    const open = await tx.studioSubscription.findMany({ where });
+    await tx.studioSubscription.updateMany({
+      where,
+      data: { status: 'canceled', paymentHeld: false, canceledAt: new Date() },
+    });
+    for (const { status, providerSubscriptionId: id } of open) {
+      if (status === 'scheduled_cancel') continue;
+      defer(
+        () => this.provider.cancelSubscription(id),
+        `Subscription ${id} could not be cancelled at the provider: cancel it by hand`,
+      );
+    }
+  }
+
+  /**
    * A full refund or a dispute takes the purchase away: the Full plan goes, data over the free
-   * limits stays readable. A subscription follows its own events, not the refund of a charge;
-   * the operator is told, since the studio keeps the plan until such an event arrives.
+   * limits stays readable. A running subscription follows its own events, not the refund of a
+   * charge; the operator is told, since the studio keeps the plan until such an event arrives.
    */
   async reversed(
     reversal: ReversalObject,
     kind: 'refund' | 'dispute',
     tx: Tx,
     alert: Alert,
+    defer: Defer,
   ): Promise<void> {
     const taken = kind === 'refund' ? 'refunded' : 'disputed';
     const found = await this.reversalTarget(reversal, tx);
@@ -476,10 +536,39 @@ export class PaymentEffects implements OnModuleInit {
         kind === 'refund' ? { status: 'refunded', refundedAt: new Date() } : { status: 'disputed' },
     });
     await this.keepOne(payment, tx);
+    if (payment.status === 'held') await this.close(payment, tx, defer);
     await this.record(payment, `billing.${taken}`, tx);
     if (payment.studioId && payment.status !== 'held') {
       alert(`A subscription charge was ${taken}: payment ${payment.id}`);
     }
+  }
+
+  /** The operator's answer to a held payment: what was bought is granted after all. */
+  async accept(reference: string, tx: Tx): Promise<Payment> {
+    const found = await tx.payment.findFirst({
+      where: {
+        provider: this.provider.name,
+        OR: [{ id: reference }, { requestId: reference }, { providerPaymentId: reference }],
+      },
+    });
+    const payment = found && (await this.lockOwner(found, tx));
+    if (!payment) throw new AppError('not_found', 'No such payment');
+    if (payment.status !== 'held') {
+      throw new AppError('conflict', `Only a held payment can be accepted, not ${payment.status}`);
+    }
+    if (!payment.weddingId && !payment.studioId) {
+      throw new AppError('conflict', 'Its wedding or studio is gone: refund it instead');
+    }
+    const own = await tx.studioSubscription.findFirst({
+      where: { purchaseRequestId: payment.requestId },
+    });
+    const twice = await this.boughtTwice(payment, own?.providerSubscriptionId, tx);
+    const accepted = await tx.payment.update({
+      where: { id: payment.id },
+      data: { status: 'paid', refundDue: twice ? 'duplicate' : null },
+    });
+    await this.record(accepted, 'billing.accepted', tx);
+    return accepted;
   }
 
   private record(payment: Payment, action: string, tx: Tx): Promise<void> {

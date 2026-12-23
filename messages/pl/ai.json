@@ -28,7 +28,9 @@
     "stop": "Wróć do poprzedniego",
     "apply": "Zastosuj",
     "discard": "Odrzuć",
-    "applied": "Styl zastosowany."
+    "applied": "Styl zastosowany.",
+    "undo": "Przywróć poprzednie",
+    "undone": "Przywrócono poprzednią wersję."
   },
   "image": {
     "title": "Namaluj detal",

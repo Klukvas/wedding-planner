@@ -203,7 +203,9 @@
         "phone": "Check the phone number.",
         "iban": "Check the IBAN, it has a mistake.",
         "recipient": "Enter the recipient."
-      }
-    }
+      },
+      "notSaved": "Not saved: check the fields under Gifts."
+    },
+    "mergedConflicts": "Your partner changed something too. Where you both changed the same thing, yours was kept: {places}."
   }
 }

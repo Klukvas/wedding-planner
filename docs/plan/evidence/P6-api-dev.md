@@ -125,3 +125,55 @@ Not verified against Creem itself: the money rule follows the documented webhook
 checked in test mode. The same reference allows `subscription` to be a bare id: a second studio
 payment recovered only by reconciliation is then reported by the subscription alert but not marked
 `refundDue`. Also not run: real application images, S3 upload.
+
+## Fix round 2 (review `P6-api-review2.md`)
+
+Branch `fix/p6-api-2`, not committed. Migration `20261224120000_billing_subscription_link`:
+`StudioSubscription.purchaseRequestId|paymentHeld` and a trigger on `Payment`.
+
+### The money rule
+
+A buyer who paid what the page asked for gets what they bought; a tampered or foreign payment
+does not. Granted when product and currency are the ordered ones, there is no discount, and the
+total charged is at least the lower of the ordered and today's price (one minor unit for
+rounding). Net `amount` is not looked at. The ordered price also travels in the checkout
+metadata, for a row lost with a restore. Everything else is `held`, reported, and settled by the
+operator: `accept.cli` or a refund.
+
+| Case (`billing-rules.test.ts`) | Result |
+| --- | --- |
+| price lowered while the page was open | granted (the next click also opens a new page) |
+| price raised after the order, also after a restore | granted |
+| tax included (net `amount`, full `amount_paid`) | granted |
+| tax added on top | granted |
+| exempt buyer: `tax_amount: 0`, at least price / 1.27 | granted, operator told |
+| net sum and no `tax_amount` | held `underpaid` |
+| discount we did not issue | held `underpaid` |
+| wrong currency | held `currency` |
+| wrong product, or one no longer known after a restore | held `product` |
+| amounts missing in the event | held `unverified`; reconciliation asks again |
+
+How Creem reports an exempt buyer is not known; a form other than the above is held, not lost.
+
+| Finding | What changed |
+| --- | --- |
+| N1 | The rule above, page reopened on a price change, order in metadata, `accept.cli`. |
+| N2 | `incomplete` blocks checkout and account deletion only while a held payment renews it (`paymentHeld`); refunding a held payment cancels the subscription here and at the provider. |
+| N3 | The purchase is linked on the subscription and outranks event metadata. |
+| N4 | A trigger gives up the older open page, so the previous release can open its own; `rollback.sh` refuses a release without `held` while held rows exist. |
+| N5 | A subscription is surplus when another billed one has a judged (or no) purchase. |
+| N6 | `replace` opens a new page at the same price too. |
+| N7 | The archive update repeats its condition; only real changes are logged. |
+| N8 | `heldPayment` in wedding and studio billing. |
+
+Additive DTO changes: `WeddingBillingDto.heldPayment`, `StudioBillingDto.heldPayment`
+(`PaymentDto | null`). Behaviour the screens may notice: `replace: true` always gives a new page;
+a repriced page is replaced without `checkout_open`; a failed first charge no longer answers
+`already_subscribed`.
+
+N4 proof: the release `3a5d61f` (from `git archive`, outside the repository) against the migrated
+database: its billing, privacy and studios tests pass; a second checkout in another currency
+answers 201 (409 with the trigger dropped), and a `held` row makes its billing page answer 500,
+which is what `rollback.sh` refuses (stub Docker in `scripts.test.ts`; no real images built).
+
+Outside the owned paths: one condition in `privacy/deletion.service.ts` (N2).

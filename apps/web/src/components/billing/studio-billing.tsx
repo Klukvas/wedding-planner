@@ -21,7 +21,7 @@ import { ApiError } from '@/lib/api/error';
 import { longDate } from '@/lib/format';
 import { CheckoutOpenDialog } from './checkout-open-dialog';
 import { formatPrice } from './money';
-import { PaymentHistory, PaymentNotices } from './payments';
+import { HeldWarning, PaymentHistory, PaymentNotices } from './payments';
 import { POLL_MS, ReturnStatus, usePatience } from './return-status';
 import { billed, consequences, signature, type Consequence } from './studio-rules';
 import { useCheckout } from './use-checkout';
@@ -99,7 +99,7 @@ export function StudioBilling({
   const checkout = useCheckout(`/studios/${studioId}/billing/checkout`, refresh);
 
   const sub = data.subscription;
-  const charged = data.subscriptions.filter(billed);
+  const charged = data.subscriptions.filter((s) => billed(s, data.heldPayment !== null));
   const single = charged.length === 1 ? charged[0]! : null;
   const settled = single?.status === 'active' || single?.status === 'trialing';
   const cancellable = data.subscriptions.filter((s) => s.status !== 'scheduled_cancel');
@@ -216,7 +216,9 @@ export function StudioBilling({
         supportEmail={supportEmail}
       />
       <PaymentNotices
-        payments={data.payments.filter((p) => p.requestId !== checkoutId)}
+        payments={data.payments}
+        held={data.heldPayment}
+        returnedId={returned?.requestId ?? null}
         covered={data.subscriptions.some((s) => s.active)}
         supportEmail={supportEmail}
       />
@@ -345,6 +347,11 @@ export function StudioBilling({
             />
           </div>
         ) : null}
+        {owner && !single && data.heldPayment ? (
+          <div className="mb-4">
+            <HeldWarning held={data.heldPayment} supportEmail={supportEmail} />
+          </div>
+        ) : null}
         {checkout.error ? <InlineError className="mb-4">{checkout.error}</InlineError> : null}
         {single && !settled && owner ? (
           <Notice className="mb-4">{t('studio.settleFirst')}</Notice>
@@ -406,7 +413,9 @@ export function StudioBilling({
                   <Button
                     block
                     className="mt-auto"
-                    variant={offer.key === 'studio_pro' ? 'primary' : 'secondary'}
+                    variant={
+                      offer.key === 'studio_pro' && !data.heldPayment ? 'primary' : 'secondary'
+                    }
                     loading={checkout.busy}
                     onClick={() =>
                       checkout.start({ planKey: offer.key, interval, currency: price.currency })

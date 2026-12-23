@@ -4,6 +4,7 @@ import { toDbDate } from '@wp/core/time';
 import type { Db, Prisma } from '@wp/db';
 import { buildHouseholds, inviteToAfterparty, type SyntheticHousehold } from './guests.js';
 import { buildHall, buildRules, HALL, seatGuests } from './hall.js';
+import { writePlanning } from './planning.js';
 import { createRandom } from './random.js';
 
 export const DEMO_PASSWORD = 'demo-wedding-2027';
@@ -294,6 +295,7 @@ export async function writeWedding(
 
   if (!spec.full) return households;
 
+  await writePlanning(db, weddingId);
   const planId = `${weddingId}-plan`;
   const banquet = event('banquet');
   const elements = buildHall(weddingId);

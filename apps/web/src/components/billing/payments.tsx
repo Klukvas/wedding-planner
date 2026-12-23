@@ -25,32 +25,40 @@ const TONES: Record<PaymentStatusDto, BadgeTone> = {
  */
 export function PaymentNotices({
   payments,
+  held,
+  returnedId,
   covered,
   supportEmail,
 }: {
   payments: readonly PaymentDto[];
+  /** Taken and granting nothing yet; it may be older than the listed payments. */
+  held: PaymentDto | null;
+  /** Spoken about by the return notice, so not repeated here. */
+  returnedId: string | null;
   covered: boolean;
   supportEmail: string;
 }) {
   const t = useTranslations('billing');
   const locale = useLocale() as Locale;
   const price = (p: PaymentDto) => formatPrice(locale, p.amountMinor, p.currency);
+  const others = payments.filter((p) => p.requestId !== returnedId);
   const lost = covered
     ? undefined
-    : payments.find((p) => p.status === 'refunded' || p.status === 'disputed');
+    : others.find((p) => p.status === 'refunded' || p.status === 'disputed');
   return (
     <>
-      {payments.map((payment) =>
+      {held && !held.refundDue && held.requestId !== returnedId ? (
+        <Notice tone="warn" role="status" className="mb-3">
+          {t('notice.held', { price: price(held), email: supportEmail })}
+        </Notice>
+      ) : null}
+      {others.map((payment) =>
         payment.refundDue ? (
           <Notice key={payment.requestId} tone="warn" role="status" className="mb-3">
             {t('notice.refundDue', {
               price: price(payment),
               reason: t(`reasons.${payment.refundDue}`),
             })}
-          </Notice>
-        ) : payment.status === 'held' ? (
-          <Notice key={payment.requestId} tone="warn" role="status" className="mb-3">
-            {t('notice.held', { price: price(payment), email: supportEmail })}
           </Notice>
         ) : null,
       )}
@@ -62,6 +70,27 @@ export function PaymentNotices({
         </Notice>
       ) : null}
     </>
+  );
+}
+
+/** Beside every offer to pay, so nobody pays twice for money that already arrived. */
+export function HeldWarning({
+  held,
+  supportEmail,
+}: {
+  held: PaymentDto | null;
+  supportEmail: string;
+}) {
+  const t = useTranslations('billing');
+  const locale = useLocale() as Locale;
+  if (!held) return null;
+  return (
+    <Notice tone="warn">
+      {t('notice.heldAgain', {
+        price: formatPrice(locale, held.amountMinor, held.currency),
+        email: supportEmail,
+      })}
+    </Notice>
   );
 }
 

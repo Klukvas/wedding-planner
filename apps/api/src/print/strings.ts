@@ -3,15 +3,17 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LOCALES, type Locale } from '@wp/config/locales';
 import { repoRoot } from '@wp/config/paths';
+import { eventNames, type EventNames } from '../mail/event-names.js';
 
 export interface PrintStrings {
-  eventKinds: Record<'ceremony' | 'banquet' | 'afterparty' | 'second_day' | 'other', string>;
+  eventKinds: EventNames;
   planTitle: string;
   planScale: string;
   planNote: string;
   seatNumbersBeside: string;
   seatNumbersBelow: string;
   unnamedTable: string;
+  emptyTable: string;
   sheet: string;
   metres: string;
   guestsByTable: string;
@@ -56,6 +58,9 @@ export interface PrintStrings {
     dish: string;
     allergy: string;
     yes: string;
+    pending: string;
+    guests: string;
+    expected: string;
   };
 }
 
@@ -65,7 +70,8 @@ export function printStrings(locale: Locale): PrintStrings {
   cache ??= Object.fromEntries(
     LOCALES.map((l) => {
       const path = join(repoRoot(), 'messages', l, 'print.json');
-      return [l, (JSON.parse(readFileSync(path, 'utf8')) as { document: PrintStrings }).document];
+      const { document } = JSON.parse(readFileSync(path, 'utf8')) as { document: PrintStrings };
+      return [l, { ...document, eventKinds: eventNames(l) }];
     }),
   ) as Record<Locale, PrintStrings>;
   return cache[locale];

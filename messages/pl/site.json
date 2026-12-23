@@ -203,7 +203,9 @@
         "phone": "Sprawdź numer telefonu.",
         "iban": "Sprawdź IBAN, zawiera błąd.",
         "recipient": "Podaj odbiorcę."
-      }
-    }
+      },
+      "notSaved": "Nie zapisano: sprawdź pola w zakładce „Prezent”."
+    },
+    "mergedConflicts": "Druga osoba też coś zmieniła. Tam, gdzie oboje zmieniliście to samo, zostało Twoje: {places}."
   }
 }

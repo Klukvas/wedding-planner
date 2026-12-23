@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
-import { LOCALES, type Locale } from '@wp/config/locales';
+import type { Locale } from '@wp/config/locales';
 import type { EventDto } from '@wp/core/contracts/events';
 import type { CreateHouseholdInput, HouseholdDto } from '@wp/core/contracts/guests';
 import { Plus, Trash2 } from 'lucide-react';
@@ -36,7 +36,14 @@ import {
   type HouseholdDraft,
   type RemoteChange,
 } from './draft';
-import { AGE_GROUP_ORDER, guestName, SIDE_ORDER, type AgeGroup, type Side } from './model';
+import {
+  AGE_GROUP_ORDER,
+  guestName,
+  languageChoices,
+  SIDE_ORDER,
+  type AgeGroup,
+  type Side,
+} from './model';
 import { useRefreshGuests, useStoreHousehold, weddingPath } from './queries';
 import { RemoteNotice } from './remote-notice';
 import { useEventLabel } from './toolbar';
@@ -47,6 +54,8 @@ export interface HouseholdFormProps {
   household?: HouseholdDto;
   events: readonly EventDto[];
   partners: readonly [string, string];
+  /** Languages the wedding has enabled. */
+  locales: readonly Locale[];
   groups: readonly string[];
   /** Stored dietary notes by guest id; null without the permission to see them. */
   dietary: ReadonlyMap<string, string> | null;
@@ -576,7 +585,17 @@ export function HouseholdForm(props: HouseholdFormProps) {
             onValueChange={(value) => set('locale', value as Locale | 'auto')}
             options={[
               { value: 'auto', label: t('form.languageAuto') },
-              ...LOCALES.map((value) => ({ value, label: LOCALE_NAMES[value].name })),
+              ...languageChoices(props.locales, household?.preferredLocale ?? undefined).map(
+                (value) => {
+                  const language = LOCALE_NAMES[value].name;
+                  return {
+                    value,
+                    label: props.locales.includes(value)
+                      ? language
+                      : t('form.languageOff', { language }),
+                  };
+                },
+              ),
             ]}
           />
         </Field>

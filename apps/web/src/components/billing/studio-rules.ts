@@ -1,10 +1,15 @@
 /** What the studio billing page decides from the server's answer, apart from how it looks. */
 import type { PlanOfferDto, StudioBillingDto, SubscriptionDto } from '@wp/core/contracts/billing';
 
-/** Charging and not running out, as the API counts it: a second one would be paying twice. */
-export const billed = (sub: SubscriptionDto) =>
+/**
+ * Charging and not running out, as the API counts it: a second one would be paying twice. An
+ * `incomplete` one counts only when money is known to be taken; a failed first charge does not.
+ */
+export const billed = (sub: SubscriptionDto, moneyHeld: boolean) =>
   sub.status !== 'scheduled_cancel' &&
-  (['incomplete', 'past_due', 'unpaid', 'paused'].includes(sub.status) || sub.active);
+  ((moneyHeld && sub.status === 'incomplete') ||
+    ['past_due', 'unpaid', 'paused'].includes(sub.status) ||
+    sub.active);
 
 /** What the provider tells us later, so a change is visible only when this differs. */
 export const signature = (data: StudioBillingDto) =>

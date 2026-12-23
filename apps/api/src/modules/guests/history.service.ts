@@ -42,10 +42,37 @@ export class HistoryService {
       // Deleted dishes too: older entries still name them.
       this.db.menuOption.findMany({ where: { weddingId } }),
     ]);
+    const regroups = await this.db.activityLog.findMany({
+      where: {
+        weddingId,
+        entityType: 'household',
+        OR: [
+          { action: { in: ['household.split', 'household.merged'] }, entityId: householdId },
+          { action: 'household.split', meta: { path: ['newHouseholdId'], equals: householdId } },
+        ],
+      },
+    });
+    const moves = regroups.map((row) => {
+      const meta = row.meta as {
+        newHouseholdId?: string;
+        sourceHouseholdId?: string;
+        guests: number;
+      };
+      const madeHere = meta.newHouseholdId === householdId;
+      const event = row.action === 'household.merged' ? 'merged' : madeHere ? 'splitFrom' : 'split';
+      const otherId = madeHere ? row.entityId! : (meta.newHouseholdId ?? meta.sourceHouseholdId!);
+      return { row, event, otherId, guests: meta.guests } as const;
+    });
+    const others = await this.db.household.findMany({
+      where: { weddingId, id: { in: moves.map((m) => m.otherId) } },
+      select: { id: true, name: true },
+    });
     const users = await this.db.user.findMany({
       where: {
         id: {
-          in: [...revisions, ...deliveries].flatMap((r) => (r.actorUserId ? [r.actorUserId] : [])),
+          in: [...revisions, ...deliveries, ...regroups].flatMap((r) =>
+            r.actorUserId ? [r.actorUserId] : [],
+          ),
         },
       },
       select: { id: true, name: true },
@@ -90,6 +117,17 @@ export class HistoryService {
       if (household.firstOpenedAt) {
         link(`opened:${household.id}`, household.firstOpenedAt, 'opened');
       }
+    }
+    for (const { row, event, otherId, guests } of moves) {
+      all.push({
+        id: `regroup:${row.id}`,
+        at: row.createdAt.toISOString(),
+        kind: 'regroup',
+        event,
+        otherName: others.find((h) => h.id === otherId)?.name ?? '',
+        guests,
+        byName: byName(row.actorUserId) ?? row.actorLabel,
+      });
     }
     all.sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
 

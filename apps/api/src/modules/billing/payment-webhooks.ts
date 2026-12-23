@@ -5,12 +5,13 @@ import {
   type PaymentProvider,
   type ProviderEvent,
 } from '../../providers/payments/payments.js';
-import { BillingAlerts, type Alert } from './alerts.js';
+import { BillingAlerts, type Alert, type Defer } from './alerts.js';
 
 export type PaymentEffect = (
   event: ProviderEvent,
   tx: Prisma.TransactionClient,
   alert: Alert,
+  defer: Defer,
 ) => Promise<void>;
 
 /** Buyer details we have no use for; the merchant of record keeps them. */
@@ -52,7 +53,7 @@ export class PaymentWebhooks {
     headers: Record<string, unknown>,
   ): Promise<'processed' | 'stored' | 'duplicate'> {
     const event = this.provider.parseWebhook(rawBody, headers);
-    return this.alerts.transaction(async (tx, alert) => {
+    return this.alerts.transaction(async (tx, alert, defer) => {
       const inserted = await tx.webhookEvent.createMany({
         data: {
           provider: this.provider.name,
@@ -65,7 +66,7 @@ export class PaymentWebhooks {
         skipDuplicates: true,
       });
       if (inserted.count === 0) return 'duplicate';
-      for (const effect of this.effects) await effect(event, tx, alert);
+      for (const effect of this.effects) await effect(event, tx, alert, defer);
       return this.effects.length > 0 ? 'processed' : 'stored';
     });
   }

@@ -48,6 +48,20 @@ export interface FinderTableDto {
   rotation: number;
   /** Outline of the table top, around its centre. No chairs, no names. */
   shapes: Primitive[];
+  /** Where its number stands on the plan, and the upright box it has there. */
+  labelAt: { x: number; y: number };
+  labelRoom: { width: number; height: number };
+}
+
+/** What a guest orients by. Never the words written on the plan. */
+export interface FinderFixtureDto {
+  type: 'stage' | 'dance_floor' | 'bar' | 'column' | 'entrance';
+  x: number;
+  y: number;
+  rotation: number;
+  w: number;
+  h: number;
+  shapes: Primitive[];
 }
 
 export interface FinderEventDto {
@@ -55,7 +69,12 @@ export interface FinderEventDto {
   kind: string;
   title: Partial<Record<Locale, string>> | null;
   date: string;
-  plan: { widthCm: number; heightCm: number; tables: FinderTableDto[] };
+  plan: {
+    widthCm: number;
+    heightCm: number;
+    tables: FinderTableDto[];
+    fixtures: FinderFixtureDto[];
+  };
 }
 
 export interface FinderMatchDto {

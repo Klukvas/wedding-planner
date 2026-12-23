@@ -58,6 +58,8 @@ export interface CardData {
   events: readonly CardEvent[];
   /** Salutation of a written layout, and whom it addresses. */
   salutation: string;
+  /** What closes the addressees' line in a letter. */
+  greetingEnd: ',' | '';
   addressees: string;
   /** Pictures by slot; layouts without a slot ignore it. */
   photos?: Partial<Record<MediaSlot, SiteImage>>;

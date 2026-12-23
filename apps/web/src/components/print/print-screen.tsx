@@ -10,6 +10,7 @@ import {
   type ExportListDto,
   type PrintKind,
 } from '@wp/core/contracts/print';
+import type { FinderSettingsDto } from '@wp/core/contracts/finder';
 import type { ThemeOverrides } from '@wp/core/contracts/site';
 import {
   planBox,
@@ -21,7 +22,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Lock } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { UpgradeLink } from '@/components/billing/plan-link';
 import { Button, TextLink } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -57,6 +58,8 @@ export interface PrintScreenProps {
     tokens: ThemeOverrides;
     editHref: string | null;
   } | null;
+  /** From the finder settings: what would send a guest to the wrong table. */
+  tableWarnings: FinderSettingsDto['tableWarnings'];
   /** null when the settings are not open to this person. */
   finder: { enabled: boolean; canChange: boolean } | null;
   dietaryAllowed: boolean;
@@ -112,29 +115,49 @@ export function PrintScreen(props: PrintScreenProps) {
   const locked = !pdfIncluded && kind !== 'kitchen_csv';
   // Without access to the seating the server alone knows whether there is a hall.
   const noHall = needsEvent && props.seatingAccess && event !== null && !event.floor;
+  // With the QR code on, guests of every event search by these numbers.
+  const searched = usesQr && finderOn;
   const tableProblems =
     kind === 'timeline'
       ? []
-      : (chosenAll ? events : event ? [event] : []).flatMap((e) => {
-          if (!e.floor) return [];
-          const found = tableLabelProblems(e.floor.elements);
-          return found.duplicates.length || found.unlabelled ? [{ ...found, event: e }] : [];
+      : (chosenAll || searched ? events : event ? [event] : []).flatMap((e) => {
+          // Without access to the seating, only the finder's own warnings are known.
+          const found = e.floor
+            ? tableLabelProblems(e.floor.elements)
+            : props.tableWarnings.find((w) => w.eventId === e.id);
+          return found && (found.duplicates.length || found.unlabelled)
+            ? [{ ...found, event: e }]
+            : [];
         });
+  const slug = list.data.finderSlug;
 
+  // The mutation's own state reaches the button a render later than a second click does.
+  const sending = useRef(false);
   const create = useMutation({
     // Offline, fail and say so: a paused save only spins.
     networkMode: 'always',
     mutationFn: (input: CreateExportInput) =>
       api<ExportDto>(`/weddings/${weddingId}/exports`, { method: 'POST', body: input }),
     meta: { silent: true },
+    onSettled: () => {
+      sending.current = false;
+    },
     onSuccess: (made) => {
       client.setQueryData<ExportListDto>(queryKey, (old) =>
-        old ? { ...old, exports: [made, ...old.exports] } : old,
+        // The server answers a repeated request with the export it is already making.
+        old ? { ...old, exports: [made, ...old.exports.filter((e) => e.id !== made.id)] } : old,
       );
       toast({ id: 'export-started', message: t('started') });
       return client.invalidateQueries({ queryKey });
     },
   });
+
+  const start = (input: CreateExportInput, clicks = 1) => {
+    // The second half of a double click arrives after a quick file is already made.
+    if (sending.current || clicks > 1) return;
+    sending.current = true;
+    create.mutate(input);
+  };
 
   const remove = useMutation({
     networkMode: 'always',
@@ -148,6 +171,8 @@ export function PrintScreen(props: PrintScreenProps) {
     mutationFn: (finderEnabled: boolean) =>
       api(`/weddings/${weddingId}/settings`, { method: 'PATCH', body: { finderEnabled } }),
     onMutate: setFinderOn,
+    // The address of the search page comes with the list of files.
+    onSuccess: () => client.invalidateQueries({ queryKey }),
     onError: (_error, value) => setFinderOn(!value),
   });
 
@@ -163,6 +188,17 @@ export function PrintScreen(props: PrintScreenProps) {
       allergyNames: notes && allergyNames,
     };
   };
+
+  /** The same document with the options it was made with. */
+  const again = (item: ExportDto): CreateExportInput => ({
+    kind: item.kind as PrintKind,
+    eventId: item.eventId ?? undefined,
+    locale: item.locale,
+    paper: item.paper,
+    names: item.names,
+    dietary: item.containsSensitive,
+    allergyNames: item.allergyNames,
+  });
 
   const choose = (next: PrintKind) => {
     create.reset();
@@ -317,6 +353,11 @@ export function PrintScreen(props: PrintScreenProps) {
                     </p>
                   )
                 ) : null}
+                {searched && slug ? (
+                  <TextLink href={`/find/${slug}`} target="_blank" className="justify-self-start">
+                    {t('qrOpen')}
+                  </TextLink>
+                ) : null}
               </div>
 
               {theme && kind !== 'kitchen_csv' ? (
@@ -368,8 +409,8 @@ export function PrintScreen(props: PrintScreenProps) {
                 className="max-md:w-full md:justify-self-start"
                 disabled={locked || noHall}
                 loading={create.isPending}
-                onClick={() =>
-                  create.mutate(input(kind, chosenAll ? null : eventId, documentLocale))
+                onClick={(e) =>
+                  start(input(kind, chosenAll ? null : eventId, documentLocale), e.detail)
                 }
               >
                 {kind === 'kitchen_csv' ? t('createCsv') : t('create')}
@@ -404,9 +445,8 @@ export function PrintScreen(props: PrintScreenProps) {
             eventNames={new Map(events.map((e) => [e.id, e.name]))}
             canDelete={props.canDelete}
             locked={!pdfIncluded}
-            onRetry={(item) =>
-              create.mutate(input(item.kind as PrintKind, item.eventId, item.locale))
-            }
+            dietaryAllowed={props.dietaryAllowed}
+            onRetry={(item, clicks) => start(again(item), clicks)}
             onRemove={(item) => remove.mutateAsync(item)}
           />
         )}

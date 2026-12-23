@@ -149,14 +149,7 @@
       "child": "дитина",
       "infant": "немовля"
     },
-    "both": "обоє",
-    "eventKinds": {
-      "ceremony": "Церемонія",
-      "banquet": "Вечеря",
-      "afterparty": "Афтепаті",
-      "second_day": "Другий день",
-      "other": "Інша подія"
-    }
+    "both": "обоє"
   },
   "privacy": {
     "weddingDeletion": {

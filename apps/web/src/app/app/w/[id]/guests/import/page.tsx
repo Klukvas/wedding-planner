@@ -9,5 +9,13 @@ export default async function ImportPage({ params }: { params: Promise<{ id: str
   // The guest list explains why there is nothing to import into.
   if (!wedding.access.guests?.write) redirect(`/app/w/${wedding.id}/guests`);
   const { events } = await apiGet<EventListDto>(`/weddings/${wedding.id}/events`);
-  return <ImportFlow weddingId={wedding.id} events={events} />;
+  return (
+    <ImportFlow
+      weddingId={wedding.id}
+      events={events}
+      locales={wedding.locales}
+      defaultLocale={wedding.defaultLocale}
+      canEnable={Boolean(wedding.access.settings?.write)}
+    />
+  );
 }

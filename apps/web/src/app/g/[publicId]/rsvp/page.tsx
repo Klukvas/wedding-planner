@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation';
 import { NextIntlClientProvider } from 'next-intl';
 import { getMessages, getTranslations } from 'next-intl/server';
 import { eventTitle } from '@/components/invitation/event-details';
+import { GuestCredit } from '@/components/invitation/guest-credit';
 import { guestLocale, loadGuest } from '@/components/invitation/guest-data';
 import { LanguageSwitch } from '@/components/invitation/language-switch';
 import { StatusView } from '@/components/invitation/status-view';
@@ -17,7 +18,13 @@ export default async function RsvpPage({ params }: { params: Promise<{ publicId:
   const { view } = load;
   const { wedding } = view;
   const locale = await guestLocale({ ...wedding, preferred: view.locale });
-  if (load.state === 'closed') return <StatusView reason="closed" locale={locale} />;
+  if (load.state === 'closed') {
+    return (
+      <StatusView reason="closed" locale={locale}>
+        <GuestCredit view={view} locale={locale} />
+      </StatusView>
+    );
+  }
 
   const [all, t, c] = await Promise.all([
     getMessages({ locale }),
@@ -68,6 +75,7 @@ export default async function RsvpPage({ params }: { params: Promise<{ publicId:
             failed: t('personal.failed'),
           }}
         />
+        <GuestCredit view={view} locale={locale} />
       </main>
     </NextIntlClientProvider>
   );

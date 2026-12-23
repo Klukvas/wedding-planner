@@ -16,7 +16,7 @@ import { api } from '@/lib/api/client';
 import { CheckoutOpenDialog } from './checkout-open-dialog';
 import { formatPrice } from './money';
 import { lockedSection, recallOrigin, rememberOrigin, type LockedSection } from './origin';
-import { PaymentHistory, PaymentNotices } from './payments';
+import { HeldWarning, PaymentHistory, PaymentNotices } from './payments';
 import { POLL_MS, ReturnStatus, usePatience } from './return-status';
 import { useCheckout } from './use-checkout';
 
@@ -155,7 +155,9 @@ export function CoupleBilling({
         supportEmail={supportEmail}
       />
       <PaymentNotices
-        payments={billing.payments.filter((p) => p.requestId !== checkoutId)}
+        payments={billing.payments}
+        held={billing.heldPayment}
+        returnedId={returned?.requestId ?? null}
         covered={full}
         supportEmail={supportEmail}
       />
@@ -243,9 +245,10 @@ export function CoupleBilling({
                     })}
                   </Notice>
                 ) : null}
+                <HeldWarning held={billing.heldPayment} supportEmail={supportEmail} />
                 {confirming || unfinished?.currency === offer.currency ? null : (
                   <Button
-                    variant="primary"
+                    variant={billing.heldPayment ? 'secondary' : 'primary'}
                     size="lg"
                     loading={checkout.busy}
                     onClick={() => buy(offer.currency)}

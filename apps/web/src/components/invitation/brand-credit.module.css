@@ -1,0 +1,37 @@
+.studio {
+  display: grid;
+  justify-items: center;
+  padding-top: 16px;
+  font-size: 0.875rem;
+  color: var(--inv-muted, var(--color-text-muted));
+}
+
+.studio img {
+  max-width: 160px;
+  height: 40px;
+  margin-bottom: 4px;
+  object-fit: contain;
+}
+
+.studio a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  text-decoration: underline;
+  text-decoration-color: var(--inv-rule, var(--color-line-strong));
+  text-underline-offset: 4px;
+}
+
+.product {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding-top: 12px;
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  color: var(--inv-muted, var(--color-text-muted));
+  text-decoration: underline;
+  text-decoration-color: var(--inv-rule, var(--color-line-strong));
+  text-underline-offset: 4px;
+}

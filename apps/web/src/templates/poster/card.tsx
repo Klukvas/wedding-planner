@@ -36,7 +36,14 @@ export function PosterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
           </span>
         </Names>
       </div>
-      {photo ? <Picture image={photo} sizes="720px" className={css.photo} priority /> : null}
+      {photo ? (
+        <Picture
+          image={photo}
+          sizes="(min-width: 900px) 50vw, 100vw"
+          className={css.photo}
+          priority
+        />
+      ) : null}
       <p className={css.say}>{data.intro}</p>
       <div className={css.block}>
         <p className={css.big}>

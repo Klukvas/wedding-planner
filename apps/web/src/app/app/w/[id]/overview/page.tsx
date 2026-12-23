@@ -10,6 +10,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { eventName, localized } from '@/components/events/event-text';
 import { Checklist, type ChecklistKey, type ChecklistStep } from '@/components/overview/checklist';
 import { Latest } from '@/components/overview/latest';
+import { LiveRefresh } from '@/components/overview/live-refresh';
 import { Replies } from '@/components/overview/replies';
 import { dayMonth } from '@/components/wedding/when';
 import { Notice } from '@/components/ui/inline-error';
@@ -146,8 +147,9 @@ export default async function OverviewPage({ params }: { params: Promise<{ id: s
 
   return (
     <>
+      {wedding.access.guests ? <LiveRefresh weddingId={wedding.id} /> : null}
       <header className="border-b border-line-strong pb-4 md:pb-6">
-        <p className="mb-2 text-text-muted tabular-nums">
+        <p className="mb-2 text-text-muted tabular-nums wrap-anywhere">
           {longDateWithWeekday(wedding.date, locale)} · {wedding.city}
         </p>
         <h1 className="font-display text-display-xl-mobile tracking-[-0.005em] lining-nums md:text-display-xl">
@@ -226,7 +228,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ id: s
                   >
                     {t('latest.all')}
                     {unread > 0 ? (
-                      <span className="rounded-pill bg-text px-2 text-caption text-text-on-ink no-underline tabular-nums">
+                      <span className="rounded-pill bg-text px-2 text-caption whitespace-nowrap text-text-on-ink no-underline tabular-nums">
                         {t('latest.unread', { count: unread })}
                       </span>
                     ) : null}

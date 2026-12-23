@@ -67,10 +67,11 @@
     "disputed": "Płatność jest reklamowana w banku, więc się nie liczy."
   },
   "notice": {
-    "held": "Płatność na {price} jest sprawdzana ręcznie i na razie niczego nie włącza. Napiszcie na {email}.",
+    "held": "Otrzymaliśmy Waszą płatność na {price}. Jest sprawdzana ręcznie i na razie niczego nie włącza. Napiszcie na {email}.",
     "refundDue": "Płatność na {price} zostanie zwrócona: {reason}.",
     "refunded": "Płatność na {price} została zwrócona, więc pełny plan jest wyłączony. To, co przekracza bezpłatne limity, można przeglądać.",
-    "disputed": "Płatność na {price} jest reklamowana w banku, więc pełny plan jest wyłączony. To, co przekracza bezpłatne limity, można przeglądać."
+    "disputed": "Płatność na {price} jest reklamowana w banku, więc pełny plan jest wyłączony. To, co przekracza bezpłatne limity, można przeglądać.",
+    "heldAgain": "Wasza płatność na {price} dotarła i jest sprawdzana. Ponowna zapłata pobierze pieniądze drugi raz. Najpierw napiszcie do nas: {email}."
   },
   "reasons": {
     "duplicate": "zapłacono dwa razy",

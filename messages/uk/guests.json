@@ -196,7 +196,8 @@
     "showAll": "Показати всі ({count})",
     "people": "{count, plural, one {# людина} few {# людини} many {# людей} other {# людини}}",
     "household": "Склад родини",
-    "plusOnesNone": "Усіх супутників уже названо"
+    "plusOnesNone": "Усіх супутників уже названо",
+    "languageOff": "{language} не ввімкнена для весілля: запрошення мовою «{fallback}»"
   },
   "actor": {
     "user": "внесено вручну",
@@ -262,7 +263,8 @@
     "nameHint": "Можна не заповнювати: складемо з імен.",
     "note": "Нотатка",
     "restoredDraft": "Відновили те, що ви не встигли зберегти.",
-    "discardDraft": "Відкинути"
+    "discardDraft": "Відкинути",
+    "languageOff": "{language} (вимкнено)"
   },
   "import": {
     "open": "Імпорт",
@@ -325,7 +327,9 @@
     "andMore": "і ще {count, plural, one {# родина} few {# родини} many {# родин} other {# родини}}",
     "commit": "Додати {count, plural, one {# гостя} few {# гостей} many {# гостей} other {# гостей}}",
     "nothing": "Немає кого додати",
-    "added": "Додано {guests, plural, one {# гостя} few {# гостей} many {# гостей} other {# гостей}} у {households, plural, one {# родині} few {# родинах} many {# родинах} other {# родинах}}"
+    "added": "Додано {guests, plural, one {# гостя} few {# гостей} many {# гостей} other {# гостей}} у {households, plural, one {# родині} few {# родинах} many {# родинах} other {# родинах}}",
+    "languageOff": "Родин із мовою «{language}»: {count}. Її не ввімкнено, тож вони отримають запрошення мовою «{fallback}».",
+    "enableLanguages": "Увімкнути: {languages}"
   },
   "summary": {
     "opened": "Відкрили",
@@ -367,6 +371,11 @@
       "issued": "Створено посилання",
       "revoked": "Посилання вимкнено",
       "opened": "Уперше відкрили запрошення"
+    },
+    "regroup": {
+      "split": "Розділено: {count, plural, one {# гість перейшов} few {# гості перейшли} many {# гостей перейшли} other {# гостя перейшли}} до «{name}»",
+      "splitFrom": "Відокремлено від «{name}»",
+      "merged": "Об’єднано з «{name}»"
     }
   },
   "split": {

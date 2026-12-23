@@ -8,7 +8,7 @@ import type {
   VendorDto,
 } from '@wp/core/contracts/budget';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus } from 'lucide-react';
+import { ChevronRight, Pencil, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { UpgradeLink } from '@/components/billing/plan-link';
@@ -131,54 +131,50 @@ function Category({
           </span>
         </p>
       </div>
-      {category.items.length === 0 ? (
-        <p className="py-2.5 text-small text-text-muted">{t('categoryEmpty')}</p>
-      ) : (
-        <ul className="divide-y divide-line">
-          {category.items.map((item) => {
-            const vendor = item.vendorId ? vendors.get(item.vendorId) : undefined;
-            const cells = (
-              <>
-                <span className="col-span-2 min-w-0 md:col-span-1">
-                  <span className="block break-words">{item.title}</span>
-                  {vendor || item.note ? (
-                    <span className="block text-caption break-words text-text-muted">
-                      {[vendor, item.note].filter(Boolean).join(' · ')}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="tabular-nums md:text-right">
-                  <span className="text-caption text-text-muted">{t('planned')} </span>
-                  {money(item.plannedMinor)}
-                </span>
-                <span className="text-right tabular-nums">
-                  <span className="text-caption text-text-muted">{t('actual')} </span>
-                  {item.actualMinor === null ? (
-                    <span className="text-text-muted">{t('notYet')}</span>
-                  ) : (
-                    money(item.actualMinor)
-                  )}
-                </span>
-              </>
-            );
-            return (
-              <li key={item.id}>
-                {canWrite ? (
-                  <button
-                    type="button"
-                    className={cx(rowLayout, 'cursor-pointer rounded-xs hover:bg-surface-sunken')}
-                    onClick={() => onEdit({ kind: 'item', item, categoryId: item.categoryId })}
-                  >
-                    {cells}
-                  </button>
+      <ul className="divide-y divide-line">
+        {category.items.map((item) => {
+          const vendor = item.vendorId ? vendors.get(item.vendorId) : undefined;
+          const cells = (
+            <>
+              <span className="col-span-2 min-w-0 md:col-span-1">
+                <span className="block break-words">{item.title}</span>
+                {vendor || item.note ? (
+                  <span className="block text-caption break-words text-text-muted">
+                    {[vendor, item.note].filter(Boolean).join(' · ')}
+                  </span>
+                ) : null}
+              </span>
+              <span className="tabular-nums md:text-right">
+                <span className="text-caption text-text-muted">{t('planned')} </span>
+                {money(item.plannedMinor)}
+              </span>
+              <span className="text-right tabular-nums">
+                <span className="text-caption text-text-muted">{t('actual')} </span>
+                {item.actualMinor === null ? (
+                  <span className="text-text-muted">{t('notYet')}</span>
                 ) : (
-                  <div className={rowLayout}>{cells}</div>
+                  money(item.actualMinor)
                 )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
+              </span>
+            </>
+          );
+          return (
+            <li key={item.id}>
+              {canWrite ? (
+                <button
+                  type="button"
+                  className={cx(rowLayout, 'cursor-pointer rounded-xs hover:bg-surface-sunken')}
+                  onClick={() => onEdit({ kind: 'item', item, categoryId: item.categoryId })}
+                >
+                  {cells}
+                </button>
+              ) : (
+                <div className={rowLayout}>{cells}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
       {canWrite ? (
         <Button
           variant="quiet"
@@ -191,6 +187,58 @@ function Category({
         </Button>
       ) : null}
     </section>
+  );
+}
+
+function EmptyCategories({
+  categories,
+  open,
+  onToggle,
+  canWrite,
+  onEdit,
+}: {
+  categories: BudgetCategoryDto[];
+  open: boolean;
+  onToggle: (open: boolean) => void;
+  canWrite: boolean;
+  onEdit: (editing: Editing) => void;
+}) {
+  const t = useTranslations('budget');
+  return (
+    <details open={open} onToggle={(e) => onToggle(e.currentTarget.open)} className="group">
+      <summary className="flex min-h-11 cursor-pointer items-center gap-2 border-b border-line-strong [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          size={16}
+          aria-hidden="true"
+          className="shrink-0 text-text-muted group-open:rotate-90"
+        />
+        <span className="font-display text-display-s">{t('emptyCategories')}</span>
+        <span className="text-small text-text-muted tabular-nums">{categories.length}</span>
+      </summary>
+      <ul className="divide-y divide-line">
+        {categories.map((category) => (
+          <li key={category.id} className="flex min-h-11 items-center gap-1 py-1">
+            <h2 className="min-w-0 flex-1 break-words">{category.name}</h2>
+            {canWrite ? (
+              <>
+                <IconButton
+                  icon={Pencil}
+                  size="sm"
+                  label={t('editCategory', { name: category.name })}
+                  onClick={() => onEdit({ kind: 'category', category })}
+                />
+                <IconButton
+                  icon={Plus}
+                  size="sm"
+                  label={t('addItemTo', { name: category.name })}
+                  onClick={() => onEdit({ kind: 'item', item: null, categoryId: category.id })}
+                />
+              </>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -217,6 +265,7 @@ export function BudgetScreen({
   const money = useMoney(budget.currency);
   const [tab, setTab] = useState('items');
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [showEmpty, setShowEmpty] = useState(false);
   const today = todayIn(timezone);
 
   const paid = useMutation({
@@ -230,6 +279,9 @@ export function BudgetScreen({
     onSuccess: () => client.invalidateQueries({ queryKey }),
   });
 
+  // Thirteen starting categories with nothing in them would bury what has been entered.
+  const filled = budget.categories.filter((c) => c.items.length > 0);
+  const empty = budget.categories.filter((c) => c.items.length === 0);
   const vendorNames = new Map(budget.vendors.map((v) => [v.id, v.name]));
   const payments = sortPayments(budget.vendors.flatMap((v) => v.payments));
   const hasItems = budget.categories.some((c) => c.items.length > 0);
@@ -310,7 +362,7 @@ export function BudgetScreen({
           {budget.categories.length === 0 ? (
             <p className="text-text-muted">{t('noCategories')}</p>
           ) : null}
-          {budget.categories.map((category) => (
+          {filled.map((category) => (
             <Category
               key={category.id}
               category={category}
@@ -320,11 +372,23 @@ export function BudgetScreen({
               onEdit={setEditing}
             />
           ))}
+          {empty.length > 0 ? (
+            <EmptyCategories
+              categories={empty}
+              open={showEmpty}
+              onToggle={setShowEmpty}
+              canWrite={canWrite}
+              onEdit={setEditing}
+            />
+          ) : null}
           {canWrite ? (
             <Button
               icon={Plus}
               className="justify-self-start"
-              onClick={() => setEditing({ kind: 'category', category: null })}
+              onClick={() => {
+                setShowEmpty(true);
+                setEditing({ kind: 'category', category: null });
+              }}
             >
               {t('addCategory')}
             </Button>

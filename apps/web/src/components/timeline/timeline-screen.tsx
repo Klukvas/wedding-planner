@@ -29,6 +29,8 @@ interface EventHead {
   id: string;
   name: string;
   date: string;
+  /** HH:mm */
+  startTime: string;
 }
 
 interface Move {
@@ -355,6 +357,7 @@ export function TimelineScreen({
         <ItemDialog
           weddingId={weddingId}
           eventId={event.id}
+          eventStart={events.find((head) => head.id === event.id)?.startTime ?? ''}
           item={editing.item}
           onClose={() => setEditing(null)}
         />

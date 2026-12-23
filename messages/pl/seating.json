@@ -2,13 +2,6 @@
   "title": "Plan sali",
   "noEvents": "Najpierw dodajcie wydarzenie, a tutaj pojawi się plan sali.",
   "notStarted": "Plan sali dla tego wydarzenia jeszcze nie powstał.",
-  "eventKinds": {
-    "ceremony": "Ceremonia",
-    "banquet": "Przyjęcie",
-    "afterparty": "Afterparty",
-    "second_day": "Poprawiny",
-    "other": "Inne wydarzenie"
-  },
   "event": "Wydarzenie",
   "seatedOf": "{seated} z {total} przy stołach",
   "canvasLabel": "Plan sali",

@@ -162,19 +162,31 @@ export class BillingService {
     };
   }
 
+  private async heldPayment(
+    owner: { weddingId: string } | { studioId: string },
+  ): Promise<PaymentDto | null> {
+    const held = await this.db.payment.findFirst({
+      where: { ...owner, status: 'held' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    });
+    return held && paymentDto(held);
+  }
+
   async weddingBilling(context: WeddingContext, locale: Locale): Promise<WeddingBillingDto> {
     const { wedding, facts } = context;
-    const [plan, prices, payments] = await Promise.all([
+    const couple = facts.membership?.role === 'couple';
+    const [plan, prices, payments, heldPayment] = await Promise.all([
       this.plans.forWedding(wedding.id),
       this.soldPrices(),
       // Receipts are the couple's business; the organiser only sees the plan.
-      facts.membership?.role === 'couple'
+      couple
         ? this.db.payment.findMany({
             where: { weddingId: wedding.id },
             orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
             take: PAYMENTS_SHOWN,
           })
         : [],
+      couple ? this.heldPayment({ weddingId: wedding.id }) : null,
     ]);
     const full = prices.filter((p) => p.planKey === 'couple_full');
     const unavailableReason =
@@ -193,6 +205,7 @@ export class BillingService {
       purchasable: unavailableReason === null,
       unavailableReason,
       payments: payments.map(paymentDto),
+      heldPayment,
     };
   }
 
@@ -274,9 +287,19 @@ export class BillingService {
         const age = Date.now() - open.createdAt.getTime();
         const stale =
           age >= REUSE_SECONDS * 1000 || (!open.providerCheckoutId && age >= CREATE_SECONDS * 1000);
-        const same = open.providerProductId === productId && open.provider === this.provider.name;
-        if (!stale && same) return { kind: 'reuse' as const, requestId: open.requestId };
-        if (!stale && !replace) return { kind: 'other' as const, open };
+        const chosen =
+          open.provider === this.provider.name &&
+          open.planKey === price.planKey &&
+          open.interval === price.interval &&
+          open.currency === price.currency;
+        // A page showing a price we no longer ask is opened anew without a question.
+        const current =
+          open.providerProductId === productId && open.amountMinor === price.amountMinor;
+        // Replacing means a new page, unless one is just being created: then wait for that.
+        if (!stale && chosen && current && !(replace && open.providerCheckoutId)) {
+          return { kind: 'reuse' as const, requestId: open.requestId };
+        }
+        if (!stale && !chosen && !replace) return { kind: 'other' as const, open };
         // Its page may still be paid; the webhook then records that payment too.
         await tx.payment.update({ where: { id: open.id }, data: { status: 'failed' } });
       }
@@ -355,6 +378,11 @@ export class BillingService {
           metadata: {
             requestId,
             userId: buyer.id,
+            // What was ordered, for the day our row is lost with a restored backup.
+            planKey: price.planKey,
+            interval: price.interval,
+            currency: price.currency,
+            amountMinor: String(price.amountMinor),
             ...(weddingId ? { weddingId } : { studioId: studioId! }),
           },
         }),
@@ -409,6 +437,7 @@ export class BillingService {
       usage: { activeWeddings: usage.total, members },
       portalAvailable: role === 'owner' && subscriptions.some((s) => s.providerCustomerId),
       payments: payments.map(paymentDto),
+      heldPayment: role === 'owner' ? await this.heldPayment({ studioId }) : null,
     };
   }
 
@@ -496,7 +525,7 @@ export class BillingService {
     const [sub] = running.filter((s) => s.status === 'active' || s.status === 'trialing');
     if (!sub) throw new AppError('not_found', 'No running subscription');
     // Which one to move would be a guess.
-    if (running.length > 1) {
+    if (running.filter((s) => s.status !== 'incomplete' || s.paymentHeld).length > 1) {
       throw conflict('multiple_subscriptions', 'Cancel the surplus subscription first');
     }
     if (sub.planKey === input.planKey && sub.interval === input.interval) {
@@ -524,7 +553,11 @@ export class BillingService {
     const results = await Promise.allSettled(
       running.map((s) => this.provider.cancelSubscription(s.providerSubscriptionId)),
     );
-    const failed = results.find((r) => r.status === 'rejected');
+    // A first charge that never went through may be beyond cancelling; that hides nothing.
+    const failed = results.find(
+      (r, i) =>
+        r.status === 'rejected' && (running[i]!.status !== 'incomplete' || running[i]!.paymentHeld),
+    ) as PromiseRejectedResult | undefined;
     if (failed) throw this.providerDown(failed.reason);
   }
 
