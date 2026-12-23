@@ -1,12 +1,20 @@
 {
   "templates": {
     "olive": "Oliwka",
-    "evening": "Wieczorny kminek"
+    "evening": "Wieczorny kminek",
+    "poster": "Afisz",
+    "lemon": "Cytrynowy łuk",
+    "letter": "List",
+    "ticket": "Bilet",
+    "monogram": "Monogram",
+    "photo": "Fotografia"
   },
   "card": {
     "overline": "Zaproszenie na ślub",
     "intro": "Razem z rodzinami\nzapraszamy na nasz ślub",
-    "connector": "i"
+    "connector": "i",
+    "salutation": "Kochani",
+    "guests": "goście"
   },
   "greetingLabel": "W tym zaproszeniu",
   "lead": "Ten dzień chcemy spędzić z bliskimi. Oto jego plan.",

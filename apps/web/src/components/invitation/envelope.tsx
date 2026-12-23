@@ -8,6 +8,8 @@ export interface EnvelopeProps {
   initials: readonly [string, string];
   names: string;
   labels: { open: string; skip: string };
+  /** Inside the cabinet's preview: no address change and nothing remembered. */
+  preview?: boolean;
 }
 
 /**
@@ -15,8 +17,15 @@ export interface EnvelopeProps {
  * tap before the script has loaded is not lost; the script only remembers that it happened.
  * The invitation itself is rendered underneath, so this never delays it.
  */
-export function Envelope({ householdPublicId, initials, names, labels }: EnvelopeProps) {
+export function Envelope({
+  householdPublicId,
+  initials,
+  names,
+  labels,
+  preview = false,
+}: EnvelopeProps) {
   const [gone, setGone] = useState(false);
+  const [opening, setOpening] = useState(false);
 
   const remember = useCallback(() => {
     const secure = window.location.protocol === 'https:' ? '; Secure' : '';
@@ -24,6 +33,7 @@ export function Envelope({ householdPublicId, initials, names, labels }: Envelop
   }, [householdPublicId]);
 
   useEffect(() => {
+    if (preview) return;
     if (window.location.hash === '#invitation') remember();
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
@@ -32,13 +42,14 @@ export function Envelope({ householdPublicId, initials, names, labels }: Envelop
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [remember]);
+  }, [preview, remember]);
 
   if (gone) return null;
   return (
     <div
       className={css.overlay}
       data-envelope
+      data-open={opening || undefined}
       onAnimationEnd={(event) => {
         if (event.target === event.currentTarget) setGone(true);
       }}
@@ -70,12 +81,25 @@ export function Envelope({ householdPublicId, initials, names, labels }: Envelop
         </div>
         <p className={css.names}>{names}</p>
       </div>
-      <a href="#invitation" className={css.open} onClick={remember}>
-        <span>{labels.open}</span>
-      </a>
-      <a href="#start" className={css.skip} onClick={remember}>
-        {labels.skip}
-      </a>
+      {preview ? (
+        <>
+          <button type="button" className={css.open} onClick={() => setOpening(true)}>
+            <span>{labels.open}</span>
+          </button>
+          <button type="button" className={css.skip} onClick={() => setGone(true)}>
+            {labels.skip}
+          </button>
+        </>
+      ) : (
+        <>
+          <a href="#invitation" className={css.open} onClick={remember}>
+            <span>{labels.open}</span>
+          </a>
+          <a href="#start" className={css.skip} onClick={remember}>
+            {labels.skip}
+          </a>
+        </>
+      )}
     </div>
   );
 }

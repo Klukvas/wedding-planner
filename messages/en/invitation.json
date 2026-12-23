@@ -1,12 +1,20 @@
 {
   "templates": {
     "olive": "Olive",
-    "evening": "Evening caraway"
+    "evening": "Evening caraway",
+    "poster": "Poster",
+    "lemon": "Lemon arch",
+    "letter": "Letter",
+    "ticket": "Ticket",
+    "monogram": "Monogram",
+    "photo": "Photograph"
   },
   "card": {
     "overline": "Wedding invitation",
     "intro": "Together with our families\nwe invite you to our wedding",
-    "connector": "&"
+    "connector": "&",
+    "salutation": "Dear",
+    "guests": "guests"
   },
   "greetingLabel": "This invitation is for",
   "lead": "We would love to share this day with the people closest to us. Here is how it will go.",

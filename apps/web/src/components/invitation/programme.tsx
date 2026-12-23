@@ -1,15 +1,16 @@
 import type { Locale } from '@wp/config/locales';
+import type { SiteEventDto } from '@wp/core/contracts/site';
 import { CalendarPlus, MapPin } from 'lucide-react';
-import { getTranslations } from 'next-intl/server';
 import { eventInstants, googleCalendarUrl } from './calendar';
-import { eventLocation, eventTitle, mapLink, type GuestEvent } from './event-details';
+import { eventLocation, eventTitle, mapLink } from './event-details';
 import css from './invitation.module.css';
 import { dayMonth, localized } from './text';
+import type { Translate } from './translator';
 
 const external = { target: '_blank', rel: 'noreferrer noopener' } as const;
 
 /** Only the events this household is invited to; the API sends no others. */
-export async function Programme({
+export function Programme({
   events,
   locale,
   fallback,
@@ -18,8 +19,10 @@ export async function Programme({
   publicId,
   pageUrl,
   partners,
+  calendar,
+  t,
 }: {
-  events: readonly GuestEvent[];
+  events: readonly SiteEventDto[];
   locale: Locale;
   fallback: Locale;
   weddingDate: string;
@@ -27,8 +30,10 @@ export async function Programme({
   publicId: string;
   pageUrl: string;
   partners: readonly [string, string];
+  /** False in previews: calendar files need a guest's own link. */
+  calendar: boolean;
+  t: Translate;
 }) {
-  const t = await getTranslations({ locale, namespace: 'invitation' });
   if (events.length === 0) return null;
   return (
     <section aria-labelledby="programme-title">
@@ -41,13 +46,6 @@ export async function Programme({
           const dress = localized(event.dressCode, locale, fallback);
           const about = localized(event.description, locale, fallback);
           const map = mapLink(event);
-          const google = googleCalendarUrl({
-            uid: event.id,
-            title: t('calendarSummary', { event: title, first: partners[0], second: partners[1] }),
-            ...eventInstants(event, timezone),
-            location: eventLocation(event),
-            url: pageUrl,
-          });
           return (
             <li key={event.id}>
               <p className={css.time}>
@@ -57,35 +55,54 @@ export async function Programme({
               <div className={css.what}>
                 <h3>{title}</h3>
                 {event.date !== weddingDate ? <p>{dayMonth(event.date, locale)}</p> : null}
-                {event.venueName ? <p>{event.venueName}</p> : null}
-                {event.address ? <p className={css.address}>{event.address}</p> : null}
                 {about ? <p className={css.about}>{about}</p> : null}
                 {dress ? (
                   <p>
                     {t('dressCode')}: {dress}
                   </p>
                 ) : null}
-                <ul className={css.links}>
-                  {map ? (
+                {event.venueName || event.address || map ? (
+                  <address className={css.place}>
+                    <MapPin size={16} aria-hidden="true" />
+                    <span>
+                      {event.venueName ? <b>{event.venueName}</b> : null}
+                      {event.address ? <span>{event.address}</span> : null}
+                      {map ? (
+                        <a href={map} {...external}>
+                          {t('map')}
+                        </a>
+                      ) : null}
+                    </span>
+                  </address>
+                ) : null}
+                {calendar ? (
+                  <ul className={css.links}>
                     <li>
-                      <a href={map} {...external}>
-                        <MapPin size={16} aria-hidden="true" />
-                        {t('map')}
+                      <a href={`/g/${publicId}/calendar/${event.id}`}>
+                        <CalendarPlus size={16} aria-hidden="true" />
+                        {t('addToCalendar')}
                       </a>
                     </li>
-                  ) : null}
-                  <li>
-                    <a href={`/g/${publicId}/calendar/${event.id}`}>
-                      <CalendarPlus size={16} aria-hidden="true" />
-                      {t('addToCalendar')}
-                    </a>
-                  </li>
-                  <li>
-                    <a href={google} {...external}>
-                      {t('googleCalendar')}
-                    </a>
-                  </li>
-                </ul>
+                    <li>
+                      <a
+                        href={googleCalendarUrl({
+                          uid: event.id,
+                          title: t('calendarSummary', {
+                            event: title,
+                            first: partners[0],
+                            second: partners[1],
+                          }),
+                          ...eventInstants(event, timezone),
+                          location: eventLocation(event),
+                          url: pageUrl,
+                        })}
+                        {...external}
+                      >
+                        {t('googleCalendar')}
+                      </a>
+                    </li>
+                  </ul>
+                ) : null}
               </div>
             </li>
           );

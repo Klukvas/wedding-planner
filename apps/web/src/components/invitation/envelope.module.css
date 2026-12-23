@@ -5,8 +5,10 @@
   display: grid;
   place-items: center;
   padding: 24px;
+  /* Sized from the overlay, which the cabinet preview makes narrower than the window. */
+  container-type: inline-size;
   background-color: var(--inv-bg);
-  color: var(--inv-ink);
+  color: var(--inv-on-bg);
   touch-action: manipulation;
 }
 
@@ -19,6 +21,7 @@
 .envelope {
   position: relative;
   width: min(84vw, 360px);
+  width: min(84cqi, 360px);
   aspect-ratio: 10 / 7;
   perspective: 900px;
 }
@@ -46,6 +49,7 @@
   justify-items: center;
   border: 1px solid var(--inv-rule);
   background: var(--inv-paper);
+  color: var(--inv-ink);
   font-family: var(--inv-display);
   font-size: 1.25rem;
   line-height: 1.5rem;
@@ -125,6 +129,7 @@
 
 .names {
   max-width: min(84vw, 360px);
+  max-width: min(84cqi, 360px);
   font-family: var(--inv-display);
   font-size: 1.5rem;
   line-height: 1.875rem;
@@ -171,29 +176,37 @@
   display: none;
 }
 
-:global(#invitation:target) .overlay {
+:global(#invitation:target) .overlay,
+.overlay[data-open] {
   animation: leave 0.45s ease-in 1.15s forwards;
 }
 
 :global(#invitation:target) .open,
 :global(#invitation:target) .skip,
-:global(#invitation:target) .names {
+:global(#invitation:target) .names,
+.overlay[data-open] .open,
+.overlay[data-open] .skip,
+.overlay[data-open] .names {
   animation: hide 0.2s linear forwards;
 }
 
-:global(#invitation:target) .seal {
+:global(#invitation:target) .seal,
+.overlay[data-open] .seal {
   animation: seal 0.3s var(--ease-curve) forwards;
 }
 
-:global(#invitation:target) .flap {
+:global(#invitation:target) .flap,
+.overlay[data-open] .flap {
   animation: flap-front 0.3s ease-in 0.15s forwards;
 }
 
-:global(#invitation:target) .flapOpen {
+:global(#invitation:target) .flapOpen,
+.overlay[data-open] .flapOpen {
   animation: flap-back 0.3s ease-out 0.45s forwards;
 }
 
-:global(#invitation:target) .letter {
+:global(#invitation:target) .letter,
+.overlay[data-open] .letter {
   animation: rise 0.6s var(--ease-spring-sheet) 0.65s forwards;
 }
 

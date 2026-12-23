@@ -1,0 +1,130 @@
+.card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  overflow: hidden;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 24px;
+  container-type: inline-size;
+  padding: 28px 24px;
+  background: var(--inv-paper);
+  color: var(--inv-ink);
+  overflow-wrap: break-word;
+}
+
+.initials {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  color: color-mix(in srgb, var(--inv-ink) 9%, var(--inv-paper));
+  font-family: var(--inv-display);
+  font-size: 18rem;
+  font-size: min(108cqi, calc(var(--screen-h, 100svh) * 0.56));
+  font-weight: var(--inv-display-weight);
+  line-height: 0.8;
+  text-shadow:
+    0 2px 0 color-mix(in srgb, #fff 80%, transparent),
+    0 -1px 0 color-mix(in srgb, var(--inv-ink) 10%, transparent);
+  user-select: none;
+}
+
+.initials span {
+  position: absolute;
+}
+
+.initials span:first-child {
+  top: 11%;
+  left: -0.02em;
+}
+
+.initials span:last-child {
+  right: -0.02em;
+  bottom: 9%;
+}
+
+.head,
+.foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+  font-family: var(--inv-text);
+  font-size: 0.875rem;
+  line-height: 1.3125rem;
+  color: var(--inv-muted);
+}
+
+.head {
+  align-items: flex-start;
+}
+
+.foot {
+  align-items: flex-end;
+}
+
+.foot p {
+  display: grid;
+  min-width: 0;
+}
+
+.foot p:last-child {
+  flex: none;
+  justify-items: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.intro {
+  max-width: 20ch;
+  text-wrap: balance;
+  white-space: pre-line;
+}
+
+.date {
+  display: grid;
+  flex: none;
+  justify-items: end;
+  font-family: var(--inv-display);
+  font-size: 2rem;
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: 2.25rem;
+  color: var(--inv-accent);
+}
+
+.middle {
+  display: grid;
+  place-items: center;
+}
+
+.middle > * {
+  grid-area: 1 / 1;
+}
+
+.wreath {
+  width: 100%;
+  max-width: 420px;
+}
+
+.names {
+  position: relative;
+  display: flex;
+  max-width: 100%;
+  flex-direction: column;
+  align-items: center;
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  line-height: calc(var(--inv-display-leading) * 1.08);
+  text-align: center;
+}
+
+.names span {
+  max-width: 100%;
+  text-wrap: balance;
+}
+
+.names em {
+  font-size: max(1.125rem, 0.42em);
+  font-style: italic;
+  line-height: 1.6;
+  color: var(--inv-accent);
+}

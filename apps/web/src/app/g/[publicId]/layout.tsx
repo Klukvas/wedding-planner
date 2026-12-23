@@ -3,7 +3,7 @@ import { webOrigin } from '@wp/config/runtime';
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { loadPublicWedding } from '@/components/invitation/guest-data';
+import { loadPublicWedding, siteOf } from '@/components/invitation/guest-data';
 import { longDate } from '@/lib/format';
 
 type Props = { params: Promise<{ publicId: string }> };
@@ -17,7 +17,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const locale = wedding.defaultLocale;
   const t = await getTranslations({ locale, namespace: 'invitation' });
   const title = t('names', { first: wedding.partner1Name, second: wedding.partner2Name });
-  const description = t('meta.description', { date: longDate(wedding.date, locale) });
+  const description =
+    siteOf(wedding)?.content[locale]?.shareText ||
+    t('meta.description', { date: longDate(wedding.date, locale) });
   return {
     metadataBase: new URL(webOrigin()),
     title: { absolute: title },
