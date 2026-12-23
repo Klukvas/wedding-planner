@@ -195,7 +195,7 @@ Script faces are for names and short headings only, never below 28px, never in c
 
 ## 9. Invitation templates
 
-A template is a layout component plus a token set: `bg, paper, ink, ink-muted, accent, rule, font-display, font-text, ornament, photo slots`. Couple data is plain text. All layouts must survive names of 25+ characters: names break only at spaces and hyphens, and the display size shrinks until the longest word fits (see `src/lib/fit.js`).
+A template is a layout component plus a token set: `bg, paper, ink, ink-muted, accent, rule, font-display, font-text, ornament, photo slots`. Couple data is plain text. All layouts must survive names of 25+ characters: names break only at spaces and hyphens, and the display size shrinks until the longest word fits, its indent and, in a slanted face, its wider letters counted (see `apps/web/src/lib/fit.ts`). Under the card, names set large are capped by the screen's width for the same reason.
 
 | # | Name | bg / ink / accent | Fonts | Layout | Ornament |
 |---|---|---|---|---|---|
@@ -237,10 +237,10 @@ Rules for every template:
 - Galleries of 1 to 7 pictures leave no holes: an odd picture spans the row; a single one stands upright.
 - Every page works from 320px.
 - The answer form, the thank-you and the replied states are written on the template's paper in its ink and accent, the couple's names in its name face. Fields stay plain and in the reading face; dark papers bring their own danger and warning colours.
-- Colours that depend on the paper are computed, not written into a stylesheet (`sheetColors`, `tintOf` and `mayFade` in `packages/core/src/site/theme.ts`): text reaches 4.5:1 on the paper, the surfaces and the tints it lies on, a field's edge 3:1. A tint that would break this turns away from the ink, and words are faded only where the ink has room for it.
-- The answer form's send bar is sticky for touch and mouse. While a control outside it has keyboard focus it returns to the end of the page, so it never covers that control.
+- Colours that depend on the paper are computed, not written into a stylesheet (`sheetColors`, `tintOf` and `mayFade` in `packages/core/src/site/theme.ts`): text reaches 4.5:1 on the paper, on the ground around a sheet without a frame, and on the surfaces and tints it lies on, a field's edge 3:1. A tint that would break this turns away from the ink, and words are faded only where the ink has room for it.
+- The answer form's send bar is sticky for touch and mouse. Once a key is used in the form it returns to the end of the page, so it never covers what the keyboard reaches; a pointer's finished click brings it back. It does not move while it holds the focus, under a press, or because a list was used with a pointer.
 - A date never breaks inside. Where the column is narrow the poster's large date is set smaller.
-- A new template starts with its own colours and faces. When that removes a choice the couple had made, the editor says so and offers to bring it back. The offer stays while other templates are tried, and ends when it is used or closed or colours are chosen anew.
+- A new template starts with its own colours and faces. When that removes a choice the couple had made, the editor says so and offers to bring it back. The offer stays while other templates are tried, and ends when it is used or closed or colours are chosen anew. Used or closed, it leaves the focus on the chosen template.
 
 ### Photographs
 

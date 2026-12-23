@@ -5,7 +5,7 @@
 import { TEMPLATE_KEYS, type TemplateKey, type ThemeTokens } from '@wp/core/contracts/site';
 import { contrast } from '@wp/core/site/color';
 import { TEMPLATE_THEMES } from '@wp/core/site/templates';
-import { mayFade, resolveTheme, sheetColors, tintOf } from '@wp/core/site/theme';
+import { isFramed, mayFade, resolveTheme, sheetColors, tintOf } from '@wp/core/site/theme';
 import { describe, expect, it } from 'vitest';
 import { safeTokens } from '../../src/modules/ai/design.js';
 
@@ -47,7 +47,7 @@ function palette(seed: number): ThemeTokens {
 }
 
 /** Every pair below the floor, named. */
-function failures(tokens: ThemeTokens): string[] {
+function failures(tokens: ThemeTokens, key: TemplateKey): string[] {
   const { paper, ink, inkMuted, accent } = tokens;
   const sheet = sheetColors(tokens);
   const { surface, surfaceSunken: sunken } = sheet;
@@ -67,25 +67,41 @@ function failures(tokens: ThemeTokens): string[] {
   need('warning', 4.5, sheet.warn, paper, surface, sheet.warnSoft);
   need('on a fill', 4.5, paper, ink, sheet.inkHover, sheet.danger, sheet.dangerHover);
   need('field border', 3, sheet.control, paper, surface);
+  // In a template that lays its card on a ground of the same tone, the page behind it is `bg` and
+  // the same inks are printed on it. A framed one prints only the colour of `--inv-on-bg` there.
+  const framed = isFramed(tokens);
+  if (!isFramed(TEMPLATE_THEMES[key].palettes[0].tokens)) {
+    need('text on bg', 4.5, ink, tokens.bg);
+    need('muted on bg', 4.5, inkMuted, tokens.bg);
+    need('accent on bg', 4.5, accent, tokens.bg);
+  }
   for (const share of [0.78, 0.85]) {
     if (!mayFade(tokens, share)) continue;
     // The stylesheet fades these: what is left of the ink must still be readable.
-    const faded = mixed(paper, ink, share);
-    need(`faded ${share}`, 4.5, faded, paper);
+    for (const [ground, color] of [
+      [paper, ink],
+      [tokens.bg, framed ? paper : ink],
+    ] as const) {
+      const ratio = composited(ground, color, share);
+      if (ratio < 4.5) found.push(`faded ${share} ${color} on ${ground}: ${ratio.toFixed(3)}`);
+    }
   }
   return found;
 }
 
-const mixed = (ground: string, over: string, alpha: number) =>
-  `#${[1, 3, 5]
-    .map((i) => {
-      const under = parseInt(ground.slice(i, i + 2), 16);
-      const top = parseInt(over.slice(i, i + 2), 16);
-      return Math.round(under + (top - under) * alpha)
-        .toString(16)
-        .padStart(2, '0');
-    })
-    .join('')}`;
+/** The contrast of a colour drawn at `alpha` over its ground, as a browser blends it: unrounded. */
+function composited(ground: string, over: string, alpha: number): number {
+  const channels = (color: string) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  const light = (color: number[]) =>
+    [0.2126, 0.7152, 0.0722].reduce((sum, weight, i) => {
+      const c = color[i]! / 255;
+      return sum + weight * (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    }, 0);
+  const under = channels(ground);
+  const blended = channels(over).map((c, i) => under[i]! + (c - under[i]!) * alpha);
+  const [high, low] = [light(blended), light(under)].sort((a, b) => b - a);
+  return (high! + 0.05) / (low! + 0.05);
+}
 
 /** What the guest page draws with once these colours have been saved. */
 const shown = (key: TemplateKey, tokens: ThemeTokens) =>
@@ -95,7 +111,7 @@ describe('contrast of the guest pages', () => {
   it('holds for every built-in palette', () => {
     for (const key of TEMPLATE_KEYS) {
       for (const { id, tokens } of TEMPLATE_THEMES[key].palettes) {
-        expect(failures(shown(key, tokens)), `${key} ${id}`).toEqual([]);
+        expect(failures(shown(key, tokens), key), `${key} ${id}`).toEqual([]);
       }
     }
   });
@@ -106,7 +122,7 @@ describe('contrast of the guest pages', () => {
       for (let seed = 0; seed < SEEDS; seed += 1) {
         const key = TEMPLATE_KEYS[seed % TEMPLATE_KEYS.length]!;
         const tokens = shown(key, safeTokens(key, palette(seed)));
-        const found = failures(tokens);
+        const found = failures(tokens, key);
         if (found.length) expect.fail(`seed ${seed}, ${key}, ${JSON.stringify(tokens)}: ${found}`);
       }
     },
@@ -119,7 +135,7 @@ describe('contrast of the guest pages', () => {
       for (let seed = 0; seed < SEEDS; seed += 1) {
         const key = TEMPLATE_KEYS[seed % TEMPLATE_KEYS.length]!;
         const tokens = shown(key, palette(seed + SEEDS));
-        const found = failures(tokens);
+        const found = failures(tokens, key);
         if (found.length) expect.fail(`seed ${seed}, ${key}, ${JSON.stringify(tokens)}: ${found}`);
       }
     },
@@ -131,7 +147,7 @@ describe('contrast of the guest pages', () => {
       const base = TEMPLATE_THEMES[key].palettes[0].tokens;
       for (const paper of ['#5a6b58', '#6b6b6b', '#757575', '#7a5c4e']) {
         const tokens = shown(key, safeTokens(key, { ...base, paper, bg: paper }));
-        expect(failures(tokens), `${key} ${paper}`).toEqual([]);
+        expect(failures(tokens, key), `${key} ${paper}`).toEqual([]);
       }
     }
   });

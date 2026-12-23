@@ -38,6 +38,16 @@
   border-color: var(--color-control);
 }
 
+/*
+ * The send bar, the form's last child, leaves the bottom edge for whoever is at the keys, so it
+ * covers nothing they reach, however tall a message is; with the focus inside it, it stays. The
+ * form clears `data-keys` only once a pointer's click is over: a bar that moved under a press would
+ * lose it. Choosing from a list by pointer sets nothing, so the bar stays where it is.
+ */
+.sheet form[data-keys='1'] > :last-child:not(:has(:focus-visible)) {
+  position: static;
+}
+
 /* The couple's names in the face the card set them in. */
 .names {
   font-family: var(--inv-display);

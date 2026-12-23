@@ -30,8 +30,7 @@
 }
 
 .stage {
-  /* The second name starts behind the connector. */
-  --room: 100cqi - 48px - 0.55em;
+  --room: 100cqi - 48px;
 
   display: flex;
   min-height: min(250px, calc(var(--screen-h, 100svh) * 0.26));
@@ -53,6 +52,7 @@
   display: block;
 }
 
+/* The card counts this indent into the width the second name has. */
 .names > span + span {
   padding-left: 0.3em;
 }
@@ -183,7 +183,7 @@
     }
 
     .pictured.wide:not(.long) .stage {
-      --room: 41.67cqi - 44px - 0.55em;
+      --room: 41.67cqi - 44px;
     }
 
     .pictured.wide:not(.long) .big {
@@ -210,14 +210,14 @@
     }
 
     .pictured .stage {
-      --room: 50cqi - 44px - 0.55em;
+      --room: 50cqi - 44px;
 
       align-self: stretch;
       align-items: center;
     }
 
     .pictured.long .stage {
-      --room: 58.33cqi - 44px - 0.55em;
+      --room: 58.33cqi - 44px;
     }
 
     .pictured.long .block {
@@ -230,7 +230,7 @@
     }
 
     .pictured.long.wide .stage {
-      --room: 50cqi - 44px - 0.55em;
+      --room: 50cqi - 44px;
     }
 
     .pictured.long.wide .block {

@@ -75,14 +75,19 @@ export function tintOf(tokens: ThemeTokens): string {
   return holds ? tint : paper;
 }
 
-/** Whether what a stylesheet draws at this share of the ink stays readable, on the paper and around. */
+/** A browser blends a faded colour with its own rounding, which can cost some hundredths. */
+const BLEND_MARGIN = 0.1;
+
+/** Whether what a stylesheet draws at this share of the ink stays readable, on the card and around. */
 export function mayFade(tokens: ThemeTokens, share: number): boolean {
   const { paper, ink, bg } = tokens;
-  const onBg = isFramed(tokens) ? paper : ink;
   return [
     [paper, ink],
-    [isFramed(tokens) ? bg : paper, onBg],
-  ].every(([ground, color]) => contrast(mix(ground!, color!, share), ground!) >= MIN_CONTRAST);
+    [bg, isFramed(tokens) ? paper : ink],
+  ].every(
+    ([ground, color]) =>
+      contrast(mix(ground!, color!, share), ground!) >= MIN_CONTRAST + BLEND_MARGIN,
+  );
 }
 
 /** What the answer form draws with besides the paper, the ink and the accent. */

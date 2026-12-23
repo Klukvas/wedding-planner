@@ -216,3 +216,32 @@ middle-toned papers; the offer). Poster swept from 320 to 1920px in 8px steps at
 Guest scripts, gzip: 172312 bytes before and after; with the answer form 184099 before, 184090 after.
 
 Not covered: WebKit for the answer form's keyboard order, real devices, a screen reader.
+
+## Fix round 5 (acceptance Q1 to Q5)
+
+- Q1, two causes on the poster: `--room` took the indent as `em` of the parent, and the italic is up
+  to 17% wider than the upright widths in `fit-metrics.ts`. The fit now counts the indent in the
+  name's own `em` and has widths for the two italics (the preview picture too). Лист and Світлина
+  without a photo split at 768px for the same kind of reason: their padding grows from 460px of card
+  and the room did not. The signature under the card split long surnames at 320 to 362px on Афіша,
+  Лист and Квиток; its size is now capped by the card's width.
+- Q2: `mayFade` looks at the ground around an unframed sheet too, with 0.1 to spare for the
+  browser's rounding. The property test checks text, muted and accent on `bg`.
+- Q3, Q4: the send bar leaves the edge after a key is used in the form and returns when a pointer's
+  click is over (`data-keys`), not on `:focus-visible` alone. Choosing from a list by pointer changes
+  nothing. Guest scripts did not grow.
+- Q5: used or closed, the offer leaves the focus on the chosen template.
+
+Names, line boxes measured in the browser: 338 given names (uk, pl, en) in both positions and 16
+full names, eight templates, every font pair, poster and Світлина with photos, widths 320 to 430 and
+768, 1024, 1440. Chromium: 981180 layouts with every 10th width before, 2172 breaks; 7456968 layouts
+after, none. WebKit with every 3rd width: 2616480, none. Envelope and signature, all eight templates:
+1342368, none. A word of dozens of letters is still set smaller, never split.
+
+Checked on slot 1: helper-made and awkward palettes on the invitation, answer, thank-you and replied
+pages (480 pages, lowest text contrast 4.501); Tab and Shift+Tab at five sizes in two engines (3080
+stops); axe 0 violations on 54 guest and editor pages. Guest scripts, gzip: 172312 bytes and 184090
+with the answer form, both as before.
+
+Not covered: real devices, a screen reader; previews with a chosen alternative face (they keep the
+default one).

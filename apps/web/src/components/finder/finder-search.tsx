@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { InlineError } from '@/components/ui/inline-error';
 import { Input } from '@/components/ui/input';
+import { useHydrated } from '@/components/ui/use-media-query';
 import { api } from '@/lib/api/client';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { Hall } from './hall';
@@ -67,7 +68,7 @@ export function FinderSearch({
 }) {
   const t = useTranslations('finder');
   const errorText = useErrorText();
-  const [query, setQuery] = useState('');
+  const hydrated = useHydrated();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<FinderResultDto | null>(null);
   const [chosen, setChosen] = useState<number | null>(null);
@@ -78,6 +79,7 @@ export function FinderSearch({
   const search = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
+    const query = input.current?.value ?? '';
     const short = (query.match(/\p{L}/gu)?.length ?? 0) < minLetters;
     setTooShort(short);
     setFailure(null);
@@ -120,20 +122,24 @@ export function FinderSearch({
         >
           <Input
             ref={input}
-            value={query}
+            // Not controlled: a name typed before the page is ready stays.
             maxLength={60}
             autoComplete="off"
             autoCapitalize="words"
             spellCheck={false}
             enterKeyHint="search"
             className="h-13 text-body-touch"
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setTooShort(false);
-            }}
+            onChange={() => setTooShort(false)}
           />
         </Field>
-        <Button type="submit" variant="primary" size="guest" block loading={busy}>
+        <Button
+          type="submit"
+          variant="primary"
+          size="guest"
+          block
+          loading={busy}
+          disabled={!hydrated}
+        >
           {t('search')}
         </Button>
       </form>

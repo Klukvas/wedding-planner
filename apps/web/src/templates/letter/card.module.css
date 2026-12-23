@@ -27,6 +27,9 @@
 }
 
 .sheet {
+  /* The card less the sheet's sides, with a little to spare. */
+  --room: 100cqi - 92px;
+
   position: relative;
   display: flex;
   min-width: 0;
@@ -137,6 +140,8 @@
 
 @container (min-width: 460px) {
   .sheet {
+    --room: 100cqi - 124px;
+
     padding-inline: 76px 44px;
   }
 

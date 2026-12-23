@@ -141,7 +141,7 @@ export function RsvpForm({
     }
     // The cookie now stands for something else: only a freshly rendered page can say what.
     if (['link_revoked', 'unauthenticated', 'csrf_failed'].includes(code)) {
-      window.location.reload();
+      location.reload();
       return;
     }
     if (code === 'stale_version') {
@@ -212,7 +212,7 @@ export function RsvpForm({
       // Text that was not sent for lack of consent is not kept around either.
       setForm(saved);
       setDone(true);
-      window.scrollTo(0, 0);
+      scrollTo(0, 0);
     } catch (error) {
       await fail(error);
       showProblem();
@@ -222,11 +222,17 @@ export function RsvpForm({
     }
   };
 
-  const withdraw = async (guestId: string) => {
-    setWithdrawing(guestId);
+  /** Takes back something already saved: a dietary note, or a companion. */
+  const takeBack = async (
+    path: string,
+    guestId: string,
+    kind: 'withdrawn' | 'removed',
+    mark: (guestId: string | null) => void,
+  ) => {
+    mark(guestId);
     setProblem(null);
     try {
-      const next = await api<GuestViewDto>(`/guest/${publicId}/dietary/withdraw`, {
+      const next = await api<GuestViewDto>(`/guest/${publicId}/${path}`, {
         method: 'POST',
         body: {
           householdPublicId: view.householdPublicId,
@@ -236,39 +242,19 @@ export function RsvpForm({
         guest: publicId,
       });
       adopt(next);
-      setProblem({ kind: 'withdrawn' });
+      setProblem({ kind });
       showProblem();
     } catch (error) {
       await fail(error);
       showProblem();
     } finally {
-      setWithdrawing(null);
+      mark(null);
     }
   };
-
-  const removeCompanion = async (guestId: string) => {
-    setRemoving(guestId);
-    setProblem(null);
-    try {
-      const next = await api<GuestViewDto>(`/guest/${publicId}/plus-ones/remove`, {
-        method: 'POST',
-        body: {
-          householdPublicId: view.householdPublicId,
-          householdVersion: view.householdVersion,
-          guestId,
-        },
-        guest: publicId,
-      });
-      adopt(next);
-      setProblem({ kind: 'removed' });
-      showProblem();
-    } catch (error) {
-      await fail(error);
-      showProblem();
-    } finally {
-      setRemoving(null);
-    }
-  };
+  const withdraw = (guestId: string) =>
+    takeBack('dietary/withdraw', guestId, 'withdrawn', setWithdrawing);
+  const removeCompanion = (guestId: string) =>
+    takeBack('plus-ones/remove', guestId, 'removed', setRemoving);
 
   const patch = (key: string, change: (person: Person) => Partial<Person>) =>
     setForm((current) => ({
@@ -296,7 +282,7 @@ export function RsvpForm({
         <Notice tone="warn">
           <strong className="block font-medium">{t('otherFamily.title')}</strong>
           {t('otherFamily.body')}
-          <Button className="mt-2 flex" onClick={() => window.location.reload()}>
+          <Button className="mt-2 flex" onClick={() => location.reload()}>
             {t('otherFamily.reload')}
           </Button>
         </Notice>
@@ -442,9 +428,13 @@ export function RsvpForm({
   );
 
   return (
-    // While anything outside the bar has the keyboard's focus, which a typed field always has,
-    // the bar leaves the bottom edge: it never covers that control, however tall a message is.
-    <form onSubmit={submit} noValidate className="group/form">
+    // `data-keys` is for the send bar, see paper.module.css.
+    <form
+      onSubmit={submit}
+      noValidate
+      onKeyUp={(e) => (e.currentTarget.dataset.keys = '1')}
+      onClick={(e) => e.detail && (e.currentTarget.dataset.keys = '')}
+    >
       {header}
       <div className="px-5 pb-6 text-center">
         <h1 className="font-display text-display-l">{t('title')}</h1>
@@ -655,7 +645,7 @@ export function RsvpForm({
         {back}
       </div>
 
-      <div className="sticky bottom-0 z-10 grid gap-2 border-t border-line-strong bg-bg px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] group-has-[:focus-visible]/form:static has-[:focus-visible]:sticky!">
+      <div className="sticky bottom-0 z-10 grid gap-2 border-t border-line-strong bg-bg px-5 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
         {alerts}
         <Button type="submit" variant="primary" size="guest" block loading={busy}>
           {busy ? t('sending') : view.respondedAt ? t('submitChange') : t('submit')}

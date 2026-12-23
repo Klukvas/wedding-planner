@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { TEMPLATE_KEYS, type TemplateKey } from '../packages/core/src/contracts/site.js';
+import { TEMPLATE_THEMES } from '../packages/core/src/site/templates.js';
 import { verifyEmail } from './support/account.js';
 import { register, type Api } from './support/api.js';
 import { BASE_URL, email, kyivDate } from './support/env.js';
@@ -133,6 +134,94 @@ test('the poster keeps its date on one line, whatever the date and the screen', 
   }
 });
 
+/**
+ * The couples a wrong fitted width splits first: the widest names, the longest, and those the
+ * italic faces draw widest, each as the first name and as the second.
+ */
+const HARD_COUPLES = [
+  ['Ян', 'Віолетта'],
+  ['Наталія', 'Ян'],
+  ['Ян', 'Дмитро'],
+  ['Максиміліан', 'Мирослава'],
+  ['Добровольський', 'Ян'],
+  ['Jan', 'Wojciechowski'],
+  ['Małgorzata', 'Przemysław'],
+  ['Олександра Григоренко', 'Христина Коваленко-Білозерська'],
+] as const;
+
+const NAME_SCREENS = [
+  [320, 844],
+  [360, 844],
+  [390, 844],
+  [430, 932],
+  [768, 1024],
+  [1024, 1000],
+  [1440, 900],
+] as const;
+
+/** Words of the card's names that stand on two lines, or reach over the card's edge. */
+const splitNames = (page: Page, names: readonly string[]) =>
+  page.evaluate((names) => {
+    const heading = document.querySelector('[data-part=stage] h1')!;
+    const card = heading.closest('article')!.getBoundingClientRect();
+    const walker = document.createTreeWalker(heading, NodeFilter.SHOW_TEXT);
+    const found: string[] = [];
+    let seen = 0;
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      if (!names.includes(node.data)) continue;
+      seen += 1;
+      // A space or a hyphen is where a name may be broken; nothing else is.
+      for (const word of node.data.matchAll(/[^\s-]+-?/g)) {
+        const range = document.createRange();
+        range.setStart(node, word.index);
+        range.setEnd(node, word.index + word[0].length);
+        const boxes = [...range.getClientRects()].filter((box) => box.width > 1);
+        const lines = new Set(boxes.map((box) => Math.round(box.top))).size;
+        const out = boxes.some((box) => box.left < card.left - 0.5 || box.right > card.right + 0.5);
+        if (lines !== 1 || out) found.push(word[0]);
+      }
+    }
+    if (seen !== names.length) found.push(`only ${seen} names found`);
+    return found;
+  }, names);
+
+test('no template splits a name inside a word', async ({ newDesktop }) => {
+  test.setTimeout(600_000);
+  const site = await invitation(newDesktop);
+  const { guest } = site;
+  const found: string[] = [];
+  const sweep = async (label: string) => {
+    for (const couple of HARD_COUPLES) {
+      await site.api('PATCH', `${site.base}/settings`, {
+        partner1Name: couple[0],
+        partner2Name: couple[1],
+      });
+      await guest.goto(site.path);
+      await guest.evaluate(() => document.fonts.ready);
+      for (const [width, height] of NAME_SCREENS) {
+        await guest.setViewportSize({ width, height });
+        const split = await splitNames(guest, couple);
+        if (split.length) found.push(`${label}, ${width}px: ${split.join(', ')}`);
+      }
+    }
+  };
+  for (const templateKey of TEMPLATE_KEYS) {
+    for (const fontPair of TEMPLATE_THEMES[templateKey].fontPairs) {
+      await site.style({ templateKey, tokens: { fontPair } });
+      await sweep(`${templateKey} ${fontPair}`);
+    }
+  }
+  await site.photo(900, 1350);
+  for (const templateKey of ['poster', 'photo'] as const) {
+    for (const fontPair of TEMPLATE_THEMES[templateKey].fontPairs) {
+      await site.style({ templateKey, tokens: { fontPair } });
+      await sweep(`${templateKey} ${fontPair} with a photo`);
+    }
+  }
+  expect(found).toEqual([]);
+});
+
 /** What the focused control has of itself under the bar, if anything. */
 const covered = (page: Page) =>
   page.evaluate(() => {
@@ -193,6 +282,39 @@ test('the sticky bar of the answer form never covers what the keyboard has focus
   }
 });
 
+test('the send bar stays put under a pointer: after a list and after typing', async ({
+  newDesktop,
+}) => {
+  const site = await invitation(newDesktop);
+  const { guest } = site;
+  await guest.setViewportSize({ width: 390, height: 660 });
+  await guest.goto(`${site.path}/rsvp`);
+  await guest.waitForLoadState('networkidle');
+  const send = guest.locator('form button[type=submit]');
+
+  await test.step('choosing from a list with the pointer leaves it in sight', async () => {
+    const age = guest.locator('form select').last();
+    // Well clear of the bar, and far enough from the end of the form for the bar to be stuck.
+    await age.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    await age.click();
+    await age.selectOption('teen');
+    await expect(send).toBeInViewport({ ratio: 1 });
+  });
+
+  await test.step('a press on its lower edge after typing is not lost', async () => {
+    const message = guest.getByRole('textbox', { name: /Кілька слів/ });
+    await message.click();
+    await message.pressSequentially('Дякуємо');
+    // The button's last pixels are the window's last: whatever moves it now loses the click.
+    await send.evaluate((button) =>
+      window.scrollBy(0, button.getBoundingClientRect().bottom - window.innerHeight + 1),
+    );
+    const box = (await send.boundingBox())!;
+    await guest.mouse.click(box.x + box.width / 2, box.y + box.height - 4);
+    await expect(guest.locator('form [role=alert]')).not.toBeEmpty();
+  });
+});
+
 /** Text under 4.5:1 and field edges under 3:1, against what is actually painted behind them. */
 const faint = (page: Page) =>
   page.evaluate(() => {
@@ -249,7 +371,7 @@ const faint = (page: Page) =>
       const color = parse(getComputedStyle(element).color);
       const ground = behind(element);
       const got = ratio(over([color[0], color[1], color[2], color[3] * alpha], ground), ground);
-      if (got < 4.45) found.push(`"${words.slice(0, 30)}" ${got.toFixed(2)}`);
+      if (got < 4.5) found.push(`"${words.slice(0, 30)}" ${got.toFixed(2)}`);
     }
     return found;
   });
@@ -276,6 +398,10 @@ test('guest pages stay readable in every template and on a middle-toned paper', 
     ['lemon', middle],
     ['lemon', { paper: '#6e2c1c', bg: '#6e2c1c', ink: '#f8ecdc', accent: '#f4d58f' }],
     ['photo', { paper: '#767676', bg: '#767676', ink: '#000000', accent: '#000000' }],
+    // A page behind the card that differs from it: there the words lie on `bg`.
+    ['olive', { paper: '#ffffff', bg: '#b0b0b0', ink: '#303030', accent: '#303030' }],
+    ['photo', { paper: '#f7f6f1', bg: '#e3e8e8', ink: '#14272f', accent: '#1d5c74' }],
+    ['lemon', { paper: '#f8f5f4', bg: '#b9aebd', ink: '#261f2b', accent: '#3d2a50' }],
   ];
   for (const [templateKey, tokens] of cases) {
     await site.style({ templateKey, tokens });
@@ -287,6 +413,21 @@ test('guest pages stay readable in every template and on a middle-toned paper', 
     await guest.waitForLoadState('networkidle');
     await everyState(guest);
     expect(await faint(guest), `answer form, ${label}`).toEqual([]);
+  }
+
+  // Once answered, the invitation says so on the same grounds.
+  await guest.goto(`${site.path}/rsvp`);
+  await guest.waitForLoadState('networkidle');
+  for (const all of await guest.getByRole('button', { name: 'Усі будуть' }).all()) {
+    await all.click();
+  }
+  await guest.getByRole('button', { name: 'Надіслати відповідь' }).click();
+  await expect(guest.getByRole('button', { name: 'Змінити відповідь' })).toBeVisible();
+  for (const [templateKey, tokens] of cases.slice(-4)) {
+    await site.style({ templateKey, tokens });
+    await guest.goto(site.path);
+    await guest.evaluate(() => document.fonts.ready);
+    expect(await faint(guest), `replied, ${templateKey} ${JSON.stringify(tokens)}`).toEqual([]);
   }
 });
 
@@ -327,6 +468,7 @@ test('the offer to bring back the colours stays until it is used, closed or out 
     await choose('Квиток');
     await restore.click();
     await expect(restore).toBeHidden();
+    await expect(page.locator('input[name=template][value=olive]')).toBeFocused();
     await expect.poll(styled).toEqual({ templateKey: 'olive', tokens: mine });
   });
 
@@ -334,6 +476,7 @@ test('the offer to bring back the colours stays until it is used, closed or out 
     await choose('Лист');
     await page.getByRole('button', { name: 'Закрити' }).click();
     await expect(restore).toBeHidden();
+    await expect(page.locator('input[name=template][value=letter]')).toBeFocused();
   });
 
   await test.step('it goes once the couple chooses colours of their own again', async () => {
