@@ -2,7 +2,7 @@ import { FONT_PAIRS, FONT_WHITELIST, type FontKey } from '@wp/config/fonts';
 import type { ThemeOverrides, ThemeTokens } from '@wp/core/contracts/site';
 import type { CSSProperties, ReactNode } from 'react';
 import { isDarkPaper } from '@wp/core/site/color';
-import { isFramed, resolveTheme } from './theme';
+import { isFramed, mayFade, resolveTheme, sheetColors, tintOf } from './theme';
 import type { InvitationTemplate } from './types';
 
 export interface TemplateLook {
@@ -54,6 +54,9 @@ export function themeStyle({ tokens, display, text }: TemplateLook): CSSProperti
     '--inv-on-bg': isFramed(tokens) ? tokens.paper : tokens.ink,
     // A studio's logo is usually drawn for white paper: on a dark sheet it gets a light plate.
     '--inv-logo-plate': isDarkPaper(tokens.paper) ? tokens.ink : 'transparent',
+    '--inv-tint': tintOf(tokens),
+    // Some words are drawn faded; a pair of colours with no room for it keeps them solid.
+    '--inv-fade': mayFade(tokens, 0.78) ? undefined : 1,
     '--inv-display': stack(display),
     '--inv-display-weight': weight(display),
     '--inv-display-leading': script ? 1.2 : 1,
@@ -61,6 +64,25 @@ export function themeStyle({ tokens, display, text }: TemplateLook): CSSProperti
     '--inv-text-weight': weight(text),
     '--inv-heading': stack(script ? text : display),
     '--inv-heading-weight': weight(script ? text : display),
+  } as CSSProperties;
+}
+
+/** The design tokens of the controls, redrawn in the template's colours for the answer form. */
+export function sheetStyle(tokens: ThemeTokens): CSSProperties {
+  const sheet = sheetColors(tokens);
+  return {
+    '--color-surface': sheet.surface,
+    '--color-surface-sunken': sheet.surfaceSunken,
+    '--color-text-secondary': sheet.textSecondary,
+    '--color-text-muted': sheet.textMuted,
+    '--color-ink-hover': sheet.inkHover,
+    '--color-accent-soft': sheet.accentSoft,
+    '--color-control': sheet.control,
+    '--color-danger': sheet.danger,
+    '--color-danger-hover': sheet.dangerHover,
+    '--color-danger-soft': sheet.dangerSoft,
+    '--color-warn': sheet.warn,
+    '--color-warn-soft': sheet.warnSoft,
   } as CSSProperties;
 }
 

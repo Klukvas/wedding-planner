@@ -1,5 +1,13 @@
 import type { ThemeOverrides, ThemeTokens } from '../contracts/site.js';
-import { contrast, MIN_CONTRAST, readable } from './color.js';
+import {
+  contrast,
+  isDarkPaper,
+  luminance,
+  MIN_CONTRAST,
+  MIN_EDGE_CONTRAST,
+  mix,
+  readable,
+} from './color.js';
 
 const TEXT_TOKENS = ['ink', 'inkMuted', 'accent'] as const;
 
@@ -37,4 +45,92 @@ export function resolveTheme(base: ThemeTokens, overrides: ThemeOverrides = {}):
     tokens[key] = shade;
   }
   return { tokens, adjusted, refused: false };
+}
+
+/*
+ * Grounds other than the paper are tints and shades of it. The couple's ink is readable on the
+ * paper; a ground it stays readable on keeps black or white (whichever side the ink is on)
+ * readable too, so a shade of any other colour can always be found for it. Where a tint would
+ * break that, it is taken away from the ink instead.
+ */
+function groundsFor({ paper, ink }: ThemeTokens) {
+  const lighter = luminance(ink) > luminance(paper);
+  return {
+    pole: lighter ? '#ffffff' : '#000000',
+    ground: (wanted: string, share: number): string =>
+      contrast(ink, wanted) >= MIN_CONTRAST
+        ? wanted
+        : mix(paper, lighter ? '#000000' : '#ffffff', share),
+  };
+}
+
+const shade = (color: string, grounds: readonly string[], otherwise: string, min?: number) =>
+  readable(color, grounds, min) ?? otherwise;
+
+/** A band of the paper tinted with the accent, for the pages that have one. */
+export function tintOf(tokens: ThemeTokens): string {
+  const { paper, inkMuted, accent } = tokens;
+  const tint = mix(paper, accent, 0.08);
+  const holds = [tokens.ink, inkMuted, accent].every((c) => contrast(c, tint) >= MIN_CONTRAST);
+  return holds ? tint : paper;
+}
+
+/** Whether what a stylesheet draws at this share of the ink stays readable, on the paper and around. */
+export function mayFade(tokens: ThemeTokens, share: number): boolean {
+  const { paper, ink, bg } = tokens;
+  const onBg = isFramed(tokens) ? paper : ink;
+  return [
+    [paper, ink],
+    [isFramed(tokens) ? bg : paper, onBg],
+  ].every(([ground, color]) => contrast(mix(ground!, color!, share), ground!) >= MIN_CONTRAST);
+}
+
+/** What the answer form draws with besides the paper, the ink and the accent. */
+export interface SheetColors {
+  surface: string;
+  surfaceSunken: string;
+  textSecondary: string;
+  textMuted: string;
+  inkHover: string;
+  accentSoft: string;
+  /** The edge of a field: seen at 3:1, as WCAG asks of what is not text. */
+  control: string;
+  danger: string;
+  dangerHover: string;
+  dangerSoft: string;
+  warn: string;
+  warnSoft: string;
+}
+
+export function sheetColors(tokens: ThemeTokens): SheetColors {
+  const { paper, ink, inkMuted, accent } = tokens;
+  const dark = isDarkPaper(paper);
+  const { pole, ground } = groundsFor(tokens);
+  const surface = ground(dark ? mix(paper, ink, 0.06) : mix(paper, '#ffffff', 0.45), 0.06);
+  const surfaceSunken = ground(mix(paper, ink, 0.08), 0.08);
+
+  const status = (color: string, soft: string) => {
+    const tint = ground(soft, 0.12);
+    return { color: shade(color, [paper, surface, tint], pole), soft: tint };
+  };
+  const danger = dark
+    ? status('#f3a593', mix(paper, '#f3a593', 0.12))
+    : status('#95321f', '#f4e2dc');
+  const warn = dark ? status('#e8c67e', mix(paper, '#e8c67e', 0.12)) : status('#74500c', '#f2e7cc');
+  const inkHover = mix(ink, paper, 0.14);
+
+  return {
+    surface,
+    surfaceSunken,
+    textSecondary: shade(mix(ink, paper, 0.12), [paper, surface, surfaceSunken], ink),
+    textMuted: shade(inkMuted, [paper, surface], ink),
+    inkHover: contrast(paper, inkHover) >= MIN_CONTRAST ? inkHover : mix(ink, pole, 0.14),
+    accentSoft: ground(mix(paper, accent, 0.12), 0.12),
+    control: shade(mix(ink, paper, 0.42), [paper, surface], ink, MIN_EDGE_CONTRAST),
+    danger: danger.color,
+    dangerHover: shade(dark ? '#f7bcae' : '#7d2a1a', [paper], danger.color),
+    dangerSoft: danger.soft,
+    warn: warn.color,
+    warnSoft: warn.soft,
+  };
 }

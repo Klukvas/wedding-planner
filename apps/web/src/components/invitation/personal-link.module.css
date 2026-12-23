@@ -53,5 +53,5 @@
 .warning {
   font-size: 0.8125rem;
   font-style: italic;
-  opacity: 0.85;
+  opacity: var(--inv-fade, 0.85);
 }
