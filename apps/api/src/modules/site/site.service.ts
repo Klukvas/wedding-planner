@@ -155,6 +155,7 @@ export class SiteService {
         weddingId,
         id: { in: [...ids] },
         purpose: { in: PICTURE_PURPOSES },
+        expiresAt: null,
         ...(retired ? null : { deletedAt: null }),
       },
     });

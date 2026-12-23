@@ -11,10 +11,12 @@ import { subdomainProblem } from '@wp/core/brand/subdomain';
 import { AppError } from '@wp/core/errors';
 import { Prisma, type Db, type Studio, type User } from '@wp/db';
 import type { z } from 'zod';
+import type { Logger } from '../../common/logger.js';
 import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
-import { CONFIG, DB } from '../../infra/tokens.js';
+import { abandonUpload, activateUpload, pendingUpload, upload } from '../../infra/stored-files.js';
+import { CONFIG, DB, LOGGER } from '../../infra/tokens.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
 import { logoUrl, neutralBrand, studioBrand, type BrandContext } from './brand.js';
 import { encodeLogo } from './logo.js';
@@ -30,6 +32,7 @@ export class BrandService {
     @Inject(STORAGE) private readonly storage: StorageProvider,
     private readonly plans: Plans,
     private readonly activity: ActivityLog,
+    @Inject(LOGGER) private readonly logger: Logger,
   ) {}
 
   private get context(): BrandContext {
@@ -113,15 +116,29 @@ export class BrandService {
     await this.plans.assertStudioFeature(studioId, 'studioBranding');
     const logo = await encodeLogo(bytes);
     const storageKey = `studios/${studioId}/logo/${randomUUID()}.png`;
-    await this.storage.put(storageKey, logo.data, 'image/png');
-    const studio = await this.replaceLogo(studioId, {
-      storageKey,
-      mimeType: 'image/png',
-      sizeBytes: logo.data.length,
-      width: logo.width,
-      height: logo.height,
-      ownerUserId: user.id,
+    const file = await this.db.storedFile.create({
+      data: {
+        studioId,
+        purpose: 'studio_logo',
+        storageKey,
+        mimeType: 'image/png',
+        sizeBytes: logo.data.length,
+        width: logo.width,
+        height: logo.height,
+        ownerUserId: user.id,
+        ...pendingUpload(),
+      },
     });
+    await upload(this.db, this.storage, this.logger, file, () =>
+      this.storage.put(storageKey, logo.data, 'image/png'),
+    );
+    let studio: Studio;
+    try {
+      studio = await this.replaceLogo(studioId, file.id);
+    } catch (error) {
+      await abandonUpload(this.db, this.storage, this.logger, file, true);
+      throw error;
+    }
     await this.record(studioId, user, 'studio.logo_uploaded');
     return this.describe(studio);
   }
@@ -132,34 +149,33 @@ export class BrandService {
     return this.describe(studio);
   }
 
-  private async replaceLogo(
-    studioId: string,
-    file: Omit<Prisma.StoredFileUncheckedCreateInput, 'purpose' | 'studioId'> | null,
-  ): Promise<Studio> {
+  private async replaceLogo(studioId: string, fileId: string | null): Promise<Studio> {
     const { studio, old } = await this.db.$transaction(async (tx) => {
       // Parallel uploads take turns, so that none leaves an orphan behind.
       await tx.$queryRaw`SELECT 1 FROM "Studio" WHERE "id" = ${studioId} FOR UPDATE`;
       const old = await tx.storedFile.findMany({
-        where: { studioId, purpose: 'studio_logo' },
-        select: { id: true, storageKey: true },
+        where: { studioId, purpose: 'studio_logo', expiresAt: null },
       });
-      const created =
-        file &&
-        (await tx.storedFile.create({ data: { ...file, studioId, purpose: 'studio_logo' } }));
+      if (fileId && !(await activateUpload(tx, fileId, null))) throw new AppError('unavailable');
       const studio = await tx.studio.update({
         where: { id: studioId },
-        data: { logoFileId: created?.id ?? null },
+        data: { logoFileId: fileId },
       });
-      await tx.storedFile.deleteMany({ where: { id: { in: old.map((f) => f.id) } } });
+      await tx.storedFile.updateMany({
+        where: { id: { in: old.map((f) => f.id) } },
+        data: { expiresAt: new Date() },
+      });
       return { studio, old };
     });
-    for (const { storageKey } of old) await this.storage.delete(storageKey);
+    for (const file of old) {
+      await abandonUpload(this.db, this.storage, this.logger, file, true);
+    }
     return studio;
   }
 
   async logo(fileId: string): Promise<Buffer> {
     const file = await this.db.storedFile.findFirst({
-      where: { id: fileId, purpose: 'studio_logo', deletedAt: null },
+      where: { id: fileId, purpose: 'studio_logo', deletedAt: null, expiresAt: null },
       select: { storageKey: true },
     });
     if (!file) throw new AppError('not_found');

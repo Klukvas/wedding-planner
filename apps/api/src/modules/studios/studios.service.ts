@@ -6,6 +6,7 @@ import type { z } from 'zod';
 import type { StudioContext } from '../../access/types.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
+import { orphanFiles } from '../../infra/stored-files.js';
 import { DB } from '../../infra/tokens.js';
 
 @Injectable()
@@ -157,6 +158,7 @@ export class StudiosService {
           executedAt: now,
         },
       });
+      await orphanFiles(tx, { studioId });
       await tx.studio.delete({ where: { id: studioId } });
     });
   }

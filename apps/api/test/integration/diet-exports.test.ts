@@ -22,6 +22,7 @@ import {
 import { buyFull } from './floor-fixtures.js';
 import { startTestApp, type TestApp } from './harness.js';
 import { fetchFile, finished } from './print-fixtures.js';
+import { objectKeys } from './storage-fixtures.js';
 
 let t: TestApp;
 let storage: StorageProvider;
@@ -297,8 +298,7 @@ describe('every way a diet note can disappear', () => {
       const archive = await dataExport(w);
       const stored = [...archive.keys()].filter((name) => name.startsWith('files/'));
       for (const before of made.sensitive) {
-        expect(stored.filter((name) => name.endsWith(`${before.id}.pdf`))).toEqual([]);
-        expect(stored.filter((name) => name.endsWith(`${before.id}.csv`))).toEqual([]);
+        expect(stored.filter((name) => name.includes(`-${before.id}-`))).toEqual([]);
       }
     },
     90_000,
@@ -369,7 +369,7 @@ describe('a storage that refuses the removal', () => {
     }
     const names = [...(await dataExport(w)).keys()];
     for (const before of made.sensitive) {
-      expect(names.filter((name) => name.includes(`-${before.id}.`))).toEqual([]);
+      expect(names.filter((name) => name.includes(`-${before.id}-`))).toEqual([]);
     }
     refused.mockRestore();
     await worker.cleanup(new Date());
@@ -406,8 +406,8 @@ describe('a file being made while the note goes', () => {
     return reply.id;
   }
 
-  const storedFor = (w: Wedding, id: string) =>
-    storage.exists(`weddings/${w.f.weddingId}/exports/${id}.pdf`);
+  const storedFor = async (w: Wedding, id: string) =>
+    (await objectKeys(t)).some((key) => key.startsWith(`weddings/${w.f.weddingId}/exports/${id}`));
 
   const settled = async (id: string) => {
     for (let tries = 0; tries < 600; tries += 1) {
@@ -452,28 +452,19 @@ describe('a file being made while the note goes', () => {
     expect(await t.db.storedFile.count({ where: { storageKey: { contains: id } } })).toBe(0);
   }, 60_000);
 
-  it('makes a withdrawal that arrives while it is stored wait, then removes it', async () => {
+  it('does not make a withdrawal wait for the upload, and never goes live', async () => {
     const w = await wedding();
     const put = storage.put.bind(storage);
-    let withdrawal: Promise<unknown> = Promise.resolve();
-    let answeredEarly = false;
+    let status = 0;
     vi.spyOn(storage, 'put').mockImplementation(async (key, ...rest) => {
-      if (key.includes('/exports/')) {
-        let answered = false;
-        withdrawal = ok(guestWithdraws(w)).then(() => (answered = true));
-        await sleep(500);
-        answeredEarly = answered;
-      }
+      // The upload does not end before the withdrawal is answered.
+      if (key.includes('/exports/')) status = (await guestWithdraws(w)).status;
       return put(key, ...rest);
     });
     const reply = await ok(w.f.client.post<ExportDto>(exportsOf(w), eventBody(w)), 202);
-    await settled(reply.id);
-    await withdrawal;
-    expect(answeredEarly).toBe(false);
+    expect(await settled(reply.id)).toMatchObject({ status: 'failed', errorCode: 'data_removed' });
+    expect(status).toBe(200);
     expect(await storedFor(w, reply.id)).toBe(false);
-    expect(await t.db.exportJob.findUniqueOrThrow({ where: { id: reply.id } })).toMatchObject({
-      errorCode: 'data_removed',
-    });
   }, 60_000);
 
   it('is stored when the file holds no notes, and when nothing changed', async () => {

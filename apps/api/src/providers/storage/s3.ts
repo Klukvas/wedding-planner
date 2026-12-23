@@ -24,6 +24,9 @@ export interface S3Options {
 
 const errorName = (error: unknown) => (error as { name?: string }).name;
 
+/** An upload must end: the cleanup of stored files counts on it (infra/stored-files.ts). */
+const PUT_LIMIT_MS = 120_000;
+
 export class S3Storage implements StorageProvider {
   private readonly client: S3Client;
   private ready: Promise<void> | undefined;
@@ -68,6 +71,7 @@ export class S3Storage implements StorageProvider {
         Body: data,
         ContentType: contentType,
       }),
+      { abortSignal: AbortSignal.timeout(PUT_LIMIT_MS) },
     );
   }
 

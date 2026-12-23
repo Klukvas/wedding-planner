@@ -111,9 +111,9 @@ G1. A diet or allergy note that goes away takes every stored file that can conta
 
 - Files: kitchen summary, kitchen CSV (the caterer's lists), restaurant package. Guest CSV/XLSX
   and the wedding and account data archives are streamed, never stored; the archive leaves out
-  files that are marked. An export still being made checks its notes, locked, before storing and
-  fails with `data_removed`. A storage refusal does not fail the removal: the row is expired at
-  once and the cleanup scan retries.
+  files that are marked. An export still being made checks its notes, locked, before and after
+  the upload and fails with `data_removed`. A storage refusal does not fail the removal: the row
+  is expired at once and the cleanup scan retries. A removal waits for the storage 2 s at most.
 - The print page says why a file is gone and offers a new one; a page left open gets a message
   instead of a file.
 
@@ -129,3 +129,24 @@ paid. Renewal charges have no purchase row and are left out. Payments refunded b
 migration show no sum. A refund event without a transaction still counts as a full reversal, as
 before.
 
+## Uploads (P6-acceptance J1, J2)
+
+Every upload of a file that has a row goes the same way (`apps/api/src/infra/stored-files.ts`):
+commit the row already expired (`expiresAt = createdAt`), upload outside any transaction,
+activate in a second transaction. Exports, vendor contracts, site photos, AI pictures, studio
+logos. Data archives are streamed; the deletion journal has one fixed key and no row.
+
+| What happens to a pending upload                  | What removes the object                     |
+| ------------------------------------------------- | ------------------------------------------- |
+| the process dies, nothing else                    | cleanup scan, 15 min after the row          |
+| a note is withdrawn or removed                    | at once; repeated by the scan after 15 min  |
+| guest erasure, retention, wedding or studio gone  | the row stays, the scan takes it            |
+| the upload or the activation fails                | at once, else the scan                      |
+
+- A row marked deleted within 15 min of its creation gets one more removal afterwards, since an
+  upload may have landed later. An upload is aborted after 2 min (S3 driver).
+- Wedding and studio deletion detach the rows (`weddingId`, `studioId` empty) instead of losing
+  them to the cascade; the scan deletes such a row once the object is gone.
+- Export keys now carry a suffix per attempt (`exports/{jobId}-{suffix}.pdf`): read the key from
+  the row.
+- A withdrawal no longer waits for an export being stored; that export fails with `data_removed`.

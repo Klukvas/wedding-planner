@@ -1,5 +1,5 @@
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { AppError } from '@wp/core/errors';
 import { assertStorageKey, type StorageProvider } from './storage.js';
@@ -38,7 +38,15 @@ export class FsStorage implements StorageProvider {
   }
 
   async delete(key: string): Promise<void> {
-    await rm(this.path(key), { force: true });
+    const path = this.path(key);
+    await rm(path, { force: true });
+    // A process that died while writing leaves the content under a temporary name.
+    const names = await readdir(dirname(path)).catch(() => []);
+    for (const name of names) {
+      if (name.startsWith(`${basename(path)}.`) && name.endsWith('.tmp')) {
+        await rm(join(dirname(path), name), { force: true });
+      }
+    }
   }
 
   async deletePrefix(prefix: string): Promise<void> {

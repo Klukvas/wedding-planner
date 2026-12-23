@@ -13,6 +13,7 @@ import type { Logger } from '../../common/logger.js';
 import { describeError } from '../../common/safe-error.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
+import { abandonUpload, activateUpload, pendingUpload, upload } from '../../infra/stored-files.js';
 import { DB, LOGGER } from '../../infra/tokens.js';
 import { lockWedding, transact } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
@@ -82,18 +83,36 @@ export class ContractsService {
   async replace(
     { context, session }: Caller,
     vendorId: string,
-    upload: { data: Buffer; name: string },
+    received: { data: Buffer; name: string },
   ): Promise<ContractDto> {
     const weddingId = context.wedding.id;
     await this.plans.assertFeature(weddingId, 'budget');
     await this.vendor(weddingId, vendorId);
-    const type = sniffContract(upload.data);
+    const type = sniffContract(received.data);
     if (!type) throw new AppError('unsupported_file', 'Only PDF, JPG, PNG and DOCX are accepted');
-    const data = type === 'jpg' || type === 'png' ? await reencode(upload.data, type) : upload.data;
+    const data =
+      type === 'jpg' || type === 'png' ? await reencode(received.data, type) : received.data;
     const mimeType = CONTRACT_MIME[type];
-    const originalName = safeFileName(upload.name, type);
+    const originalName = safeFileName(received.name, type);
     const storageKey = `weddings/${weddingId}/contracts/${randomUUID()}.${type}`;
-    await this.storage.put(storageKey, data, mimeType);
+
+    const file = await transact(this.db, async (tx) => {
+      await lockWedding(tx, weddingId);
+      return tx.storedFile.create({
+        data: {
+          weddingId,
+          purpose: 'vendor_contract',
+          storageKey,
+          mimeType,
+          sizeBytes: data.length,
+          originalName,
+          ...pendingUpload(),
+        },
+      });
+    });
+    await upload(this.db, this.storage, this.logger, file, () =>
+      this.storage.put(storageKey, data, mimeType),
+    );
 
     let previous: StoredFile | null = null;
     try {
@@ -111,16 +130,7 @@ export class ContractsService {
             data: { expiresAt: new Date() },
           });
         }
-        const file = await tx.storedFile.create({
-          data: {
-            weddingId,
-            purpose: 'vendor_contract',
-            storageKey,
-            mimeType,
-            sizeBytes: data.length,
-            originalName,
-          },
-        });
+        if (!(await activateUpload(tx, file.id, null))) throw new AppError('unavailable');
         await tx.vendor.update({ where: { id: vendorId }, data: { contractFileId: file.id } });
         await this.activity.record(
           {
@@ -134,7 +144,7 @@ export class ContractsService {
         );
       });
     } catch (error) {
-      await this.storage.delete(storageKey);
+      await abandonUpload(this.db, this.storage, this.logger, file, true);
       throw error;
     }
     // Assigned inside the transaction, which narrowing does not follow.
