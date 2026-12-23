@@ -21,6 +21,7 @@ import { Plans } from '../../infra/plans.js';
 import { RateLimiter } from '../../infra/rate-limiter.js';
 import { CONFIG, DB } from '../../infra/tokens.js';
 import { InvitesService } from '../invites/invites.service.js';
+import { SiteService } from '../site/site.service.js';
 import { weddingBrand } from '../studios/brand.js';
 import { RsvpService } from './rsvp.service.js';
 
@@ -34,7 +35,12 @@ export class GuestController {
     private readonly rsvp: RsvpService,
     private readonly invites: InvitesService,
     private readonly limiter: RateLimiter,
+    private readonly site: SiteService,
   ) {}
+
+  private async withSite(guest: GuestContext, view: GuestViewDto): Promise<GuestViewDto> {
+    return { ...view, site: await this.site.forGuest(guest.weddingId, guest.weddingPublicId) };
+  }
 
   private async throttle(guest: GuestContext): Promise<void> {
     await this.limiter.attempt([
@@ -44,8 +50,8 @@ export class GuestController {
 
   @GuestAccess()
   @Get()
-  view(@CurrentGuest() guest: GuestContext): Promise<GuestViewDto> {
-    return this.rsvp.view(guest);
+  async view(@CurrentGuest() guest: GuestContext): Promise<GuestViewDto> {
+    return this.withSite(guest, await this.rsvp.view(guest));
   }
 
   @GuestAccess()
@@ -65,7 +71,7 @@ export class GuestController {
     @ZodBody(submitRsvpSchema) body: z.output<typeof submitRsvpSchema>,
   ): Promise<GuestViewDto> {
     await this.throttle(guest);
-    return this.rsvp.submit(guest, body);
+    return this.withSite(guest, await this.rsvp.submit(guest, body));
   }
 
   @GuestAccess()
@@ -76,7 +82,7 @@ export class GuestController {
     @ZodBody(withdrawDietarySchema) body: z.output<typeof withdrawDietarySchema>,
   ): Promise<GuestViewDto> {
     await this.throttle(guest);
-    return this.rsvp.withdraw(guest, body);
+    return this.withSite(guest, await this.rsvp.withdraw(guest, body));
   }
 
   @GuestAccess()
@@ -87,7 +93,7 @@ export class GuestController {
     @ZodBody(removePlusOneSchema) body: z.output<typeof removePlusOneSchema>,
   ): Promise<GuestViewDto> {
     await this.throttle(guest);
-    return this.rsvp.removePlusOne(guest, body);
+    return this.withSite(guest, await this.rsvp.removePlusOne(guest, body));
   }
 
   /** The way back when the page was opened inside a messenger's browser (D15). */
@@ -109,6 +115,7 @@ export class PublicWeddingController {
     @Inject(DB) private readonly db: Db,
     @Inject(CONFIG) private readonly config: AppConfig,
     private readonly limiter: RateLimiter,
+    private readonly site: SiteService,
     private readonly plans: Plans,
   ) {}
 
@@ -130,6 +137,7 @@ export class PublicWeddingController {
       date: fromDbDate(wedding.date),
       locales: wedding.locales,
       defaultLocale: wedding.defaultLocale,
+      site: await this.site.forPublic(wedding.id),
       brand: await weddingBrand(
         { db: this.db, plans: this.plans, config: this.config },
         wedding.id,

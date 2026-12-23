@@ -1,0 +1,120 @@
+.card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  overflow: hidden;
+  min-width: 0;
+  flex-direction: column;
+  container-type: inline-size;
+  background: var(--inv-paper);
+  box-shadow: var(--shadow-lift);
+  color: var(--inv-ink);
+  overflow-wrap: break-word;
+}
+
+/* The ruled margin of writing paper. */
+.card::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 34px;
+  width: 4px;
+  border-inline: 1px solid var(--inv-accent);
+  content: '';
+  opacity: 0.55;
+}
+
+.sheet {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: 32px 28px 36px 60px;
+}
+
+.date {
+  display: grid;
+  justify-items: end;
+  font-family: var(--inv-text);
+  font-size: 0.875rem;
+  font-style: italic;
+  line-height: 1.25rem;
+  color: var(--inv-muted);
+  text-align: right;
+}
+
+.vignette {
+  width: 82%;
+  margin: 20px 0 0 -6px;
+}
+
+.salutation {
+  margin-top: auto;
+  padding-top: 40px;
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  font-size: 1.875rem;
+  line-height: 2.375rem;
+  text-wrap: balance;
+}
+
+.body {
+  max-width: 30ch;
+  margin-top: 20px;
+  font-family: var(--inv-text);
+  font-size: 1.0625rem;
+  line-height: 1.75rem;
+  color: var(--inv-muted);
+  text-wrap: balance;
+  white-space: pre-line;
+}
+
+.names {
+  display: flex;
+  max-width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: auto;
+  padding-top: 44px;
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  line-height: 1.15;
+  color: var(--inv-accent);
+  transform: rotate(-2deg);
+}
+
+.names span {
+  max-width: 100%;
+}
+
+.names span + em + span {
+  align-self: flex-end;
+}
+
+.names em {
+  padding-left: 1.2em;
+  font-family: var(--inv-text);
+  font-size: max(1rem, 0.36em);
+  font-style: italic;
+  line-height: 1.6;
+  color: var(--inv-muted);
+}
+
+.flourish {
+  width: 60%;
+  height: auto;
+  align-self: flex-end;
+  margin-top: 4px;
+  color: var(--inv-accent);
+}
+
+@container (min-width: 460px) {
+  .sheet {
+    padding-inline: 76px 44px;
+  }
+
+  .salutation {
+    padding-top: 24px;
+  }
+}

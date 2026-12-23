@@ -1,0 +1,242 @@
+/** Turns queued exports into files, and deletes the files when their time is up. */
+import { Inject, Injectable, type OnApplicationShutdown, type OnModuleInit } from '@nestjs/common';
+import { LIMITS } from '@wp/config/limits';
+import type { Locale } from '@wp/config/locales';
+import type { PrintKind } from '@wp/core/contracts/print';
+import type { ThemeOverrides } from '@wp/core/contracts/site';
+import { AppError } from '@wp/core/errors';
+import { printTheme, type PaperSize } from '@wp/core/print';
+import { todayIn } from '@wp/core/time';
+import type { Db, ExportJob } from '@wp/db';
+import type { Logger } from '../../common/logger.js';
+import type { AppConfig } from '../../config/env.js';
+import { CronRegistry } from '../../infra/cron-registry.js';
+import { JobRegistry, type JobContext } from '../../infra/job-registry.js';
+import { Plans } from '../../infra/plans.js';
+import { CONFIG, DB, LOGGER } from '../../infra/tokens.js';
+import { PdfBrowser } from '../../print/browser.js';
+import { composeHtml, kitchenCsv, type PrintData, type PrintOptions } from '../../print/compose.js';
+import type { DocumentContext } from '../../print/html.js';
+import { qrSvg } from '../../print/qr.js';
+import { printStrings } from '../../print/strings.js';
+import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
+import { PrintDataLoader } from './data.js';
+
+export const EXPORT_JOB = 'export';
+const PDF_ATTEMPTS = 2;
+const DAY_MS = 86_400_000;
+/** Files without health data are kept longer; either way they can be generated again. */
+const KEEP_DAYS = 7;
+const STALE_MS = 15 * 60_000;
+
+export interface ExportParams {
+  locale: Locale;
+  paper: PaperSize;
+  names: boolean;
+  dietary: boolean;
+  allergyNames: boolean;
+  versionId: string | null;
+  progress: number;
+}
+
+/** Nothing on the plan or the list to put on paper; trying again cannot help. */
+class NothingToPrint extends Error {}
+
+@Injectable()
+export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
+  readonly browser = new PdfBrowser();
+
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: AppConfig,
+    @Inject(LOGGER) private readonly logger: Logger,
+    @Inject(STORAGE) private readonly storage: StorageProvider,
+    private readonly jobs: JobRegistry,
+    private readonly cron: CronRegistry,
+    private readonly plans: Plans,
+    private readonly loader: PrintDataLoader,
+  ) {}
+
+  onModuleInit(): void {
+    this.jobs.register('pdf', EXPORT_JOB, (data, context) =>
+      this.run((data as { exportId: string }).exportId, context),
+    );
+    this.cron.register('export-cleanup', (now) => this.cleanup(now));
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.browser.close();
+  }
+
+  private async progress(job: ExportJob, progress: number): Promise<void> {
+    await this.db.exportJob.updateMany({
+      where: { id: job.id },
+      data: { params: { ...(job.params as object), progress } },
+    });
+  }
+
+  async run(exportId: string, { attempt, signal }: JobContext): Promise<void> {
+    const job = await this.db.exportJob.findUnique({ where: { id: exportId } });
+    // Deleted with its wedding, or already delivered.
+    if (!job?.weddingId || job.status === 'done' || job.status === 'failed') return;
+    await this.db.exportJob.update({
+      where: { id: job.id },
+      data: { status: 'running', startedAt: new Date() },
+    });
+    try {
+      await this.produce(job, signal);
+    } catch (error) {
+      const empty = error instanceof NothingToPrint;
+      if (!empty && attempt < PDF_ATTEMPTS) throw error;
+      await this.db.exportJob.updateMany({
+        where: { id: job.id },
+        data: {
+          status: 'failed',
+          errorCode: empty
+            ? 'nothing_to_print'
+            : error instanceof AppError
+              ? error.code
+              : 'internal_error',
+          finishedAt: new Date(),
+        },
+      });
+      if (!empty) throw error;
+    }
+  }
+
+  private async produce(job: ExportJob, signal: AbortSignal): Promise<void> {
+    const params = job.params as unknown as ExportParams;
+    const weddingId = job.weddingId!;
+    const kind = job.kind as PrintKind;
+    const wedding = await this.db.wedding.findUniqueOrThrow({
+      where: { id: weddingId },
+      include: { site: { select: { templateKey: true, tokens: true } } },
+    });
+    const plan = await this.plans.forWedding(weddingId);
+    const context: DocumentContext = {
+      locale: params.locale,
+      strings: printStrings(params.locale),
+      theme: printTheme(
+        wedding.site?.templateKey ?? 'olive',
+        (wedding.site?.tokens ?? {}) as ThemeOverrides,
+      ),
+      couple: [wedding.partner1Name, wedding.partner2Name],
+      watermark: plan.features.watermark ? this.config.brand.name : null,
+    };
+    const request = {
+      weddingId,
+      timezone: wedding.timezone,
+      locale: params.locale,
+      eventId: job.eventId,
+      versionId: params.versionId,
+      dietary: params.dietary,
+    };
+    const data: PrintData =
+      kind === 'timeline'
+        ? { events: [], timeline: await this.loader.timeline(request), qr: null }
+        : await this.loader.load(request);
+    if (wedding.finderEnabled && (kind === 'table_cards' || kind === 'print_package')) {
+      const url = `${this.config.webOrigin}/find/${wedding.finderSlug}`;
+      data.qr = await qrSvg(url, context.theme.ink);
+    }
+    await this.progress(job, 30);
+
+    const options: PrintOptions = {
+      paper: params.paper,
+      names: params.names,
+      dietary: params.dietary,
+      allergyNames: params.allergyNames,
+    };
+    const csv = kind === 'kitchen_csv';
+    let file: Buffer;
+    if (csv) {
+      const text = kitchenCsv(data, options, context);
+      if (text === null) throw new NothingToPrint();
+      file = Buffer.from(text, 'utf8');
+    } else {
+      const html = composeHtml(kind, data, options, context);
+      if (html === null) throw new NothingToPrint();
+      const rendered = await this.browser.render(html, signal);
+      if (rendered.overflow > 0) {
+        this.logger.warn({ exportId: job.id, count: rendered.overflow }, 'Text did not fit');
+      }
+      file = rendered.pdf;
+    }
+    await this.progress(job, 80);
+    signal.throwIfAborted();
+    await this.store(job, params, file, wedding.timezone);
+  }
+
+  private async store(
+    job: ExportJob,
+    params: ExportParams,
+    file: Buffer,
+    timezone: string,
+  ): Promise<void> {
+    const now = new Date();
+    const expiresAt = new Date(
+      now.getTime() +
+        (job.containsSensitive ? LIMITS.exportExpiryHours * 3_600_000 : KEEP_DAYS * DAY_MS),
+    );
+    const extension = job.kind === 'kitchen_csv' ? 'csv' : 'pdf';
+    const mimeType = extension === 'csv' ? 'text/csv; charset=utf-8' : 'application/pdf';
+    const mark = job.containsSensitive
+      ? `-sensitive-delete-after-${todayIn(timezone, expiresAt)}`
+      : '';
+    const name = `${job.kind.replaceAll('_', '-')}-${todayIn(timezone, now)}${mark}.${extension}`;
+    const storageKey = `weddings/${job.weddingId}/exports/${job.id}.${extension}`;
+    await this.storage.put(storageKey, file, mimeType);
+    const record = {
+      weddingId: job.weddingId,
+      purpose: 'export' as const,
+      storageKey,
+      mimeType,
+      sizeBytes: file.length,
+      originalName: name,
+      containsSensitive: job.containsSensitive,
+      expiresAt,
+    };
+    try {
+      await this.db.$transaction(async (tx) => {
+        const stored = await tx.storedFile.upsert({
+          where: { storageKey },
+          create: record,
+          update: { ...record, deletedAt: null },
+        });
+        await tx.exportJob.update({
+          where: { id: job.id },
+          data: {
+            status: 'done',
+            fileId: stored.id,
+            finishedAt: now,
+            expiresAt,
+            params: { ...params, progress: 100 },
+          },
+        });
+      });
+    } catch (error) {
+      // The export was deleted while it rendered: nothing may stay behind that no record owns.
+      await this.storage.delete(storageKey);
+      throw error;
+    }
+  }
+
+  /** Expired files are removed, and jobs that a dead worker left behind are closed. */
+  async cleanup(now: Date): Promise<void> {
+    const expired = await this.db.storedFile.findMany({
+      where: { purpose: 'export', deletedAt: null, expiresAt: { lte: now } },
+      take: 500,
+    });
+    for (const file of expired) {
+      await this.storage.delete(file.storageKey);
+      await this.db.storedFile.update({ where: { id: file.id }, data: { deletedAt: now } });
+    }
+    await this.db.exportJob.updateMany({
+      where: {
+        status: { in: ['queued', 'running'] },
+        createdAt: { lt: new Date(now.getTime() - STALE_MS) },
+      },
+      data: { status: 'failed', errorCode: 'unavailable', finishedAt: now },
+    });
+  }
+}

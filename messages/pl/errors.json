@@ -33,6 +33,7 @@
   "household_mismatch": "Ta strona należy do innego zaproszenia. Odśwież ją, aby kontynuować.",
   "plus_one_limit": "Do tego zaproszenia nie można dodać więcej osób towarzyszących.",
   "limit_reached": "Osiągnięto maksimum. Usuń coś, aby dodać nowe.",
+  "nothing_to_print": "Nie ma jeszcze czego drukować. Dodaj gości i usadź ich przy stołach.",
   "consent_required": "Zaznacz zgodę, aby zapisać informacje o diecie.",
   "unlink_on_hold": "Para dołączyła z zaproszenia od członka zespołu studia, dlatego organizatora można odłączyć dopiero po 72 godzinach od dołączenia."
 }
