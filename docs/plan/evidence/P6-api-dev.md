@@ -177,3 +177,21 @@ answers 201 (409 with the trigger dropped), and a `held` row makes its billing p
 which is what `rollback.sh` refuses (stub Docker in `scripts.test.ts`; no real images built).
 
 Outside the owned paths: one condition in `privacy/deletion.service.ts` (N2).
+
+## Fix round 3 (review `P6-api-review3.md`)
+
+No migration, no DTO changes.
+
+| Finding | What changed |
+| --- | --- |
+| R1 | `paymentHeld` stays set on the cancelled subscription until the provider confirms; it blocks another purchase and account deletion, and reconciliation retries the call. |
+| R2 | A held verdict ends a `scheduled_cancel` subscription at once. |
+| R3 | A purchase refunded or disputed before `checkout.completed` is still judged; its status stays. |
+| R4 | A lifted hold releases the subscription even when the lifting event is older than the last one heard. |
+
+`billing-order.test.ts`: the four cases, and twelve histories of one purchase delivered in four
+seeded random orders with repeats. The paid-then-refunded studio keeps its plan, as before:
+access follows `subscription.*` events.
+
+A hold lifted late takes the subscription state from the lifting event; a failed renewal heard in
+between shows again only with reconciliation.
