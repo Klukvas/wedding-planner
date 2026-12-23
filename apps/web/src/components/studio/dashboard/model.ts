@@ -62,12 +62,12 @@ export function daysToDeadline(row: StudioWeddingRow): number | null {
 }
 
 export type Stage =
-  | { key: 'archived' | 'readOnly' | 'past' | 'preparing' | 'running' | 'lastMonth' }
+  | { key: 'archived' | 'readOnly' | 'overLimit' | 'past' | 'preparing' | 'running' | 'lastMonth' }
   | { key: 'deadline'; days: number };
 
 export function stageOf(row: StudioWeddingRow): Stage {
   if (row.status === 'archived') return { key: 'archived' };
-  if (row.status === 'read_only') return { key: 'readOnly' };
+  if (row.status === 'read_only') return { key: row.overPlanLimit ? 'overLimit' : 'readOnly' };
   if (row.daysLeft < 0) return { key: 'past' };
   const days = daysToDeadline(row);
   if (days !== null && days >= 0 && days <= 14) return { key: 'deadline', days };

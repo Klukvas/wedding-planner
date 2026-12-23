@@ -41,6 +41,11 @@ export default async function StudioCabinetLayout({ children }: { children: Reac
                       used: studio.usage.activeWeddings,
                       limit: studio.plan.maxActiveWeddings,
                     })}
+                {studio.usage.graceWeddings > 0 ? (
+                  <span className="block">
+                    {t('plan.grace', { count: studio.usage.graceWeddings })}
+                  </span>
+                ) : null}
               </span>
             ) : null}
           </p>
@@ -49,6 +54,12 @@ export default async function StudioCabinetLayout({ children }: { children: Reac
       }
     >
       {me.studios.length > 1 ? <StudioSwitcher current={studio.id} studios={me.studios} /> : null}
+      {studio.subscriptionActive && studio.readOnly ? (
+        <Notice tone="warn" role="status" className="mb-6">
+          <p className="font-medium">{t('seatLocked.title')}</p>
+          <p>{t('seatLocked.body')}</p>
+        </Notice>
+      ) : null}
       {studio.subscriptionActive ? null : studio.usage.activeWeddings === 0 ? (
         // Nothing to lose yet: an explanation, not a warning.
         <Notice role="status" className="mb-6">

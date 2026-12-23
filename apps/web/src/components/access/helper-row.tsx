@@ -10,10 +10,13 @@ import { SectionChecks } from './section-checks';
 
 export function HelperRow({
   member,
+  note,
   onSave,
   onRemove,
 }: {
   member: WeddingMemberDto;
+  /** Why the sections cannot be changed here. */
+  note?: string;
   /** Absent: access cannot be changed now. */
   onSave?: (sections: HelperSection[]) => Promise<unknown>;
   onRemove?: () => Promise<unknown>;
@@ -47,6 +50,7 @@ export function HelperRow({
               ? member.sections.map((section) => t(`sections.${section}.label`)).join(' · ')
               : t('helpers.overviewOnly')}
           </p>
+          {note ? <p className="text-caption text-text-muted">{note}</p> : null}
         </div>
         <div className="flex flex-wrap gap-2">
           {onSave && !draft ? (

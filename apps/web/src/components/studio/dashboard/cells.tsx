@@ -36,6 +36,7 @@ export function Countdown({ days }: { days: number }) {
 const TONES: Record<Stage['key'], BadgeTone> = {
   archived: 'neutral',
   readOnly: 'neutral',
+  overLimit: 'warn',
   past: 'neutral',
   preparing: 'neutral',
   running: 'ok',

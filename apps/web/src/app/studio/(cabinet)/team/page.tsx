@@ -17,7 +17,7 @@ export default async function TeamPage() {
       studioId={studio.id}
       initial={await apiGet<StudioTeamDto>(`/studios/${studio.id}/team`)}
       owner={studio.role === 'owner'}
-      writable={studio.subscriptionActive}
+      writable={studio.subscriptionActive && !studio.readOnly}
     />
   );
 }

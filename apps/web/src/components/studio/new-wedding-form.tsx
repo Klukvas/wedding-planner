@@ -92,7 +92,7 @@ export function NewWeddingForm({
   /** Empty when the plan has no templates. */
   halls: readonly HallDto[];
   quota: { used: number; limit: number } | null;
-  blocked: 'lapsed' | 'limit' | null;
+  blocked: 'lapsed' | 'seat' | 'limit' | null;
 }) {
   const t = useTranslations('studio.newWedding');
   const events = useTranslations('events.kind');
@@ -170,7 +170,7 @@ export function NewWeddingForm({
       />
       {blocked ? (
         <Notice tone="warn" role="status" className="mb-4 max-w-xl">
-          {t(blocked === 'limit' ? 'limit' : 'lapsed')}
+          {t(blocked)}
         </Notice>
       ) : null}
       <form

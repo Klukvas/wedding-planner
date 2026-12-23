@@ -14,7 +14,7 @@ export default async function HallsPage() {
       studioId={studio.id}
       halls={await loadHalls(studio.id)}
       included={studio.plan?.hallTemplates ?? false}
-      writable={studio.subscriptionActive}
+      writable={studio.subscriptionActive && !studio.readOnly}
     />
   );
 }

@@ -5,6 +5,7 @@ import type { Locale } from '@wp/config/locales';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog } from '@/components/ui/dialog';
 import { InlineError } from '@/components/ui/inline-error';
 import { api } from '@/lib/api/client';
@@ -24,7 +25,8 @@ export function UnlinkStudio({
   weddingId: string;
   /** The studio itself gives the wedding up. */
   byStudio: boolean;
-  onUnlinked: () => void;
+  /** Told how many households got a new guest link. */
+  onUnlinked: (reissued: number) => void;
 }) {
   const t = useTranslations('access.unlink');
   const locale = useLocale() as Locale;
@@ -32,14 +34,16 @@ export function UnlinkStudio({
   const [consequences, setConsequences] = useState<UnlinkConsequencesDto | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reissue, setReissue] = useState(false);
   const path = `/weddings/${weddingId}/studio`;
 
   const ask = async () => {
     setBusy(true);
     setFailure(null);
+    setReissue(false);
     try {
       await api(path, { method: 'DELETE' });
-      onUnlinked();
+      onUnlinked(0);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'confirmation_required') {
         setConsequences(error.details as UnlinkConsequencesDto);
@@ -52,9 +56,12 @@ export function UnlinkStudio({
     setBusy(true);
     setFailure(null);
     try {
-      await api(`${path}?confirm=true`, { method: 'DELETE' });
+      const done = await api<UnlinkConsequencesDto>(
+        `${path}?confirm=true${reissue ? '&reissueLinks=true' : ''}`,
+        { method: 'DELETE' },
+      );
       setConsequences(null);
-      onUnlinked();
+      onUnlinked(done.guestLinks.reissued);
     } catch (error) {
       setFailure(problem(error));
     } finally {
@@ -75,6 +82,9 @@ export function UnlinkStudio({
           : null,
         consequences.revokedInvites > 0
           ? t('invites', { count: consequences.revokedInvites })
+          : null,
+        consequences.guestLinks.active > 0
+          ? t('links', { count: consequences.guestLinks.active })
           : null,
       ].filter(Boolean)
     : [];
@@ -110,6 +120,17 @@ export function UnlinkStudio({
             <li key={point}>{point}</li>
           ))}
         </ul>
+        {consequences?.guestLinks.canReissue && consequences.guestLinks.active > 0 ? (
+          <div className="mt-4 border-t border-line pt-3">
+            <Checkbox
+              label={t('reissue')}
+              hint={t('reissueHint')}
+              checked={reissue}
+              disabled={busy}
+              onChange={(event) => setReissue(event.target.checked)}
+            />
+          </div>
+        ) : null}
       </Dialog>
     </div>
   );

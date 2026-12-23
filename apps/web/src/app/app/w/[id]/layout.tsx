@@ -41,8 +41,9 @@ export default async function WeddingLayout({
         ) : null}
       </>
     ) : undefined;
-  // Pages explain an archive themselves; a lapsed studio is said once, above all of them.
-  const lapsed = !wedding.archived && wedding.role === 'studio' && !wedding.access.guests?.write;
+  // Pages explain an archive themselves; what stops the studio is said once, above all of them.
+  const studioViewOnly =
+    !wedding.archived && wedding.role === 'studio' && !wedding.access.guests?.write;
   const items = visibleEntries(WEDDING_NAV, {
     features: getFeatures(),
     access: wedding.access,
@@ -63,9 +64,9 @@ export default async function WeddingLayout({
         }}
       >
         {credit ? <div className="mb-4 md:hidden">{credit}</div> : null}
-        {lapsed ? (
+        {studioViewOnly ? (
           <Notice role="status" className="mb-6">
-            {t('lapsed')}
+            {t('studioViewOnly')}
           </Notice>
         ) : null}
         {children}

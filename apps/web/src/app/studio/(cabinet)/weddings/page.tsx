@@ -30,13 +30,15 @@ export default async function StudioWeddingsPage({
     <Dashboard
       key={studio.id}
       studioId={studio.id}
-      active={studio.subscriptionActive}
+      active={studio.subscriptionActive && !studio.readOnly}
       blocked={
         !studio.subscriptionActive
           ? 'lapsed'
-          : limit !== null && studio.usage.activeWeddings >= limit
-            ? 'limit'
-            : null
+          : studio.readOnly
+            ? 'seat'
+            : limit !== null && studio.usage.activeWeddings >= limit
+              ? 'limit'
+              : null
       }
       initialFilters={filters}
       initial={listing}

@@ -55,10 +55,10 @@ export function Dashboard({
   halls,
 }: {
   studioId: string;
-  /** An active subscription: without it nothing new can be made. */
+  /** The caller may make changes: an active subscription and a place in the team. */
   active: boolean;
   /** Why a new wedding cannot be made now. */
-  blocked: 'lapsed' | 'limit' | null;
+  blocked: 'lapsed' | 'seat' | 'limit' | null;
   initialFilters: Filters;
   initial: Listing;
   halls: readonly HallDto[];
@@ -196,12 +196,20 @@ export function Dashboard({
           ) : undefined
         }
       />
-      {blocked === 'limit' ? <Notice className="mb-4">{t('limit')}</Notice> : null}
+      {active && data.counts.read_only > 0 ? (
+        <Notice tone="warn" className="mb-4">
+          {t('overLimit', { count: data.counts.read_only })}
+        </Notice>
+      ) : blocked === 'limit' ? (
+        <Notice className="mb-4">{t('limit')}</Notice>
+      ) : null}
 
       {data.counts.all === 0 ? (
         <EmptyState
           title={t('emptyTitle')}
-          description={t(blocked === 'lapsed' ? 'emptyLapsed' : 'emptyBody')}
+          description={t(
+            blocked === 'lapsed' ? 'emptyLapsed' : blocked === 'seat' ? 'emptySeat' : 'emptyBody',
+          )}
           action={create}
           alternative={<TextLink href="/studio/halls">{t('emptyHalls')}</TextLink>}
         />

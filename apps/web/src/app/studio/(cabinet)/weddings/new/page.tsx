@@ -18,9 +18,11 @@ export default async function NewStudioWeddingPage() {
       blocked={
         !studio.subscriptionActive
           ? 'lapsed'
-          : limit !== null && studio.usage.activeWeddings >= limit
-            ? 'limit'
-            : null
+          : studio.readOnly
+            ? 'seat'
+            : limit !== null && studio.usage.activeWeddings >= limit
+              ? 'limit'
+              : null
       }
     />
   );

@@ -10,11 +10,16 @@
     "studio_brand": "Brand plan",
     "none": "No active plan",
     "unlimited": "Unlimited weddings",
-    "usage": "Active weddings: {used} of {limit}"
+    "usage": "Active weddings: {used} of {limit}",
+    "grace": "Including unlinked: {count}"
   },
   "noPlan": {
     "title": "No active subscription",
     "body": "Creating and running weddings needs a subscription. A couple can already invite your studio."
+  },
+  "seatLocked": {
+    "title": "Your access is view only",
+    "body": "The team is larger than the plan allows. The studio owner can change the plan or the team."
   },
   "lapsed": {
     "title": "The subscription is not active",
@@ -80,9 +85,12 @@
     "pageOf": "Page {page} of {pages}",
     "previous": "Previous",
     "next": "Next",
-    "duplicated": "Copy created"
+    "duplicated": "Copy created",
+    "overLimit": "Above the plan limit: {count, plural, one {# wedding} other {# weddings}}. The studio can only view, couples edit as usual. A bigger plan brings changes back.",
+    "emptySeat": "You cannot create weddings right now. Ask the studio owner."
   },
   "stage": {
+    "overLimit": "Over the limit",
     "archived": "Archived",
     "readOnly": "View only",
     "past": "Held",
@@ -115,6 +123,7 @@
     "quota": "Active weddings: {used} of {limit} in your plan.",
     "limit": "The limit of active weddings is reached. Create a new one once one is archived, or on a bigger plan.",
     "lapsed": "Creating weddings needs an active subscription.",
+    "seat": "Your access is view only: the team is larger than the plan allows.",
     "couple": "The couple",
     "first": "First name",
     "second": "Second name",
@@ -188,11 +197,15 @@
     "apply": "Apply",
     "replaceTitle": "This event’s hall will be replaced",
     "replaceBody": "Objects removed: {elements}.",
-    "replaceSeats": "Guests already seated: {seats}. They go back to the unseated list.",
+    "replaceSeats": "Guests already seated: {seats}. They go back to the unseated list. A version of the plan is saved first, so you can return to it.",
     "replaceConfirm": "Replace the hall",
     "applied": "Hall applied",
     "appliedDisplaced": "Hall applied. Guests now without a seat: {count}",
     "actionsFor": "Actions for “{name}”",
+    "editor": {
+      "phoneHint": "The hall is easier to build on a tablet or computer. Here you can look at it.",
+      "canvasHelp": "The list of tables opens from the top bar. A question mark shows all shortcuts."
+    },
     "rename": "Rename",
     "renameTitle": "Rename template",
     "duplicate": "Duplicate",
@@ -295,7 +308,13 @@
     "leaveHint": "You lose access to its weddings and halls.",
     "leave": "Leave studio",
     "leaveConfirmTitle": "Leave the studio?",
-    "leaveBody": "Coming back takes a new invitation."
+    "leaveBody": "Coming back takes a new invitation.",
+    "viewOnly": "View only",
+    "overSize": "The team is larger than the plan allows: whoever joined last can only view.",
+    "invitedHelpers": "The person you are removing invited these helpers. They keep their access unless you take it away.",
+    "revokeHelpers": "Take their access away too",
+    "helpersRevoked": "Helper access removed: {count}",
+    "retry": "Try again"
   },
   "start": {
     "title": "Your studio",

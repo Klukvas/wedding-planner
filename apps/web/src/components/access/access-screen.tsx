@@ -18,7 +18,8 @@ import { ConfirmDialog } from '@/components/ui/dialog';
 import { Notice } from '@/components/ui/inline-error';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
-import { longDate } from '@/lib/format';
+import { longDate, momentIn } from '@/lib/format';
+import { ApiError } from '@/lib/api/error';
 import { EmailForm } from './email-form';
 import { HelperRow } from './helper-row';
 import { InviteList } from './invite-list';
@@ -33,14 +34,14 @@ export function AccessScreen({
   initialTeam,
   asStudio,
   archived,
-  writable,
+  timezone,
 }: {
   weddingId: string;
   initialTeam: WeddingTeamDto;
   /** The reader is the organiser, not one of the couple. */
   asStudio: boolean;
   archived: boolean;
-  writable: boolean;
+  timezone: string;
 }) {
   const t = useTranslations('access');
   const locale = useLocale() as Locale;
@@ -62,7 +63,17 @@ export function AccessScreen({
   const report = (error: unknown) => toast({ tone: 'error', message: problem(error) });
 
   const invite = async (input: CreateWeddingInviteInput) => {
-    await api<InviteDto>(`${base}/invites`, { method: 'POST', body: input });
+    try {
+      await api<InviteDto>(`${base}/invites`, { method: 'POST', body: input });
+    } catch (error) {
+      // The only refusal a studio can meet here: the couple already asked this person.
+      if (asStudio && input.kind === 'helper' && error instanceof ApiError) {
+        if (error.code === 'forbidden') {
+          throw new ApiError(error.code, error.status, { reason: 'couple_invited' });
+        }
+      }
+      throw error;
+    }
     toast({ message: t('invites.sent', { email: input.email }) });
     await refresh();
   };
@@ -161,8 +172,13 @@ export function AccessScreen({
               <HelperRow
                 key={member.id}
                 member={member}
+                note={
+                  asStudio && team.can.inviteHelper && !member.editable
+                    ? t('helpers.byCouple')
+                    : undefined
+                }
                 onSave={
-                  writable
+                  member.editable
                     ? async (value) => {
                         await act(`${base}/members/${member.id}`, {
                           method: 'PATCH',
@@ -234,16 +250,27 @@ export function AccessScreen({
                 <UnlinkStudio
                   weddingId={weddingId}
                   byStudio={asStudio}
-                  onUnlinked={() => {
+                  onUnlinked={(reissued) => {
                     // The studio has just given up its own access to this page.
                     if (asStudio) router.push('/studio/weddings');
                     else {
-                      toast({ message: t('unlink.done') });
+                      toast({
+                        message:
+                          reissued > 0
+                            ? t('unlink.doneReissued', { count: reissued })
+                            : t('unlink.done'),
+                      });
                       void refresh();
                     }
                     router.refresh();
                   }}
                 />
+              ) : !asStudio && team.unlinkHeldUntil ? (
+                <Notice>
+                  {t('organiser.held', {
+                    date: momentIn(team.unlinkHeldUntil, locale, timezone),
+                  })}
+                </Notice>
               ) : null}
             </>
           ) : (

@@ -26,7 +26,7 @@ export default async function AccessSettingsPage({ params }: { params: Promise<{
         initialTeam={team}
         asStudio={wedding.role === 'studio'}
         archived={wedding.archived}
-        writable={wedding.access.team.write}
+        timezone={wedding.timezone}
       />
     </ClientMessages>
   );

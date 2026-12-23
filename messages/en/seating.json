@@ -240,7 +240,8 @@
     "reasons": {
       "manual": "Saved by hand",
       "export": "Before printing",
-      "before_restore": "Before a restore"
+      "before_restore": "Before a restore",
+      "before_template": "Before a hall template"
     }
   },
   "empty": {

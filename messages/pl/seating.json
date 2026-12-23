@@ -240,7 +240,8 @@
     "reasons": {
       "manual": "Zapisana ręcznie",
       "export": "Przed drukiem",
-      "before_restore": "Przed przywróceniem"
+      "before_restore": "Przed przywróceniem",
+      "before_template": "Przed szablonem sali"
     }
   },
   "empty": {

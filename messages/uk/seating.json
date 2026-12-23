@@ -240,7 +240,8 @@
     "reasons": {
       "manual": "Збережено вручну",
       "export": "Перед друком",
-      "before_restore": "Перед відновленням"
+      "before_restore": "Перед відновленням",
+      "before_template": "Перед шаблоном залу"
     }
   },
   "empty": {

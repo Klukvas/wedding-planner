@@ -74,7 +74,8 @@
     "saved": "Dostęp zaktualizowany",
     "add": "Dodaj pomocnika",
     "email": "E-mail pomocnika",
-    "invite": "Zaproś pomocnika"
+    "invite": "Zaproś pomocnika",
+    "byCouple": "Zaproszenie od pary: dostęp zmienia tylko ona."
   },
   "organiser": {
     "title": "Organizator",
@@ -85,12 +86,13 @@
     "since": "razem od {date}",
     "email": "E-mail studia",
     "emailHint": "Studio zobaczy gości, odpowiedzi i salę. Można je odłączyć w każdej chwili.",
-    "invite": "Zaproś organizatora"
+    "invite": "Zaproś organizatora",
+    "held": "Para dołączyła z zaproszenia od członka studia, więc organizatora można odłączyć od {date}."
   },
   "unlink": {
     "button": "Odłącz organizatora",
     "studioButton": "Zrezygnuj z wesela",
-    "title": "Odłączyć {studio}?",
+    "title": "Odłączyć organizatora: {studio}?",
     "studioTitle": "Oddać wesele parze?",
     "losesAccess": "{studio} od razu straci dostęp do wesela.",
     "studioLosesAccess": "{studio} od razu straci dostęp do tego wesela.",
@@ -105,7 +107,11 @@
     "keep": "Zostaw",
     "confirm": "Odłącz",
     "studioConfirm": "Oddaj parze",
-    "done": "Organizator odłączony"
+    "done": "Organizator odłączony",
+    "doneReissued": "Organizator odłączony. Nowe linki gości: {count}. Wyślijcie je ponownie.",
+    "links": "Aktywne linki gości nadal będą działać: {count}. Studio mogło je kopiować.",
+    "reissue": "Wymień wszystkie linki gości",
+    "reissueHint": "Stare przestaną działać, więc zaproszenia trzeba będzie wysłać ponownie."
   },
   "own": {
     "title": "Twój dostęp",
@@ -120,7 +126,7 @@
     "lastPartner": "Jako jedyny właściciel nie możesz wyjść. Najpierw zaproś partnera."
   },
   "archived": "Wesele jest w archiwum: nie można już zapraszać ani zmieniać dostępu, ale można go odebrać.",
-  "lapsed": "Subskrypcja studia jest nieaktywna: można przeglądać i eksportować. Para i goście działają jak dotąd.",
+  "studioViewOnly": "Dla studia to wesele jest teraz tylko do podglądu. Para edytuje jak zwykle, a powód widać w panelu studia.",
   "brand": {
     "poweredBy": "Obsługiwane przez {product}"
   },
@@ -147,6 +153,7 @@
       "other": "Tej funkcji nie ma w waszym planie."
     },
     "forbidden": {
+      "couple_invited": "Para zaprosiła już tę osobę z innym dostępem. Zmienić go może tylko para.",
       "other": "Nie masz uprawnień do tej czynności."
     },
     "validation_failed": {

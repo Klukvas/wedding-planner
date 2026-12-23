@@ -16,7 +16,6 @@ import { PageHeader } from '@/components/ui/page-header';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
 import { HallDialogs, type HallDialog } from './dialogs';
-import { HallEditor } from './editor-mount';
 import { HallThumbnail } from './thumbnail';
 
 export function HallsScreen({
@@ -149,11 +148,9 @@ export function HallsScreen({
                   >
                     {t('applyToWedding')}
                   </Button>
-                  {HallEditor ? (
-                    <ButtonLink size="sm" variant="quiet" href={`/studio/halls/${hall.id}`}>
-                      {t('edit')}
-                    </ButtonLink>
-                  ) : null}
+                  <ButtonLink size="sm" variant="quiet" href={`/studio/halls/${hall.id}`}>
+                    {t('edit')}
+                  </ButtonLink>
                 </div>
               ) : null}
             </li>

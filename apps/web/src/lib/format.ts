@@ -23,3 +23,13 @@ export const longDateWithWeekday = (date: string, locale: Locale): string =>
 /** Whole days from one wall-clock date to another. */
 export const daysBetween = (from: string, to: string): number =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+
+/** "26 грудня о 14:05" on the clock of the given zone. */
+export const momentIn = (iso: string, locale: Locale, timeZone: string): string =>
+  new Intl.DateTimeFormat(TAGS[locale], {
+    timeZone,
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(new Date(iso));

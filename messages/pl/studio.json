@@ -10,11 +10,16 @@
     "studio_brand": "Plan Brand",
     "none": "Brak aktywnego planu",
     "unlimited": "Wesela bez limitu",
-    "usage": "Aktywne wesela: {used} z {limit}"
+    "usage": "Aktywne wesela: {used} z {limit}",
+    "grace": "W tym odłączone: {count}"
   },
   "noPlan": {
     "title": "Brak aktywnej subskrypcji",
     "body": "Do tworzenia i prowadzenia wesel potrzebna jest subskrypcja. Para może zaprosić wasze studio już teraz."
+  },
+  "seatLocked": {
+    "title": "Masz tylko podgląd",
+    "body": "W zespole jest więcej osób, niż pozwala plan. Właściciel studia może zmienić plan albo skład zespołu."
   },
   "lapsed": {
     "title": "Subskrypcja nie jest aktywna",
@@ -80,9 +85,12 @@
     "pageOf": "Strona {page} z {pages}",
     "previous": "Poprzednia",
     "next": "Następna",
-    "duplicated": "Kopia utworzona"
+    "duplicated": "Kopia utworzona",
+    "overLimit": "Ponad limitem planu {count, plural, one {# wesele} few {# wesela} many {# wesel} other {# wesela}}: studio ma tylko podgląd, pary edytują jak zwykle. Większy plan przywróci zmiany.",
+    "emptySeat": "Teraz nie możesz tworzyć wesel. Napisz do właściciela studia."
   },
   "stage": {
+    "overLimit": "Ponad limit",
     "archived": "Archiwum",
     "readOnly": "Tylko podgląd",
     "past": "Po ślubie",
@@ -115,6 +123,7 @@
     "quota": "Aktywne wesela: {used} z {limit} w planie.",
     "limit": "Osiągnięto limit aktywnych wesel. Nowe można utworzyć, gdy któreś trafi do archiwum, lub w wyższym planie.",
     "lapsed": "Do tworzenia wesel potrzebna jest aktywna subskrypcja.",
+    "seat": "Masz teraz tylko podgląd: w zespole jest więcej osób, niż pozwala plan.",
     "couple": "Para",
     "first": "Pierwsze imię",
     "second": "Drugie imię",
@@ -188,11 +197,15 @@
     "apply": "Zastosuj",
     "replaceTitle": "Sala tego wydarzenia zostanie zastąpiona",
     "replaceBody": "Znikną obiekty: {elements}.",
-    "replaceSeats": "Goście, którzy mają już miejsce: {seats}. Wrócą na listę bez miejsca.",
+    "replaceSeats": "Goście, którzy mają już miejsce: {seats}. Wrócą na listę bez miejsca. Wcześniej zapiszemy wersję planu, aby można było wrócić.",
     "replaceConfirm": "Zastąp salę",
     "applied": "Sala zastosowana",
     "appliedDisplaced": "Sala zastosowana. Bez miejsca zostali goście: {count}",
     "actionsFor": "Działania dla szablonu „{name}”",
+    "editor": {
+      "phoneHint": "Salę wygodniej układać na tablecie lub komputerze. Tutaj można ją obejrzeć.",
+      "canvasHelp": "Listę stołów otwiera się na górnym pasku. Znak zapytania pokazuje wszystkie skróty."
+    },
     "rename": "Zmień nazwę",
     "renameTitle": "Nowa nazwa",
     "duplicate": "Duplikuj",
@@ -295,7 +308,13 @@
     "leaveHint": "Stracisz dostęp do jego wesel i sal.",
     "leave": "Opuść studio",
     "leaveConfirmTitle": "Opuścić studio?",
-    "leaveBody": "Wrócić można tylko z nowym zaproszeniem."
+    "leaveBody": "Wrócić można tylko z nowym zaproszeniem.",
+    "viewOnly": "Tylko podgląd",
+    "overSize": "Członków jest więcej niż miejsc w planie: osoby, które dołączyły ostatnio, mają tylko podgląd.",
+    "invitedHelpers": "Tych pomocników zaprosiła osoba, którą usuwasz. Zachowają dostęp, jeśli go nie odbierzesz.",
+    "revokeHelpers": "Odbierz dostęp także im",
+    "helpersRevoked": "Odebrano dostęp pomocnikom: {count}",
+    "retry": "Spróbuj ponownie"
   },
   "start": {
     "title": "Twoje studio",

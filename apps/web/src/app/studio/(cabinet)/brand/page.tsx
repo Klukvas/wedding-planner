@@ -22,7 +22,7 @@ export default async function BrandPage() {
       studioName={studio.name}
       initial={await apiGet<StudioBrandDto>(`/studios/${studio.id}/brand`)}
       owner={studio.role === 'owner'}
-      writable={studio.subscriptionActive}
+      writable={studio.subscriptionActive && !studio.readOnly}
       product={getBrand().name}
     />
   );

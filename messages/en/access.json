@@ -74,7 +74,8 @@
     "saved": "Access updated",
     "add": "Add a helper",
     "email": "Helper’s e-mail",
-    "invite": "Invite helper"
+    "invite": "Invite helper",
+    "byCouple": "Invited by the couple, so only they change the access."
   },
   "organiser": {
     "title": "Organiser",
@@ -85,12 +86,13 @@
     "since": "on board since {date}",
     "email": "Studio’s e-mail",
     "emailHint": "The studio will see guests, replies and the hall. You can unlink it at any time.",
-    "invite": "Invite organiser"
+    "invite": "Invite organiser",
+    "held": "The couple joined through an invitation from a studio team member, so the organiser can be removed from {date}."
   },
   "unlink": {
     "button": "Unlink organiser",
     "studioButton": "Give up this wedding",
-    "title": "Unlink {studio}?",
+    "title": "Unlink organiser: {studio}?",
     "studioTitle": "Hand the wedding to the couple?",
     "losesAccess": "{studio} loses access to the wedding at once.",
     "studioLosesAccess": "{studio} loses access to this wedding at once.",
@@ -105,7 +107,11 @@
     "keep": "Keep",
     "confirm": "Unlink",
     "studioConfirm": "Hand over",
-    "done": "Organiser unlinked"
+    "done": "Organiser unlinked",
+    "doneReissued": "Organiser unlinked. New guest links: {count}. Send them out again.",
+    "links": "Guest links that keep working: {count}. The studio may have copied them.",
+    "reissue": "Replace every guest link",
+    "reissueHint": "The old ones stop working, so invitations have to be sent again."
   },
   "own": {
     "title": "Your access",
@@ -120,7 +126,7 @@
     "lastPartner": "As the only owner you cannot leave. Invite your partner first."
   },
   "archived": "This wedding is archived: inviting and changing access are closed, removing access still works.",
-  "lapsed": "The studio’s subscription is inactive: you can view and export. The couple and guests carry on as before.",
+  "studioViewOnly": "For the studio this wedding is view only right now. The couple edits as usual, and the studio cabinet says why.",
   "brand": {
     "poweredBy": "Powered by {product}"
   },
@@ -147,6 +153,7 @@
       "other": "This is not part of your plan."
     },
     "forbidden": {
+      "couple_invited": "The couple already invited this person with different access. Only they can change it.",
       "other": "You do not have permission for this."
     },
     "validation_failed": {

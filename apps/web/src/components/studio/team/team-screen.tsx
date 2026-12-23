@@ -15,6 +15,7 @@ import { Notice } from '@/components/ui/inline-error';
 import { PageHeader } from '@/components/ui/page-header';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
+import { RemoveMember } from './remove-member';
 
 export function TeamScreen({
   studioId,
@@ -75,6 +76,12 @@ export function TeamScreen({
         }
       />
 
+      {owner && team.members.some((member) => member.readOnly) ? (
+        <Notice tone="warn" className="mb-6">
+          {t('overSize')}
+        </Notice>
+      ) : null}
+
       <Section title={t('members')} description={t('membersHint')}>
         <ul className="border-t border-line">
           {team.members.map((member) => (
@@ -87,6 +94,7 @@ export function TeamScreen({
                   <span className="font-medium wrap-anywhere">{member.name}</span>
                   <Badge tone={member.role === 'owner' ? 'ok' : 'neutral'}>{t(member.role)}</Badge>
                   {member.you ? <Badge>{t('you')}</Badge> : null}
+                  {member.readOnly ? <Badge tone="warn">{t('viewOnly')}</Badge> : null}
                 </p>
                 <p className="text-caption wrap-anywhere text-text-muted">{member.email}</p>
               </div>
@@ -113,21 +121,12 @@ export function TeamScreen({
                       }}
                     />
                   ) : null}
-                  <ConfirmDialog
-                    trigger={
-                      <Button
-                        size="sm"
-                        variant="quiet"
-                        aria-label={t('removeFor', { name: member.name })}
-                      >
-                        {t('remove')}
-                      </Button>
-                    }
-                    title={t('removeTitle', { name: member.name })}
-                    description={t('removeBody')}
-                    confirmLabel={t('remove')}
-                    onConfirm={async () => {
-                      await act(`${base}/members/${member.id}`, { method: 'DELETE' });
+                  <RemoveMember
+                    studioId={studioId}
+                    member={member}
+                    onRemoved={(revoked) => {
+                      if (revoked > 0) toast({ message: t('helpersRevoked', { count: revoked }) });
+                      void refresh();
                       router.refresh();
                     }}
                   />
