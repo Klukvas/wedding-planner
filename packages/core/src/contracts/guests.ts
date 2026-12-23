@@ -226,6 +226,17 @@ export const dietaryListSchema = z.strictObject({
 });
 export type DietaryListDto = z.infer<typeof dietaryListSchema>;
 
+// --- Export -------------------------------------------------------------------
+
+export const guestExportQuerySchema = z.object({
+  format: z.enum(['csv', 'xlsx']).default('csv'),
+  /** Adds the dietary column; needs that permission and marks the file as sensitive. */
+  dietary: yesNo,
+  /** Language of the column names; defaults to the caller's. */
+  locale: localeSchema.optional(),
+});
+export type GuestExportQuery = z.input<typeof guestExportQuerySchema>;
+
 // --- Split and merge ----------------------------------------------------------
 
 export const splitHouseholdSchema = z.object({

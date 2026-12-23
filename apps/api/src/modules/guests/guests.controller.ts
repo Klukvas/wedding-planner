@@ -20,6 +20,7 @@ import {
   type SplitResultDto,
 } from '@wp/core/contracts/guests';
 import { confirmQuerySchema } from '@wp/core/contracts/events';
+import { householdHistoryQuerySchema, type HouseholdHistoryDto } from '@wp/core/contracts/history';
 import { weddingParamsSchema } from '@wp/core/contracts/wedding';
 import type { z } from 'zod';
 import { CurrentSession, CurrentWedding, WeddingAccess } from '../../access/decorators.js';
@@ -27,6 +28,7 @@ import type { SessionContext, WeddingContext } from '../../access/types.js';
 import { ZodBody, ZodParams, ZodQuery } from '../../common/zod.js';
 import { DietaryService } from './dietary.service.js';
 import { GuestsService } from './guests.service.js';
+import { HistoryService } from './history.service.js';
 import { HouseholdsService } from './households.service.js';
 
 type HouseholdParams = z.output<typeof householdParamsSchema>;
@@ -39,6 +41,7 @@ export class GuestsController {
     private readonly guests: GuestsService,
     private readonly dietary: DietaryService,
     private readonly households: HouseholdsService,
+    private readonly history: HistoryService,
   ) {}
 
   @WeddingAccess('guests', 'write')
@@ -109,6 +112,17 @@ export class GuestsController {
     @CurrentSession() session: SessionContext,
   ): Promise<HouseholdDto> {
     return this.guests.household({ context, session }, params.householdId);
+  }
+
+  @WeddingAccess('guests', 'read')
+  @Get('households/:householdId/history')
+  householdHistory(
+    @ZodParams(householdParamsSchema) params: HouseholdParams,
+    @CurrentWedding() context: WeddingContext,
+    @CurrentSession() session: SessionContext,
+    @ZodQuery(householdHistoryQuerySchema) query: z.output<typeof householdHistoryQuerySchema>,
+  ): Promise<HouseholdHistoryDto> {
+    return this.history.page({ context, session }, params.householdId, query);
   }
 
   @WeddingAccess('guests', 'write')

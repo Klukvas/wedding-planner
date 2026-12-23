@@ -60,6 +60,8 @@ export const submitRsvpSchema = z.object({
   message: textSchema(1000).optional(),
 });
 export const withdrawDietarySchema = z.object({ ...guestMutation, guestId: idSchema });
+/** A companion the household added earlier and now takes back. */
+export const removePlusOneSchema = z.object({ ...guestMutation, guestId: idSchema });
 export const openedSchema = z.object({ householdPublicId: publicId });
 
 /** Answers entered by the couple or their team for a household. */
@@ -227,5 +229,6 @@ export const feedQuerySchema = z.object({
 });
 
 export type SubmitRsvpInput = z.input<typeof submitRsvpSchema>;
+export type RemovePlusOneInput = z.input<typeof removePlusOneSchema>;
 export type WithdrawDietaryInput = z.input<typeof withdrawDietarySchema>;
 export type SetResponsesInput = z.input<typeof setResponsesSchema>;

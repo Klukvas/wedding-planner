@@ -1,4 +1,5 @@
 import type { Country } from './cities.js';
+import { unguardCell } from './export.js';
 import {
   MAX_PLUS_ONES,
   type ImportGuest,
@@ -122,7 +123,7 @@ export function mapRows(
     const row = index + 1;
     const cell = (field: ImportField) => {
       const column = mapping[field];
-      return column === undefined ? '' : (cells[column] ?? '').trim();
+      return column === undefined ? '' : unguardCell((cells[column] ?? '').trim());
     };
     const warn = (code: ImportIssue['code'], field: ImportField) =>
       issues.push({ row, code, field, fatal: false });

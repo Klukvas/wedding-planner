@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import type { Locale } from '@wp/config/locales';
 import type { AppConfig } from '../config/env.js';
@@ -6,7 +7,12 @@ import { JobRegistry } from '../infra/job-registry.js';
 import { Queues } from '../infra/queues.js';
 import { Sealer } from '../infra/sealer.js';
 import { CONFIG } from '../infra/tokens.js';
-import { MAIL, type MailMessage, type MailProvider } from '../providers/mail/mail.js';
+import {
+  MAIL,
+  MailRateLimited,
+  type MailMessage,
+  type MailProvider,
+} from '../providers/mail/mail.js';
 import { renderEmail } from './layout.js';
 import { fill, mailStrings } from './messages.js';
 import {
@@ -19,6 +25,8 @@ import {
 export type SimpleTemplate = 'verifyEmail' | 'resetPassword';
 
 const JOB = 'send';
+const DIRECT_TRIES = 4;
+const DIRECT_WAIT_MS = 5_000;
 
 @Injectable()
 export class Mailer implements OnModuleInit {
@@ -51,7 +59,15 @@ export class Mailer implements OnModuleInit {
 
   /** For callers that must know the message left, such as scheduled scans under a lease. */
   async sendNow(message: MailMessage): Promise<string> {
-    return (await this.provider.send(message)).id;
+    // Scans send outside the queue and its limiter, so they honour the provider's wait here.
+    for (let tries = 1; ; tries += 1) {
+      try {
+        return (await this.provider.send(message)).id;
+      } catch (error) {
+        if (!(error instanceof MailRateLimited) || tries >= DIRECT_TRIES) throw error;
+        await sleep(Math.min(error.retryAfterMs, DIRECT_WAIT_MS));
+      }
+    }
   }
 
   async sendTemplate(

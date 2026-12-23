@@ -3,6 +3,7 @@ import type { PersonalLinkDto, PublicWeddingDto, GuestViewDto } from '@wp/core/c
 import {
   guestParamsPublicSchema,
   openedSchema,
+  removePlusOneSchema,
   submitRsvpSchema,
   withdrawDietarySchema,
 } from '@wp/core/contracts/rsvp';
@@ -76,6 +77,17 @@ export class GuestController {
   ): Promise<GuestViewDto> {
     await this.throttle(guest);
     return this.rsvp.withdraw(guest, body);
+  }
+
+  @GuestAccess()
+  @Post('plus-ones/remove')
+  @HttpCode(200)
+  async removePlusOne(
+    @CurrentGuest() guest: GuestContext,
+    @ZodBody(removePlusOneSchema) body: z.output<typeof removePlusOneSchema>,
+  ): Promise<GuestViewDto> {
+    await this.throttle(guest);
+    return this.rsvp.removePlusOne(guest, body);
   }
 
   /** The way back when the page was opened inside a messenger's browser (D15). */

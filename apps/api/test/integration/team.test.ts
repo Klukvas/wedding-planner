@@ -194,6 +194,10 @@ describe('the couple and their helpers', () => {
 
   it('asks for a confirmed address before mailing anybody', async () => {
     const f = await couple(t, 'unverified@example.test');
+    await t.db.user.update({
+      where: { email: 'unverified@example.test' },
+      data: { emailVerifiedAt: null },
+    });
     expect(
       outcome(await f.client.post(weddingTeam(f.weddingId), { kind: 'helper', email: 'a@b.test' })),
     ).toEqual([403, 'email_not_verified']);

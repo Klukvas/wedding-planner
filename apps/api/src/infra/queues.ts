@@ -19,6 +19,17 @@ const SETTINGS: Record<QueueName, { concurrency: number; attempts: number; timeo
   cron: { concurrency: 1, attempts: 1, timeoutMs: 600_000 },
 };
 
+/** Mail waits longer and spreads out: a refusing provider needs time, not more calls at once. */
+const BACKOFF: Record<QueueName, NonNullable<JobsOptions['backoff']>> = {
+  mail: { type: 'exponential', delay: 30_000, jitter: 0.5 },
+  pdf: { type: 'exponential', delay: 5_000 },
+  ai: { type: 'exponential', delay: 5_000 },
+  cron: { type: 'exponential', delay: 5_000 },
+};
+
+/** A provider that keeps saying "later" for this long counts as failing after all. */
+const RATE_LIMITED_FOR_MS = 86_400_000;
+
 /**
  * The time limit cancels through the signal and never abandons the handler: releasing the slot
  * early would let a retry run beside the first try.
@@ -61,9 +72,14 @@ export class Queues implements OnApplicationShutdown {
   }
 
   async add(queue: QueueName, jobName: string, data: unknown, options?: JobsOptions) {
+    // BullMQ ignores an add under the id of a retained failed job, so that one has to go first.
+    if (options?.jobId) {
+      const previous = await this.queue(queue).getJob(options.jobId);
+      if (previous && (await previous.isFailed())) await previous.remove();
+    }
     const job = await this.queue(queue).add(jobName, data, {
       attempts: SETTINGS[queue].attempts,
-      backoff: { type: 'exponential', delay: 5_000 },
+      backoff: BACKOFF[queue],
       removeOnComplete: true,
       removeOnFail: { age: 3 * 86_400 },
       ...options,
@@ -85,12 +101,28 @@ export class Queues implements OnApplicationShutdown {
           const handler = this.registry.get(name, job.name);
           if (!handler) throw new Error(`No handler for ${name}:${job.name}`);
           const context = { jobId: job.id!, attempt: job.attemptsMade + 1 };
-          return runWithDeadline(
-            (signal) => handler(job.data, { ...context, signal }),
-            SETTINGS[name].timeoutMs,
-          );
+          try {
+            return await runWithDeadline(
+              (signal) => handler(job.data, { ...context, signal }),
+              SETTINGS[name].timeoutMs,
+            );
+          } catch (error) {
+            const wait = (error as { retryAfterMs?: unknown }).retryAfterMs;
+            const young = Date.now() - job.timestamp < RATE_LIMITED_FOR_MS;
+            if (name !== 'mail' || typeof wait !== 'number' || !young) throw error;
+            // Pauses the whole queue and puts the job back without using up an attempt.
+            await this.queue(name).rateLimit(wait);
+            throw Worker.RateLimitError();
+          }
         },
-        { connection, prefix: PREFIX, concurrency: SETTINGS[name].concurrency },
+        {
+          connection,
+          prefix: PREFIX,
+          concurrency: SETTINGS[name].concurrency,
+          ...(name === 'mail'
+            ? { limiter: { max: this.config.mailRatePerSecond, duration: 1000 } }
+            : {}),
+        },
       );
       // Payloads are never logged: they may carry personal data.
       worker.on('failed', (job, error) => {

@@ -13,7 +13,19 @@ import { splitFullName } from './names.js';
 
 const EMAIL = /[^\s,;<>()]+@[^\s,;<>()]+\.[^\s,;<>()]+/g;
 // At least nine digits, so "+1" is never taken for a number.
-const PHONE = /\+?\d(?:[\s().-]?\d){8,14}/g;
+const PHONE = /(?:\+|\((?=\d))?\d(?:[\s().-]{0,2}\d){8,14}/g;
+
+/**
+ * "+1 067 123 45 67" is a companion and then a number: what follows either starts with the
+ * national trunk zero or is a whole nine digit number, which no "+1 …" or "+2 …" one is.
+ */
+function splitPlusCount(found: string): { count: number; phone: string } {
+  const match = /^\+(\d)\s+(.+)$/s.exec(found);
+  const digits = match?.[2]!.replace(/\D/g, '') ?? '';
+  return match && (digits.startsWith('0') || digits.length === 9)
+    ? { count: Number(match[1]), phone: match[2]! }
+    : { count: 0, phone: found };
+}
 const PLUS_WORDS =
   /(?:\+|(?<![\p{L}])(?:plus|плюс))\s*(?:one|один|jeden|особа|пара)(?![\p{L}])|osoba towarzysząca/giu;
 const PLUS_COUNT =
@@ -49,7 +61,9 @@ export function parseGuestText(text: string, country: Country, limits: ImportLim
       return ' ';
     });
     line = line.replace(PHONE, (found) => {
-      const phone = parsePhone(found, country);
+      const { count, phone: written } = splitPlusCount(found);
+      household.plusOnes += count;
+      const phone = parsePhone(written, country);
       if (phone) household.phoneE164 ??= phone;
       else issues.push({ row, code: 'invalid_phone', fatal: false });
       return ' ';

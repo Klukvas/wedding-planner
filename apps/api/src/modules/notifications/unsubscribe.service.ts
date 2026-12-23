@@ -4,7 +4,7 @@ import { AppError } from '@wp/core/errors';
 import type { Db } from '@wp/db';
 import type { AppConfig } from '../../config/env.js';
 import { CONFIG, DB } from '../../infra/tokens.js';
-import { readUnsubscribeToken } from '../../mail/unsubscribe.js';
+import { addressHash, readUnsubscribeToken } from '../../mail/unsubscribe.js';
 import { PreferencesService } from './preferences.service.js';
 
 @Injectable()
@@ -36,15 +36,31 @@ export class UnsubscribeService {
     return target;
   }
 
+  /**
+   * The households that still use the address the link was mailed to. Somebody who got a
+   * mistyped mail must not be able to silence the corrected address.
+   */
+  private async sharing(weddingId: string, hash: string) {
+    const rows = await this.db.household.findMany({
+      where: { weddingId, email: { not: null } },
+      select: { id: true, email: true, emailOptOutAt: true, deletedAt: true },
+    });
+    return rows.filter((row) => addressHash(row.email!) === hash);
+  }
+
   async info(token: string): Promise<UnsubscribeDto> {
     const target = this.target(token);
     if (target.kind === 'household') {
       const household = await this.household(target.householdId);
+      const current = (await this.sharing(household.weddingId, target.addressHash)).filter(
+        (row) => !row.deletedAt,
+      );
       return {
         kind: 'household',
         category: null,
         locale: household.preferredLocale ?? household.wedding.defaultLocale,
-        unsubscribed: Boolean(household.emailOptOutAt),
+        // Nobody left with the address means nothing will be sent to it.
+        unsubscribed: current.every((row) => row.emailOptOutAt),
       };
     }
     const user = await this.db.user.findUnique({ where: { id: target.userId } });
@@ -63,14 +79,10 @@ export class UnsubscribeService {
     if (target.kind === 'household') {
       const household = await this.household(target.householdId);
       // The wish is the address's: a split family sharing it must not keep writing to it.
-      const sameAddress = {
-        weddingId: household.weddingId,
-        ...(household.email
-          ? { OR: [{ id: household.id }, { email: household.email }] }
-          : { id: household.id }),
-      };
+      const sharing = await this.sharing(household.weddingId, target.addressHash);
+      const ids = sharing.map((row) => row.id);
       await this.db.household.updateMany({
-        where: unsubscribed ? { ...sameAddress, emailOptOutAt: null } : sameAddress,
+        where: { id: { in: ids }, ...(unsubscribed ? { emailOptOutAt: null } : {}) },
         data: { emailOptOutAt: unsubscribed ? new Date() : null },
       });
     } else {

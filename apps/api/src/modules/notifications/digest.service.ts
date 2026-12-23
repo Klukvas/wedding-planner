@@ -94,6 +94,8 @@ export class DigestService implements OnModuleInit {
       orderBy: { seq: 'asc' },
     });
     const fields = new Map<string, Set<ResponseChange['field']>>();
+    // Who each family's answers were about, so people split off since are still counted.
+    const answeredFor = new Map<string, string>();
     for (const revision of revisions) {
       const changes = revision.changes as unknown as ResponseChange[];
       for (const change of changes) {
@@ -101,17 +103,28 @@ export class DigestService implements OnModuleInit {
         if (change.field === 'dietary') continue;
         const known = fields.get(revision.householdId) ?? new Set();
         fields.set(revision.householdId, known.add(change.field));
+        if (change.guestId) answeredFor.set(change.guestId, revision.householdId);
       }
     }
     const households = await this.db.household.findMany({
       where: { id: { in: [...fields.keys()] }, deletedAt: null },
-      include: {
-        guests: { where: { deletedAt: null }, include: { responses: true } },
-      },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
+    const guests = await this.db.guest.findMany({
+      where: {
+        weddingId,
+        deletedAt: null,
+        OR: [{ householdId: { in: [...fields.keys()] } }, { id: { in: [...answeredFor.keys()] } }],
+      },
+      include: { responses: true },
+    });
+    // Once each: under the family they are in now if it reports, else the one that answered.
+    const reportedIn = (guest: (typeof guests)[number]) =>
+      fields.has(guest.householdId) ? guest.householdId : answeredFor.get(guest.id);
     return households.map((household) => {
-      const answered = household.guests.map((g) => g.responses.map((r) => r.status));
+      const answered = guests
+        .filter((g) => reportedIn(g) === household.id)
+        .map((g) => g.responses.map((r) => r.status));
       const yes = answered.filter((s) => s.includes('attending')).length;
       const no = answered.filter((s) => !s.includes('attending') && s.includes('declined')).length;
       const changed = fields.get(household.id)!;

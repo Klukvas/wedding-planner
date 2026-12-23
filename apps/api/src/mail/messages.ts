@@ -14,7 +14,36 @@ export interface HouseholdStrings {
   note: string;
 }
 
+/** Column names and values of the guest list export. */
+export interface ExportStrings {
+  sheet: string;
+  household: string;
+  firstName: string;
+  lastName: string;
+  age: string;
+  side: string;
+  group: string;
+  tags: string;
+  phone: string;
+  email: string;
+  transfer: string;
+  lodging: string;
+  answer: string;
+  dish: string;
+  table: string;
+  dietary: string;
+  yes: string;
+  attending: string;
+  declined: string;
+  pending: string;
+  notInvited: string;
+  ageGroups: Record<'adult' | 'teen' | 'child' | 'infant', string>;
+  both: string;
+  eventKinds: Record<'ceremony' | 'banquet' | 'afterparty' | 'second_day' | 'other', string>;
+}
+
 export interface MailStrings {
+  export: ExportStrings;
   layout: { fallbackLink: string; unsubscribe: string; ignore: string };
   verifyEmail: TemplateStrings;
   resetPassword: TemplateStrings;

@@ -36,9 +36,14 @@ let visitor = 0;
 /** Each caller gets its own address, so per-address limits do not add up across tests. */
 export const nextIp = () => `198.18.${Math.floor(visitor / 250)}.${(visitor++ % 250) + 1}`;
 
+/** Sending mail needs a confirmed address; this stands in for the link in the mailbox. */
+export const verifyEmail = (t: TestApp, userId: string) =>
+  t.db.user.update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } });
+
 export async function couple(t: TestApp, email: string, input: object = wizardInput) {
   const client = t.client({ ip: nextIp() });
   const userId = await client.register(email);
+  await verifyEmail(t, userId);
   const wedding = await ok(client.post<{ id: string; publicId: string }>('/weddings', input), 201);
   const base = `/weddings/${wedding.id}`;
   const { events } = await ok(
