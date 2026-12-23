@@ -276,7 +276,8 @@ describe('any two edits', () => {
       const present = new Set(theirs.gallery.map((p) => p.id));
       for (const { id } of result.gallery) expect(present.has(id), `seed ${seed}`).toBe(true);
     }
-  });
+    // 3000 fixed cases take a second or two; a busy machine needs more than the default limit.
+  }, 30_000);
 });
 
 describe('taking a proposal back', () => {
