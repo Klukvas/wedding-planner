@@ -2,16 +2,20 @@
 // photo and three events, and for two public pages. Needs a production build running:
 //   WP_SLOT=0 pnpm e2e --serve                               (in another terminal)
 //   WP_SLOT=0 pnpm exec tsx scripts/measure/lighthouse.mjs
+// Pages are measured as production serves them: over TLS and HTTP/2, through the Caddy image of
+// docker-compose.prod.yml, which the script starts in a container of its own and removes. That
+// needs Docker. PROTOCOL=http1 measures the web server directly over plain HTTP/1.1 instead.
 // Environment: WP_SLOT (0), BASE_URL, DATABASE_URL (default: the e2e database of the slot),
 // STORAGE_DIR (var/e2e/storage), OUT (var/measure/lighthouse.json), RUNS (5 per page),
 // TEMPLATES (olive,photo; "photo" and "poster" show the photo), LCP_BUDGET_MS (2000),
-// CLS_BUDGET (0.05), CHROME_PATH (/opt/pw-browsers/chromium).
+// CLS_BUDGET (0.05), CHROME_PATH (/opt/pw-browsers/chromium), PROTOCOL (h2), TLS_PORT (the web
+// port + 443).
 // The budgets hold the median of the guest pages; the public pages are only reported. Lighthouse
 // cannot measure INP, so total blocking time is printed as its proxy. The invitation is measured
 // as a guest first sees it, under the envelope.
 // Exit code: 0 within budget, 1 budget missed, 2 nothing could be measured.
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -31,9 +35,64 @@ const BUDGET = {
   cls: Number(process.env.CLS_BUDGET ?? 0.05),
 };
 const CHROME = process.env.CHROME_PATH ?? '/opt/pw-browsers/chromium';
+const PROTOCOL = process.env.PROTOCOL ?? 'h2';
+assert.ok(['h2', 'http1'].includes(PROTOCOL), 'PROTOCOL is "h2" or "http1"');
 // sharp is a dependency of the API, not of the root.
 const sharp = createRequire(fromRoot('apps/api/package.json'))('sharp');
 const run = promisify(execFile);
+
+/**
+ * The reverse proxy of deploy/Caddyfile in front of the web server: TLS (with a certificate of
+ * Caddy's own authority), HTTP/2 and the same compression. Returns the address to measure and
+ * how to take the proxy down.
+ */
+async function startProxy(dir) {
+  const web = new URL(BASE);
+  const port = Number(process.env.TLS_PORT ?? Number(web.port || 80) + 443);
+  const compose = await readFile(fromRoot('docker-compose.prod.yml'), 'utf8');
+  const image = compose.match(/image: (caddy:\S+)/)?.[1];
+  assert.ok(image, 'No Caddy image in docker-compose.prod.yml');
+  const config = join(dir, 'Caddyfile');
+  await writeFile(
+    config,
+    `{
+  admin off
+  skip_install_trust
+  auto_https disable_redirects
+  servers {
+    protocols h1 h2
+  }
+}
+https://localhost:${port} {
+  tls internal
+  encode zstd gzip
+  reverse_proxy ${web.host}
+}
+`,
+  );
+  const name = `wp-measure-caddy-${port}`;
+  const started = spawnSync(
+    'docker',
+    ['run', '--detach', '--rm', '--network', 'host', '--name', name].concat([
+      '--volume',
+      `${config}:/etc/caddy/Caddyfile:ro`,
+      image,
+    ]),
+    { encoding: 'utf8' },
+  );
+  assert.equal(started.status, 0, `Caddy did not start: ${started.stderr}`);
+  const stop = () => spawnSync('docker', ['rm', '--force', name], { stdio: 'ignore' });
+  process.once('exit', stop);
+  const origin = `https://localhost:${port}`;
+  // Its certificate is checked by nobody here, so a plain request only asks whether it listens.
+  for (let i = 0; i < 100; i += 1) {
+    const probe = spawnSync('curl', ['-ksf', '-o', '/dev/null', `${origin}/api/v1/health`]);
+    if (probe.status === 0) return { origin, stop };
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  stop();
+  throw new Error(`Caddy does not answer at ${origin}`);
+}
 
 /** Soft shapes under a fine grain: about as heavy as a detailed photograph from a phone. */
 async function photo() {
@@ -114,6 +173,7 @@ async function openLink(link) {
 async function preflight(browser, { url, text, cookies, forwardedFor }) {
   const context = await browser.newContext({
     extraHTTPHeaders: { 'x-forwarded-for': forwardedFor },
+    ignoreHTTPSErrors: true,
   });
   await context.addCookies(cookies);
   const page = await context.newPage();
@@ -180,7 +240,8 @@ async function audit(dir, { url, text, cookies, forwardedFor }) {
       '--output=json',
       `--output-path=${report}`,
       `--extra-headers=${headers}`,
-      '--chrome-flags=--headless --no-sandbox',
+      // The certificate of the local proxy is signed by an authority Chrome does not know.
+      '--chrome-flags=--headless --no-sandbox --ignore-certificate-errors',
       '--no-enable-error-reporting',
       '--quiet',
     ],
@@ -193,6 +254,8 @@ async function audit(dir, { url, text, cookies, forwardedFor }) {
     (item) => item.resourceType === 'Document',
   );
   assert.deepEqual([document.url, document.statusCode], [url, 200], `${url}: redirected or failed`);
+  const protocol = PROTOCOL === 'h2' ? 'h2' : 'http/1.1';
+  assert.equal(document.protocol, protocol, `${url}: served over ${document.protocol}`);
   assert.match(lhr.audits['visible-text'].details.text, text, `${url}: does not show ${text}`);
   const value = (id) => {
     const found = lhr.audits[id]?.numericValue;
@@ -243,8 +306,12 @@ async function main() {
   const dir = await mkdtemp(join(tmpdir(), 'measure-lh-'));
   const browser = await chromium.launch({ executablePath: CHROME });
   let account;
+  let proxy;
   const pages = [];
   try {
+    proxy = PROTOCOL === 'h2' ? await startProxy(dir) : null;
+    const origin = proxy?.origin ?? BASE;
+    console.log(`measuring over ${PROTOCOL === 'h2' ? 'HTTP/2 with TLS' : 'HTTP/1.1'}: ${origin}`);
     account = await createAccount('Олена');
     const wedding = await publish(account);
     const guest = await openLink(wedding.link);
@@ -258,7 +325,7 @@ async function main() {
         pages.push(
           await measure(dir, browser, {
             name: `${name}, ${template}`,
-            url: `${BASE}${guest.path}${suffix}`,
+            url: `${origin}${guest.path}${suffix}`,
             text,
             cookies: guest.cookies,
             forwardedFor,
@@ -271,7 +338,7 @@ async function main() {
       ['/uk', /Весілля,\s+зібране\s+в\s+одному\s+місці/],
       ['/pl/pricing', /Cennik|Ceny/],
     ]) {
-      const url = `${BASE}${path}`;
+      const url = `${origin}${path}`;
       pages.push(
         await measure(dir, browser, {
           name: path,
@@ -284,6 +351,7 @@ async function main() {
       );
     }
   } finally {
+    proxy?.stop();
     await account?.remove();
     await browser.close();
     await rm(dir, { recursive: true, force: true });
@@ -300,11 +368,12 @@ async function main() {
     })),
   );
   const missed = pages.some((p) => p.over);
-  console.log(missed ? 'OVER BUDGET' : 'within budget', JSON.stringify(BUDGET));
+  console.log(missed ? 'OVER BUDGET' : 'within budget', JSON.stringify(BUDGET), PROTOCOL);
   await writeResult('lighthouse', {
     at: new Date().toISOString(),
     lighthouse: VERSION,
     base: BASE,
+    protocol: PROTOCOL,
     budget: BUDGET,
     missed,
     pages,

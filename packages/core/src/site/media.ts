@@ -1,7 +1,10 @@
 import type { Focus } from '../contracts/site.js';
 
-/** Sizes every uploaded or generated picture is re-encoded to. */
-export const IMAGE_WIDTHS = [480, 960, 1600] as const;
+/**
+ * Sizes every uploaded or generated picture is re-encoded to. 750 and 1200 serve a picture as
+ * wide as a phone at 2x and 3x, which would otherwise download the next step up.
+ */
+export const IMAGE_WIDTHS = [480, 750, 960, 1200, 1600] as const;
 export const IMAGE_FORMATS = ['avif', 'webp'] as const;
 export type ImageFormat = (typeof IMAGE_FORMATS)[number];
 

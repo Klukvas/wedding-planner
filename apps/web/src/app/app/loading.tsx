@@ -1,5 +1,5 @@
 import { getTranslations } from 'next-intl/server';
-import { Sprig } from '@/components/botanical/olive-branch';
+import { Sprig } from '@/components/botanical/sprig';
 
 // Not at the root on purpose: a loading screen above a page that may not exist sends 200 before
 // notFound() can answer 404.

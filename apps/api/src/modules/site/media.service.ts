@@ -29,6 +29,11 @@ import { STORAGE, type StorageProvider } from '../../providers/storage/storage.j
 const MAX_INPUT_PIXELS = 60_000_000;
 const MAX_EDGE = { width: 1600, height: 2400 };
 const ACCEPTED = new Set(['jpeg', 'png', 'webp']);
+/**
+ * Variants of one picture encoded at a time. Each holds a thread of the pool that password
+ * hashing and file access share, and memory of its own, so not all of them at once.
+ */
+const ENCODERS = 2;
 /** How long a removed photo stays readable: a partner's open tab may still be showing it. */
 const RETIRED_HOURS = 24;
 
@@ -67,16 +72,22 @@ export async function encodePicture(input: Buffer) {
   const pixels = () =>
     sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
   const variants: Variant[] = [];
-  for (const width of widthsFor(info.width)) {
-    for (const format of IMAGE_FORMATS) {
-      const resized = pixels().resize({ width });
-      const encoded =
-        format === 'webp'
-          ? resized.webp({ quality: 80 })
-          : resized.avif({ quality: 55, effort: 3 });
-      variants.push({ width, format, data: await encoded.toBuffer() });
-    }
-  }
+  // Largest first: the two longest encodings then run side by side.
+  const queue = widthsFor(info.width)
+    .reverse()
+    .flatMap((width) => IMAGE_FORMATS.map((format) => ({ width, format })));
+  await Promise.all(
+    Array.from({ length: ENCODERS }, async () => {
+      for (let next = queue.shift(); next; next = queue.shift()) {
+        const resized = pixels().resize({ width: next.width });
+        const encoded =
+          next.format === 'webp'
+            ? resized.webp({ quality: 80 })
+            : resized.avif({ quality: 55, effort: 3 });
+        variants.push({ ...next, data: await encoded.toBuffer() });
+      }
+    }),
+  );
   return { width: info.width, height: info.height, variants };
 }
 
@@ -231,10 +242,18 @@ export class SiteMedia implements OnModuleInit {
   /** `name` is "{width}.{format}", already checked against that shape. */
   async read(file: StoredFile, name: string) {
     const [width, format] = name.split('.') as [string, ImageFormat];
-    if (!file.weddingId || !widthsFor(file.width ?? 0).includes(Number(width))) {
-      throw new AppError('not_found');
+    const widths = widthsFor(file.width ?? 0);
+    const wanted = widths.indexOf(Number(width));
+    if (!file.weddingId || wanted < 0) throw new AppError('not_found');
+    const prefix = folder(file.weddingId, file.id);
+    // A picture stored before a size was added has no file of it: the next larger one stands in.
+    for (const stored of widths.slice(wanted, -1)) {
+      const key = `${prefix}/${stored}.${format}`;
+      if (await this.storage.exists(key)) {
+        return { data: await this.storage.get(key), type: `image/${format}` };
+      }
     }
-    const data = await this.storage.get(`${folder(file.weddingId, file.id)}/${name}`);
+    const data = await this.storage.get(`${prefix}/${widths.at(-1)}.${format}`);
     return { data, type: `image/${format}` };
   }
 }

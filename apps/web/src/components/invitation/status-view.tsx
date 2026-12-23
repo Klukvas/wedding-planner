@@ -1,7 +1,7 @@
 import type { Locale } from '@wp/config/locales';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { Sprig } from '@/components/botanical/olive-branch';
+import { Sprig } from '@/components/botanical/sprig';
 
 export type StatusReason = 'revoked' | 'unknown' | 'busy' | 'closed' | 'unavailable';
 

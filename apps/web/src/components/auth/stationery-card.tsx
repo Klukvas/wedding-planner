@@ -1,4 +1,5 @@
-import { OliveBranch, Sprig } from '@/components/botanical/olive-branch';
+import { OliveBranch } from '@/components/botanical/olive-branch';
+import { Sprig } from '@/components/botanical/sprig';
 
 /** A printed card carrying the brand beside the sign-in forms. Decoration and one real line. */
 export function StationeryCard({ name, tagline }: { name: string; tagline: string }) {

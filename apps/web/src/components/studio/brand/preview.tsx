@@ -2,7 +2,7 @@ import { Check, House, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { accentStyle } from '@/components/access/accent';
 import { BrandMark } from '@/components/access/brand-mark';
-import { Sprig } from '@/components/botanical/olive-branch';
+import { Sprig } from '@/components/botanical/sprig';
 import { Meter } from '@/components/ui/meter';
 import type { PreviewBrand } from './preview-brand';
 

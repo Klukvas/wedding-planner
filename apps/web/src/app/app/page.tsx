@@ -3,7 +3,7 @@ import { Plus } from 'lucide-react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
-import { Sprig } from '@/components/botanical/olive-branch';
+import { Sprig } from '@/components/botanical/sprig';
 import { AccountDeletionBanner } from '@/components/privacy/banners';
 import { SimpleShell } from '@/components/shell/simple-shell';
 import { ButtonLink } from '@/components/ui/button';

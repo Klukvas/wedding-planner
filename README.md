@@ -109,6 +109,9 @@ BASE_URL=http://localhost:3000 \
 
 Lighthouse (13.9.1, мобильный профиль, холодный кэш) скачивается через `npx` и в зависимости не
 входит. INP им не измеряется: вместо него выводится total blocking time с пометкой «прокси».
+Страницы он меряет так, как их отдаёт production: по TLS и HTTP/2 через образ Caddy из
+`docker-compose.prod.yml` (нужен Docker; контейнер скрипт сам запускает и удаляет).
+`PROTOCOL=http1` — замер напрямую по HTTP/1.1.
 Нужны Chromium (`CHROME_PATH`, по умолчанию `/opt/pw-browsers/chromium`), Chromium для
 Playwright и poppler-utils.
 

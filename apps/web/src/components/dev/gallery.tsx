@@ -14,7 +14,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import { Sprig } from '@/components/botanical/olive-branch';
+import { Sprig } from '@/components/botanical/sprig';
 import { Monogram } from '@/components/ui/avatar';
 import { Badge, ResponseStatus, Tag } from '@/components/ui/badge';
 import { Button, TextLink } from '@/components/ui/button';

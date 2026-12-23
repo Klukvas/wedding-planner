@@ -6,7 +6,7 @@ import type { EventDto, EventListDto } from '@wp/core/contracts/events';
 import { ArrowDown, ArrowUp, ChevronRight, Plus } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
-import { Sprig } from '@/components/botanical/olive-branch';
+import { Sprig } from '@/components/botanical/sprig';
 import { useEventLabel } from '@/components/guests/toolbar';
 import { useEvents } from '@/components/guests/queries';
 import { dayMonth } from '@/components/wedding/when';
