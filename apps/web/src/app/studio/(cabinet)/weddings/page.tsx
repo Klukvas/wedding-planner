@@ -1,0 +1,46 @@
+import type { Metadata } from 'next';
+import { getTranslations } from 'next-intl/server';
+import { Dashboard } from '@/components/studio/dashboard/dashboard';
+import {
+  listPath,
+  parseFilters,
+  type Listing,
+  type Params,
+} from '@/components/studio/dashboard/model';
+import { loadHalls, requireStudio } from '@/components/studio/server';
+import { apiGet } from '@/lib/server/api';
+
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: (await getTranslations('studio'))('dashboard.title') };
+}
+
+export default async function StudioWeddingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Params>;
+}) {
+  const { studio } = await requireStudio();
+  const filters = parseFilters(await searchParams);
+  const [listing, halls] = await Promise.all([
+    apiGet<Listing>(listPath(studio.id, filters)),
+    loadHalls(studio.id, 2),
+  ]);
+  const limit = studio.plan?.maxActiveWeddings ?? null;
+  return (
+    <Dashboard
+      key={studio.id}
+      studioId={studio.id}
+      active={studio.subscriptionActive}
+      blocked={
+        !studio.subscriptionActive
+          ? 'lapsed'
+          : limit !== null && studio.usage.activeWeddings >= limit
+            ? 'limit'
+            : null
+      }
+      initialFilters={filters}
+      initial={listing}
+      halls={halls}
+    />
+  );
+}

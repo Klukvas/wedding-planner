@@ -1,0 +1,216 @@
+{
+  "sections": {
+    "overview": {
+      "label": "Home",
+      "hint": "Checklist and countdown"
+    },
+    "guests": {
+      "label": "Guests",
+      "hint": "The list, replies and household links"
+    },
+    "dietary": {
+      "label": "Diets and allergies",
+      "hint": "This is health information about guests. Open it only to whoever deals with the kitchen."
+    },
+    "invitation": {
+      "label": "Invitation",
+      "hint": "Design, site and texts"
+    },
+    "seating": {
+      "label": "Hall and seating",
+      "hint": "Floor plan and seating"
+    },
+    "timeline": {
+      "label": "Day plan",
+      "hint": "Schedule and who does what"
+    },
+    "print": {
+      "label": "Print",
+      "hint": "Place cards and lists"
+    }
+  },
+  "invites": {
+    "sent": "Invitation sent to {email}",
+    "waiting": "Waiting",
+    "expired": "Expired",
+    "until": "Valid until {date}",
+    "expiredOn": "Was valid until {date}",
+    "resend": "Send again",
+    "resendTo": "Send again to {email}",
+    "revoke": "Withdraw",
+    "revokeFor": "Withdraw the invitation for {email}",
+    "revokeTitle": "Withdraw the invitation?",
+    "revokeBody": "The link sent to {email} stops working.",
+    "hint": "Only the owner of this address can accept.",
+    "emailRequired": "Enter an e-mail.",
+    "emailInvalid": "Check the address, such as name@example.com."
+  },
+  "members": {
+    "you": "You",
+    "remove": "Remove access",
+    "removeFor": "Remove access for {name}",
+    "removeTitle": "Remove access for {name}?",
+    "removeBody": "They stop seeing the wedding at once. What they did stays."
+  },
+  "partners": {
+    "title": "The couple",
+    "description": "Full access to the whole wedding. Two people at most.",
+    "none": "The couple has not joined yet.",
+    "removeBody": "Your partner loses access to the wedding. The data stays.",
+    "email": "Partner’s e-mail",
+    "invite": "Invite partner",
+    "coupleEmail": "E-mail of one of the couple",
+    "inviteCouple": "Invite the couple"
+  },
+  "helpers": {
+    "title": "Helpers",
+    "description": "A parent, a witness or a coordinator. They see only the sections you pick, never the budget, and cannot delete.",
+    "none": "No helpers yet.",
+    "overviewOnly": "Home only",
+    "edit": "Change access",
+    "editFor": "Change access for {name}",
+    "sectionsOf": "Sections for {name}",
+    "sections": "What to open",
+    "saved": "Access updated",
+    "add": "Add a helper",
+    "email": "Helper’s e-mail",
+    "invite": "Invite helper"
+  },
+  "organiser": {
+    "title": "Organiser",
+    "description": "A studio or venue works on the wedding with you. The wedding stays yours.",
+    "studioDescription": "The studio running this wedding.",
+    "venue": "Venue",
+    "studio": "Studio",
+    "since": "on board since {date}",
+    "email": "Studio’s e-mail",
+    "emailHint": "The studio will see guests, replies and the hall. You can unlink it at any time.",
+    "invite": "Invite organiser"
+  },
+  "unlink": {
+    "button": "Unlink organiser",
+    "studioButton": "Give up this wedding",
+    "title": "Unlink {studio}?",
+    "studioTitle": "Hand the wedding to the couple?",
+    "losesAccess": "{studio} loses access to the wedding at once.",
+    "studioLosesAccess": "{studio} loses access to this wedding at once.",
+    "keepsData": "Guests, replies, hall and budget stay with you.",
+    "coupleKeepsData": "The wedding and all of its data stay with the couple.",
+    "fullUntil": "The full plan stays until {date}.",
+    "fullPaid": "The paid full plan stays.",
+    "fullNone": "The studio’s full plan ends; the free one applies.",
+    "brand": "The studio’s brand gives way to the neutral look.",
+    "helpers": "Helpers the studio invited lose access: {names}.",
+    "invites": "Open invitations from the studio are withdrawn: {count}.",
+    "keep": "Keep",
+    "confirm": "Unlink",
+    "studioConfirm": "Hand over",
+    "done": "Organiser unlinked"
+  },
+  "own": {
+    "title": "Your access",
+    "description": "The couple opened these sections for you. Ask them to change it.",
+    "none": "For now you only have the home page."
+  },
+  "leave": {
+    "title": "Leave the wedding",
+    "body": "You stop seeing this wedding. A new invitation brings you back.",
+    "button": "Leave wedding",
+    "confirm": "Leave",
+    "lastPartner": "As the only owner you cannot leave. Invite your partner first."
+  },
+  "archived": "This wedding is archived: inviting and changing access are closed, removing access still works.",
+  "lapsed": "The studio’s subscription is inactive: you can view and export. The couple and guests carry on as before.",
+  "brand": {
+    "poweredBy": "Powered by {product}"
+  },
+  "problems": {
+    "conflict": {
+      "already_member": "This person is already on the team.",
+      "already_linked": "The wedding already has an organiser.",
+      "couple_full": "Both partners have already joined.",
+      "studio_required": "Create a studio first to accept.",
+      "owner": "Hand the studio over to someone else first.",
+      "last_couple": "The only owner cannot leave the wedding.",
+      "no_couple": "Until the couple joins, the wedding stays with the studio."
+    },
+    "limit_reached": {
+      "couple": "Both partners are already invited.",
+      "helper": "The helper limit is reached. Withdraw an invitation or remove someone."
+    },
+    "plan_limit_reached": {
+      "weddings": "The plan’s limit of active weddings is reached.",
+      "team": "Every team place in the plan is taken.",
+      "halls": "The template limit is reached. Delete some."
+    },
+    "feature_unavailable": {
+      "other": "This is not part of your plan."
+    },
+    "forbidden": {
+      "other": "You do not have permission for this."
+    },
+    "validation_failed": {
+      "own_email": "That is your own address. Use another.",
+      "low_contrast": "The colour has too little contrast. Pick a darker one.",
+      "date_archived": "That date is too far in the past. Pick a later one."
+    }
+  },
+  "join": {
+    "pageTitle": "Invitation",
+    "couple": {
+      "title": "Plan the wedding together",
+      "lead": "{inviter} invites you to the wedding of {couple}."
+    },
+    "helper": {
+      "title": "Help with a wedding",
+      "lead": "{inviter} asks for your help with the wedding of {couple}."
+    },
+    "studio_member": {
+      "title": "Join the studio",
+      "lead": "{inviter} invites you to the team: {studio}."
+    },
+    "studio_link": {
+      "title": "A couple invites your studio",
+      "lead": "{inviter} asks you to work on the wedding of {couple}."
+    },
+    "youGet": "You will have access to",
+    "sentTo": "Invitation for {email}, valid until {date}.",
+    "sameEmail": "Sign in or create an account with the address that received the e-mail.",
+    "haveAccount": "Already have an account?",
+    "noAccount": "No account yet?",
+    "signIn": "Sign in",
+    "create": "Create one",
+    "wrongAccount": "You are signed in as {current}, but the invitation went to {invited}.",
+    "switchAccount": "Use the other address",
+    "signedInAs": "Signed in as {email}.",
+    "verify": "Confirm your e-mail first: we sent a letter to {email}. Then come back here.",
+    "verified": "Confirmed, continue",
+    "accept": "Accept invitation",
+    "acceptWedding": "Take on the wedding",
+    "createStudio": "A studio takes a wedding on. Create yours; it takes a minute.",
+    "studioName": "Studio name",
+    "studioMissing": "Enter the studio’s name.",
+    "venue": "We host weddings at our own venue",
+    "whichStudio": "Which studio",
+    "studioInactive": "The studio needs an active subscription to take this on. The invitation stays valid.",
+    "toCabinet": "To the cabinet",
+    "dead": {
+      "unknown": {
+        "title": "This link does not work",
+        "body": "Open it from the e-mail again, or ask for a new invitation."
+      },
+      "used": {
+        "title": "Invitation already accepted",
+        "body": "Sign in to your cabinet; everything is there."
+      },
+      "revoked": {
+        "title": "Invitation withdrawn",
+        "body": "If that is a mistake, ask whoever invited you for a new one."
+      },
+      "expired": {
+        "title": "Invitation expired",
+        "body": "Ask whoever invited you to send it again."
+      }
+    }
+  }
+}

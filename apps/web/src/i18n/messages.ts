@@ -2,6 +2,7 @@ import type { Locale } from '@wp/config/locales';
 
 /** One file per namespace and locale in messages/. A test keeps this list complete. */
 export const NAMESPACES = [
+  'access',
   'auth',
   'billing',
   'budget',

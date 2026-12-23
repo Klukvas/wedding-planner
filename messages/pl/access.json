@@ -1,0 +1,216 @@
+{
+  "sections": {
+    "overview": {
+      "label": "Start",
+      "hint": "Lista zadań i odliczanie"
+    },
+    "guests": {
+      "label": "Goście",
+      "hint": "Lista, odpowiedzi i zaproszenia rodzin"
+    },
+    "dietary": {
+      "label": "Diety i alergie",
+      "hint": "To informacje o zdrowiu gości. Udostępniaj tylko osobie, która rozmawia z kuchnią."
+    },
+    "invitation": {
+      "label": "Zaproszenie",
+      "hint": "Oprawa, strona i teksty"
+    },
+    "seating": {
+      "label": "Sala i miejsca",
+      "hint": "Plan sali i usadzenie"
+    },
+    "timeline": {
+      "label": "Plan dnia",
+      "hint": "Harmonogram i kto za co odpowiada"
+    },
+    "print": {
+      "label": "Druk",
+      "hint": "Winietki i listy"
+    }
+  },
+  "invites": {
+    "sent": "Zaproszenie wysłane na {email}",
+    "waiting": "Czekamy",
+    "expired": "Wygasło",
+    "until": "Ważne do {date}",
+    "expiredOn": "Było ważne do {date}",
+    "resend": "Wyślij ponownie",
+    "resendTo": "Wyślij ponownie na {email}",
+    "revoke": "Wycofaj",
+    "revokeFor": "Wycofaj zaproszenie dla {email}",
+    "revokeTitle": "Wycofać zaproszenie?",
+    "revokeBody": "Link wysłany na {email} przestanie działać.",
+    "hint": "Przyjąć może tylko właściciel tego adresu.",
+    "emailRequired": "Wpisz e-mail.",
+    "emailInvalid": "Sprawdź adres, np. name@example.com."
+  },
+  "members": {
+    "you": "To ty",
+    "remove": "Odbierz dostęp",
+    "removeFor": "Odbierz dostęp: {name}",
+    "removeTitle": "Odebrać dostęp: {name}?",
+    "removeBody": "Ta osoba od razu przestanie widzieć wesele. Jej zmiany zostaną."
+  },
+  "partners": {
+    "title": "Para",
+    "description": "Pełny dostęp do całego wesela. Najwyżej dwie osoby.",
+    "none": "Para jeszcze nie dołączyła.",
+    "removeBody": "Partner straci dostęp do wesela. Dane zostaną.",
+    "email": "E-mail partnera",
+    "invite": "Zaproś partnera",
+    "coupleEmail": "E-mail jednej osoby z pary",
+    "inviteCouple": "Zaproś parę"
+  },
+  "helpers": {
+    "title": "Pomocnicy",
+    "description": "Mama, świadek lub koordynator. Widzą tylko wybrane działy, bez budżetu i usuwania.",
+    "none": "Nie ma jeszcze pomocników.",
+    "overviewOnly": "Tylko Start",
+    "edit": "Zmień dostęp",
+    "editFor": "Zmień dostęp: {name}",
+    "sectionsOf": "Działy dla: {name}",
+    "sections": "Co udostępnić",
+    "saved": "Dostęp zaktualizowany",
+    "add": "Dodaj pomocnika",
+    "email": "E-mail pomocnika",
+    "invite": "Zaproś pomocnika"
+  },
+  "organiser": {
+    "title": "Organizator",
+    "description": "Studio lub sala pracuje nad weselem razem z wami. Wesele pozostaje wasze.",
+    "studioDescription": "Studio, które prowadzi to wesele.",
+    "venue": "Sala weselna",
+    "studio": "Studio",
+    "since": "razem od {date}",
+    "email": "E-mail studia",
+    "emailHint": "Studio zobaczy gości, odpowiedzi i salę. Można je odłączyć w każdej chwili.",
+    "invite": "Zaproś organizatora"
+  },
+  "unlink": {
+    "button": "Odłącz organizatora",
+    "studioButton": "Zrezygnuj z wesela",
+    "title": "Odłączyć {studio}?",
+    "studioTitle": "Oddać wesele parze?",
+    "losesAccess": "{studio} od razu straci dostęp do wesela.",
+    "studioLosesAccess": "{studio} od razu straci dostęp do tego wesela.",
+    "keepsData": "Goście, odpowiedzi, sala i budżet zostają u was.",
+    "coupleKeepsData": "Wesele ze wszystkimi danymi zostaje u pary.",
+    "fullUntil": "Pełny plan działa do {date}.",
+    "fullPaid": "Opłacony pełny plan zostaje.",
+    "fullNone": "Pełny plan od studia przestanie działać, zostanie darmowy.",
+    "brand": "Markę studia zastąpi neutralna oprawa.",
+    "helpers": "Dostęp stracą pomocnicy zaproszeni przez studio: {names}.",
+    "invites": "Otwarte zaproszenia od studia zostaną anulowane: {count}.",
+    "keep": "Zostaw",
+    "confirm": "Odłącz",
+    "studioConfirm": "Oddaj parze",
+    "done": "Organizator odłączony"
+  },
+  "own": {
+    "title": "Twój dostęp",
+    "description": "Para udostępniła ci te działy. Aby to zmienić, napisz do pary.",
+    "none": "Na razie masz tylko stronę Start."
+  },
+  "leave": {
+    "title": "Opuść wesele",
+    "body": "Przestaniesz widzieć to wesele. Wrócić można z nowym zaproszeniem.",
+    "button": "Opuść wesele",
+    "confirm": "Opuść",
+    "lastPartner": "Jako jedyny właściciel nie możesz wyjść. Najpierw zaproś partnera."
+  },
+  "archived": "Wesele jest w archiwum: nie można już zapraszać ani zmieniać dostępu, ale można go odebrać.",
+  "lapsed": "Subskrypcja studia jest nieaktywna: można przeglądać i eksportować. Para i goście działają jak dotąd.",
+  "brand": {
+    "poweredBy": "Obsługiwane przez {product}"
+  },
+  "problems": {
+    "conflict": {
+      "already_member": "Ta osoba jest już w zespole.",
+      "already_linked": "Wesele ma już organizatora.",
+      "couple_full": "Oboje z pary już dołączyli.",
+      "studio_required": "Aby przyjąć, najpierw utwórz studio.",
+      "owner": "Najpierw przekaż studio innej osobie.",
+      "last_couple": "Jedyny właściciel nie może opuścić wesela.",
+      "no_couple": "Dopóki para nie dołączy, wesele pozostaje przy studiu."
+    },
+    "limit_reached": {
+      "couple": "Oboje z pary są już zaproszeni.",
+      "helper": "Osiągnięto limit pomocników. Wycofaj zaproszenie albo kogoś usuń."
+    },
+    "plan_limit_reached": {
+      "weddings": "Osiągnięto limit aktywnych wesel w planie.",
+      "team": "Wszystkie miejsca w zespole są zajęte.",
+      "halls": "Osiągnięto limit szablonów. Usuń zbędne."
+    },
+    "feature_unavailable": {
+      "other": "Tej funkcji nie ma w waszym planie."
+    },
+    "forbidden": {
+      "other": "Nie masz uprawnień do tej czynności."
+    },
+    "validation_failed": {
+      "own_email": "To twój własny adres. Podaj inny.",
+      "low_contrast": "Kolor ma za mały kontrast. Wybierz ciemniejszy.",
+      "date_archived": "Ta data już minęła. Wybierz późniejszą."
+    }
+  },
+  "join": {
+    "pageTitle": "Zaproszenie",
+    "couple": {
+      "title": "Przygotujmy ślub razem",
+      "lead": "{inviter} zaprasza cię do wesela {couple}."
+    },
+    "helper": {
+      "title": "Pomóż przy weselu",
+      "lead": "{inviter} prosi o pomoc przy weselu {couple}."
+    },
+    "studio_member": {
+      "title": "Dołącz do studia",
+      "lead": "{inviter} zaprasza cię do zespołu: {studio}."
+    },
+    "studio_link": {
+      "title": "Para zaprasza wasze studio",
+      "lead": "{inviter} zaprasza do prowadzenia wesela {couple}."
+    },
+    "youGet": "Będziesz widzieć",
+    "sentTo": "Zaproszenie dla {email}, ważne do {date}.",
+    "sameEmail": "Zaloguj się lub załóż konto na adres, na który przyszedł list.",
+    "haveAccount": "Masz już konto?",
+    "noAccount": "Nie masz konta?",
+    "signIn": "Zaloguj się",
+    "create": "Załóż",
+    "wrongAccount": "Jesteś zalogowany jako {current}, a zaproszenie wysłano na {invited}.",
+    "switchAccount": "Zaloguj się na inny adres",
+    "signedInAs": "Zalogowano jako {email}.",
+    "verify": "Najpierw potwierdź e-mail: wysłaliśmy list na {email}. Potem wróć tutaj.",
+    "verified": "Potwierdzone, dalej",
+    "accept": "Przyjmij zaproszenie",
+    "acceptWedding": "Przyjmij wesele",
+    "createStudio": "Wesele przyjmuje studio. Utwórz swoje, to chwila.",
+    "studioName": "Nazwa studia",
+    "studioMissing": "Wpisz nazwę studia.",
+    "venue": "Organizujemy wesela we własnym obiekcie",
+    "whichStudio": "Które studio",
+    "studioInactive": "Aby przyjąć wesele, studio potrzebuje aktywnej subskrypcji. Zaproszenie pozostaje ważne.",
+    "toCabinet": "Do panelu",
+    "dead": {
+      "unknown": {
+        "title": "Link nie działa",
+        "body": "Otwórz go ponownie z listu albo poproś o nowe zaproszenie."
+      },
+      "used": {
+        "title": "Zaproszenie już przyjęte",
+        "body": "Zaloguj się do swojego panelu, wszystko tam jest."
+      },
+      "revoked": {
+        "title": "Zaproszenie wycofane",
+        "body": "Jeśli to pomyłka, poproś o nowe osobę, która zapraszała."
+      },
+      "expired": {
+        "title": "Zaproszenie wygasło",
+        "body": "Poproś osobę, która zapraszała, o ponowne wysłanie."
+      }
+    }
+  }
+}
