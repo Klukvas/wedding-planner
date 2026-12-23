@@ -12,10 +12,10 @@
   },
   "current": "Wasz plan",
   "source": {
-    "purchase": "Pełny plan dla tego ślubu jest opłacony.",
+    "purchase": "Pełny plan dla tego wesela jest opłacony.",
     "studio": "Pełny plan zapewnia Wasz organizator. Nic nie płacicie.",
-    "studio_grace": "Pełny plan od organizatora działa jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po ślubie.",
-    "unlink_grace": "Pełny plan, który mieliście dzięki organizatorowi, działa jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po ślubie.",
+    "studio_grace": "Pełny plan od organizatora działa jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po weselu.",
+    "unlink_grace": "Pełny plan, który mieliście dzięki organizatorowi, działa jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po weselu.",
     "free": "Goście, odpowiedzi i strona z zaproszeniem są bezpłatne."
   },
   "gets": {
@@ -44,15 +44,15 @@
     "continue": "Dokończ płatność",
     "unavailable": "Pełnego planu chwilowo nie można kupić. Spróbujcie później."
   },
-  "onlyCouple": "Para sama płaci za swój plan. Widzicie go tutaj.",
-  "archived": "Ten ślub jest w archiwum, więc planu nie można już kupić.",
+  "onlyCouple": "Para sama płaci za swój plan. Widzisz go tutaj.",
+  "archived": "To wesele jest w archiwum, więc planu nie można już kupić.",
   "helper": "Plan i płatności widzi tylko para.",
   "dialog": {
     "title": "Otwarta jest inna strona płatności",
-    "body": "Płatność nie jest dokończona: {plan}, {price}. Dokończcie ją albo otwórzcie nową stronę na {next}. Na starej stronie już nie płaćcie.",
+    "body": "Płatność nie jest dokończona: {plan}, {price}. Można ją dokończyć albo otworzyć nową stronę na {next}. Na starej stronie nie należy już płacić.",
     "continue": "Dokończ na {price}",
     "replace": "Otwórz na {price}",
-    "preparing": "Strona jeszcze powstaje. Spróbujcie za chwilę."
+    "preparing": "Strona jeszcze powstaje. Warto spróbować za chwilę."
   },
   "return": {
     "waiting": "Czekamy na potwierdzenie z serwisu płatniczego. Zwykle trwa to kilka sekund.",
@@ -60,26 +60,17 @@
     "check": "Sprawdź ponownie",
     "paid": "Płatność dotarła. Pełny plan jest włączony.",
     "paidStudio": "Płatność dotarła. Plan {plan} jest włączony.",
-    "held": "Pieniądze dotarły, ale płatność trzeba sprawdzić ręcznie, więc plan nie jest jeszcze włączony. Napiszcie na {email}.",
     "duplicate": "To druga płatność za to samo. Pieniądze zostaną zwrócone.",
     "failed": "Ta płatność się nie powiodła. Można spróbować ponownie.",
     "refunded": "Ta płatność została zwrócona.",
     "disputed": "Płatność jest reklamowana w banku, więc się nie liczy."
   },
   "notice": {
-    "held": "Otrzymaliśmy Waszą płatność na {price}. Jest sprawdzana ręcznie i na razie niczego nie włącza. Napiszcie na {email}.",
-    "refundDue": "Płatność na {price} zostanie zwrócona: {reason}.",
+    "held": "Wasza płatność dotarła: pobrano {price}. Jest sprawdzana ręcznie, więc plan nie jest jeszcze włączony. Pieniądze nie przepadły. Nie płaćcie drugi raz, tylko napiszcie na {email}.",
+    "heldNoSum": "Wasza płatność dotarła. Jest sprawdzana ręcznie, więc plan nie jest jeszcze włączony. Pieniądze nie przepadły. Nie płaćcie drugi raz, tylko napiszcie na {email}.",
+    "duplicate": "Za to samo pobrano drugi raz: {price}. Ta płatność zostanie zwrócona.",
     "refunded": "Płatność na {price} została zwrócona, więc pełny plan jest wyłączony. To, co przekracza bezpłatne limity, można przeglądać.",
-    "disputed": "Płatność na {price} jest reklamowana w banku, więc pełny plan jest wyłączony. To, co przekracza bezpłatne limity, można przeglądać.",
-    "heldAgain": "Wasza płatność na {price} dotarła i jest sprawdzana. Ponowna zapłata pobierze pieniądze drugi raz. Najpierw napiszcie do nas: {email}."
-  },
-  "reasons": {
-    "duplicate": "zapłacono dwa razy",
-    "underpaid": "pobrano mniej niż wynosi cena",
-    "currency": "pobrano w innej walucie",
-    "unverified": "nie udało się potwierdzić kwoty",
-    "product": "pobrano za inny produkt",
-    "orphaned": "nie ma już czego włączyć"
+    "disputed": "Płatność na {price} jest reklamowana w banku, więc pełny plan jest wyłączony. To, co przekracza bezpłatne limity, można przeglądać."
   },
   "history": {
     "title": "Płatności",
@@ -95,13 +86,13 @@
     }
   },
   "errors": {
-    "providerDown": "Serwis płatniczy nie odpowiada. Nic nie pobrano. Spróbujcie za kilka minut.",
-    "notSold": "Tej ceny chwilowo nie ma w sprzedaży. Wybierzcie inną walutę albo spróbujcie później."
+    "providerDown": "Serwis płatniczy nie odpowiada. Nic nie pobrano. Ponowna próba za kilka minut.",
+    "notSold": "Tej ceny chwilowo nie ma w sprzedaży. Można wybrać inną walutę albo wrócić później."
   },
   "studio": {
     "title": "Plan i płatności",
     "none": "Nie ma jeszcze subskrypcji",
-    "noneBody": "Wybierz plan, aby tworzyć i prowadzić śluby. Zaproszone przez Ciebie pary mają pełny plan bezpłatnie.",
+    "noneBody": "Wybierz plan, aby tworzyć i prowadzić wesela. Zaproszone przez Ciebie pary mają pełny plan bezpłatnie.",
     "status": {
       "incomplete": "Sprawdzana",
       "trialing": "Okres próbny",
@@ -116,7 +107,7 @@
     "renews": "Następna płatność {date}.",
     "ends": "Działa do {date} i nie odnowi się.",
     "grace": "Ostatnia płatność się nie powiodła. Wszystko działa do {date}; zaktualizuj kartę w panelu płatności.",
-    "lapsed": "Subskrypcja nie jest aktywna. Studio może tylko przeglądać śluby, pary edytują jak zwykle, nic nie jest usuwane.",
+    "lapsed": "Subskrypcja nie jest aktywna. Studio może tylko przeglądać wesela, pary edytują jak zwykle, nic nie jest usuwane.",
     "incomplete": "Pierwsza płatność jest sprawdzana. Potem plan się włączy.",
     "perMonth": "{price} miesięcznie",
     "perYear": "{price} rocznie",
@@ -124,13 +115,13 @@
     "monthly": "Co miesiąc",
     "yearly": "Co rok",
     "usage": "Co jest zajęte",
-    "weddings": "Aktywne śluby",
+    "weddings": "Aktywne wesela",
     "team": "Zespół",
     "of": "{used} z {limit}",
     "noLimit": "{used}, bez limitu",
     "plansTitle": "Plany",
-    "planWeddings": "Do {limit, plural, one {# aktywnego ślubu} few {# aktywnych ślubów} many {# aktywnych ślubów} other {# aktywnego ślubu}}",
-    "planWeddingsUnlimited": "Aktywne śluby bez limitu",
+    "planWeddings": "Do {limit, plural, one {# aktywnego wesela} few {# aktywnych wesel} many {# aktywnych wesel} other {# aktywnego wesela}}",
+    "planWeddingsUnlimited": "Aktywne wesela bez limitu",
     "planTeam": "Osoby w zespole: do {limit}",
     "planTeamOne": "Jedna osoba",
     "planHalls": "Szablony sal",
@@ -153,7 +144,7 @@
       "now": "Zmiana działa od razu. Serwis płatniczy od razu przelicza bieżący okres: za droższy plan dopłacasz teraz, przy tańszym uwzględni niewykorzystaną część.",
       "then": "Potem: {price}.",
       "data": "Co stanie się z Twoimi danymi",
-      "weddings": "Masz {used} aktywnych ślubów, a {plan} mieści {limit}. Nic nie jest usuwane: te dołączone jako ostatnie ({count}) studio będzie mogło tylko przeglądać, a pary edytują dalej.",
+      "weddings": "Masz {used} aktywnych wesel, a {plan} mieści {limit}. Nic nie jest usuwane: te dołączone jako ostatnie ({count}) studio będzie mogło tylko przeglądać, a pary edytują dalej.",
       "team": "Zespół liczy {used}, a plan mieści {limit}: osoby dołączone jako ostatnie ({count}) będą mogły tylko przeglądać.",
       "halls": "Szablony sal zostają, ale nie można ich zmieniać ani stosować.",
       "brand": "Pary i goście zobaczą neutralny wygląd. Ustawienia marki zostają.",
@@ -163,8 +154,8 @@
     "cancel": {
       "button": "Anuluj subskrypcję",
       "title": "Anulować subskrypcję?",
-      "body": "Do {date} wszystko działa jak teraz. Potem studio może tylko przeglądać śluby, a pary zachowują pełny plan jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po ślubie.",
-      "bodyNoDate": "Studio będzie mogło tylko przeglądać śluby, a pary zachowują pełny plan jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po ślubie.",
+      "body": "Do {date} wszystko działa jak teraz. Potem studio może tylko przeglądać wesela, a pary zachowują pełny plan jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po weselu.",
+      "bodyNoDate": "Studio będzie mogło tylko przeglądać wesela, a pary zachowują pełny plan jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po weselu.",
       "confirm": "Anuluj subskrypcję",
       "keep": "Zostaw",
       "brand": "Twoją markę zastąpi neutralna.",
@@ -173,7 +164,11 @@
     "pending": "Prośba wysłana. Czekamy na potwierdzenie z serwisu płatniczego.",
     "pendingSlow": "Potwierdzenia jeszcze nie ma. Pojawi się tutaj, gdy nadejdzie.",
     "changed": "Plan został zmieniony.",
-    "cancelled": "Subskrypcja została anulowana."
+    "cancelled": "Subskrypcja została anulowana.",
+    "held": "Twoja płatność dotarła: pobrano {price}. Jest sprawdzana ręcznie, więc plan nie jest jeszcze włączony. Pieniądze nie przepadły. Nie płać drugi raz, tylko napisz na {email}.",
+    "heldNoSum": "Twoja płatność dotarła. Jest sprawdzana ręcznie, więc plan nie jest jeszcze włączony. Pieniądze nie przepadły. Nie płać drugi raz, tylko napisz na {email}.",
+    "after": "Plan {plan} jest już opłacany. Jego limity zaczną obowiązywać po {date}.",
+    "nextBadge": "Następny"
   },
   "test": {
     "pageTitle": "Płatność testowa",

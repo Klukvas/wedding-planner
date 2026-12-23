@@ -15,7 +15,7 @@
   },
   "noPlan": {
     "title": "Brak aktywnej subskrypcji",
-    "body": "Do tworzenia i prowadzenia wesel potrzebna jest subskrypcja. Para może zaprosić wasze studio już teraz."
+    "body": "Do tworzenia i prowadzenia wesel potrzebna jest subskrypcja. Para może zaprosić Twoje studio już teraz."
   },
   "seatLocked": {
     "title": "Masz tylko podgląd",
@@ -23,14 +23,14 @@
   },
   "lapsed": {
     "title": "Subskrypcja nie jest aktywna",
-    "body": "Wszystko można przeglądać i eksportować. Strony zaproszeń i odpowiedzi gości działają jeszcze 30 dni po dacie ślubu. Do wprowadzania zmian potrzebna jest aktywna subskrypcja.",
+    "body": "Wszystko można przeglądać i eksportować. Strony zaproszeń i odpowiedzi gości działają jeszcze 30 dni po dacie wesela. Do wprowadzania zmian potrzebna jest aktywna subskrypcja.",
     "memberBody": "Wszystko można przeglądać i eksportować, goście nadal odpowiadają. Aby znów wprowadzać zmiany, napisz do właściciela studia."
   },
   "dashboard": {
     "title": "Wesela",
     "inDays": "za {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}",
     "today": "dzisiaj",
-    "passed": "już po ślubie",
+    "passed": "już po weselu",
     "actionsFor": "Działania: {couple}",
     "open": "Otwórz",
     "access": "Dostęp",
@@ -57,7 +57,7 @@
     "limit": "Osiągnięto limit aktywnych wesel w twoim planie. Dotychczasowe działają bez zmian.",
     "emptyTitle": "Tu pojawią się wesela studia",
     "emptyBody": "Utwórz pierwsze wesele i od razu zaproś parę. Salę można zapisać jako szablon i użyć ponownie.",
-    "emptyLapsed": "Nowe wesela można tworzyć z aktywną subskrypcją. Para może też zaprosić was do swojego wesela.",
+    "emptyLapsed": "Nowe wesela można tworzyć z aktywną subskrypcją. Para może też zaprosić Cię do swojego wesela.",
     "emptyHalls": "Szablony sal",
     "views": "Które wesela pokazać",
     "current": "Bieżące",
@@ -104,7 +104,7 @@
     "overLimit": "Ponad limit",
     "archived": "Archiwum",
     "readOnly": "Tylko podgląd",
-    "past": "Po ślubie",
+    "past": "Po weselu",
     "preparing": "Przygotowania",
     "running": "W toku",
     "lastMonth": "Ostatni miesiąc",
@@ -121,7 +121,7 @@
   },
   "invite": {
     "title": "Zaproś parę",
-    "body": "{couple}. Para otrzyma pełny dostęp do swojego wesela, a wy pozostaniecie współautorami."
+    "body": "{couple}. Para otrzyma pełny dostęp do swojego wesela, a Ty pozostajesz współautorem."
   },
   "duplicate": {
     "title": "Duplikuj wesele",
@@ -140,7 +140,7 @@
     "second": "Drugie imię",
     "nameMissing": "Wpisz imię.",
     "whenWhere": "Kiedy i gdzie",
-    "date": "Data ślubu",
+    "date": "Data wesela",
     "dateMissing": "Wybierz datę.",
     "city": "Miasto",
     "cityMissing": "Wpisz miasto.",
@@ -180,7 +180,7 @@
     "size": "{width} × {length} m",
     "description": "Narysuj salę raz i używaj jej przy każdym weselu w tym miejscu.",
     "planNotice": "Szablony sal są w planach Pro i Brand.",
-    "emptyTitle": "Tu pojawią się wasze sale",
+    "emptyTitle": "Tu pojawią się Twoje sale",
     "emptyBody": "Utwórz szablon z okrągłymi stołami albo zapisz salę z wesela, które prowadzisz.",
     "noneYet": "Nie ma jeszcze szablonów.",
     "new": "Nowy szablon",
@@ -241,7 +241,7 @@
   },
   "brand": {
     "title": "Marka",
-    "description": "Pary i goście widzą wasze studio.",
+    "description": "Pary i goście widzą Twoje studio.",
     "planNotice": "Własna marka jest w planie Brand. Na razie pary i goście widzą neutralną oprawę.",
     "ownerOnly": "Markę zmienia tylko właściciel studia.",
     "logo": "Logo",
@@ -269,7 +269,7 @@
     "useSuggestion": "Użyj {color}",
     "defaultColor": "Przywróć domyślny kolor",
     "subdomain": "Własny adres",
-    "subdomainHint": "Tutaj pary logują się do panelu z waszą marką. Linki dla gości się nie zmieniają.",
+    "subdomainHint": "Tutaj pary logują się do panelu z Twoją marką. Linki dla gości się nie zmieniają.",
     "subdomainLabel": "Subdomena",
     "address": "Adres: {address}",
     "subdomainFree": "Wolna. Adres: {address}",
@@ -338,7 +338,7 @@
     "nameHint": "Zobaczą ją pary, które zapraszasz.",
     "nameMissing": "Wpisz nazwę studia.",
     "venue": "Organizujemy wesela we własnym obiekcie",
-    "venueHint": "Pokażemy was parom jako salę. Można to zmienić później.",
+    "venueHint": "Parom pokażemy Twoje studio jako salę. Można to zmienić później.",
     "submit": "Utwórz studio"
   }
 }

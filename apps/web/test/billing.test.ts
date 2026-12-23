@@ -1,10 +1,15 @@
 import { getFeatures } from '@wp/config/features';
 import { PLAN_SEED } from '@wp/config/plans';
-import type { PlanOfferDto, PricingDto, SubscriptionDto } from '@wp/core/contracts/billing';
+import type {
+  PlanOfferDto,
+  PricingDto,
+  StudioBillingDto,
+  SubscriptionDto,
+} from '@wp/core/contracts/billing';
 import { describe, expect, it } from 'vitest';
 import { lockedSection } from '../src/components/billing/origin.js';
 import { planRows } from '../src/components/billing/plan-rows.js';
-import { billed, consequences } from '../src/components/billing/studio-rules.js';
+import { billed, consequences, inEffect } from '../src/components/billing/studio-rules.js';
 import { fileNameFrom } from '../src/components/privacy/download.js';
 
 const offer = (key: string): PlanOfferDto => {
@@ -76,5 +81,26 @@ describe('the way back and the saved file', () => {
   it('takes the name the server gave, or the fallback', () => {
     expect(fileNameFrom('attachment; filename="guests.zip"', 'x.zip')).toBe('guests.zip');
     expect(fileNameFrom(null, 'x.zip')).toBe('x.zip');
+  });
+});
+
+describe('the studio plan shown on the billing page', () => {
+  const start = { planKey: 'studio_start', status: 'active', active: true } as SubscriptionDto;
+  const pro = {
+    planKey: 'studio_pro',
+    status: 'scheduled_cancel',
+    active: true,
+  } as SubscriptionDto;
+  const of = (subscriptions: SubscriptionDto[], latest: SubscriptionDto | null) =>
+    inEffect({ subscriptions, subscription: latest } as StudioBillingDto);
+
+  it('is the one whose limits apply, as in the sidebar, not the latest event', () => {
+    expect(of([start, pro], start)).toBe(pro);
+  });
+
+  it('is the latest when none is in force', () => {
+    const lapsed = { ...pro, status: 'expired', active: false } as SubscriptionDto;
+    expect(of([lapsed], lapsed)).toBe(lapsed);
+    expect(of([], null)).toBeNull();
   });
 });

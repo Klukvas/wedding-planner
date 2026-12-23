@@ -131,7 +131,7 @@ Bottom-anchored, top radius 16, grab handle 36x4, header with serif 24 title and
 Centred, max width 440, surface, radius 8, lift shadow, scrim `rgb(34 32 28 / .4)`. Serif 24 title, body 14, actions right-aligned (stacked on mobile, primary on top). Used for destructive or irreversible actions; the confirm label names the action ("Видалити гостя").
 
 ### Toast
-Ink fill, on-ink text, radius 6, lift shadow, max 360px; bottom-right on desktop, above the tab bar on mobile. One line plus optional action ("Скасувати"). 5s, pauses on hover and focus; errors stay until closed. `role="status"`, errors `role="alert"`. Co-editing conflict: "Стіл 7 оновлено партнером".
+Ink fill, on-ink text, radius 6, lift shadow, max 360px; bottom-right on desktop, above the tab bar on mobile. The sentence, then the optional action ("Скасувати") on its own line under it, never beside it. 5s, pauses on hover and focus; errors stay until closed. `role="status"`, errors `role="alert"`. Co-editing conflict: "Стіл 7 оновлено партнером".
 
 ### Editor toolbar
 Top bar: back, hall name in serif, event select, save state; centre tool group (select, hand, table shapes, fixtures, label | snap, grid | undo, redo); right versions, print, autoseat. Tool button 36px (44 touch), active is sunken fill, tooltip with shortcut. Context bar below shows properties of the selection: shape, seats, size, then copy, rotate, lock, delete.
@@ -151,6 +151,22 @@ Left-aligned inside the region it replaces: serif 24 sentence, one muted line sa
 ## 7. Copy
 
 Ukrainian, Polish and English from dictionaries. Short, warm, no exclamation marks, no officialese. Errors say what to do. Use `’` for the apostrophe and non-breaking spaces between a number and its unit or month.
+
+### Money
+
+One formatter, `formatMoney` in `packages/core/src/money.ts`, for screens, e-mails and documents; never `Intl`. Minor units only when there are any, always two digits. Spaces are non-breaking.
+
+| | UAH | PLN | EUR | USD | grouping |
+|---|---|---|---|---|---|
+| uk | 999 ₴ | 999 zł | 999 € | 999 $ | 1 000 |
+| pl | 999 UAH | 999 zł | 999 € | 999 USD | 1000, 12 500 |
+| en | UAH 999 | PLN 999 | €999 | $999 | 1,000 |
+
+Polish and English write a foreign currency they have no customary sign for by its code.
+
+### Forms of address (Polish)
+
+The couple's cabinet speaks to the couple as "Wy" ("Dodajcie", "Wasz"); the studio cabinet and everything about one account (sign-in, password, invitations to one person) as "Ty". Button and menu commands stay in the short singular ("Dodaj"). The event in the product is "wesele"; "ślub" is the ceremony and the wording of invitations.
 
 ## 8. Fonts
 

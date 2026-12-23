@@ -3,6 +3,7 @@ import { getFeatures } from '@wp/config/features';
 import type { StudioBillingDto } from '@wp/core/contracts/billing';
 import type { Metadata } from 'next';
 import { getTranslations } from 'next-intl/server';
+import { studioSection } from '@/components/billing/origin';
 import { StudioBilling } from '@/components/billing/studio-billing';
 import { requireStudio } from '@/components/studio/server';
 import { PageHeader } from '@/components/ui/page-header';
@@ -16,7 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function StudioBillingPage({
   searchParams,
 }: {
-  searchParams: Promise<{ checkout?: string | string[] }>;
+  searchParams: Promise<{ checkout?: string | string[]; from?: string | string[] }>;
 }) {
   const [{ studio }, query] = await Promise.all([requireStudio(), searchParams]);
   const t = await getTranslations('billing');
@@ -33,6 +34,7 @@ export default async function StudioBillingPage({
         checkoutId={typeof query.checkout === 'string' ? query.checkout : null}
         supportEmail={getBrand().supportEmail}
         timeZone="UTC"
+        from={studioSection(query.from)}
       />
     </ClientMessages>
   );

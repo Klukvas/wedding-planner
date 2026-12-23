@@ -27,12 +27,12 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return reply(400);
   }
-  const message = text(body?.message);
-  if (message === undefined) return reply(400);
+  const name = text(body?.name);
+  if (name === undefined) return reply(400);
   await sendReport(
     {
-      name: text(body.name) ?? 'Error',
-      message,
+      name,
+      code: text(body.code),
       stack: text(body.stack),
       path: text(body.path),
     },

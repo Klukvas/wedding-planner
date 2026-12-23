@@ -4,7 +4,7 @@ import type { Db } from '@wp/db';
 import type { Logger } from '../../common/logger.js';
 import { DB, LOGGER, REPORTER } from '../../infra/tokens.js';
 import { transact, type Tx } from '../../infra/transaction.js';
-import type { ErrorReporter } from '../../providers/sentry.js';
+import { OperatorAlert, type ErrorReporter } from '../../providers/sentry.js';
 
 /** Messages carry ids only. */
 export type Alert = (message: string) => void;
@@ -21,7 +21,7 @@ export class BillingAlerts {
 
   readonly raise: Alert = (message) => {
     this.logger.error(message);
-    this.reporter.capture(new Error(message));
+    this.reporter.capture(new OperatorAlert(message));
   };
 
   /** Reports and defers only what was committed, once however often the transaction ran. */
