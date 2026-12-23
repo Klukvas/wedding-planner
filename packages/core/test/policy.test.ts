@@ -123,6 +123,28 @@ describe('ownership matrix', () => {
   });
 });
 
+describe('date correction', () => {
+  const reschedule = (facts: WeddingFacts) => decide(facts, 'settings', 'reschedule');
+
+  it('stays possible after archiving for those who may change settings', () => {
+    for (const facts of [couple, studio('owner'), studio('member')]) {
+      expect(reschedule({ ...facts, archived: true })).toEqual({ allowed: true });
+    }
+    expect(reschedule(helper(...SECTIONS))).toEqual({ allowed: false, reason: 'forbidden' });
+    expect(reschedule(studio('owner', { subscriptionActive: false }))).toEqual({
+      allowed: false,
+      reason: 'read_only',
+    });
+  });
+
+  it('exists only in settings', () => {
+    expect(decide(couple, 'guests', 'reschedule')).toEqual({
+      allowed: false,
+      reason: 'forbidden',
+    });
+  });
+});
+
 describe('member removal and unlink', () => {
   it('never lets the studio remove the couple, nor the last couple account leave', () => {
     expect(canRemoveMember(studio('owner'), 'couple', 2)).toBe(false);

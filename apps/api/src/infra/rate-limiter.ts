@@ -26,17 +26,36 @@ if n == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
 return {n, redis.call('TTL', KEYS[1])}
 `;
 
+// A bare DECR on an expired key would leave a negative counter that never expires.
+const DECREMENT = `
+if redis.call('EXISTS', KEYS[1]) == 1 then redis.call('DECR', KEYS[1]) end
+`;
+
 @Injectable()
 export class RateLimiter {
   constructor(@Inject(REDIS) private readonly redis: Redis) {}
 
+  /** Limits fail closed: without Redis the call is refused, as a temporary outage. */
+  private async command<T>(run: () => Promise<T>): Promise<T> {
+    try {
+      return await run();
+    } catch {
+      throw new AppError('unavailable', 'Rate limiter is unavailable');
+    }
+  }
+
   private async increment(key: string, window: number): Promise<[number, number]> {
-    return (await this.redis.eval(INCREMENT, 1, key, window)) as [number, number];
+    const reply = await this.command(() => this.redis.eval(INCREMENT, 1, key, window));
+    return reply as [number, number];
+  }
+
+  private async release(keys: readonly string[]): Promise<void> {
+    for (const key of keys) await this.command(() => this.redis.eval(DECREMENT, 1, key));
   }
 
   /**
    * Counts the call before the work is done, so parallel guesses cannot all slip through.
-   * Throws rate_limited. If Redis is unreachable the error propagates and the call fails.
+   * Throws rate_limited, or unavailable when Redis cannot be reached.
    */
   async attempt(rules: readonly RateRule[]): Promise<Attempt> {
     const reserved: string[] = [];
@@ -54,12 +73,12 @@ export class RateLimiter {
       }
     }
     if (retryAfter > 0) {
+      // A refused call guessed nothing, so it must not use up the other failure budgets.
+      await this.release(reserved);
       throw new AppError('rate_limited', 'Too many requests', { retryAfter });
     }
     return {
-      succeed: async () => {
-        for (const key of reserved) await this.redis.decr(key);
-      },
+      succeed: () => this.release(reserved),
     };
   }
 

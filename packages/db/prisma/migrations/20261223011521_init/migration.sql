@@ -80,7 +80,7 @@ CREATE TYPE "TeamInviteKind" AS ENUM ('studio_member', 'couple', 'helper', 'stud
 CREATE TYPE "NotificationStatus" AS ENUM ('pending', 'sent');
 
 -- CreateEnum
-CREATE TYPE "DeletionKind" AS ENUM ('account', 'wedding', 'retention');
+CREATE TYPE "DeletionKind" AS ENUM ('account', 'wedding', 'retention', 'studio', 'guest', 'dietary_withdrawal');
 
 -- CreateEnum
 CREATE TYPE "WeddingRole" AS ENUM ('couple', 'helper');
@@ -806,6 +806,8 @@ CREATE TABLE "DeletionRequest" (
     "kind" "DeletionKind" NOT NULL,
     "userId" TEXT,
     "weddingId" TEXT,
+    "studioId" TEXT,
+    "guestId" TEXT,
     "requestedByUserId" TEXT,
     "requestedAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "executeAt" TIMESTAMPTZ(3) NOT NULL,
@@ -861,11 +863,12 @@ CREATE TABLE "WeddingMember" (
 CREATE TABLE "WeddingStudioLink" (
     "id" TEXT NOT NULL,
     "weddingId" TEXT NOT NULL,
-    "studioId" TEXT NOT NULL,
+    "studioId" TEXT,
     "linkedByUserId" TEXT,
     "linkedAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "unlinkedAt" TIMESTAMPTZ(3),
     "unlinkedByUserId" TEXT,
+    "fullProvidedAt" TIMESTAMPTZ(3),
     "fullAccessAtUnlink" BOOLEAN NOT NULL DEFAULT false,
 
     CONSTRAINT "WeddingStudioLink_pkey" PRIMARY KEY ("id")
@@ -1444,7 +1447,7 @@ ALTER TABLE "NotificationLog" ADD CONSTRAINT "NotificationLog_weddingId_fkey" FO
 ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_weddingId_fkey" FOREIGN KEY ("weddingId") REFERENCES "Wedding"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_studioId_fkey" FOREIGN KEY ("studioId") REFERENCES "Studio"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_studioId_fkey" FOREIGN KEY ("studioId") REFERENCES "Studio"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Wedding" ADD CONSTRAINT "Wedding_createdByUserId_fkey" FOREIGN KEY ("createdByUserId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -1459,7 +1462,7 @@ ALTER TABLE "WeddingMember" ADD CONSTRAINT "WeddingMember_userId_fkey" FOREIGN K
 ALTER TABLE "WeddingStudioLink" ADD CONSTRAINT "WeddingStudioLink_weddingId_fkey" FOREIGN KEY ("weddingId") REFERENCES "Wedding"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "WeddingStudioLink" ADD CONSTRAINT "WeddingStudioLink_studioId_fkey" FOREIGN KEY ("studioId") REFERENCES "Studio"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "WeddingStudioLink" ADD CONSTRAINT "WeddingStudioLink_studioId_fkey" FOREIGN KEY ("studioId") REFERENCES "Studio"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Event" ADD CONSTRAINT "Event_weddingId_fkey" FOREIGN KEY ("weddingId") REFERENCES "Wedding"("id") ON DELETE CASCADE ON UPDATE CASCADE;
@@ -1467,6 +1470,8 @@ ALTER TABLE "Event" ADD CONSTRAINT "Event_weddingId_fkey" FOREIGN KEY ("weddingI
 -- Rules the schema language cannot express.
 
 CREATE UNIQUE INDEX "WeddingStudioLink_active_key" ON "WeddingStudioLink" ("weddingId") WHERE "unlinkedAt" IS NULL;
+-- A studio cannot be deleted while a link is active: unlinking records the couple's grace first.
+ALTER TABLE "WeddingStudioLink" ADD CONSTRAINT "WeddingStudioLink_active_studio_check" CHECK ("studioId" IS NOT NULL OR "unlinkedAt" IS NOT NULL);
 CREATE UNIQUE INDEX "DeletionRequest_pending_account_key" ON "DeletionRequest" ("userId") WHERE "kind" = 'account' AND "cancelledAt" IS NULL AND "executedAt" IS NULL;
 CREATE UNIQUE INDEX "DeletionRequest_pending_wedding_key" ON "DeletionRequest" ("weddingId") WHERE "kind" = 'wedding' AND "cancelledAt" IS NULL AND "executedAt" IS NULL;
 

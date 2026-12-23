@@ -1,6 +1,7 @@
 import type { LoggerService } from '@nestjs/common';
 import { maskUrl } from '@wp/core/mask';
-import { pino, stdSerializers, type DestinationStream, type Logger } from 'pino';
+import { pino, type DestinationStream, type Logger } from 'pino';
+import { describeError, stackFrames } from './safe-error.js';
 
 export type { Logger };
 
@@ -43,10 +44,7 @@ export function createLogger(level: string, destination?: DestinationStream): Lo
       redact: { paths: REDACTED, censor: '[redacted]' },
       serializers: {
         req: serializeRequest,
-        err: (error: Error) => {
-          const out = stdSerializers.err(error);
-          return { ...out, message: maskUrl(out.message), stack: maskUrl(out.stack ?? '') };
-        },
+        err: describeError,
       },
     },
     destination,
@@ -60,7 +58,16 @@ export class NestPinoLogger implements LoggerService {
   private write(level: 'info' | 'error' | 'warn' | 'debug' | 'trace', args: unknown[]): void {
     const [message, ...rest] = args;
     const context = typeof rest.at(-1) === 'string' ? (rest.pop() as string) : undefined;
-    this.logger[level]({ context, extra: rest.length ? rest : undefined }, String(message));
+    // The framework passes errors and whole stacks around; both repeat the error message.
+    const err = message instanceof Error ? message : undefined;
+    const extra = rest.map((value) => {
+      if (value instanceof Error) return describeError(value);
+      return typeof value === 'string' && /\n\s+at /.test(value) ? stackFrames(value) : value;
+    });
+    this.logger[level](
+      { context, err, extra: extra.length ? extra : undefined },
+      err ? 'Framework error' : String(message),
+    );
   }
 
   log(...args: unknown[]): void {

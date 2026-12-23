@@ -73,6 +73,28 @@ describe('configuration', () => {
     expect(problems({ ...rehearsal, FAKE_PAYMENTS_SECRET: 'f'.repeat(32) })).toEqual([]);
   });
 
+  it('refuses the public development values and weak keyring entries', () => {
+    for (const env of [
+      { APP_SECRET: 'dev-only-app-secret-not-for-production' },
+      { APP_SECRET: 'dev-only-internal-api-secret-not-for-production' },
+      { INTERNAL_API_SECRET: 'dev-only-internal-api-secret-not-for-production' },
+      { INVITE_TOKEN_SECRET: 'dev-only-invite-secret-not-for-production' },
+      { INVITE_TOKEN_SECRET: `2:${'n'.repeat(32)},1:short` },
+      { INVITE_TOKEN_SECRET: `2:${'n'.repeat(32)},1:dev-only-invite-secret-not-for-production` },
+    ]) {
+      expect(problems({ ...production, ...env }), JSON.stringify(env)).toHaveLength(1);
+    }
+    const rotated = { INVITE_TOKEN_SECRET: `2:${'n'.repeat(32)},1:${'o'.repeat(32)}` };
+    expect(problems({ ...production, ...rotated })).toEqual([]);
+  });
+
+  it('fails startup on an unreadable feature flag', () => {
+    expect(problems({ FEATURE_BUDGET: 'yes' })).toEqual([
+      'FEATURE_BUDGET must be true, false, 1, 0, on or off',
+    ]);
+    expect(loadConfig({ FEATURE_BUDGET: 'false' }).features.budget).toBe(false);
+  });
+
   it('requires the keys of a selected provider in every environment', () => {
     expect(problems({ STORAGE_DRIVER: 's3' })).toHaveLength(2);
     expect(problems({ LLM_DRIVER: 'http' })).toHaveLength(3);

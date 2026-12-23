@@ -81,17 +81,24 @@ export function reminderSchedule(
   });
 }
 
-/** Reminders that are due now; thresholds already past when the deadline was set are skipped. */
-export function dueReminders(
+/**
+ * The one reminder a household should get now, if any: only the latest threshold reached, so
+ * an outage or a late import never sends a backlog. A threshold that passed before the deadline
+ * was set, or before the household received its invitation, is skipped.
+ */
+export function dueReminder(
   deadline: LocalDate,
   timezone: string,
   deadlineSetAt: Date,
+  householdSentAt: Date | null,
   now: Date,
-): Reminder[] {
-  if (isDeadlinePassed(deadline, timezone, now)) return [];
-  return reminderSchedule(deadline, timezone).filter(
-    (r) => r.at.getTime() >= deadlineSetAt.getTime() && r.at.getTime() <= now.getTime(),
-  );
+): Reminder | null {
+  if (isDeadlinePassed(deadline, timezone, now)) return null;
+  const latest = reminderSchedule(deadline, timezone)
+    .filter((r) => r.at.getTime() <= now.getTime())
+    .sort((a, b) => b.at.getTime() - a.at.getTime())[0];
+  const floor = Math.max(deadlineSetAt.getTime(), householdSentAt?.getTime() ?? 0);
+  return latest && latest.at.getTime() >= floor ? latest : null;
 }
 
 /** A wedding is read-only once more than `days` days have passed since its date. */

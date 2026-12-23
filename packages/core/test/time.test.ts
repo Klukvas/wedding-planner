@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dueReminders,
+  dueReminder,
   endOfLocalDay,
   isArchived,
   isDeadlinePassed,
@@ -63,13 +63,30 @@ describe('deadlines and windows', () => {
     expect(isDeadlinePassed(null, 'Europe/Kyiv', last)).toBe(false);
   });
 
-  it('skips reminders whose moment passed before the deadline was set', () => {
-    const setAt = new Date('2027-04-30T09:00:00Z');
-    const due = dueReminders('2027-05-10', 'Europe/Kyiv', setAt, new Date('2027-05-07T07:00:00Z'));
-    expect(due.map((r) => r.daysBefore)).toEqual([3]);
-    expect(
-      dueReminders('2027-05-10', 'Europe/Kyiv', setAt, new Date('2027-05-01T00:00:00Z')),
-    ).toEqual([]);
+  const due = (setAt: string, sentAt: string | null, now: string) =>
+    dueReminder(
+      '2027-05-10',
+      'Europe/Kyiv',
+      new Date(setAt),
+      sentAt ? new Date(sentAt) : null,
+      new Date(now),
+    )?.daysBefore ?? null;
+
+  it('returns only the latest reminder reached, never a backlog', () => {
+    const setAt = '2027-01-01T00:00:00Z';
+    expect(due(setAt, null, '2027-04-27T07:00:00Z')).toBe(14);
+    expect(due(setAt, null, '2027-05-07T07:00:00Z')).toBe(3);
+    expect(due(setAt, null, '2027-04-01T00:00:00Z')).toBeNull();
+    expect(due(setAt, null, '2027-05-11T07:00:00Z')).toBeNull();
+  });
+
+  it('skips a threshold that passed before the deadline was set or the invitation sent', () => {
+    const early = '2027-01-01T00:00:00Z';
+    const late = '2027-04-30T09:00:00Z';
+    expect(due(late, null, '2027-05-01T00:00:00Z')).toBeNull();
+    expect(due(early, late, '2027-05-01T00:00:00Z')).toBeNull();
+    expect(due(late, early, '2027-05-01T00:00:00Z')).toBeNull();
+    expect(due(early, late, '2027-05-07T07:00:00Z')).toBe(3);
   });
 
   it('archives 31 days after the date in wedding time', () => {

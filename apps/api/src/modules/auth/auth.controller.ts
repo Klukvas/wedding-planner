@@ -73,10 +73,12 @@ export class AuthController {
     @Res({ passthrough: true }) response: Response,
   ): Promise<MeResponse> {
     const ip = this.ip(request);
-    // Strict per address and IP, so one attacker cannot lock the owner out from elsewhere.
+    // Strict per address and IP, so one attacker cannot lock the owner out from elsewhere;
+    // the loose per-account cap bounds guessing spread over many addresses.
     const attempt = await this.limiter.attempt([
       { key: `login:${ip}:${body.email}`, windowSeconds: MINUTES_15, maxFailures: 10 },
       { key: `login:${ip}`, windowSeconds: MINUTES_15, maxFailures: 50, maxAttempts: 300 },
+      { key: `login-account:${body.email}`, windowSeconds: HOUR, maxFailures: 100 },
     ]);
     const user = await this.auth.authenticate(body.email, body.password);
     await attempt.succeed();

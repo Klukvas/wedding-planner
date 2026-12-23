@@ -18,6 +18,12 @@ API
 - Fill only your `modules/<name>/`; every module is already registered in `modules/index.ts`, loaded by HTTP and worker.
 - Every route has one of `@Public @Authenticated @WeddingAccess(section, action) @StudioAccess(role, area, action) @GuestAccess`; unmarked routes are refused and a test enumerates them. Path params `:weddingId`, `:studioId`, guest `:publicId`.
 - Context: `@CurrentSession @CurrentWedding @CurrentStudio @CurrentGuest`. Always scope nested ids by the context's wedding id; a foreign id is 404.
+- Date correction: action `reschedule` (section `settings` only) stays allowed on an archived wedding, unlike `write`. The wedding update that may change the date of an archived wedding is its own route with `@WeddingAccess('settings', 'reschedule')` and accepts only date and timezone. Any route that writes the date calls `Plans.assertReschedule(tx, weddingId, {date, timezone})` inside the same transaction, before the write (rejects archived target dates, rechecks the active-wedding quota under the owner locks).
+- Studio cover: `WeddingStudioLink.fullProvidedAt` records that an active subscription was seen during the link (`Plans.forWedding`, the `studio-cover` scan). A subscription change (P6) and anything that ends a link call `Plans.recordStudioCover(now, studioId, tx)` first; unlinking sets `fullAccessAtUnlink` when `fullProvidedAt` is set.
+- Studios are deleted only through `StudiosService.delete` (no route yet): it refuses while billing runs or couple-less weddings are linked; the database refuses a delete that would strand an active link. The route that adds it also removes the studio's stored files.
+- Server-rendered calls carry `x-wp-server-render` and do not slide the session; the expiry moves on browser calls, so the web shell should make one (e.g. `GET /auth/me`) on signed-in pages.
+- Reminders: `dueReminder(deadline, timezone, deadlineSetAt, householdSentAt, now)` returns at most one.
+- Job handlers get `signal` and should pass it to long calls; a handler that ignores it keeps its queue slot.
 - Sections checked inside a handler (e.g. `dietary`) use `can()` from `@wp/core/policy` with `context.facts`.
 - Input: `@ZodBody/@ZodQuery/@ZodParams(schema)` with schemas in `core/contracts/<area>.ts`. Errors: `throw new AppError(code)`; a new code goes into `core/errors.ts` and all three `errors.json`.
 - `@Feature(key)` hides a route behind a flag. `@SkipCsrf` only for body-signed webhooks (a test pins the list).
@@ -28,6 +34,8 @@ API
 - Payment effects (P6): `PaymentWebhooks.register(effect)` runs in the same transaction as the event row. Without effects, events are stored with `processedAt` empty. The fake checkout page lives at web `/app/checkout/{id}` and calls `GET/POST /api/v1/billing/fake/checkouts/{id}[/complete]`; `metadata.userId` must be the buyer.
 - AI fake: `FakeLlm.register(task, responder)` for realistic output, otherwise a value is sampled from the zod schema.
 - Mail templates: add keys to `mail.json`, extend `Mailer.sendTemplate` / `renderEmail`.
+- Logs and Sentry keep of an error only type, code, constraint and stack frames; database error messages are replaced (`common/safe-error.ts`). Log errors as `{ err }`, never interpolate them into the message.
+- Production web refuses to start without `INTERNAL_API_SECRET` (32+) and `WEB_ORIGIN` (`lib/security/startup.ts`). Feature flags accept true/false/1/0/on/off; anything else stops startup.
 - Logs: never log tokens; add new secret URL shapes to `core/mask.ts` and `lib/security/headers.ts`.
 - Tests: `apps/api/test/integration/harness.ts` (`startTestApp`, `client()`, `mailTo`); files run one at a time and each empties the test database.
 

@@ -24,6 +24,10 @@ export function internalHeaders(
   forwardedFor: string | null,
   env: Env = process.env,
 ): Record<string, string> {
+  // Without the real secret the API would see every visitor as one address.
+  if (env.NODE_ENV === 'production' && !env.INTERNAL_API_SECRET) {
+    throw new Error('INTERNAL_API_SECRET is required in production');
+  }
   return {
     [INTERNAL_AUTH_HEADER]: env.INTERNAL_API_SECRET || DEV_INTERNAL_API_SECRET,
     [INTERNAL_IP_HEADER]: browserIp(forwardedFor, Number(env.TRUSTED_PROXY_HOPS || 1)),

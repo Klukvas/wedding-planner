@@ -7,6 +7,8 @@ export interface JobContext {
   jobId: string;
   /** 1 on the first try. */
   attempt: number;
+  /** Aborts at the queue's time limit; long work must watch it, the slot stays taken until then. */
+  signal: AbortSignal;
 }
 
 export type JobHandler = (data: unknown, context: JobContext) => Promise<unknown>;

@@ -188,7 +188,9 @@ describe('jobs', () => {
     const seen: string[] = [];
     cron.register('broken', () => Promise.reject(new Error('broken')));
     cron.register('working', async () => void seen.push('working'));
-    expect(await cron.runAll()).toEqual({ ran: ['working'], failed: ['broken'] });
+    const result = await cron.runAll();
+    expect(result.failed).toEqual(['broken']);
+    expect(result.ran).toContain('working');
     expect(seen).toEqual(['working']);
   });
 });

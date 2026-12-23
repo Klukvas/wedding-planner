@@ -51,6 +51,21 @@ describe('feature flags', () => {
   });
 });
 
+describe('feature flag values', () => {
+  it.each(['true', '1', 'on', 'TRUE'])('reads %s as on', (value) => {
+    expect(getFeatures({ FEATURE_ANNUAL_BILLING: value }).annualBilling).toBe(true);
+  });
+
+  it.each(['false', '0', 'off'])('reads %s as off', (value) => {
+    expect(getFeatures({ FEATURE_BUDGET: value }).budget).toBe(false);
+  });
+
+  it('refuses anything else and keeps the default for an empty value', () => {
+    expect(() => getFeatures({ FEATURE_BUDGET: 'yes' })).toThrow('FEATURE_BUDGET');
+    expect(getFeatures({ FEATURE_BUDGET: '' }).budget).toBe(true);
+  });
+});
+
 describe('font whitelist', () => {
   // Glyph coverage is checked here as soon as families are listed.
   it('lists only files that exist in the repository', () => {

@@ -14,6 +14,7 @@ export interface NotificationRef {
 /**
  * At-most-once sending on top of at-least-once jobs: a message is claimed with a lease,
  * marked sent after delivery, and can be taken over only when a claim expired unsent.
+ * `attempts` numbers the claims, so a holder that was taken over can no longer write.
  */
 @Injectable()
 export class NotificationLease {
@@ -25,26 +26,28 @@ export class NotificationLease {
     send: (idempotencyKey: string) => Promise<string | void>,
     leaseSeconds: number = LIMITS.notificationLeaseSeconds,
   ): Promise<boolean> {
-    const claimed = await this.db.$queryRaw<{ id: string }[]>`
+    const claimed = await this.db.$queryRaw<{ id: string; attempts: number }[]>`
       INSERT INTO "NotificationLog" ("id", "key", "kind", "status", "leaseUntil", "weddingId")
       VALUES (${randomUUID()}, ${ref.key}, ${ref.kind}, 'pending',
               now() + make_interval(secs => ${leaseSeconds}::int), ${ref.weddingId ?? null})
       ON CONFLICT ("key") DO UPDATE
         SET "leaseUntil" = EXCLUDED."leaseUntil", "attempts" = "NotificationLog"."attempts" + 1
         WHERE "NotificationLog"."status" = 'pending' AND "NotificationLog"."leaseUntil" <= now()
-      RETURNING "id"`;
-    const id = claimed[0]?.id;
-    if (!id) return false;
+      RETURNING "id", "attempts"`;
+    const claim = claimed[0];
+    if (!claim) return false;
+    const { id, attempts } = claim;
     let providerMessageId: string | void;
     try {
       providerMessageId = await send(ref.key);
     } catch (error) {
       await this.db.$executeRaw`
-        UPDATE "NotificationLog" SET "leaseUntil" = now() WHERE "id" = ${id}`;
+        UPDATE "NotificationLog" SET "leaseUntil" = now()
+        WHERE "id" = ${id} AND "attempts" = ${attempts}`;
       throw error;
     }
-    await this.db.notificationLog.update({
-      where: { id },
+    await this.db.notificationLog.updateMany({
+      where: { id, attempts },
       data: { status: 'sent', sentAt: new Date(), providerMessageId: providerMessageId || null },
     });
     return true;

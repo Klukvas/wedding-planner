@@ -19,12 +19,21 @@ const SETTINGS: Record<QueueName, { concurrency: number; attempts: number; timeo
   cron: { concurrency: 1, attempts: 1, timeoutMs: 600_000 },
 };
 
-function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`Job exceeded ${ms} ms`)), ms);
-  });
-  return Promise.race([work, limit]).finally(() => clearTimeout(timer));
+/**
+ * The time limit cancels through the signal and never abandons the handler: releasing the slot
+ * early would let a retry run beside the first try.
+ */
+export async function runWithDeadline<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new Error(`Job exceeded ${ms} ms`)), ms);
+  try {
+    return await work(controller.signal);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 @Injectable()
@@ -64,7 +73,9 @@ export class Queues implements OnApplicationShutdown {
 
   /** Called by the worker process (and tests) after all modules have registered handlers. */
   async startWorkers(): Promise<void> {
-    this.registry.register('cron', 'tick', () => this.cron.runAll());
+    this.registry.register('cron', 'tick', (_data, { signal }) =>
+      this.cron.runAll(new Date(), signal),
+    );
     for (const name of QUEUE_NAMES) {
       const connection = createRedis(this.config.redisUrl, 'worker');
       this.workerConnections.push(connection);
@@ -74,7 +85,10 @@ export class Queues implements OnApplicationShutdown {
           const handler = this.registry.get(name, job.name);
           if (!handler) throw new Error(`No handler for ${name}:${job.name}`);
           const context = { jobId: job.id!, attempt: job.attemptsMade + 1 };
-          return withTimeout(handler(job.data, context), SETTINGS[name].timeoutMs);
+          return runWithDeadline(
+            (signal) => handler(job.data, { ...context, signal }),
+            SETTINGS[name].timeoutMs,
+          );
         },
         { connection, prefix: PREFIX, concurrency: SETTINGS[name].concurrency },
       );

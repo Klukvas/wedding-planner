@@ -38,7 +38,7 @@ model ActivityLog {
   weddingId   String?
   wedding     Wedding?  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
   studioId    String?
-  studio      Studio?   @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  studio      Studio?   @relation(fields: [studioId], references: [id], onDelete: SetNull)
   actorType   ActorType
   actorUserId String?
   /// Name at the time of the action, so the log stays readable after account deletion.
@@ -60,6 +60,11 @@ enum DeletionKind {
   account
   wedding
   retention
+  studio
+  /// Erasure of one guest.
+  guest
+  /// The guest took back consent: dietary text is removed, the guest stays.
+  dietary_withdrawal
 }
 
 /// Journal without foreign keys: it must outlive what it deletes and be replayed after a restore.
@@ -68,6 +73,8 @@ model DeletionRequest {
   kind              DeletionKind
   userId            String?
   weddingId         String?
+  studioId          String?
+  guestId           String?
   requestedByUserId String?
   requestedAt       DateTime     @default(now()) @db.Timestamptz(3)
   executeAt         DateTime     @db.Timestamptz(3)
