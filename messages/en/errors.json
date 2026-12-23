@@ -34,6 +34,8 @@
   "plus_one_limit": "No more companions can be added to this invitation.",
   "limit_reached": "You have reached the maximum. Remove something to add more.",
   "nothing_to_print": "There is nothing to print yet. Add guests and seat them at tables.",
+  "plan_too_large": "The floor plan is too large to print. Make the hall smaller, move far-off objects closer or remove some tables or seats.",
+  "currency_locked": "The currency cannot be changed once amounts are in the budget. Remove the amounts first.",
   "consent_required": "Tick the consent box to save dietary information.",
   "unlink_on_hold": "The couple joined through an invitation from a studio team member, so the organiser can be removed only 72 hours after that."
 }
