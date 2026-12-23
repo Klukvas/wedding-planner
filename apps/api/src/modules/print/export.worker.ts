@@ -5,7 +5,7 @@ import type { Locale } from '@wp/config/locales';
 import type { PrintKind } from '@wp/core/contracts/print';
 import type { ThemeOverrides } from '@wp/core/contracts/site';
 import { AppError, type ErrorCode } from '@wp/core/errors';
-import { planLayout, printTheme, type PaperSize } from '@wp/core/print';
+import { planBox, planLayout, printTheme, type PaperSize } from '@wp/core/print';
 import { todayIn } from '@wp/core/time';
 import type { Db, ExportJob } from '@wp/db';
 import type { Logger } from '../../common/logger.js';
@@ -23,7 +23,6 @@ import {
   type PrintData,
   type PrintOptions,
 } from '../../print/compose.js';
-import { planBox } from '../../print/documents/plan.js';
 import type { DocumentContext } from '../../print/html.js';
 import { qrSvg } from '../../print/qr.js';
 import { printStrings } from '../../print/strings.js';
@@ -60,7 +59,7 @@ class CannotPrint extends Error {
 }
 
 function tooLargeToDraw(hall: HallSnapshot, paper: PaperSize): boolean {
-  const sheets = planLayout(planBox({ ...hall, seats: new Map() }), paper).tiles.length;
+  const sheets = planLayout(planBox(hall), paper).tiles.length;
   const shapes = hall.elements.reduce((sum, e) => sum + 1 + (e.seatCount ?? 0), 0);
   return sheets * shapes > MAX_DRAWN_SHAPES;
 }
