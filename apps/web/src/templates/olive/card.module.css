@@ -1,4 +1,6 @@
 .card {
+  position: relative;
+  isolation: isolate;
   display: grid;
   container-type: inline-size;
   padding: 14px;
@@ -12,6 +14,7 @@
 }
 
 .frame {
+  position: relative;
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -31,6 +34,15 @@
   color: var(--inv-accent);
 }
 
+.vignette {
+  width: 100%;
+}
+
+.seal {
+  width: 34%;
+  max-width: 160px;
+}
+
 .sprig {
   width: 44%;
   max-width: 220px;
@@ -43,6 +55,7 @@
   font-style: italic;
   line-height: 1.5rem;
   color: var(--inv-muted);
+  text-wrap: balance;
   white-space: pre-line;
 }
 
@@ -52,8 +65,8 @@
   flex-direction: column;
   align-items: center;
   font-family: var(--inv-display);
-  font-weight: 400;
-  line-height: 0.98;
+  font-weight: var(--inv-display-weight);
+  line-height: calc(var(--inv-display-leading) * 0.98);
   font-variant-numeric: lining-nums;
 }
 
@@ -114,7 +127,12 @@
     width: 84%;
   }
 
-  .sprig {
+  .sprig,
+  .seal {
     display: none;
+  }
+
+  .vignette {
+    width: 70%;
   }
 }

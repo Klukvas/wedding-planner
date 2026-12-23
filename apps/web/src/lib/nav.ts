@@ -39,7 +39,7 @@ export interface NavEntry {
 export const WEDDING_NAV: readonly NavEntry[] = [
   { key: 'overview', path: 'overview', section: 'overview', ready: true, tab: 1 },
   { key: 'guests', path: 'guests', section: 'guests', ready: false, tab: 2 },
-  { key: 'invitation', path: 'invitation', section: 'invitation', ready: false, tab: 3 },
+  { key: 'invitation', path: 'invitation', section: 'invitation', ready: true, tab: 3 },
   { key: 'send', path: 'send', section: 'invitation', ready: false },
   { key: 'seating', path: 'seating', section: 'seating', ready: false, tab: 4 },
   { key: 'budget', path: 'budget', section: 'budget', feature: 'budget', ready: false },

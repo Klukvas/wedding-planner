@@ -1,7 +1,7 @@
 import { FONT_PAIRS, FONT_WHITELIST, type FontKey } from '@wp/config/fonts';
 import type { ThemeOverrides, ThemeTokens } from '@wp/core/contracts/site';
 import type { CSSProperties, ReactNode } from 'react';
-import { resolveTheme } from './theme';
+import { isFramed, resolveTheme } from './theme';
 import type { InvitationTemplate } from './types';
 
 export interface TemplateLook {
@@ -24,12 +24,24 @@ export function templateLook(
   };
 }
 
+const font = (key: FontKey) => FONT_WHITELIST.find((entry) => entry.key === key)!;
+
 function stack(key: FontKey): string {
-  const font = FONT_WHITELIST.find((entry) => entry.key === key)!;
-  return `'${font.family}', '${font.family} Fallback', ${font.fallback}`;
+  const { family, fallback } = font(key);
+  return `'${family}', '${family} Fallback', ${fallback}`;
 }
 
+/** The lightest upright weight a family ships, so the browser never fakes one. */
+const weight = (key: FontKey) =>
+  Math.min(
+    ...font(key)
+      .files.filter((f) => f.style === 'normal')
+      .map((f) => f.weight),
+  );
+
 export function themeStyle({ tokens, display, text }: TemplateLook): CSSProperties {
+  // A handwritten face is for names; headings in it would be hard to read.
+  const script = font(display).role === 'script';
   return {
     '--inv-bg': tokens.bg,
     '--inv-paper': tokens.paper,
@@ -37,8 +49,15 @@ export function themeStyle({ tokens, display, text }: TemplateLook): CSSProperti
     '--inv-muted': tokens.inkMuted,
     '--inv-accent': tokens.accent,
     '--inv-rule': tokens.rule,
+    // For words that sit on the page itself rather than on the card stock.
+    '--inv-on-bg': isFramed(tokens) ? tokens.paper : tokens.ink,
     '--inv-display': stack(display),
+    '--inv-display-weight': weight(display),
+    '--inv-display-leading': script ? 1.2 : 1,
     '--inv-text': stack(text),
+    '--inv-text-weight': weight(text),
+    '--inv-heading': stack(script ? text : display),
+    '--inv-heading-weight': weight(script ? text : display),
   } as CSSProperties;
 }
 
@@ -47,15 +66,21 @@ export function TemplateScope({
   look,
   template,
   className,
+  style,
   children,
 }: {
   look: TemplateLook;
   template: InvitationTemplate;
   className?: string;
+  style?: CSSProperties;
   children: ReactNode;
 }) {
   return (
-    <div className={className} style={themeStyle(look)} data-template={template.key}>
+    <div
+      className={className}
+      style={{ ...themeStyle(look), ...style }}
+      data-template={template.key}
+    >
       {children}
     </div>
   );

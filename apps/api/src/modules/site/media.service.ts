@@ -1,0 +1,142 @@
+import { randomUUID } from 'node:crypto';
+import { Inject, Injectable } from '@nestjs/common';
+import type { SiteImage } from '@wp/core/contracts/site';
+import { AppError } from '@wp/core/errors';
+import { IMAGE_FORMATS, SITE_FILE_LIMIT, widthsFor, type ImageFormat } from '@wp/core/site/media';
+import type { Db, FilePurpose, StoredFile } from '@wp/db';
+import sharp from 'sharp';
+import { DB } from '../../infra/tokens.js';
+import { lockWedding, transact } from '../../infra/transaction.js';
+import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
+
+/** A phone photo is about 12 megapixels; anything far beyond that is not a photo. */
+const MAX_INPUT_PIXELS = 60_000_000;
+const MAX_EDGE = { width: 1600, height: 2400 };
+const ACCEPTED = new Set(['jpeg', 'png', 'webp']);
+
+export const PICTURE_PURPOSES: FilePurpose[] = ['site_photo', 'ai_image'];
+
+const folder = (weddingId: string, fileId: string) => `weddings/${weddingId}/site/${fileId}`;
+
+interface Variant {
+  width: number;
+  format: ImageFormat;
+  data: Buffer;
+}
+
+/**
+ * Turns whatever was uploaded into our own raster files: the camera's rotation is applied,
+ * every piece of metadata (location included) is dropped, and nothing of the original is kept.
+ */
+export async function encodePicture(input: Buffer) {
+  let raw;
+  try {
+    const source = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' });
+    const { format, compression } = await source.metadata();
+    const avif = format === 'heif' && compression === 'av1';
+    if (!format || !(ACCEPTED.has(format) || avif)) throw new AppError('unsupported_file');
+    raw = await source
+      .rotate()
+      .resize({ ...MAX_EDGE, fit: 'inside', withoutEnlargement: true })
+      .toColourspace('srgb')
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError('unsupported_file', 'The picture cannot be read');
+  }
+  const { data, info } = raw;
+  const pixels = () =>
+    sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+  const variants: Variant[] = [];
+  for (const width of widthsFor(info.width)) {
+    for (const format of IMAGE_FORMATS) {
+      const resized = pixels().resize({ width });
+      const encoded =
+        format === 'webp'
+          ? resized.webp({ quality: 80 })
+          : resized.avif({ quality: 55, effort: 3 });
+      variants.push({ width, format, data: await encoded.toBuffer() });
+    }
+  }
+  return { width: info.width, height: info.height, variants };
+}
+
+@Injectable()
+export class SiteMedia {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    @Inject(STORAGE) private readonly storage: StorageProvider,
+  ) {}
+
+  async store(
+    weddingId: string,
+    purpose: 'site_photo' | 'ai_image',
+    input: Buffer,
+    owner: { userId?: string; name?: string } = {},
+  ): Promise<StoredFile> {
+    const picture = await encodePicture(input);
+    const id = randomUUID();
+    const prefix = folder(weddingId, id);
+    try {
+      for (const { width, format, data } of picture.variants) {
+        await this.storage.put(`${prefix}/${width}.${format}`, data, `image/${format}`);
+      }
+      return await transact(this.db, async (tx) => {
+        await lockWedding(tx, weddingId);
+        const kept = await tx.storedFile.count({
+          where: { weddingId, purpose: { in: PICTURE_PURPOSES }, deletedAt: null },
+        });
+        if (kept >= SITE_FILE_LIMIT) throw new AppError('limit_reached', 'Too many pictures');
+        const largest = picture.variants.find(
+          (v) => v.width === picture.width && v.format === 'webp',
+        )!;
+        return tx.storedFile.create({
+          data: {
+            id,
+            weddingId,
+            ownerUserId: owner.userId,
+            originalName: owner.name?.slice(0, 200),
+            purpose,
+            storageKey: `${prefix}/${picture.width}.webp`,
+            mimeType: 'image/webp',
+            sizeBytes: largest.data.length,
+            width: picture.width,
+            height: picture.height,
+          },
+        });
+      });
+    } catch (error) {
+      await this.storage.deletePrefix(prefix);
+      throw error;
+    }
+  }
+
+  async remove(file: StoredFile): Promise<void> {
+    if (!file.weddingId) return;
+    await this.db.storedFile.deleteMany({ where: { id: file.id } });
+    await this.storage.deletePrefix(folder(file.weddingId, file.id));
+  }
+
+  describe(file: StoredFile, base: string, alt = ''): SiteImage {
+    const width = file.width ?? 0;
+    return {
+      id: file.id,
+      src: `${base}/${file.id}`,
+      width,
+      height: file.height ?? 0,
+      widths: widthsFor(width),
+      alt,
+    };
+  }
+
+  /** `name` is "{width}.{format}", already checked against that shape. */
+  async read(file: StoredFile, name: string) {
+    const [width, format] = name.split('.') as [string, ImageFormat];
+    if (!file.weddingId || !widthsFor(file.width ?? 0).includes(Number(width))) {
+      throw new AppError('not_found');
+    }
+    const data = await this.storage.get(`${folder(file.weddingId, file.id)}/${name}`);
+    return { data, type: `image/${format}` };
+  }
+}

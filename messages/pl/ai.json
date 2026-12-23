@@ -1,0 +1,50 @@
+{
+  "title": "Asystent stylu",
+  "intro": "Opiszcie nastrój dnia, a asystent zaproponuje kolory, kroje i słowa.",
+  "stub": "Lokalna atrapa: prawdziwy generator nie jest podłączony.",
+  "quota": "Pozostało generacji: {remaining} z {limit}",
+  "unlimited": "Generacje bez limitu.",
+  "exhausted": "Generacje wykorzystane. Gotowe propozycje zostają.",
+  "budget": "Limit asystenta dla tego wesela został wykorzystany.",
+  "mood": {
+    "label": "Nastrój Waszego dnia",
+    "hint": "Miejsce, pora roku, kolory, muzyka: wystarczy kilka słów.",
+    "placeholder": "Ciepła jesień w ogrodzie, świece i trochę jazzu",
+    "submit": "Zaproponuj styl"
+  },
+  "links": "Usuńcie linki z opisu.",
+  "stage": {
+    "waiting": "W kolejce…",
+    "writing": "Dobieramy słowa i kolory…",
+    "painting": "Malujemy…",
+    "finishing": "Ostatnie poprawki…"
+  },
+  "failed": "Nie udało się. Generacja nie przepadła, spróbujcie ponownie.",
+  "cached": "Takie zapytanie już było, więc nic nie pobrano.",
+  "proposals": {
+    "title": "Propozycje",
+    "try": "Przymierz",
+    "trying": "Przymierzacie: {title}. Nic jeszcze nie zapisano.",
+    "stop": "Wróć do poprzedniego",
+    "apply": "Zastosuj",
+    "discard": "Odrzuć",
+    "applied": "Styl zastosowany."
+  },
+  "image": {
+    "title": "Namaluj detal",
+    "slot": "Co namalować",
+    "slots": {
+      "vignette": "Akwarelowa winieta",
+      "background": "Tło",
+      "monogram": "Ornament monogramu",
+      "hero": "Obraz zamiast zdjęcia"
+    },
+    "idea": "Pomysł na rysunek",
+    "ideaHint": "Na przykład: gałązki eukaliptusa i dzikie róże",
+    "submit": "Namaluj",
+    "apply": "Dodaj do zaproszenia",
+    "applied": "Rysunek dodany.",
+    "alt": "Namalowany detal: {idea}",
+    "none": "Ten szablon nie ma miejsca na rysunki."
+  }
+}

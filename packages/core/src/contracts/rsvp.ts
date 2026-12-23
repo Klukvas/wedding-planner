@@ -4,6 +4,7 @@ import { MAX_PLUS_ONES } from '../guests/import-types.js';
 import { idSchema, localeSchema, nameSchema, textSchema, versionSchema } from './common.js';
 import { DISH_KINDS, EVENT_KINDS, localizedSchema } from './events.js';
 import { ageGroupSchema, dietaryTextSchema, rsvpStatusSchema } from './guests.js';
+import { guestSiteSchema } from './site.js';
 
 const publicId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
 export const guestParamsPublicSchema = z.object({ publicId });
@@ -152,6 +153,8 @@ export const guestViewSchema = z.strictObject({
     }),
   ),
   message: z.string().nullable(),
+  /** Template, texts and wedding site; absent means the built-in defaults. */
+  site: guestSiteSchema.optional(),
 });
 export type GuestViewDto = z.infer<typeof guestViewSchema>;
 
@@ -165,6 +168,8 @@ export const publicWeddingSchema = z.strictObject({
   date: z.string(),
   locales: z.array(localeSchema),
   defaultLocale: localeSchema,
+  /** Only what a link preview and the neutral page need: no photos, gift or texts of the site. */
+  site: guestSiteSchema.optional(),
 });
 export type PublicWeddingDto = z.infer<typeof publicWeddingSchema>;
 
