@@ -13,7 +13,14 @@ import type { Db, FilePurpose, Prisma, StoredFile } from '@wp/db';
 import sharp from 'sharp';
 import type { Logger } from '../../common/logger.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
-import { abandonUpload, activateUpload, pendingUpload, upload } from '../../infra/stored-files.js';
+import {
+  abandonUpload,
+  activateUpload,
+  briefly,
+  pendingUpload,
+  removeEach,
+  upload,
+} from '../../infra/stored-files.js';
 import { DB, LOGGER } from '../../infra/tokens.js';
 import { lockWedding, transact } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
@@ -83,7 +90,7 @@ export class SiteMedia implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
-    this.cron.register('retired-pictures', (now) => this.purge(now));
+    this.cron.register('retired-pictures', (now, signal) => this.purge(now, signal));
   }
 
   /** Takes a photo out of use; its files go later. */
@@ -91,15 +98,17 @@ export class SiteMedia implements OnModuleInit {
     await this.db.storedFile.update({ where: { id: file.id }, data: { deletedAt: now } });
   }
 
-  private async purge(now: Date): Promise<void> {
+  private async purge(now: Date, signal?: AbortSignal): Promise<void> {
     const files = await this.db.storedFile.findMany({
       where: {
         purpose: 'site_photo',
         deletedAt: { lte: new Date(now.getTime() - RETIRED_HOURS * 3_600_000) },
       },
+      // Refused ones go to the back of the queue, by the date drop() gives them.
+      orderBy: [{ expiresAt: { sort: 'asc', nulls: 'first' } }, { deletedAt: 'asc' }],
       take: 500,
     });
-    await this.drop(files);
+    await this.drop(files, signal);
   }
 
   async store(
@@ -145,7 +154,7 @@ export class SiteMedia implements OnModuleInit {
         if (!(await activateUpload(tx, id, null))) throw new AppError('unavailable');
         return tx.storedFile.findUniqueOrThrow({ where: { id } });
       });
-      await this.drop(evicted);
+      await briefly(this.drop(evicted));
       return stored;
     } catch (error) {
       await abandonUpload(this.db, this.storage, this.logger, row, true);
@@ -179,19 +188,27 @@ export class SiteMedia implements OnModuleInit {
   }
 
   /** One file the storage refuses must not keep the others past their time. */
-  private async drop(files: readonly StoredFile[]): Promise<void> {
-    for (const file of files) {
-      try {
-        await this.remove(file);
-      } catch (error) {
-        this.logger.error({ err: error, fileId: file.id }, 'Removed photo was not deleted');
-      }
-    }
+  private async drop(files: readonly StoredFile[], signal?: AbortSignal): Promise<void> {
+    await removeEach(
+      files,
+      async (file) => {
+        try {
+          await this.remove(file, signal);
+        } catch (error) {
+          this.logger.error({ err: error, fileId: file.id }, 'Removed photo was not deleted');
+          await this.db.storedFile.updateMany({
+            where: { id: file.id },
+            data: { expiresAt: new Date() },
+          });
+        }
+      },
+      signal,
+    );
   }
 
-  async remove(file: StoredFile): Promise<void> {
+  async remove(file: StoredFile, signal?: AbortSignal): Promise<void> {
     if (!file.weddingId) return;
-    await this.storage.deletePrefix(folder(file.weddingId, file.id));
+    await this.storage.deletePrefix(folder(file.weddingId, file.id), signal);
     await this.db.storedFile.deleteMany({ where: { id: file.id } });
   }
 

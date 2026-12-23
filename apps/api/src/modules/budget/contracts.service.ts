@@ -10,33 +10,22 @@ import { AppError } from '@wp/core/errors';
 import type { Db, StoredFile } from '@wp/db';
 import sharp from 'sharp';
 import type { Logger } from '../../common/logger.js';
-import { describeError } from '../../common/safe-error.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
-import { abandonUpload, activateUpload, pendingUpload, upload } from '../../infra/stored-files.js';
+import {
+  abandonUpload,
+  activateUpload,
+  dropFile,
+  pendingUpload,
+  upload,
+} from '../../infra/stored-files.js';
 import { DB, LOGGER } from '../../infra/tokens.js';
 import { lockWedding, transact } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
 import { userActor } from '../guests/actor.js';
 import type { Caller } from './budget.service.js';
 
-/**
- * For a file the database has already let go of, marked as expired in the same transaction.
- * A storage failure is not the caller's: the cleanup job deletes what stays behind.
- */
-export async function dropFile(
-  db: Db,
-  storage: StorageProvider,
-  logger: Logger,
-  file: Pick<StoredFile, 'id' | 'storageKey'>,
-): Promise<void> {
-  try {
-    await storage.delete(file.storageKey);
-    await db.storedFile.update({ where: { id: file.id }, data: { deletedAt: new Date() } });
-  } catch (error) {
-    logger.error({ fileId: file.id, err: describeError(error) }, 'Contract file was not deleted');
-  }
-}
+export { dropFile };
 
 const MAX_PIXELS = 50_000_000;
 const MAX_NAME = 120;
@@ -169,22 +158,31 @@ export class ContractsService {
   async remove({ context, session }: Caller, vendorId: string): Promise<void> {
     const weddingId = context.wedding.id;
     await this.plans.assertFeature(weddingId, 'budget');
-    const vendor = await this.vendor(weddingId, vendorId);
-    if (!vendor.contractFile) throw new AppError('not_found');
-    await this.db.$transaction([
-      this.db.vendor.update({ where: { id: vendor.id }, data: { contractFileId: null } }),
-      this.db.storedFile.update({
+    // Under the lock replace() takes, so that the file let go of is the one the vendor names.
+    const file = await transact(this.db, async (tx) => {
+      await lockWedding(tx, weddingId);
+      const vendor = await tx.vendor.findFirst({
+        where: { id: vendorId, weddingId },
+        include: { contractFile: true },
+      });
+      if (!vendor?.contractFile) throw new AppError('not_found');
+      await tx.vendor.update({ where: { id: vendorId }, data: { contractFileId: null } });
+      await tx.storedFile.update({
         where: { id: vendor.contractFile.id },
         data: { expiresAt: new Date() },
-      }),
-    ]);
-    await dropFile(this.db, this.storage, this.logger, vendor.contractFile);
-    await this.activity.record({
-      weddingId,
-      actor: userActor(session),
-      action: 'vendor.contract_deleted',
-      entityType: 'vendor',
-      entityId: vendorId,
+      });
+      await this.activity.record(
+        {
+          weddingId,
+          actor: userActor(session),
+          action: 'vendor.contract_deleted',
+          entityType: 'vendor',
+          entityId: vendorId,
+        },
+        tx,
+      );
+      return vendor.contractFile;
     });
+    await dropFile(this.db, this.storage, this.logger, file);
   }
 }

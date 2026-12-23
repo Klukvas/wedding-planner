@@ -15,7 +15,13 @@ import type { Logger } from '../../common/logger.js';
 import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
-import { abandonUpload, activateUpload, pendingUpload, upload } from '../../infra/stored-files.js';
+import {
+  abandonUpload,
+  activateUpload,
+  briefly,
+  pendingUpload,
+  upload,
+} from '../../infra/stored-files.js';
 import { CONFIG, DB, LOGGER } from '../../infra/tokens.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
 import { logoUrl, neutralBrand, studioBrand, type BrandContext } from './brand.js';
@@ -167,9 +173,9 @@ export class BrandService {
       });
       return { studio, old };
     });
-    for (const file of old) {
-      await abandonUpload(this.db, this.storage, this.logger, file, true);
-    }
+    await briefly(
+      Promise.all(old.map((file) => abandonUpload(this.db, this.storage, this.logger, file, true))),
+    );
     return studio;
   }
 

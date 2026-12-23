@@ -75,7 +75,16 @@ cat "$journal" ${current:+"$current"} |
 
 if [ -n "$scratch" ]; then
   echo "Restored into $scratch. Drop it when done."
-else
-  compose up -d --wait --no-build
-  echo "Restored and started. Run scripts/smoke/smoke.sh."
+  exit 0
 fi
+
+# Exports made since the dump are in the storage but not in the restored database: no later
+# withdrawal of a diet note would find them. Never in a rehearsal, whose database is not the one
+# the storage belongs to.
+reconcile=(compose run --rm -T --no-deps -e DATABASE_URL="$url" worker node $cli/reconcile.cli.js)
+reconciled=yes
+"${reconcile[@]}" || reconciled=no
+compose up -d --wait --no-build
+[ "$reconciled" = yes ] ||
+  die "restored and started, but old exports may remain: run again, in the worker container, node $cli/reconcile.cli.js"
+echo "Restored and started. Run scripts/smoke/smoke.sh."

@@ -443,7 +443,13 @@ export class SiteService {
         return { ...site, gallery: [...site.gallery, { id: stored.id, alt: '' }] };
       });
     } catch (error) {
-      await this.media.remove(stored);
+      // The reply to the commit may be all that was lost: a picture the page shows stays. The
+      // lock waits for a commit still under way.
+      const shown = await transact(this.db, async (tx) => {
+        await lockWedding(tx, wedding.id);
+        return pictureIds(await this.load(wedding.id, tx)).includes(stored.id);
+      });
+      if (!shown) await this.media.remove(stored);
       throw error;
     }
     await this.discard(wedding.id, dropped);

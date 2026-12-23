@@ -45,10 +45,11 @@ export class Replay {
     const done = entries
       .filter((e) => e.executedAt && !e.cancelledAt)
       .sort((a, b) => a.executedAt!.getTime() - b.executedAt!.getTime());
+    let confirmed = true;
     for (const entry of done) {
       const cleanup = await transact(this.db, (tx) => this.apply(tx, entry));
       if (entry.weddingId) await this.dietExports.removeDropped(entry.weddingId);
-      await this.deletions.cleanup(cleanup);
+      if (!(await this.deletions.cleanup(cleanup))) confirmed = false;
       result.executed += 1;
     }
     for (const entry of entries) {
@@ -62,6 +63,8 @@ export class Replay {
       if (!known) result.restored += 1;
     }
     await this.journal.sync();
+    // A restore must not look finished while files of deleted people may still be there.
+    if (!confirmed) throw new Error('Storage did not confirm every removal: run the replay again');
     return result;
   }
 

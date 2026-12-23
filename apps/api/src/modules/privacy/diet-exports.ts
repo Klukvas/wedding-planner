@@ -4,17 +4,14 @@
  * that moment; the object is removed after the commit, and again by the cleanup scan if the
  * storage did not answer.
  */
-import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable } from '@nestjs/common';
 import type { Db } from '@wp/db';
 import type { Logger } from '../../common/logger.js';
 import { describeError } from '../../common/safe-error.js';
 import { DB, LOGGER } from '../../infra/tokens.js';
+import { briefly, dropFile, removeEach } from '../../infra/stored-files.js';
 import type { Tx } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
-
-/** A storage that is slow to delete does not keep the person who withdrew waiting. */
-const REMOVE_WAIT_MS = 2_000;
 
 /** On the export, so the page can say why its file is gone. */
 export const DATA_REMOVED = 'data_removed';
@@ -68,7 +65,7 @@ export class DietExports {
    * cleanup scan.
    */
   async removeDropped(weddingId: string): Promise<void> {
-    await Promise.race([this.remove(weddingId), sleep(REMOVE_WAIT_MS, undefined, { ref: false })]);
+    await briefly(this.remove(weddingId));
   }
 
   private async remove(weddingId: string): Promise<void> {
@@ -79,13 +76,7 @@ export class DietExports {
         where: { ...sensitiveExports(weddingId), expiresAt: { lte: new Date() }, NOT: pending },
         select: { id: true, storageKey: true },
       });
-      for (const file of marked) {
-        await this.storage.delete(file.storageKey);
-        await this.db.storedFile.updateMany({
-          where: { id: file.id },
-          data: { deletedAt: new Date() },
-        });
-      }
+      await removeEach(marked, (file) => dropFile(this.db, this.storage, this.logger, file));
     } catch (error) {
       this.logger.error({ weddingId, err: describeError(error) }, 'Export removal failed');
     }

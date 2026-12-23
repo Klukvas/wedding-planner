@@ -10,9 +10,11 @@ import { AppError } from '@wp/core/errors';
 import { todayIn } from '@wp/core/time';
 import type { Db, DbClient, DeletionRequest, Prisma, User } from '@wp/db';
 import type { Logger } from '../../common/logger.js';
+import { describeError } from '../../common/safe-error.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
 import { DB, LOGGER } from '../../infra/tokens.js';
+import { removeEach } from '../../infra/stored-files.js';
 import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
 import { StudiosService } from '../studios/studios.service.js';
@@ -53,9 +55,29 @@ export class DeletionService implements OnModuleInit {
     this.cron.register('privacy-journal', () => this.journal.sync());
   }
 
-  async cleanup({ keys, prefixes }: StorageCleanup): Promise<void> {
-    for (const key of keys) await this.storage.delete(key);
-    for (const prefix of prefixes) await this.storage.deletePrefix(prefix);
+  /**
+   * False when the storage did not confirm every removal. The rows of the files stay, and the
+   * cleanup scan tries them again for as long as it takes.
+   */
+  async cleanup({ keys, prefixes }: StorageCleanup, signal?: AbortSignal): Promise<boolean> {
+    let confirmed = true;
+    const removals = [
+      ...keys.map((key) => () => this.storage.delete(key, signal)),
+      ...prefixes.map((prefix) => () => this.storage.deletePrefix(prefix, signal)),
+    ];
+    await removeEach(
+      removals,
+      async (remove) => {
+        try {
+          await remove();
+        } catch (error) {
+          confirmed = false;
+          this.logger.error({ err: describeError(error) }, 'Storage removal failed');
+        }
+      },
+      signal,
+    );
+    return confirmed && !signal?.aborted;
   }
 
   weddingRequest(weddingId: string, client: DbClient = this.db) {
@@ -251,14 +273,14 @@ export class DeletionService implements OnModuleInit {
     for (const request of due) {
       if (signal?.aborted) return;
       try {
-        if (request.kind === 'wedding') await this.executeWedding(request, now);
+        if (request.kind === 'wedding') await this.executeWedding(request, now, signal);
         else await this.executeAccount(request, now);
       } catch (error) {
         // Left pending: the next run tries again, and the others must not wait.
         this.logger.error({ err: error, requestId: request.id }, 'Deletion failed');
       }
     }
-    await this.sweep(now);
+    await this.sweep(now, signal);
   }
 
   /** Takes the request; false when it was cancelled or already executed. */
@@ -270,14 +292,18 @@ export class DeletionService implements OnModuleInit {
     return count > 0;
   }
 
-  private async executeWedding(request: DeletionRequest, now: Date): Promise<void> {
+  private async executeWedding(
+    request: DeletionRequest,
+    now: Date,
+    signal?: AbortSignal,
+  ): Promise<void> {
     const weddingId = request.weddingId!;
     const cleanup = await transact(this.db, async (tx) => {
       await lockWedding(tx, weddingId);
       if (!(await this.claim(tx, request.id, now))) return null;
       return eraseWedding(tx, weddingId);
     });
-    if (cleanup) await this.cleanup(cleanup);
+    if (cleanup) await this.cleanup(cleanup, signal);
   }
 
   private async executeAccount(request: DeletionRequest, now: Date): Promise<void> {
@@ -297,7 +323,7 @@ export class DeletionService implements OnModuleInit {
     for (const { studioId, studio } of studios) {
       if (studio.members.length > 1) continue;
       await this.studios.delete(studioId, userId);
-      await this.storage.deletePrefix(`studios/${studioId}`);
+      await this.cleanup({ keys: [], prefixes: [`studios/${studioId}`] });
     }
     await transact(this.db, async (tx) => {
       await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
@@ -319,16 +345,16 @@ export class DeletionService implements OnModuleInit {
     );
   }
 
-  private async sweep(now: Date): Promise<void> {
+  private async sweep(now: Date, signal?: AbortSignal): Promise<void> {
     const recent = await this.db.deletionRequest.findMany({
       where: {
         kind: { in: ['wedding', 'studio'] },
         executedAt: { gt: new Date(now.getTime() - SWEEP_MS) },
       },
     });
-    for (const { kind, weddingId, studioId } of recent) {
-      if (kind === 'wedding') await this.storage.deletePrefix(`weddings/${weddingId}`);
-      else await this.storage.deletePrefix(`studios/${studioId}`);
-    }
+    const prefixes = recent.map(({ kind, weddingId, studioId }) =>
+      kind === 'wedding' ? `weddings/${weddingId}` : `studios/${studioId}`,
+    );
+    await this.cleanup({ keys: [], prefixes }, signal);
   }
 }

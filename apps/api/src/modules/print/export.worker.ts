@@ -113,7 +113,7 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
     this.jobs.register('pdf', EXPORT_JOB, (data, context) =>
       this.run((data as { exportId: string }).exportId, context),
     );
-    this.cron.register('export-cleanup', (now) => this.cleanup(now));
+    this.cron.register('export-cleanup', (now, signal) => this.cleanup(now, signal));
   }
 
   async onApplicationShutdown(): Promise<void> {
@@ -140,8 +140,9 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
     } catch (error) {
       const final = error instanceof CannotPrint;
       if (!final && attempt < PDF_ATTEMPTS) throw error;
+      // Not one that is done: the reply to the commit that said so may be what was lost.
       await this.db.exportJob.updateMany({
-        where: { id: job.id },
+        where: { id: job.id, status: { not: 'done' } },
         data: {
           status: 'failed',
           errorCode: final || error instanceof AppError ? error.code : 'internal_error',
@@ -221,7 +222,7 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
         guest.dietary ? [{ guestId: guest.id, text: guest.dietary }] : [],
       ),
     );
-    await this.store(job, params, file, wedding.timezone, notes);
+    await this.store(job, params, file, wedding.timezone, notes, signal);
   }
 
   /** See infra/stored-files.ts for why the file takes two transactions. */
@@ -231,6 +232,7 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
     file: Buffer,
     timezone: string,
     notes: readonly UsedNote[],
+    signal: AbortSignal,
   ): Promise<void> {
     const weddingId = job.weddingId!;
     const now = new Date();
@@ -271,7 +273,7 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
     });
     if (!row) return;
     await upload(this.db, this.storage, this.logger, row, () =>
-      this.storage.put(storageKey, file, mimeType),
+      this.storage.put(storageKey, file, mimeType, signal),
     );
     let recorded = false;
     try {
@@ -301,8 +303,8 @@ export class ExportWorker implements OnModuleInit, OnApplicationShutdown {
    * Expired files are removed, and jobs that a dead worker left behind are closed. Other
    * uploads carry an expiry only while they are pending or once they were dropped.
    */
-  async cleanup(now: Date): Promise<void> {
-    await sweepStoredFiles(this.db, this.storage, this.logger, now);
+  async cleanup(now: Date, signal?: AbortSignal): Promise<void> {
+    await sweepStoredFiles(this.db, this.storage, this.logger, now, signal);
     await this.db.exportJob.updateMany({
       where: {
         status: { in: ['queued', 'running'] },
