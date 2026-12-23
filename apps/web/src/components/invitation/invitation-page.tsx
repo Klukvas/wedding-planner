@@ -18,6 +18,7 @@ import { LanguageSwitch } from './language-switch';
 import { OpenedBeacon } from './opened-beacon';
 import { PersonalLink } from './personal-link';
 import { SummaryList } from './summary-list';
+import { longInEnvelope } from '@/templates/names';
 import { dayMonth, nameList, noWidow, shortNames } from './text';
 
 const initial = (name: string) => (Array.from(name.trim())[0] ?? '').toLocaleUpperCase();
@@ -116,7 +117,13 @@ export async function InvitationPage({
 
   return (
     <TemplateScope look={look} template={template} className={css.page}>
-      <main id="invitation" tabIndex={-1} lang={locale} className={css.main}>
+      <main
+        id="invitation"
+        tabIndex={-1}
+        lang={locale}
+        className={css.main}
+        data-long-names={longInEnvelope(wedding.partner1Name, wedding.partner2Name)}
+      >
         <span id="start" className={css.start} />
         {envelope && (site?.envelope ?? true) ? (
           <Envelope

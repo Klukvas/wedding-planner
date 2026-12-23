@@ -15,7 +15,15 @@
     "connector": "i",
     "salutation": "Kochani",
     "guests": "goście",
-    "salutationOne": "To zaproszenie jest specjalnie dla Ciebie."
+    "salutationOne": "To zaproszenie jest specjalnie dla Ciebie.",
+    "stub": {
+      "guest": "Gość",
+      "guests": "Goście",
+      "place": "Miejsce",
+      "city": "Miasto",
+      "start": "Początek",
+      "seats": "Miejsc"
+    }
   },
   "greetingLabel": "W tym zaproszeniu",
   "lead": "Ten dzień chcemy spędzić z bliskimi. Oto jego plan.",

@@ -59,6 +59,10 @@ export interface CardData {
   /** Salutation of a written layout, and whom it addresses. */
   salutation: string;
   addressees: string;
+  /** How many of the household are named, or null when nobody in particular is reading. */
+  seats: number | null;
+  /** Captions of a layout that sets its facts out as fields. */
+  labels: Record<'guest' | 'place' | 'city' | 'start' | 'seats', string>;
   /** One guest with the built-in wording: the name comes first and the salutation under it. */
   solo: boolean;
   /** The reader is one person, so the page does not label their name. */

@@ -11,17 +11,15 @@
 
 .photo {
   position: relative;
-  min-height: 300px;
+  min-height: min(300px, calc(var(--screen-h, 100svh) * 0.36));
   flex: 1 1 62%;
 }
 
-.photo picture,
-.photo img {
+.photo picture {
   position: absolute;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+  /* The names plate lies this far over the foot of the picture. */
+  --hidden: 56px;
 }
 
 .band {
@@ -56,6 +54,15 @@
   font-style: italic;
   line-height: 1.6;
   color: var(--inv-accent);
+}
+
+/* A face that low would be under the plate: it starts below the picture instead. */
+.below .photo picture {
+  --hidden: 0px;
+}
+
+.below .names {
+  margin-top: 0;
 }
 
 .date {
@@ -96,12 +103,13 @@
 
 .field {
   display: flex;
-  min-height: 320px;
+  min-height: min(320px, calc(var(--screen-h, 100svh) * 0.4));
   flex: 1;
   flex-direction: column;
   justify-content: space-between;
-  gap: 40px;
-  padding: 28px 28px 32px;
+  gap: min(40px, calc(var(--screen-h, 100svh) * 0.045));
+  padding: min(28px, calc(var(--screen-h, 100svh) * 0.034)) 28px
+    min(32px, calc(var(--screen-h, 100svh) * 0.038));
   background: var(--inv-accent);
   color: var(--inv-paper);
 }
@@ -142,7 +150,7 @@
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 16px 24px;
-  padding: 24px 28px 28px;
+  padding: min(24px, calc(var(--screen-h, 100svh) * 0.028)) 28px 28px;
 }
 
 .stamp {

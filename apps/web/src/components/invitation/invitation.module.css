@@ -67,7 +67,8 @@
 .split .stage,
 .banner .stage {
   min-height: 720px;
-  min-height: max(640px, calc(var(--screen-h, 100svh) - 44px));
+  /* The floor is low enough for a phone with its browser bars showing. */
+  min-height: max(480px, calc(var(--screen-h, 100svh) - 44px));
 }
 
 /* Everything under the card. Templates set the variables and dress the `data-part` hooks. */

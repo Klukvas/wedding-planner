@@ -5,13 +5,18 @@ import { idealSize } from '../names';
 import type { CardProps } from '../types';
 import css from './card.module.css';
 
+const initial = (name: string) => Array.from(name.trim())[0]?.toLocaleUpperCase() ?? '';
+
 /**
- * A ticket with a tear-off stub: the pair on the main part, the day as a timetable. It stands
- * upright on a phone and lies flat, stub to the side, once there is room.
+ * A ticket with a tear-off stub: the main part says whose wedding it is and when, the stub
+ * whom it admits and where. It stands upright on a phone and lies flat once there is room.
+ * No fact is printed twice.
  */
 export function TicketCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
   const [first, second] = data.partners;
   const [year, month, day] = data.date.split('-');
+  const { labels, seats, firstEvent } = data;
+  const place = data.venue ?? data.city;
   return (
     <article className={css.card}>
       <div className={css.ticket}>
@@ -19,10 +24,7 @@ export function TicketCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
           {data.photos?.background ? (
             <Picture image={data.photos.background} sizes="540px" alt="" className={art.wash} />
           ) : null}
-          <p className={css.head}>
-            <span>{data.overline}</span>
-            <span aria-hidden="true">{`№ ${day}·${month}·${year!.slice(2)}`}</span>
-          </p>
+          <p className={css.head}>{data.overline}</p>
           <Names
             className={css.names}
             style={{
@@ -37,43 +39,54 @@ export function TicketCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
             <span>{first}</span> <em>{data.connector}</em> <span>{second}</span>
           </Names>
           <p className={css.intro}>{data.intro}</p>
-          <dl className={css.facts}>
-            <div data-part="card-date">
-              <dt aria-hidden="true">{data.weekday}</dt>
-              <dd>
-                <span aria-hidden="true">{`${day}.${month}.${year}`}</span>
-                <span className="sr-only">{data.dateText}</span>
-              </dd>
-            </div>
-            {data.venue || data.city ? (
-              <div>
-                <dt aria-hidden="true">{data.city ?? ''}</dt>
-                <dd>{data.venue ?? data.city}</dd>
-              </div>
-            ) : null}
-          </dl>
+          <p className={css.date} data-part="card-date">
+            <span>{data.weekday}</span>
+            <b>
+              <span aria-hidden="true">{`${day}.${month}.${year}`}</span>
+              <span className="sr-only">{data.dateText}</span>
+            </b>
+          </p>
         </div>
         <div className={css.perforation} aria-hidden="true" />
         <div className={css.stub}>
-          <p className={css.tear} aria-hidden="true">
-            <b>{`${day}.${month}`}</b>
-            <span>{year}</span>
-          </p>
-          {data.events.length ? (
-            <ol className={css.timetable}>
-              {data.events.slice(0, 5).map((event, index) => (
-                <li key={index}>
-                  <span>{event.time}</span>
-                  <span>
-                    {event.title}
-                    {event.day ? <small>{event.day}</small> : null}
-                  </span>
-                </li>
-              ))}
-            </ol>
-          ) : (
-            <p className={css.serial}>
-              <span aria-hidden="true">{`${day} · ${month} · ${year}`}</span>
+          <dl className={css.fields}>
+            {seats ? (
+              <div className={css.wide}>
+                <dt>{labels.guest}</dt>
+                <dd className={css.guest}>{data.addressees}</dd>
+              </div>
+            ) : null}
+            {place ? (
+              <div className={css.wide} data-part="card-place">
+                <dt>{data.venue ? labels.place : labels.city}</dt>
+                <dd>
+                  {place}
+                  {data.venue && data.city ? <span>{data.city}</span> : null}
+                </dd>
+              </div>
+            ) : null}
+            {firstEvent ? (
+              <div>
+                <dt>{labels.start}</dt>
+                <dd>
+                  <b>{firstEvent.time}</b>
+                  <span>{firstEvent.title}</span>
+                </dd>
+              </div>
+            ) : null}
+            {seats ? (
+              <div className={css.seats}>
+                <dt>{labels.seats}</dt>
+                <dd>
+                  <b>{seats}</b>
+                </dd>
+              </div>
+            ) : null}
+          </dl>
+          {/* Without a guest to name, the stub is marked with the couple's initials. */}
+          {seats ? null : (
+            <p className={css.mark} aria-hidden="true">
+              {`${initial(first)} · ${initial(second)}`}
             </p>
           )}
         </div>

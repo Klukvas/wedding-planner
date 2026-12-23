@@ -7,16 +7,16 @@ import { getTemplate } from '@/templates/registry';
 import { previewCard } from './preview-model';
 import type { PanelProps } from './types';
 
-export function TemplatePanel({ draft, locale, t }: PanelProps) {
+export function TemplatePanel({
+  draft,
+  locale,
+  t,
+  onChoose,
+}: PanelProps & { onChoose: (key: TemplateKey) => void }) {
   const words = useTranslations('site.editor.template');
   const names = useTranslations('invitation.templates');
-  const { view, change } = draft;
+  const { view } = draft;
   const card = previewCard(view, locale, t);
-
-  const choose = (key: TemplateKey) => {
-    // Colours and faces belong to a template, so a new one starts with its own.
-    if (key !== view.templateKey) change({ templateKey: key, tokens: {} });
-  };
 
   return (
     <fieldset className="min-w-0">
@@ -32,7 +32,7 @@ export function TemplatePanel({ draft, locale, t }: PanelProps) {
                 name="template"
                 value={key}
                 checked={chosen}
-                onChange={() => choose(key)}
+                onChange={() => !chosen && onChoose(key)}
                 aria-label={names(key)}
                 aria-describedby={`template-${key}`}
                 className="peer sr-only"

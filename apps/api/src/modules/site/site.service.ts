@@ -321,6 +321,7 @@ export class SiteService {
       ];
       const known = await this.files(wedding.id, referenced, tx);
       if (referenced.some((id) => !known.has(id))) throw new AppError('not_found');
+      if (input.focus) await this.aim(tx, wedding.id, next, input.focus);
       return next;
     });
     await this.discard(wedding.id, dropped);
@@ -332,6 +333,21 @@ export class SiteService {
       meta: { fields: Object.keys(input).filter((key) => key !== 'version') },
     });
     return this.editor(caller);
+  }
+
+  /** Stores the chosen points, only for photographs this wedding's site shows. */
+  private async aim(
+    tx: Prisma.TransactionClient,
+    weddingId: string,
+    site: StoredSite,
+    points: Record<string, Focus>,
+  ): Promise<void> {
+    const shown = new Set(pictureIds(site));
+    const files = await this.files(weddingId, Object.keys(points), tx);
+    for (const [id, { x, y }] of Object.entries(points)) {
+      if (!shown.has(id) || !files.has(id)) throw new AppError('not_found');
+      await tx.storedFile.update({ where: { id }, data: { focalX: x, focalY: y } });
+    }
   }
 
   /**
@@ -437,23 +453,6 @@ export class SiteService {
    * Belongs to the picture rather than to the site row, so choosing it never clashes with a
    * partner's autosave.
    */
-  async setFocus(caller: SiteCaller, fileId: string, focus: Focus): Promise<SiteEditorDto> {
-    const { wedding } = caller.context;
-    if (!(await this.files(wedding.id, [fileId])).has(fileId)) throw new AppError('not_found');
-    await this.db.storedFile.update({
-      where: { id: fileId },
-      data: { focalX: focus.x, focalY: focus.y },
-    });
-    await this.activity.record({
-      weddingId: wedding.id,
-      actor: userActor(caller.session),
-      action: 'site.updated',
-      entityType: 'site',
-      meta: { fields: ['focus'] },
-    });
-    return this.editor(caller);
-  }
-
   /** The couple still reach a photo they removed until it is purged; guests never do. */
   async cabinetPicture(weddingId: string, fileId: string, name: string) {
     const found = await this.files(weddingId, [fileId], this.db, { retired: true });
