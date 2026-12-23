@@ -1,0 +1,50 @@
+{
+  "title": "Design helper",
+  "intro": "Describe the mood of the day and get colours, typefaces and words.",
+  "stub": "Local stub: no real generator is connected.",
+  "quota": "{remaining} of {limit} generations left",
+  "unlimited": "Unlimited generations.",
+  "exhausted": "No generations left. What you have made stays.",
+  "budget": "The helper has reached its limit for this wedding.",
+  "mood": {
+    "label": "The mood of your day",
+    "hint": "Place, season, colours, music: a few words are enough.",
+    "placeholder": "A warm autumn garden, candles and a little jazz",
+    "submit": "Suggest designs"
+  },
+  "links": "Please remove links from the description.",
+  "stage": {
+    "waiting": "Waiting in line…",
+    "writing": "Choosing words and colours…",
+    "painting": "Painting…",
+    "finishing": "Final touches…"
+  },
+  "failed": "That did not work. Nothing was spent, please try again.",
+  "cached": "Asked before, so nothing was spent.",
+  "proposals": {
+    "title": "Suggestions",
+    "try": "Try on",
+    "trying": "Trying on {title}. Nothing is saved yet.",
+    "stop": "Back to before",
+    "apply": "Apply",
+    "discard": "Discard",
+    "applied": "Design applied."
+  },
+  "image": {
+    "title": "Paint a detail",
+    "slot": "What to paint",
+    "slots": {
+      "vignette": "Watercolour vignette",
+      "background": "Background",
+      "monogram": "Monogram ornament",
+      "hero": "Painting instead of a photo"
+    },
+    "idea": "What it should show",
+    "ideaHint": "For example: eucalyptus and wild roses",
+    "submit": "Paint",
+    "apply": "Put on the invitation",
+    "applied": "Added to the invitation.",
+    "alt": "Painted detail: {idea}",
+    "none": "This template has no place for paintings."
+  }
+}

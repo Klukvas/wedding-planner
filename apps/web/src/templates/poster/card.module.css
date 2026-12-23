@@ -1,0 +1,121 @@
+.card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  container-type: inline-size;
+  background: var(--inv-paper);
+  color: var(--inv-ink);
+  overflow-wrap: break-word;
+}
+
+.top {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 0.8fr;
+  border-bottom: 1px solid var(--inv-ink);
+  font-family: var(--inv-text);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.top span {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  padding: 8px 16px;
+}
+
+.top span + span {
+  border-left: 1px solid var(--inv-ink);
+}
+
+.stage {
+  display: flex;
+  min-height: 250px;
+  flex: 1;
+  align-items: center;
+  padding: 32px 20px;
+}
+
+.names {
+  width: 100%;
+  font-family: var(--inv-display);
+  font-style: italic;
+  font-weight: var(--inv-display-weight);
+  letter-spacing: -0.01em;
+  line-height: calc(var(--inv-display-leading) * 0.98);
+}
+
+.names > span {
+  display: block;
+}
+
+.names > span + span {
+  padding-left: 0.3em;
+}
+
+.names i {
+  margin-right: 0.06em;
+  color: var(--inv-accent);
+}
+
+.photo {
+  display: block;
+  border-top: 1px solid var(--inv-ink);
+}
+
+.photo img {
+  display: block;
+  width: 100%;
+  height: 220px;
+  object-fit: cover;
+}
+
+.say {
+  padding: 18px 20px 20px;
+  border-top: 1px solid var(--inv-ink);
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+  text-wrap: balance;
+  white-space: pre-line;
+}
+
+.block {
+  padding: 8px 20px 24px;
+  background: var(--inv-accent);
+  color: var(--inv-paper);
+}
+
+.big {
+  padding-bottom: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--inv-paper) 55%, transparent);
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  font-size: 7rem;
+  font-size: 32cqi;
+  font-size: min(32cqi, calc(var(--screen-h, 100svh) * 0.2));
+  font-variant-numeric: lining-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.facts {
+  display: grid;
+  padding-top: 14px;
+  font-family: var(--inv-text);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+
+@container (min-width: 460px) {
+  .big {
+    font-size: 11rem;
+  }
+
+  .say {
+    font-size: 1.625rem;
+    line-height: 2rem;
+  }
+}

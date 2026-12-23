@@ -1,0 +1,290 @@
+'use client';
+
+import type { Locale } from '@wp/config/locales';
+import type { SiteEditorDto } from '@wp/core/contracts/site';
+import { Eye, Globe, Mail } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
+import { useMemo, useState } from 'react';
+import { AiPanel, type Trial } from '@/components/studio-ai/ai-panel';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { cx } from '@/components/ui/cx';
+import { ConfirmDialog } from '@/components/ui/dialog';
+import { Notice } from '@/components/ui/inline-error';
+import { PageHeader } from '@/components/ui/page-header';
+import { Segmented } from '@/components/ui/segmented';
+import { Tab, TabList, TabPanel, Tabs } from '@/components/ui/tabs';
+import { useToast } from '@/components/ui/toast';
+import { api } from '@/lib/api/client';
+import { LOCALE_NAMES } from '@/lib/locales';
+import { useErrorText } from '@/lib/query/use-error-text';
+import { DevicePreview, translators, type Device, type PreviewMessages } from './device-preview';
+import { GiftPanel } from './gift-panel';
+import { PhotosPanel } from './photos-panel';
+import { SectionsPanel } from './sections-panel';
+import { StylePanel } from './style-panel';
+import { TemplatePanel } from './template-panel';
+import { TextsPanel } from './texts-panel';
+import { useSiteDraft } from './use-site-draft';
+
+const TABS = ['template', 'style', 'texts', 'photos', 'sections', 'gift', 'ai'] as const;
+
+/** The editor state with a proposal that is only being tried on. */
+function tryOn(view: SiteEditorDto, trial: Trial, locale: Locale): SiteEditorDto {
+  const { tokens, fontPair, intro, lead } = trial.proposal;
+  return {
+    ...view,
+    templateKey: trial.templateKey,
+    tokens: { ...tokens, fontPair },
+    content: { ...view.content, [locale]: { ...view.content[locale], intro, lead } },
+  };
+}
+
+export function InvitationEditor({
+  weddingId,
+  initial,
+  canWrite,
+  aiEnabled,
+  uiLocale,
+  messages,
+  brandName,
+}: {
+  weddingId: string;
+  initial: SiteEditorDto;
+  canWrite: boolean;
+  aiEnabled: boolean;
+  uiLocale: Locale;
+  messages: PreviewMessages;
+  brandName: string;
+}) {
+  const t = useTranslations('site.editor');
+  const common = useTranslations('common');
+  const ai = useTranslations('ai.proposals');
+  const router = useRouter();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const draft = useSiteDraft(weddingId, initial);
+  const { view, status } = draft;
+  const [locale, setLocale] = useState<Locale>(() =>
+    initial.wedding.locales.includes(uiLocale) ? uiLocale : initial.wedding.defaultLocale,
+  );
+  const [tab, setTab] = useState<string>('template');
+  const [device, setDevice] = useState<Device>('phone');
+  const [mode, setMode] = useState<'edit' | 'preview'>('edit');
+  const [envelope, setEnvelope] = useState(0);
+  const [trial, setTrial] = useState<Trial | null>(null);
+  const [busy, setBusy] = useState(false);
+  const words = useMemo(() => translators(messages, locale), [messages, locale]);
+  const published = view.publishedAt !== null;
+  const panel = { weddingId, draft, locale, ...words };
+  const tabs = TABS.filter((tab) => tab !== 'ai' || (aiEnabled && canWrite));
+  const shown = trial ? tryOn(view, trial, locale) : view;
+
+  const attempt = async (action: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      const message = errorText(error);
+      toast({ id: message, tone: 'error', message });
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const publish = async (next: boolean) => {
+    const done = await attempt(() =>
+      draft.run(() =>
+        api<SiteEditorDto>(`/weddings/${weddingId}/site/publication`, {
+          method: 'PUT',
+          body: { published: next },
+        }),
+      ),
+    );
+    if (done)
+      toast({ id: 'publication', message: t(next ? 'publishedToast' : 'unpublishedToast') });
+    else throw new Error('publication failed');
+  };
+
+  const openAsGuest = () =>
+    void attempt(async () => {
+      await draft.flush();
+      router.push(`/app/w/${weddingId}/invitation/preview?lang=${locale}`);
+    });
+
+  return (
+    <>
+      <PageHeader
+        title={t('title')}
+        description={t('subtitle')}
+        actions={
+          <>
+            <Badge tone={published ? 'ok' : 'neutral'}>
+              {t(published ? 'published' : 'draft')}
+            </Badge>
+            <Button icon={Eye} onClick={openAsGuest} loading={busy}>
+              {t('previewAsGuest')}
+            </Button>
+            {!canWrite ? null : published ? (
+              <ConfirmDialog
+                trigger={<Button variant="quiet">{t('unpublish')}</Button>}
+                title={t('unpublishTitle')}
+                description={t('unpublishBody')}
+                confirmLabel={t('unpublish')}
+                tone="primary"
+                onConfirm={() => publish(false)}
+              />
+            ) : (
+              <Button
+                variant="primary"
+                icon={Globe}
+                onClick={() => void publish(true).catch(() => undefined)}
+              >
+                {t('publish')}
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {canWrite ? null : <Notice className="mb-4">{t('readOnly')}</Notice>}
+      {draft.merged ? (
+        <Notice tone="warn" role="status" className="mb-4">
+          {t('merged')}
+        </Notice>
+      ) : null}
+
+      <div className="mb-4 flex min-h-11 flex-wrap items-center justify-between gap-3">
+        <Segmented
+          label={t('viewLabel')}
+          className="lg:hidden"
+          value={mode}
+          onValueChange={setMode}
+          options={[
+            { value: 'edit', label: t('view.edit') },
+            { value: 'preview', label: t('view.preview') },
+          ]}
+        />
+        <p role="status" className="ml-auto flex items-center gap-2 text-small text-text-muted">
+          {status === 'error' ? (
+            <>
+              <span className="text-danger">
+                {common('notSaved')}. {errorText(draft.error)}
+              </span>
+              <Button size="sm" onClick={() => void draft.flush().catch(() => undefined)}>
+                {common('retry')}
+              </Button>
+            </>
+          ) : (
+            common(status === 'dirty' ? 'unsaved' : status)
+          )}
+        </p>
+      </div>
+
+      <div className="lg:grid lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:items-start lg:gap-8">
+        <div className={cx('min-w-0', mode === 'preview' && 'max-lg:hidden')}>
+          <Tabs value={tab} onValueChange={setTab}>
+            <TabList aria-label={t('tabsLabel')} className="gap-3!">
+              {tabs.map((value) => (
+                <Tab key={value} value={value}>
+                  {t(`tabs.${value}`)}
+                </Tab>
+              ))}
+            </TabList>
+            {tab === 'texts' && view.wedding.locales.length > 1 ? (
+              <Segmented
+                label={t('texts.language')}
+                className="mt-4"
+                value={locale}
+                onValueChange={setLocale}
+                options={view.wedding.locales.map((value) => ({
+                  value,
+                  label: <span lang={value}>{LOCALE_NAMES[value].name}</span>,
+                }))}
+              />
+            ) : null}
+            {tabs.map((tab) => (
+              <TabPanel key={tab} value={tab} className="pt-4">
+                <fieldset disabled={!canWrite} className="min-w-0">
+                  {tab === 'template' ? <TemplatePanel {...panel} /> : null}
+                  {tab === 'style' ? <StylePanel {...panel} /> : null}
+                  {tab === 'texts' ? <TextsPanel {...panel} /> : null}
+                  {tab === 'photos' ? <PhotosPanel {...panel} /> : null}
+                  {tab === 'sections' ? <SectionsPanel {...panel} /> : null}
+                  {tab === 'gift' ? <GiftPanel {...panel} /> : null}
+                  {tab === 'ai' ? <AiPanel {...panel} trial={trial} onTrial={setTrial} /> : null}
+                </fieldset>
+              </TabPanel>
+            ))}
+          </Tabs>
+        </div>
+
+        <div
+          className={cx(
+            'flex min-w-0 flex-col gap-3 lg:sticky lg:top-4 lg:h-[calc(100dvh-2rem)]',
+            'max-lg:h-[calc(100dvh-15rem)] max-lg:min-h-120',
+            mode === 'edit' && 'max-lg:hidden',
+          )}
+        >
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Segmented
+              label={t('preview.device')}
+              className="max-md:hidden"
+              value={device}
+              onValueChange={setDevice}
+              options={[
+                { value: 'phone', label: t('preview.phone') },
+                { value: 'desktop', label: t('preview.desktop') },
+              ]}
+            />
+            {view.wedding.locales.length > 1 ? (
+              <Segmented
+                label={t('preview.language')}
+                value={locale}
+                onValueChange={setLocale}
+                options={view.wedding.locales.map((value) => ({
+                  value,
+                  label: <span lang={value}>{LOCALE_NAMES[value].short}</span>,
+                }))}
+              />
+            ) : null}
+            {view.envelopeEnabled ? (
+              <Button size="sm" icon={Mail} onClick={() => setEnvelope((n) => n + 1)}>
+                {t('preview.envelope')}
+              </Button>
+            ) : null}
+          </div>
+          {trial ? (
+            <Notice
+              role="status"
+              action={
+                <Button size="xs" onClick={() => setTrial(null)}>
+                  {ai('stop')}
+                </Button>
+              }
+            >
+              {ai('trying', { title: trial.title })}
+            </Notice>
+          ) : published ? null : (
+            <p className="text-center text-caption text-text-muted">{t('preview.unpublished')}</p>
+          )}
+          <div className="min-h-0 flex-1">
+            <DevicePreview
+              view={shown}
+              locale={locale}
+              device={device}
+              messages={messages}
+              brandName={brandName}
+              envelope={envelope}
+              onEnvelopeGone={() => setEnvelope(0)}
+              label={t('preview.label')}
+            />
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,120 @@
+.card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  container-type: inline-size;
+  background: var(--inv-paper);
+  color: var(--inv-ink);
+  text-align: center;
+  overflow-wrap: break-word;
+}
+
+/* Without a photograph this is a framed monogram on the accent colour. */
+.photo {
+  position: relative;
+  min-height: 300px;
+  flex: 1 1 62%;
+  background: var(--inv-accent);
+}
+
+.photo picture,
+.photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.initials {
+  position: absolute;
+  inset: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5cqi;
+  padding-bottom: 40px;
+  border: 1px solid color-mix(in srgb, var(--inv-paper) 55%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--inv-paper) 30%, transparent);
+  outline-offset: -8px;
+  color: var(--inv-paper);
+  font-family: var(--inv-display);
+  font-size: 30cqi;
+  font-weight: var(--inv-display-weight);
+  line-height: 1;
+}
+
+/* A leaning hairline joins the two letters. */
+.initials i {
+  width: 1px;
+  height: 0.9em;
+  background: currentColor;
+  opacity: 0.7;
+  rotate: 18deg;
+}
+
+.band {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  padding: 0 20px 28px;
+}
+
+.names {
+  display: flex;
+  min-width: min(100%, 16rem);
+  max-width: 100%;
+  flex-direction: column;
+  align-items: center;
+  margin-top: -56px;
+  padding: 24px 24px 12px;
+  background: var(--inv-paper);
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  line-height: calc(var(--inv-display-leading) * 1.05);
+}
+
+.names span {
+  max-width: 100%;
+  text-wrap: balance;
+}
+
+.names em {
+  font-family: var(--inv-text);
+  font-size: max(1rem, 0.36em);
+  font-style: italic;
+  line-height: 1.6;
+  color: var(--inv-accent);
+}
+
+.date {
+  padding: 8px 20px;
+  border-block: 1px solid var(--inv-rule);
+  font-family: var(--inv-display);
+  font-size: 1.25rem;
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: 0.08em;
+  line-height: 1.75rem;
+}
+
+.facts {
+  display: grid;
+  margin-top: 14px;
+  font-family: var(--inv-text);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  color: var(--inv-muted);
+  text-wrap: balance;
+}
+
+.intro {
+  max-width: 34ch;
+  margin-top: 12px;
+  font-family: var(--inv-text);
+  font-size: 0.9375rem;
+  font-style: italic;
+  line-height: 1.375rem;
+  color: var(--inv-muted);
+  text-wrap: balance;
+  white-space: pre-line;
+}
