@@ -42,9 +42,9 @@ export const WEDDING_NAV: readonly NavEntry[] = [
   { key: 'invitation', path: 'invitation', section: 'invitation', ready: true, tab: 3 },
   { key: 'send', path: 'send', section: 'invitation', ready: false },
   { key: 'seating', path: 'seating', section: 'seating', ready: true, tab: 4 },
-  { key: 'budget', path: 'budget', section: 'budget', feature: 'budget', ready: false },
-  { key: 'timeline', path: 'timeline', section: 'timeline', feature: 'timeline', ready: false },
-  { key: 'print', path: 'print', section: 'print', ready: false },
+  { key: 'budget', path: 'budget', section: 'budget', feature: 'budget', ready: true },
+  { key: 'timeline', path: 'timeline', section: 'timeline', feature: 'timeline', ready: true },
+  { key: 'print', path: 'print', section: 'print', ready: true },
   { key: 'settings', path: 'settings', ready: true, foot: true },
 ];
 

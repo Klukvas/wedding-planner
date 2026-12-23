@@ -1,29 +1,27 @@
-/** The hall plan at a true scale, with a scale bar and, on request, the names. */
+/**
+ * The hall plan at a true scale, with a scale bar and, on request, the names: written at the
+ * tables where they fit, otherwise as seat numbers with a legend.
+ */
 import {
-  boundsOf,
-  CHAIR_SIZE_CM,
-  circleOverlapsPolygon,
   describeElement,
-  fitName,
   isTableType,
-  layoutSeatLabels,
-  polygonsOverlap,
-  rotatePoint,
-  seatsOf,
   toPlan,
   type DrawnElement,
   type PersonName,
-  type Point,
   type Primitive,
-  type SeatLabel,
 } from '@wp/core/floor';
 import {
   compareTables,
   paperMm,
+  PLAN_NAMES_UP_TO,
+  placePlanLabels,
+  planBox,
+  planLabelSizes,
   planLayout,
+  printTextWidth,
   scaleBarCm,
-  type Box,
   type PaperSize,
+  type PlanLabels,
   type PlanLayout,
   type PlanScale,
   type PlanTile,
@@ -48,28 +46,13 @@ export interface PlanOptions {
   subtitle: string;
 }
 
-/** Names on the drawing only where they stay readable. */
-const NAMES_UP_TO: PlanScale = 100;
-
-/** The hall together with whatever stands outside its walls. */
-export function planBox({ widthCm, heightCm, elements }: PlanData): Box {
-  let [minX, minY, maxX, maxY] = [0, 0, widthCm, heightCm];
-  for (const element of elements) {
-    const b = boundsOf(element, { seats: true });
-    minX = Math.min(minX, b.minX);
-    minY = Math.min(minY, b.minY);
-    maxX = Math.max(maxX, b.maxX);
-    maxY = Math.max(maxY, b.maxY);
-  }
-  // Half the wall line, so it is not cut at the edge of the drawing.
-  const pad = 4;
-  return {
-    x: minX - pad,
-    y: minY - pad,
-    width: maxX - minX + 2 * pad,
-    height: maxY - minY + 2 * pad,
-  };
-}
+/** The legend beside the plan, in millimetres. */
+const LEGEND_COLUMN = 45;
+const LEGEND_GAP = 4;
+const LEGEND_LINE = 3;
+const LEGEND_TEXT = 2.4;
+/** A table's heading and the space under its list, in lines. */
+const LEGEND_HEADING = 2;
 
 const FIXTURE_FILL: Partial<Record<Primitive['kind'] | string, string>> = {
   stage: '#efeee9',
@@ -78,110 +61,24 @@ const FIXTURE_FILL: Partial<Record<Primitive['kind'] | string, string>> = {
   column: '#8b8473',
 };
 
-type Measure = (text: string, size: number) => number;
-
-/** The rectangle a name covers, in plan coordinates. */
-function labelOutline(label: SeatLabel, width: number, size: number): Point[] {
-  const start = label.align === 'start' ? 0 : label.align === 'end' ? -width : -width / 2;
-  return [
-    { x: start, y: -size * 0.55 },
-    { x: start + width, y: -size * 0.55 },
-    { x: start + width, y: size * 0.55 },
-    { x: start, y: size * 0.55 },
-  ].map((corner) => {
-    const at = rotatePoint(corner, label.rotation);
-    return { x: label.x + at.x, y: label.y + at.y };
-  });
-}
-
-/**
- * The per-table layout cannot see the neighbours, so names that run into another table, a
- * fixture or an earlier name are shortened here, down to initials, or left to the list.
- */
-function placeNames(
-  data: PlanData,
-  elements: readonly PlanElement[],
-  size: number,
-  measure: Measure,
-  cm: (mm: number) => number,
-): SeatLabel[] {
-  const chairs = elements.flatMap((element) =>
-    seatsOf(element).map((seat) => ({ element: element.id, centre: { x: seat.x, y: seat.y } })),
-  );
-  const solids = elements
-    .filter((e) => e.type !== 'label')
-    .map((e) => {
-      const corners = [
-        { x: -e.w / 2, y: -e.h / 2 },
-        { x: e.w / 2, y: -e.h / 2 },
-        { x: e.w / 2, y: e.h / 2 },
-        { x: -e.w / 2, y: e.h / 2 },
-      ];
-      return { element: e.id, outline: corners.map((p) => toPlan(e, p)) };
-    });
-  const taken: Point[][] = [];
-  const placed: SeatLabel[] = [];
-
-  for (const element of elements) {
-    const seated = data.seats.get(element.id);
-    if (!seated || !isTableType(element.type)) continue;
-    const labels = layoutSeatLabels(element, seated, {
-      fontSize: size,
-      measure,
-      maxWidth: cm(17),
-      reserveRadius: cm(4),
-      placement: 'outside',
-    });
-    const free = (box: Point[]) =>
-      !taken.some((other) => polygonsOverlap(box, other)) &&
-      !chairs.some(
-        (c) => c.element !== element.id && circleOverlapsPolygon(c.centre, CHAIR_SIZE_CM / 2, box),
-      ) &&
-      !solids.some((s) => s.element !== element.id && polygonsOverlap(box, s.outline));
-    for (const label of labels) {
-      if (label.hidden) continue;
-      let { text, width } = label;
-      let box = labelOutline(label, width, size);
-      while (!free(box)) {
-        const shorter = fitName(seated.get(label.index)!, width * 0.8, size, measure);
-        if (shorter === null || measure(shorter, size) >= width) {
-          text = '';
-          break;
-        }
-        text = shorter;
-        width = measure(shorter, size);
-        box = labelOutline(label, width, size);
-      }
-      if (!text) continue;
-      taken.push(box);
-      placed.push({ ...label, text, width });
-    }
-  }
-  return placed;
-}
+const fullName = (p: PersonName) => `${p.firstName} ${p.lastName ?? ''}`.trim();
 
 /** Line widths and text sizes are given on paper, so they are turned into plan centimetres. */
-function drawing(
-  data: PlanData,
-  scale: PlanScale,
-  context: DocumentContext,
-  names: boolean,
-): string {
+function drawing(data: PlanData, scale: PlanScale, placed: PlanLabels): string {
   const cm = (mm: number) => Math.round(((mm * scale) / 10) * 100) / 100;
+  const round = (value: number) => Math.round(value * 100) / 100;
   const elements = [...data.elements].sort((a, b) => a.zIndex - b.zIndex);
   const bodies: string[] = [];
   const texts: string[] = [];
-  const measure: Measure = (text, size) => [...text].length * size * 0.56;
-  const labels = names
-    ? placeNames(data, elements, cm(1.7), measure, cm).map((label) => {
-        const anchor = label.align === 'center' ? 'middle' : label.align;
-        return `<text x="${label.x}" y="${label.y}" font-size="${cm(1.7)}" text-anchor="${anchor}" dominant-baseline="central" transform="rotate(${label.rotation} ${label.x} ${label.y})" class="plan-name">${esc(label.text)}</text>`;
-      })
-    : [];
+  const labels = placed.labels.map((label) => {
+    const [x, y] = [round(label.x), round(label.y)];
+    return `<text x="${x}" y="${y}" font-size="${label.fontSize}" text-anchor="${label.align}" dominant-baseline="central" transform="rotate(${label.rotation} ${x} ${y})" class="plan-name">${esc(label.text)}</text>`;
+  });
 
   for (const element of elements) {
     const described = describeElement(element);
     const seated = data.seats.get(element.id);
+    const numbered = placed.numbered.has(element.id);
     const shapes = described.shapes.map((shape) => {
       switch (shape.kind) {
         case 'circle':
@@ -193,8 +90,16 @@ function drawing(
           return `<path d="${shape.d}" fill="${FIXTURE_FILL[shape.role] ?? '#fff'}" stroke="var(--ink)" stroke-width="${cm(0.3)}"${
             shape.role === 'dance_floor' ? ` stroke-dasharray="${cm(1.6)} ${cm(1)}"` : ''
           }/>`;
-        case 'chair':
-          return `<circle cx="${shape.cx}" cy="${shape.cy}" r="${shape.r - cm(0.1)}" fill="${seated?.has(shape.index) ? 'var(--rule)' : '#fff'}" stroke="var(--muted)" stroke-width="${cm(0.18)}"/>`;
+        case 'chair': {
+          const taken = seated?.has(shape.index) ?? false;
+          if (taken && numbered) {
+            const at = toPlan(element, { x: shape.cx, y: shape.cy });
+            texts.push(
+              `<text x="${round(at.x)}" y="${round(at.y)}" font-size="${cm(2.1)}" text-anchor="middle" dominant-baseline="central" class="plan-seat">${shape.index + 1}</text>`,
+            );
+          }
+          return `<circle cx="${shape.cx}" cy="${shape.cy}" r="${shape.r - cm(0.1)}" fill="${taken && !numbered ? 'var(--rule)' : '#fff'}" stroke="${taken && numbered ? 'var(--ink)' : 'var(--muted)'}" stroke-width="${cm(0.18)}"/>`;
+        }
         default:
           return '';
       }
@@ -218,6 +123,55 @@ function drawing(
 
   const wall = `<rect x="0" y="0" width="${data.widthCm}" height="${data.heightCm}" fill="none" stroke="var(--ink)" stroke-width="${cm(0.6)}" data-role="wall"/>`;
   return `${wall}${bodies.join('')}${labels.join('')}${texts.join('')}`;
+}
+
+interface TableList {
+  id: string;
+  label: string;
+  people: { seat: number; name: string }[];
+}
+
+function tableLists(data: PlanData): TableList[] {
+  return data.elements
+    .filter((e) => isTableType(e.type) && data.seats.has(e.id))
+    .sort((a, b) => compareTables(a.tableLabel ?? '', b.tableLabel ?? ''))
+    .map((table) => ({
+      id: table.id,
+      label: table.tableLabel ?? '',
+      people: [...data.seats.get(table.id)!]
+        .sort(([a], [b]) => a - b)
+        .map(([index, person]) => ({ seat: index + 1, name: fullName(person) })),
+    }));
+}
+
+const tableBlock = (table: TableList, context: DocumentContext, count: boolean) =>
+  `<h3 class="display"><span>${esc(table.label ? `${context.strings.table} ${table.label}` : context.strings.unnamedTable)}</span>${count ? `<small class="num">${table.people.length}</small>` : ''}</h3><ol>${table.people
+    .map((p) => `<li><b class="num">${p.seat}</b><span>${esc(p.name)}</span></li>`)
+    .join('')}</ol>`;
+
+/**
+ * Columns of the legend that fit next to the drawing, or null when they do not all fit. Whole
+ * tables only: a list cut between two columns is easy to misread.
+ */
+function legendColumns(tables: readonly TableList[], spare: number, height: number) {
+  const fitting = Math.min(3, Math.floor(spare / (LEGEND_COLUMN + LEGEND_GAP)));
+  const lines = Math.floor(height / LEGEND_LINE);
+  const columns: TableList[][] = [[]];
+  let used = 0;
+  for (const table of tables) {
+    const own = table.people.reduce(
+      (sum, p) => sum + Math.ceil(printTextWidth(p.name, LEGEND_TEXT) / (LEGEND_COLUMN - 5)),
+      LEGEND_HEADING,
+    );
+    if (used + own > lines) {
+      columns.push([]);
+      used = 0;
+    }
+    if (own > lines || columns.length > fitting) return null;
+    columns.at(-1)!.push(table);
+    used += own;
+  }
+  return fitting > 0 ? columns : null;
 }
 
 function scaleBar(scale: PlanScale, context: DocumentContext): string {
@@ -259,11 +213,20 @@ const CSS = `
 .plan-number{fill:var(--ink);font-family:'Golos Text';font-weight:500}
 .plan-caption{fill:var(--muted);font-family:'Golos Text'}
 .plan-name{fill:var(--ink);font-family:'Golos Text'}
+.plan-seat{fill:var(--ink);font-family:'Golos Text';font-weight:500;font-variant-numeric:tabular-nums}
+.plan-legend{right:10mm;top:30mm;display:flex;gap:4mm;justify-content:flex-end}
+.legend-column{width:45mm}
+.legend-column h3,.roster-table h3{font-weight:400;border-bottom:0.25mm solid var(--rule)}
+.legend-column h3{font-size:10pt;line-height:4mm;height:4.5mm;margin-bottom:0.3mm}
+.legend-column ol{margin-bottom:1.2mm}
+.legend-column li{list-style:none;display:flex;gap:1mm;font-size:2.4mm;line-height:3mm;overflow-wrap:anywhere}
+.legend-column li b{flex:none;width:4mm;text-align:right;font-weight:600}
 .roster{columns:3;column-gap:7mm}
 .roster-table{break-inside:avoid;margin-bottom:4.5mm}
-.roster-table h3{font-size:14pt;border-bottom:0.25mm solid var(--rule);margin-bottom:1.5mm;font-weight:400;display:flex;justify-content:space-between;align-items:baseline}
+.roster-table h3{font-size:14pt;margin-bottom:1.5mm;display:flex;justify-content:space-between;align-items:baseline}
 .roster-table h3 small{font-family:'Golos Text';font-size:8pt;color:var(--muted)}
-.roster-table li{list-style:none;font-size:9pt;line-height:1.45;overflow-wrap:anywhere}`;
+.roster-table li{list-style:none;display:flex;gap:2mm;font-size:9pt;line-height:1.45;overflow-wrap:anywhere}
+.roster-table li b{flex:none;width:4mm;text-align:right;font-weight:500;color:var(--muted)}`;
 
 function sheet(
   data: PlanData,
@@ -272,6 +235,7 @@ function sheet(
   options: PlanOptions,
   context: DocumentContext,
   content: string,
+  side: { legend: TableList[][] | null; note: string | null },
 ): string {
   const { strings } = context;
   const tiled = layout.tiles.length > 1;
@@ -286,32 +250,35 @@ function sheet(
         column: tile.column,
       })
     : '';
+  const legendWidth = side.legend ? side.legend.length * (LEGEND_COLUMN + LEGEND_GAP) : 0;
+  const legend = side.legend
+    ? `<div class="abs plan-legend">${side.legend
+        .map(
+          (column) =>
+            `<div class="legend-column">${column.map((t) => tableBlock(t, context, false)).join('')}</div>`,
+        )
+        .join('')}</div>`
+    : '';
+  const note = side.note ? `${esc(side.note)}<br>` : '';
   return `<section class="sheet ${SHEET_CLASS[options.paper][layout.orientation]}" data-scale="${layout.scale}">
 <header class="abs plan-head">
   <div style="min-width:0;flex:1"><div class="display plan-title" data-fit="10">${esc(coupleLine(context))}</div>
   <div class="plan-sub muted">${esc(strings.planTitle)} · ${esc(options.subtitle)}</div></div>
   <div class="plan-scale"><b class="display num">1:${layout.scale}</b><span class="muted">${esc(options.paper.toUpperCase())}${where ? ` · ${esc(where)}` : ''}</span></div>
 </header>
-<div class="abs plan-area" style="width:${layout.area.width}mm;height:${layout.area.height}mm">
+<div class="abs plan-area" style="width:${layout.area.width - legendWidth}mm;height:${layout.area.height}mm">
   <svg data-role="plan" width="${width}mm" height="${height}mm" viewBox="${tile.view.x} ${tile.view.y} ${tile.view.width} ${tile.view.height}">${content}</svg>
-</div>
-<footer class="abs plan-foot">${scaleBar(layout.scale, context)}<div class="muted">${esc(strings.planNote)}</div></footer>
+</div>${legend}
+<footer class="abs plan-foot">${scaleBar(layout.scale, context)}<div class="muted" style="text-align:right">${note}${esc(strings.planNote)}</div></footer>
 </section>`;
 }
 
 /** The list of names by table that accompanies a plan with names. */
-function roster(data: PlanData, context: DocumentContext, subtitle: string): string {
-  const tables = data.elements
-    .filter((e) => isTableType(e.type) && data.seats.has(e.id))
-    .sort((a, b) => compareTables(a.tableLabel ?? '', b.tableLabel ?? ''));
+function roster(tables: TableList[], context: DocumentContext, subtitle: string): string {
   if (tables.length === 0) return '';
-  const blocks = tables.map((table) => {
-    const seated = [...data.seats.get(table.id)!].sort(([a], [b]) => a - b);
-    const names = seated
-      .map(([, p]) => `<li>${esc(`${p.firstName} ${p.lastName ?? ''}`.trim())}</li>`)
-      .join('');
-    return `<div class="roster-table"><h3 class="display"><span>${esc(context.strings.table)} ${esc(table.tableLabel ?? '')}</span><small class="num">${seated.length}</small></h3><ul>${names}</ul></div>`;
-  });
+  const blocks = tables.map(
+    (table) => `<div class="roster-table">${tableBlock(table, context, true)}</div>`,
+  );
   return `<section class="flow"><h2 class="display" style="font-size:20pt;font-weight:400">${esc(context.strings.guestsByTable)}</h2>
 <div class="muted" style="font-size:8.500pt;margin-bottom:6mm">${esc(coupleLine(context))} · ${esc(subtitle)}</div>
 <div class="roster">${blocks.join('')}</div></section>`;
@@ -322,10 +289,34 @@ export function planDocument(
   options: PlanOptions,
   context: DocumentContext,
 ): DocumentPart {
-  const layout = planLayout(planBox(data), options.paper);
-  const names = options.names && layout.scale <= NAMES_UP_TO;
-  const content = drawing(data, layout.scale, context, names);
-  const sheets = layout.tiles.map((tile) => sheet(data, layout, tile, options, context, content));
-  const list = options.names ? roster(data, context, options.subtitle) : '';
-  return { css: CSS, html: sheets.join('') + list };
+  const box = planBox(data);
+  const layout = planLayout(box, options.paper);
+  const placed: PlanLabels =
+    options.names && layout.scale <= PLAN_NAMES_UP_TO
+      ? placePlanLabels(data.elements, data.seats, {
+          hall: data,
+          ...planLabelSizes(layout.scale),
+        })
+      : { labels: [], numbered: new Set() };
+  const content = drawing(data, layout.scale, placed);
+  const tables = options.names ? tableLists(data) : [];
+  const numbered = tables.filter((t) => placed.numbered.has(t.id));
+  const legend =
+    numbered.length > 0 && layout.tiles.length === 1
+      ? legendColumns(
+          numbered,
+          layout.area.width - paperMm(box.width, layout.scale),
+          layout.area.height,
+        )
+      : null;
+  const note =
+    numbered.length === 0
+      ? null
+      : legend
+        ? context.strings.seatNumbersBeside
+        : context.strings.seatNumbersBelow;
+  const sheets = layout.tiles.map((tile) =>
+    sheet(data, layout, tile, options, context, content, { legend, note }),
+  );
+  return { css: CSS, html: sheets.join('') + roster(tables, context, options.subtitle) };
 }

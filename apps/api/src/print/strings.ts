@@ -9,6 +9,9 @@ export interface PrintStrings {
   planTitle: string;
   planScale: string;
   planNote: string;
+  seatNumbersBeside: string;
+  seatNumbersBelow: string;
+  unnamedTable: string;
   sheet: string;
   metres: string;
   guestsByTable: string;
