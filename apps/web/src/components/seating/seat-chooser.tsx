@@ -1,14 +1,14 @@
 'use client';
 
 import { ArrowRightLeft, UserMinus } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import type { SeatRef } from '@wp/core/seating';
 import { Button } from '@/components/ui/button';
 import { SearchInput } from '@/components/ui/input';
 import { groupGuests, isUnseated, matchesGuest, tableOfGuest } from '@/lib/floor/guest-list';
 import { fullName } from '@/lib/floor/scene';
-import { freeSeats, guestAt, isReadOnlyTable } from '@/lib/floor/seating-actions';
+import { freeSeats, guestAt, isReadOnlyTable, seatsNow } from '@/lib/floor/seating-actions';
 import { useEditor, useElementName, useEngine } from './context';
 import { useGuestMeta } from './guest-row';
 
@@ -50,10 +50,11 @@ export function SeatChooser({
   const occupant = occupantId ? guests[occupantId] : undefined;
   const meta = useGuestMeta();
   const elementName = useElementName();
+  const locale = useLocale();
 
   const groups = useMemo(
-    () => groupGuests(guests, households, (g) => isUnseated(g, assignments), query),
-    [guests, households, assignments, query],
+    () => groupGuests(guests, households, (g) => isUnseated(g, assignments), locale, query),
+    [guests, households, assignments, locale, query],
   );
   // With a query, guests of other tables show too: picking one moves them here.
   const seated = useMemo(
@@ -107,7 +108,10 @@ export function SeatChooser({
               <Button
                 size="sm"
                 icon={ArrowRightLeft}
-                onClick={() => ui.setState({ carry: { guestIds: [occupant.id] }, seat: null })}
+                onClick={() => {
+                  const seen = seatsNow(engine.state, [occupant.id]);
+                  ui.setState({ carry: { guestIds: [occupant.id], seen }, seat: null });
+                }}
               >
                 {t('move')}
               </Button>
@@ -138,7 +142,7 @@ export function SeatChooser({
                   className="flex items-center gap-2 border-b border-line py-1.5"
                 >
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{family.name}</span>
+                    <span className="block font-medium break-words">{family.name}</span>
                     <span className="block truncate text-caption text-text-muted">
                       {family.members.map((m) => m.firstName).join(', ')}
                     </span>

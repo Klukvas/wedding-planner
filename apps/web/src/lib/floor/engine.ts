@@ -1,7 +1,8 @@
 /**
- * The plan as the editor sees it. Every change shows at once, is queued per element and sent
- * with the last confirmed revision; what the server confirms is kept apart (`base`), so a refused
- * or remotely changed element can always fall back to it. Co-editors are followed by polling.
+ * The plan as the editor sees it. Every own edit is a set of writes, each with the value it was
+ * based on. What the server has confirmed is kept apart (`base`); the screen shows it with the
+ * unsent writes on top. A write is applied, merged with what a co-editor did to other values, or
+ * refused with a notice. Co-editors are followed by polling.
  */
 import type {
   ElementDto,
@@ -11,26 +12,29 @@ import type {
   SeatingLimitsDto,
 } from '@wp/core/contracts/floor';
 import type { RuleDto, SeatAssignmentDto } from '@wp/core/contracts/seating';
-import { isTableType } from '@wp/core/floor';
+import { isTableType, maxSeats } from '@wp/core/floor';
 import { sameSeat, type SeatOp, type SeatRef } from '@wp/core/seating';
-import { applyPatches, enablePatches, freeze, produceWithPatches, type Draft } from 'immer';
+import { freeze, produce, type Draft } from 'immer';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { ApiError } from '../api/error';
 import type { CreateElementBody, ElementPatch, FloorAdapter, PlanPatch, RuleBody } from './adapter';
 import {
-  changesBetween,
+  composite,
   diffDoc,
   HALL_FIELDS,
-  isMove,
+  isGeometry,
+  propsBetween,
+  sameAs,
   sameValue,
-  type Command,
+  valueOf,
+  withValue,
+  type Change,
   type Doc,
-  type ElementChanges,
-  type ElementField,
+  type HallField,
+  type Prop,
+  type Write,
 } from './doc';
 import { History } from './history';
-
-enablePatches();
 
 export interface EngineState {
   plan: PlanDto;
@@ -53,9 +57,12 @@ export interface EngineState {
 }
 
 export type Notice =
-  | { kind: 'conflict'; element: ElementDto }
+  /** An edit of this element was not applied: somebody else was there first. */
+  | { kind: 'conflict'; element: ElementDto; intent?: number }
+  /** An undo or redo was not applied, or had nothing left to apply. */
+  | { kind: 'replay_conflict' }
   | { kind: 'remote'; ids: string[] }
-  | { kind: 'seats_conflict' }
+  | { kind: 'seats_conflict'; guestIds: string[] }
   | { kind: 'plan_conflict' }
   | { kind: 'rules_conflict' }
   | { kind: 'error'; error: unknown };
@@ -67,16 +74,33 @@ export interface EngineOptions {
   now?: () => number;
 }
 
+export interface ChangeOptions {
+  /** Successive changes with the same key become one step and one request. */
+  merge?: string;
+  /**
+   * Turns the plan of now into what the person saw when they started: a typed field or a drag
+   * takes time, and somebody else may have changed the value meanwhile.
+   */
+  seen?: (doc: Draft<Doc>) => void;
+}
+
+interface Submit extends Omit<ChangeOptions, 'seen'> {
+  expectedRevision?: number;
+  replay?: { direction: 'undo' | 'redo'; of: Write[][] };
+}
+
 interface Job {
+  type: 'element' | 'moves' | 'seats' | 'plan' | 'dismiss';
   /** Jobs sharing a key are sent one after another. */
   keys: string[];
-  /** What counts as unconfirmed while the job lives: elements, guests or the hall. */
-  owned: string[];
   /** Set while the job waits, so that a later change of the same thing can join it. */
   merge?: string;
-  /** What is still to be sent: a change somebody else has overtaken is taken out. */
-  commands: Command[];
+  writes: Write[];
   expectedRevision?: number;
+  /** A request is out: what the server reports may already be ours. */
+  inflight: boolean;
+  /** A request may have reached the server, though no reply said so. */
+  sent: boolean;
 }
 
 const unseated = (guestId: string): SeatAssignmentDto => ({
@@ -92,9 +116,6 @@ const sameAssignment = (a: SeatAssignmentDto, b: SeatAssignmentDto) =>
   sameSeat(a.seat, b.seat) &&
   a.displacedFrom?.elementId === b.displacedFrom?.elementId &&
   a.displacedFrom?.seatIndex === b.displacedFrom?.seatIndex;
-
-const held = (a: SeatAssignmentDto | undefined): a is SeatAssignmentDto =>
-  Boolean(a && (a.seat || a.displacedFrom));
 
 export const countTables = (elements: Record<string, ElementDto>): number =>
   Object.values(elements).filter((e) => isTableType(e.type)).length;
@@ -119,19 +140,24 @@ export function newElementId(): string {
 export class FloorEngine {
   store: StoreApi<EngineState>;
   private readonly history = new History();
+  /** What the server has confirmed, deleted elements included. */
   private readonly elements = new Map<string, ElementDto>();
   private readonly assignments = new Map<string, SeatAssignmentDto>();
   private plan: PlanDto;
+  /** Where the next poll starts. */
   private cursor: number;
-  private readonly pending = new Map<string, number>();
+  /** The newest revision any reply of ours has carried. */
+  private latest: number;
   private readonly jobs = new Set<Job>();
-  /** Elements sent for creation and not yet confirmed. */
-  private readonly creating = new Set<string>();
   private readonly tails = new Map<string, Promise<void>>();
   private readonly waiting = new Map<string, Job>();
   private readonly listeners = new Set<(notice: Notice) => void>();
   private polling: Promise<void> | null = null;
   private disposed = false;
+  private intents = 0;
+  /** Requests outside the queue. */
+  private direct = 0;
+  private guarding = false;
   private readonly isOnline: () => boolean;
   private readonly wait: (attempt: number) => Promise<void>;
   private readonly now: () => number;
@@ -150,6 +176,7 @@ export class FloorEngine {
     this.now = options.now ?? Date.now;
     this.plan = payload.plan;
     this.cursor = payload.plan.revision;
+    this.latest = payload.plan.revision;
     this.store = createStore<EngineState>(() => ({
       plan: payload.plan,
       elements: {},
@@ -188,8 +215,18 @@ export class FloorEngine {
     };
   }
 
+  /** Counts own actions, so that a wait can tell whether the person kept working. */
+  get edits(): number {
+    return this.intents;
+  }
+
   get state(): EngineState {
     return this.store.getState();
+  }
+
+  /** How far the plan of the server has been read. */
+  get revision(): number {
+    return this.cursor;
   }
 
   /** Resolves when nothing is on its way. */
@@ -203,16 +240,11 @@ export class FloorEngine {
 
   // --- user actions ------------------------------------------------------------------------
 
-  /** One undoable step. `merge` folds repeated nudges or steppers into one. */
-  change(recipe: (doc: Draft<Doc>) => void, options: { merge?: string } = {}): void {
-    if (!this.state.canWrite) return;
-    const doc = this.doc();
-    const [next, forward, backward] = produceWithPatches(doc, recipe);
-    if (forward.length === 0) return;
-    const commands = diffDoc(doc, next);
-    if (commands.length === 0) return;
-    this.history.push({ forward, backward, merge: options.merge, at: this.now() });
-    this.apply(next, commands, options.merge);
+  /** One action and one step of undo. Its number, or null when nothing was applied. */
+  change(recipe: (doc: Draft<Doc>) => void, options: ChangeOptions = {}): number | null {
+    const current = this.doc();
+    const seen = options.seen ? produce(current, options.seen) : current;
+    return this.submit(diffDoc(seen, produce(seen, recipe)), { merge: options.merge });
   }
 
   /**
@@ -222,76 +254,106 @@ export class FloorEngine {
   commitGesture(
     seen: readonly ElementDto[],
     results: readonly ElementDto[],
-    fields: readonly ElementField[],
-  ): void {
-    const overtaken: ElementDto[] = [];
-    this.change((doc) => {
-      seen.forEach((from, i) => {
-        const current = this.state.elements[from.id];
-        if (!current || fields.some((field) => !sameValue(current[field], from[field]))) {
-          overtaken.push(current ?? from);
-          return;
-        }
-        const target = doc.elements[from.id]! as unknown as Record<string, unknown>;
-        for (const field of fields) {
-          if (!sameValue(from[field], results[i]![field])) target[field] = results[i]![field];
-        }
-      });
-    });
-    for (const element of overtaken) this.emit({ kind: 'conflict', element });
+    fields: readonly (keyof ElementDto)[],
+  ): number | null {
+    return this.change(
+      (doc) => {
+        seen.forEach((from, i) => {
+          const target = doc.elements[from.id]! as unknown as Record<string, unknown>;
+          for (const field of fields) {
+            if (!sameValue(from[field], results[i]![field])) target[field] = results[i]![field];
+          }
+        });
+      },
+      {
+        seen: (doc) => {
+          for (const element of seen) doc.elements[element.id] = element;
+        },
+      },
+    );
+  }
+
+  /** An edit that can no longer be made: what it was for has gone or changed underneath. */
+  reject(element: ElementDto): void {
+    this.emit({ kind: 'conflict', element: this.elements.get(element.id) ?? element });
   }
 
   /** Applies an autoseat proposal; refused if anything changed since it was computed. */
-  applyProposal(ops: readonly SeatOp[], expectedRevision: number): void {
+  applyProposal(ops: readonly SeatOp[], expectedRevision: number): number | null {
     const doc = this.doc();
-    const [next, forward, backward] = produceWithPatches(doc, (draft) => {
+    const next = produce(doc, (draft) => {
       for (const op of ops) {
         if (op.to) draft.seats[op.guestId] = op.to;
         else delete draft.seats[op.guestId];
       }
     });
-    if (forward.length === 0) return;
-    this.history.push({ forward, backward, at: this.now() });
-    this.apply(next, diffDoc(doc, next), undefined, expectedRevision);
+    return this.submit(diffDoc(doc, next), { expectedRevision });
   }
 
-  undo(): void {
-    this.replay(this.history.undo());
+  /** Takes back the last step, or the given action. */
+  undo(intent?: number): void {
+    const steps = this.history.undo(intent);
+    if (!steps && intent !== undefined && !this.history.undone(intent)) {
+      this.emit({ kind: 'replay_conflict' });
+    }
+    this.replay('undo', steps);
   }
 
   redo(): void {
-    this.replay(this.history.redo());
+    this.replay('redo', this.history.redo());
+  }
+
+  private replay(direction: 'undo' | 'redo', steps: ReturnType<History['undo']>): void {
+    if (!steps || !this.state.canWrite) return this.flags();
+    this.submit(
+      steps.map((step) => step.change),
+      { replay: { direction, of: steps.map((step) => step.of) } },
+    );
   }
 
   /** Forgets a "lost their seat" entry. */
   dismissLost(guestId: string): void {
-    this.enqueue({
-      keys: ['seats'],
-      commands: [{ kind: 'seats', ops: [{ guestId, expect: null, to: null }] }],
-    });
-    this.setAssignment(unseated(guestId));
+    const write: Write = {
+      kind: 'seat',
+      id: guestId,
+      before: null,
+      after: null,
+      intent: ++this.intents,
+    };
+    this.enqueue({ type: 'dismiss', keys: ['seats'], writes: [write] });
+    this.render();
   }
 
   async releaseDeclined(): Promise<void> {
-    await this.direct('seats_conflict', async () => {
+    await this.request('seats_conflict', async () => {
       const result = await this.adapter.seating!.releaseDeclined();
-      this.confirmAssignments(result.assignments);
+      this.latest = Math.max(this.latest, result.revision);
+      const released = new Set(result.assignments.map((a) => a.guestId));
+      this.history.forget((w) => w.kind === 'seat' && released.has(w.id));
+      for (const a of result.assignments) this.assignments.set(a.guestId, a);
+      this.render();
+      this.flags();
     });
   }
 
-  async saveRule(body: RuleBody, ruleId?: string): Promise<boolean> {
-    return this.direct('rules_conflict', async () => {
+  /** `revision` is the one the person was editing; a later one of a co-editor refuses the save. */
+  async saveRule(body: RuleBody, ruleId?: string, revision?: number): Promise<boolean> {
+    if (ruleId && !this.state.rules[ruleId]) {
+      this.emit({ kind: 'rules_conflict' });
+      return false;
+    }
+    return this.request('rules_conflict', async () => {
       const seating = this.adapter.seating!;
       const current = ruleId ? this.state.rules[ruleId] : undefined;
       const { rule } = current
-        ? await seating.updateRule(current.id, current.revision, body)
+        ? await seating.updateRule(current.id, revision ?? current.revision, body)
         : await seating.createRule(body);
       this.store.setState((s) => ({ rules: { ...s.rules, [rule.id]: rule } }));
     });
   }
 
   async removeRule(ruleId: string): Promise<boolean> {
-    return this.direct('rules_conflict', async () => {
+    return this.request('rules_conflict', async () => {
       const current = this.state.rules[ruleId];
       if (!current) return;
       await this.adapter.seating!.removeRule(ruleId, current.revision);
@@ -304,10 +366,19 @@ export class FloorEngine {
   }
 
   /** The size of the hall and its grid; one undoable step like any other. */
-  updatePlan(patch: PlanPatch): void {
-    this.change((doc) => {
-      Object.assign(doc.hall, patch);
-    });
+  updatePlan(patch: PlanPatch, seen?: Partial<PlanDto>): void {
+    this.change(
+      (doc) => {
+        Object.assign(doc.hall, patch);
+      },
+      seen
+        ? {
+            seen: (doc) => {
+              for (const field of HALL_FIELDS) doc.hall[field] = seen[field] ?? doc.hall[field];
+            },
+          }
+        : {},
+    );
   }
 
   // --- following the server ----------------------------------------------------------------
@@ -346,35 +417,18 @@ export class FloorEngine {
     this.adoptPlan(changes.plan);
 
     const remote: string[] = [];
-    let skipped = false;
     for (const element of changes.elements) {
       const known = this.elements.get(element.id);
       if (known && known.revision >= element.revision) continue;
-      // Our own creation may arrive here before its reply; the reply settles it.
-      if (!known && this.creating.has(element.id)) {
-        skipped = true;
-        continue;
-      }
-      const ours = this.pending.has(element.id);
+      if (!this.pendingOn(element.id).length) remote.push(element.id);
       this.adopt(element);
-      if (ours) continue;
-      remote.push(element.id);
-      this.show(element.id);
     }
-    if (remote.length > 0) this.history.drop('elements', remote);
 
     let unknown = false;
-    const moved: string[] = [];
     for (const assignment of changes.assignments) {
-      const { guestId } = assignment;
-      if (!this.state.guests[guestId]) unknown = true;
-      if (sameAssignment(this.assignments.get(guestId) ?? unseated(guestId), assignment)) continue;
-      this.assignments.set(guestId, assignment);
-      if (this.pending.has(guestKey(guestId))) continue;
-      moved.push(guestId);
-      this.showAssignment(guestId);
+      if (!this.state.guests[assignment.guestId]) unknown = true;
+      this.adoptAssignment(assignment);
     }
-    if (moved.length > 0) this.history.drop('seats', moved);
 
     if (changes.rules.length > 0) {
       this.store.setState((s) => {
@@ -387,8 +441,8 @@ export class FloorEngine {
       });
     }
 
-    // Whatever was passed over is asked for again next time.
-    if (!skipped) this.cursor = changes.revision;
+    this.cursor = changes.revision;
+    this.render();
     this.flags();
     if (remote.length > 0) this.emit({ kind: 'remote', ids: remote });
 
@@ -402,49 +456,40 @@ export class FloorEngine {
   }
 
   private replace(payload: FloorPayloadDto): void {
+    // A read that started before our latest change landed would take it back off the screen.
+    if (payload.plan.revision < this.latest) return;
     this.adoptPlan(payload.plan);
     this.cursor = payload.plan.revision;
-    const elements = indexById(payload.elements);
-    const assignments = Object.fromEntries(payload.assignments.map((a) => [a.guestId, a]));
+    const present = new Set(payload.elements.map((e) => e.id));
     // Keep tombstones: undoing a deletion needs their revision.
     for (const [id, element] of this.elements) {
-      if (elements[id] || element.deleted) continue;
+      if (present.has(id) || element.deleted) continue;
       const gone = { ...element, deleted: true };
       this.elements.set(id, gone);
-      if (this.pending.has(id)) this.yieldTo(element, gone);
+      this.theirs(element, gone);
     }
     for (const element of payload.elements) this.adopt(element);
-    this.assignments.clear();
-    for (const a of payload.assignments) this.assignments.set(a.guestId, a);
+    const held = new Map(payload.assignments.map((a) => [a.guestId, a]));
+    for (const id of new Set([...this.assignments.keys(), ...held.keys()])) {
+      this.adoptAssignment(held.get(id) ?? unseated(id));
+    }
 
-    this.store.setState((s) => {
-      for (const [id, element] of Object.entries(s.elements)) {
-        if (this.pending.has(id)) elements[id] = element;
-      }
-      for (const id of Object.keys(elements)) {
-        if (this.pending.has(id) && !s.elements[id]) delete elements[id];
-      }
-      for (const [id, a] of Object.entries(s.assignments)) {
-        if (this.pending.has(guestKey(id))) assignments[id] = a;
-      }
-      return {
-        plan: this.pending.has('plan') ? s.plan : payload.plan,
-        elements: freeze(elements, true),
-        guests: indexById(payload.guests),
-        households: Object.fromEntries(payload.households.map((h) => [h.id, h.name])),
-        assignments,
-        rules: indexById(payload.rules),
-        limits: payload.limits,
-        otherTables: Math.max(
-          0,
-          payload.limits.tables - payload.elements.filter((e) => isTableType(e.type)).length,
-        ),
-        canWrite: payload.canWrite,
-      };
+    this.store.setState({
+      guests: indexById(payload.guests),
+      households: Object.fromEntries(payload.households.map((h) => [h.id, h.name])),
+      rules: indexById(payload.rules),
+      limits: payload.limits,
+      otherTables: Math.max(
+        0,
+        payload.limits.tables - payload.elements.filter((e) => isTableType(e.type)).length,
+      ),
+      canWrite: payload.canWrite,
     });
+    this.render();
+    this.flags();
   }
 
-  // --- local application -------------------------------------------------------------------
+  // --- what is shown -----------------------------------------------------------------------
 
   private doc(): Doc {
     const { plan, elements, assignments } = this.state;
@@ -452,22 +497,19 @@ export class FloorEngine {
     return freeze({ hall, elements, seats: seatsOfAssignments(assignments) }, true);
   }
 
-  private replay(patches: ReturnType<History['undo']>): void {
-    if (!patches || !this.state.canWrite) return this.flags();
-    const doc = this.doc();
-    let next: Doc;
-    try {
-      next = applyPatches(doc, patches);
-    } catch {
-      // The step speaks of something that is no longer there.
-      return this.flags();
+  /** The confirmed plan with every unsent write on top, in the order they were made. */
+  private render(): void {
+    const elements: Record<string, ElementDto> = {};
+    for (const element of this.elements.values()) {
+      if (!element.deleted) elements[element.id] = element;
     }
-    this.apply(next, diffDoc(doc, next));
-  }
-
-  private apply(next: Doc, commands: Command[], merge?: string, expectedRevision?: number): void {
-    const current = this.state;
-    const assignments = { ...current.assignments };
+    const assignments: Record<string, SeatAssignmentDto> = {};
+    for (const a of this.assignments.values()) {
+      if (a.seat || a.displacedFrom) assignments[a.guestId] = a;
+    }
+    let plan = this.plan;
+    /** Removed by an unsent write, in case a later one brings them back. */
+    const removed = new Map<string, ElementDto>();
     const displace = (element: ElementDto, from: number) => {
       for (const a of Object.values(assignments)) {
         if (a.seat?.elementId !== element.id || a.seat.seatIndex < from) continue;
@@ -478,89 +520,191 @@ export class FloorEngine {
         };
       }
     };
-    for (const command of commands) {
-      if (command.kind === 'seats') {
-        for (const op of command.ops) {
-          if (op.to) {
-            assignments[op.guestId] = { guestId: op.guestId, seat: op.to, displacedFrom: null };
-          } else delete assignments[op.guestId];
+    for (const job of this.jobs) {
+      for (const write of job.writes) {
+        if (write.refused) continue;
+        if (write.kind === 'hall') plan = { ...plan, [write.id]: write.after };
+        else if (write.kind === 'seat') {
+          if (write.after) {
+            assignments[write.id] = { guestId: write.id, seat: write.after, displacedFrom: null };
+          } else delete assignments[write.id];
+        } else if (write.kind === 'element') {
+          const element = elements[write.id];
+          if (!element) continue;
+          if (write.prop === 'seatCount' && (write.after as number) < element.seatCount) {
+            displace(element, write.after as number);
+          }
+          elements[write.id] = withValue(element, write.prop, write.after);
+        } else if (write.after) {
+          const back = removed.get(write.id) ?? this.elements.get(write.id) ?? write.element;
+          elements[write.id] ??= back.deleted ? { ...back, deleted: false } : back;
+        } else {
+          const element = elements[write.id];
+          if (!element) continue;
+          removed.set(write.id, element);
+          delete elements[write.id];
+          displace(element, 0);
         }
-      } else if (command.kind === 'remove') {
-        displace(current.elements[command.id]!, 0);
-      } else if (command.kind === 'update') {
-        const count = command.changes.seatCount;
-        const element = current.elements[command.id]!;
-        if (count !== undefined && count < element.seatCount) displace(element, count);
       }
     }
-    this.store.setState((s) => ({
-      plan: { ...s.plan, ...next.hall },
-      elements: next.elements,
-      assignments,
-      failed: false,
-    }));
-    for (const command of commands) {
-      if (command.kind === 'add' && !this.elements.has(command.element.id)) {
-        this.creating.add(command.element.id);
-      }
-    }
+    const shown = this.state;
+    this.store.setState({
+      plan: sameValue(shown.plan, plan) ? shown.plan : plan,
+      elements: freeze(kept(shown.elements, elements), true),
+      assignments: kept(shown.assignments, assignments),
+      pending: this.jobs.size + this.direct,
+    });
+  }
 
-    const moves = commands.filter((c) => c.kind === 'update' && isMove(c.changes));
-    const grouped = moves.length > 1 ? moves : [];
-    if (grouped.length > 0) {
+  // --- submitting --------------------------------------------------------------------------
+
+  /** Checks each change against what is there now, and queues the ones that still hold. */
+  private submit(changes: Change[], options: Submit): number | null {
+    if (!this.state.canWrite || changes.length === 0) return null;
+    const doc = this.doc();
+    const intent = ++this.intents;
+    // Values of one element are taken or left together, and so are the seats of one action.
+    const unit = (change: Change) =>
+      change.kind === 'seat' ? 'seats' : `${change.kind}:${change.id}`;
+    const verdicts = changes.map((change) => this.verdict(doc, change, changes, options));
+    const lost = new Set(changes.flatMap((c, i) => (verdicts[i] === 'lost' ? [unit(c)] : [])));
+    const writes: Write[] = [];
+    const replayed: Write[] = [];
+    changes.forEach((change, i) => {
+      const of = options.replay?.of[i];
+      const write: Write = {
+        ...change,
+        intent,
+        ...(of ? { replay: { direction: options.replay!.direction, of } } : null),
+      };
+      if (lost.has(unit(change))) replayed.push(write);
+      else if (verdicts[i] === 'apply') writes.push(write);
+    });
+    if (replayed.length > 0) this.tell(replayed);
+    if (writes.length === 0) {
+      this.flags();
+      return null;
+    }
+    if (!options.replay) {
+      this.history.push({ intent, writes, merge: options.merge, at: this.now() });
+    }
+    this.store.setState({ failed: false });
+    this.queue(writes, options);
+    this.render();
+    this.flags();
+    return intent;
+  }
+
+  /** `done`: already so. `lost`: somebody has changed it since it was looked at. */
+  private verdict(
+    doc: Doc,
+    change: Change,
+    all: readonly Change[],
+    { replay }: Submit,
+  ): 'apply' | 'done' | 'lost' {
+    if (change.kind === 'hall' || change.kind === 'seat') {
+      const current = change.kind === 'hall' ? doc.hall[change.id] : (doc.seats[change.id] ?? null);
+      if (sameAs(change, current, change.after)) return 'done';
+      return sameAs(change, current, change.before) ? 'apply' : 'lost';
+    }
+    const element = doc.elements[change.id];
+    if (change.kind === 'exists') {
+      if (change.after) return element ? 'done' : 'apply';
+      if (!element) return 'done';
+      // Undoing an addition must not unseat guests a co-editor has put there.
+      const others = Object.entries(doc.seats).some(
+        ([guestId, seat]) =>
+          seat.elementId === change.id && !all.some((c) => c.kind === 'seat' && c.id === guestId),
+      );
+      return replay?.direction === 'undo' && others ? 'lost' : 'apply';
+    }
+    if (!element) return 'lost';
+    const current = valueOf(element, change.prop);
+    if (sameValue(current, change.after)) return 'done';
+    if (!sameValue(current, change.before)) return 'lost';
+    const unlocking = all.some(
+      (c) => c.kind === 'element' && c.id === change.id && c.prop === 'locked',
+    );
+    return element.locked && isGeometry(change.prop) && !unlocking ? 'lost' : 'apply';
+  }
+
+  private queue(writes: Write[], { merge, expectedRevision }: Submit): void {
+    const hall = writes.filter((w) => w.kind === 'hall');
+    if (hall.length > 0) this.enqueue({ type: 'plan', keys: ['plan'], writes: hall, merge });
+
+    const byElement = new Map<string, Write[]>();
+    const removals: [string, Write[]][] = [];
+    for (const write of writes) {
+      if (write.kind === 'hall' || write.kind === 'seat') continue;
+      const list = byElement.get(write.id);
+      if (list) list.push(write);
+      else byElement.set(write.id, [write]);
+    }
+    // Only position and angle: such changes of several elements travel as one bulk move.
+    const moving = [...byElement].filter(([, list]) =>
+      list.every((w) => w.kind === 'element' && (w.prop === 'position' || w.prop === 'rotation')),
+    );
+    if (moving.length > 1) {
+      for (const [id] of moving) byElement.delete(id);
       this.enqueue({
-        keys: grouped.map((c) => (c as { id: string }).id),
-        commands: grouped,
+        type: 'moves',
+        keys: moving.map(([id]) => id),
+        writes: moving.flatMap(([, list]) => list),
         merge,
       });
     }
-    for (const command of commands) {
-      if (grouped.includes(command)) continue;
-      if (command.kind === 'plan') {
-        this.enqueue({ keys: ['plan'], commands: [command] });
-      } else if (command.kind === 'seats') {
-        const tables = command.ops.flatMap((op) => (op.to ? [op.to.elementId] : []));
-        this.enqueue({
-          keys: ['seats', ...new Set(tables)],
-          commands: [command],
-          expectedRevision,
-        });
-      } else {
-        // Creations go one after another: the server counts tables under one lock.
-        const keys = command.kind === 'add' ? [CREATE, command.element.id] : [command.id];
-        this.enqueue({ keys, commands: [command], merge });
+    for (const [id, list] of byElement) {
+      const [first] = list;
+      if (first!.kind === 'exists' && !first!.after) removals.push([id, list]);
+      // Creations go one after another: the server counts tables under one lock.
+      else {
+        const keys = first!.kind === 'exists' ? [CREATE, id] : [id];
+        this.enqueue({ type: 'element', keys, writes: list, merge });
       }
     }
-    this.flags();
+
+    const seats = writes.filter((w) => w.kind === 'seat');
+    if (seats.length > 0) {
+      // Also the table the server still has them at: a change of ours may be moving them.
+      const tables = seats.flatMap((w) =>
+        [w.before, w.after, this.assignments.get(w.id)?.seat].flatMap((seat) =>
+          seat ? [(seat as SeatRef).elementId] : [],
+        ),
+      );
+      this.enqueue({
+        type: 'seats',
+        keys: ['seats', ...new Set(tables)],
+        writes: seats,
+        expectedRevision,
+      });
+    }
+    for (const [id, list] of removals) this.enqueue({ type: 'element', keys: [id], writes: list });
   }
 
   // --- sending -----------------------------------------------------------------------------
 
-  private enqueue(input: Omit<Job, 'owned'>): void {
-    const slot = input.keys.join('|');
+  private enqueue(input: Omit<Job, 'sent' | 'inflight'>): void {
+    const slot = `${input.type}:${input.keys.join('|')}`;
     const queued = input.merge ? this.waiting.get(slot) : undefined;
-    if (queued && queued.merge === input.merge && foldInto(queued, input.commands)) return;
-    const job: Job = { ...input, owned: ownedBy(input.commands) };
-    const created = input.commands.flatMap((c) => (c.kind === 'add' ? [c.element.id] : []));
-    job.owned.forEach((key) => this.count(key, 1));
+    if (queued && queued.merge === input.merge) {
+      queued.writes.push(...input.writes);
+      return;
+    }
+    const job: Job = { ...input, writes: [...input.writes], inflight: false, sent: false };
     this.jobs.add(job);
     if (job.merge) this.waiting.set(slot, job);
+    this.guard();
     this.chain(job.keys, async () => {
       if (this.waiting.get(slot) === job) this.waiting.delete(slot);
       try {
         await this.deliver(job);
       } catch (error) {
-        this.refused(job, error);
+        this.failed(job, error);
       } finally {
         this.jobs.delete(job);
-        for (const id of created) this.creating.delete(id);
-        job.owned.forEach((key) => this.count(key, -1));
-        for (const key of job.owned) {
-          if (this.pending.has(key)) continue;
-          if (key === PLAN) this.store.setState({ plan: this.plan });
-          else if (key.startsWith(GUEST)) this.showAssignment(key.slice(GUEST.length));
-          else this.show(key);
-        }
+        this.guard();
+        this.render();
+        this.flags();
       }
     });
   }
@@ -571,148 +715,191 @@ export class FloorEngine {
     for (const key of keys) this.tails.set(key, next);
   }
 
-  private count(key: string, delta: number): void {
-    const value = (this.pending.get(key) ?? 0) + delta;
-    if (value > 0) this.pending.set(key, value);
-    else this.pending.delete(key);
-    let total = 0;
-    for (const n of this.pending.values()) total += n;
-    this.store.setState({ pending: total });
+  /** Closing the tab warns while anything is unsent, even after the editor was left. */
+  private guard(): void {
+    const needed = this.jobs.size + this.direct > 0;
+    if (needed === this.guarding || typeof window === 'undefined') return;
+    this.guarding = needed;
+    if (needed) window.addEventListener('beforeunload', warn);
+    else window.removeEventListener('beforeunload', warn);
   }
 
-  /** Waits out a lost connection; any other failure is the caller's to handle. */
-  private async send<T>(request: () => Promise<T>, retry = true): Promise<T> {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        const result = await request();
-        this.store.setState({ offline: false });
-        return result;
-      } catch (error) {
-        const lost = error instanceof ApiError && error.code === 'network';
-        // A request that may have arrived is only repeated when repeating cannot duplicate.
-        if (!lost || (!retry && this.isOnline())) throw error;
-        if (this.isOnline() && attempt >= 3) throw error;
-        this.store.setState({ offline: true });
-        await this.wait(attempt);
-      }
-    }
-  }
-
-  /** Sends a job; refused for changes that do not touch ours, it is sent again on top of them. */
+  /** Sends a job, waiting out a lost connection and building on a co-editor's newer revision. */
   private async deliver(job: Job): Promise<void> {
-    while (job.commands.length > 0) {
-      const before = this.basis(job);
+    for (let attempt = 0; ;) {
+      if (await this.seatedSince(job)) return;
+      const todo = this.outstanding(job);
+      if (todo.length === 0) return;
+      job.inflight = true;
       try {
-        await this.perform(job);
+        await this.perform(job, todo);
+        this.store.setState({ offline: false });
         return;
       } catch (error) {
-        if (!(error instanceof ApiError) || error.code !== 'stale_version') throw error;
-        if (job.commands.some((c) => c.kind === 'seats')) throw error;
+        job.inflight = false;
+        if (!(error instanceof ApiError)) throw error;
+        if (error.code === 'network') {
+          // Every request can be repeated: what already arrived is recognised as done.
+          if (this.isOnline()) job.sent = true;
+          this.store.setState({ offline: true });
+          await this.wait(attempt);
+          attempt += 1;
+          continue;
+        }
+        if (error.code !== 'stale_version' && error.code !== 'seat_taken') throw error;
+        const before = this.basis(job);
         this.takeIn(error);
-        this.dropDone(job);
+        if (this.outstanding(job).length === 0) return;
         // Nothing has changed that another attempt could build on.
-        if (job.commands.length > 0 && this.basis(job) === before) throw error;
+        if (job.expectedRevision !== undefined || this.basis(job) === before) throw error;
       }
     }
   }
 
-  /** What a job builds on: the confirmed revisions of what it changes. */
-  private basis(job: Job): string {
-    return job.commands
-      .map((command) => {
-        if (command.kind === 'plan') return this.plan.settingsRevision;
-        return this.elements.get(targetOf(command) ?? '')?.revision;
-      })
-      .join();
+  /**
+   * Seating leaves a table's revision alone, so the server would not stop an undone addition from
+   * unseating guests a co-editor has just put there: it is looked up right before.
+   */
+  private async seatedSince(job: Job): Promise<boolean> {
+    const removal = job.writes.find(
+      (w) => !w.refused && w.replay?.direction === 'undo' && w.kind === 'exists' && !w.after,
+    );
+    if (!removal) return false;
+    await this.pull();
+    const taken = [...this.assignments.values()].some((a) => a.seat?.elementId === removal.id);
+    if (taken) this.tell(job.writes.filter((w) => !w.refused));
+    return taken;
   }
 
-  private takeIn(error: ApiError): void {
-    const details = error.details as
-      { element?: ElementDto; elements?: ElementDto[]; plan?: PlanDto } | undefined;
-    const current = details?.element ? [details.element] : (details?.elements ?? []);
-    for (const element of current) this.adopt(element);
-    if (details?.plan) this.adoptPlan(details.plan);
-  }
-
-  /** The server already holds some of it: an earlier attempt arrived and only its reply was lost. */
-  private dropDone(job: Job): void {
-    const count = job.commands.length;
-    job.commands = job.commands.filter((command) => {
-      if (command.kind === 'plan') {
-        return HALL_FIELDS.some(
-          (f) => f in command.patch && command.patch[f] !== (this.plan[f] as number),
-        );
-      }
-      const base = this.elements.get(targetOf(command) ?? '');
-      if (!base) return true;
-      if (command.kind === 'remove') return !base.deleted;
-      if (command.kind === 'add') return base.deleted;
-      if (command.kind !== 'update' || base.deleted) return true;
-      const changes = command.changes;
-      return (Object.keys(changes) as ElementField[]).some(
-        (field) => !sameValue(changes[field], base[field]),
-      );
+  /**
+   * The values of a job that the server does not hold yet. Each is checked once more against
+   * what is confirmed now: whatever has changed since it was made is refused here, not sent.
+   */
+  private outstanding(job: Job): Write[] {
+    // A dismissal asks for the seat to stay empty.
+    if (job.type === 'dismiss') return composite(job.writes).map((entry) => entry.write);
+    // An undo of something that has meanwhile turned out not to be ours to take back.
+    this.refuse(
+      job.writes.filter(
+        (w) => !w.refused && w.replay?.direction === 'undo' && w.replay.of.some(gone),
+      ),
+    );
+    const wanted = () => composite(job.writes.filter((w) => !w.refused));
+    this.refuse(wanted().flatMap(({ write, all }) => (this.overtaken(job, write) ? all : [])));
+    return wanted().flatMap(({ write, all }) => {
+      if (!this.holds(write)) return [write];
+      // Never sent and already so: somebody else did the same, and it is theirs.
+      if (!job.sent) for (const w of all) w.stale = true;
+      return [];
     });
-    // Its effect on seats comes with the next poll.
-    if (job.commands.length < count) void this.poll();
   }
 
-  private async perform(job: Job): Promise<void> {
-    const [first] = job.commands;
-    if (!first) return;
-    if (first.kind === 'seats') {
-      const ops = first.ops.map(({ guestId, expect, to }) => ({ guestId, expect, to }));
-      const result = await this.send(() => this.adapter.seating!.batch(ops, job.expectedRevision));
-      this.confirmAssignments(result.assignments);
+  private overtaken(job: Job, write: Write): boolean {
+    if (this.holds(write)) return false;
+    if (write.kind === 'hall') return this.plan[write.id] !== write.before;
+    if (write.kind === 'seat') {
+      return !sameSeat(this.assignments.get(write.id)?.seat ?? null, write.before);
+    }
+    if (write.kind === 'exists') return false;
+    const base = this.elements.get(write.id);
+    if (!base || base.deleted || !sameValue(valueOf(base, write.prop), write.before)) return true;
+    const unlocking = job.writes.some(
+      (w) => w.kind === 'element' && w.id === write.id && w.prop === 'locked',
+    );
+    return base.locked && isGeometry(write.prop) && !unlocking;
+  }
+
+  private holds(write: Write): boolean {
+    if (write.kind === 'hall') return this.plan[write.id] === write.after;
+    if (write.kind === 'seat') {
+      return sameSeat(this.assignments.get(write.id)?.seat ?? null, write.after);
+    }
+    const base = this.elements.get(write.id);
+    if (write.kind === 'exists') return write.after === Boolean(base && !base.deleted);
+    return Boolean(base && !base.deleted && sameValue(valueOf(base, write.prop), write.after));
+  }
+
+  /** What a job builds on: the confirmed state of what it changes. */
+  private basis(job: Job): string {
+    return JSON.stringify(
+      job.writes.map((write) => {
+        if (write.kind === 'hall') return this.plan.settingsRevision;
+        if (write.kind === 'seat') return this.assignments.get(write.id)?.seat ?? null;
+        return this.elements.get(write.id)?.revision;
+      }),
+    );
+  }
+
+  private async perform(job: Job, todo: Write[]): Promise<void> {
+    if (job.type === 'seats' || job.type === 'dismiss') {
+      const ops = todo.flatMap((w) =>
+        w.kind === 'seat' ? [{ guestId: w.id, expect: w.before, to: w.after }] : [],
+      );
+      const result = await this.adapter.seating!.batch(ops, job.expectedRevision);
+      this.latest = Math.max(this.latest, result.revision);
+      for (const a of result.assignments) this.assignments.set(a.guestId, a);
       return;
     }
-    if (first.kind === 'plan') {
-      const sent = this.plan.settingsRevision;
-      const patch = { ...first.patch } as PlanPatch;
-      const result = await this.send(() => this.adapter.updatePlan(sent, patch));
+    if (job.type === 'plan') {
+      const patch = Object.fromEntries(
+        todo.flatMap((w) => (w.kind === 'hall' ? [[w.id, w.after]] : [])),
+      ) as PlanPatch;
+      const result = await this.adapter.updatePlan(this.plan.settingsRevision, patch);
+      this.latest = Math.max(this.latest, result.plan.revision);
       if (result.plan.settingsRevision > this.plan.settingsRevision) this.plan = result.plan;
       return;
     }
-    if (job.commands.length > 1) {
-      const moves = job.commands.map((command) => {
-        const { id, changes } = command as Extract<Command, { kind: 'update' }>;
+    if (job.type === 'moves') {
+      const ids = [...new Set(todo.map((w) => w.id))];
+      const moves = ids.map((id) => {
         const base = this.elements.get(id)!;
-        return {
-          id,
-          revision: base.revision,
-          x: changes.x ?? base.x,
-          y: changes.y ?? base.y,
-          rotation: changes.rotation ?? base.rotation,
-        };
+        const next = todo
+          .filter((w) => w.id === id)
+          .reduce(
+            (element, w) => (w.kind === 'element' ? withValue(element, w.prop, w.after) : element),
+            base,
+          );
+        return { id, revision: base.revision, x: next.x, y: next.y, rotation: next.rotation };
       });
-      const result = await this.send(() => this.adapter.moveElements(moves));
+      const result = await this.adapter.moveElements(moves);
+      this.latest = Math.max(this.latest, result.revision);
       for (const element of result.elements) this.confirmElement(element);
       return;
     }
-    if (first.kind === 'add') return this.add(first.element);
-    const { id } = first;
+    const [first] = todo;
+    const { id } = first as Extract<Write, { kind: 'exists' | 'element' }>;
     const base = this.elements.get(id);
-    if (!base) return;
-    const result = await this.send(() =>
-      first.kind === 'remove'
+    let result;
+    if (first!.kind === 'exists' && first!.after) {
+      // A known id is an undone deletion: the same element comes back and its guests with it.
+      result = await (base
+        ? this.adapter.restoreElement(id, base.revision)
+        : this.adapter.createElement(bodyOf(first!.element)));
+    } else {
+      if (!base) return;
+      result = await (first!.kind === 'exists'
         ? this.adapter.removeElement(id, base.revision)
-        : this.adapter.updateElement(id, base.revision, first.changes as ElementPatch),
-    );
+        : this.adapter.updateElement(id, base.revision, patchOf(base, todo)));
+    }
+    this.latest = Math.max(this.latest, result.revision);
     this.confirmElement(result.element);
-    this.confirmAssignments(result.assignments);
+    for (const a of result.assignments) {
+      this.renumber(a);
+      this.assignments.set(a.guestId, a);
+    }
   }
 
-  private async add(element: ElementDto): Promise<void> {
-    const { id } = element;
-    const known = this.elements.get(id);
-    // A known id is an undone deletion: the same element comes back and its guests with it.
-    const result = await this.send(() =>
-      known
-        ? this.adapter.restoreElement(id, known.revision)
-        : this.adapter.createElement(bodyOf(element)),
-    );
-    this.confirmElement(result.element);
-    this.confirmAssignments(result.assignments);
+  /** Our own change of a table moved a guest along it: what we know of that seat moves too. */
+  private renumber({ guestId, seat }: SeatAssignmentDto): void {
+    const old = this.assignments.get(guestId)?.seat;
+    if (!old || !seat || old.elementId !== seat.elementId || sameSeat(old, seat)) return;
+    const move = (write: Write) => {
+      if (write.kind !== 'seat' || write.id !== guestId) return;
+      if (sameSeat(write.before, old)) write.before = seat;
+      if (sameSeat(write.after, old)) write.after = seat;
+    };
+    for (const job of this.jobs) job.writes.forEach(move);
+    this.history.each(move);
   }
 
   /** A reply to our own request; a poll may already have brought something newer. */
@@ -721,189 +908,209 @@ export class FloorEngine {
     if (!known || known.revision <= element.revision) this.elements.set(element.id, element);
   }
 
+  // --- what somebody else did ---------------------------------------------------------------
+
+  /** Unsent writes of an element or of a guest's seat; `out` only those a request is carrying. */
+  private pendingOn(id: string, kind?: Write['kind'], out = false): Write[] {
+    return [...this.jobs].flatMap((job) =>
+      out && !job.inflight && !job.sent
+        ? []
+        : job.writes.filter(
+            (w) =>
+              !w.refused &&
+              w.id === id &&
+              (kind ? w.kind === kind : w.kind === 'element' || w.kind === 'exists'),
+          ),
+    );
+  }
+
+  private takeIn(error: ApiError): void {
+    const details = error.details as
+      | {
+          element?: ElementDto;
+          elements?: ElementDto[];
+          plan?: PlanDto;
+          assignments?: SeatAssignmentDto[];
+        }
+      | undefined;
+    const current = details?.element ? [details.element] : (details?.elements ?? []);
+    for (const element of current) this.adopt(element);
+    if (details?.plan) this.adoptPlan(details.plan);
+    for (const a of details?.assignments ?? []) this.adoptAssignment(a);
+    this.render();
+  }
+
   /** Takes in an element somebody else may have changed. */
   private adopt(element: ElementDto): void {
     const known = this.elements.get(element.id);
     if (known && known.revision >= element.revision) return;
     this.elements.set(element.id, element);
-    if (known && this.pending.has(element.id)) this.yieldTo(known, element);
+    if (known) this.theirs(known, element);
   }
 
   /**
-   * Somebody changed an element we have unsent changes of. Where they touched what we were going
-   * to write, theirs stands and we say so; changes of other properties are kept side by side.
+   * Somebody else changed an element. Unsent writes of the values they touched are refused;
+   * writes of other values are kept beside theirs.
    */
-  private yieldTo(known: ElementDto, now: ElementDto): void {
+  private theirs(known: ElementDto, now: ElementDto): void {
     const { id } = now;
-    const mine = [...this.jobs].flatMap((job) => job.commands.filter((c) => targetOf(c) === id));
-    if (mine.length === 0) return;
-    const theirs = Object.keys(changesBetween(known, now)) as ElementField[];
-    const removing = mine.some((c) => c.kind === 'remove');
-    const written = (field: ElementField) =>
-      mine.flatMap((c) => {
-        if (c.kind === 'update' && field in c.changes) return [c.changes[field]];
-        return c.kind === 'add' ? [c.element[field]] : [];
-      });
-    const foreign = (field: ElementField) =>
-      !written(field).some((value) => sameValue(value, now[field]));
-    const overtaken = removing
-      ? !now.deleted && theirs.some(foreign)
-      : now.deleted
-        ? !known.deleted
-        : theirs.some(
-            (field) => together(field).some((f) => written(f).length > 0) && foreign(field),
-          );
-    // What somebody else touched is no longer ours to undo.
-    if (overtaken || theirs.some(foreign) || (now.deleted && !removing)) {
-      this.history.drop('elements', [id]);
-      this.flags();
-    }
-    if (!overtaken) return;
-    for (const job of this.jobs) job.commands = job.commands.filter((c) => targetOf(c) !== id);
-    this.show(id);
-    // Guests we had moved off the table locally are still where the server has them.
-    for (const guestId of Object.keys(this.state.assignments)) {
-      if (!this.pending.has(guestKey(guestId))) this.showAssignment(guestId);
-    }
-    this.emit({ kind: 'conflict', element: now });
+    const pending = this.pendingOn(id);
+    const removed = now.deleted && !known.deleted;
+    const changed: (Prop | 'exists')[] = propsBetween(known, now);
+    if (known.deleted !== now.deleted) changed.push('exists');
+    // Our own write arriving before its reply is not somebody else's.
+    const out = this.pendingOn(id, undefined, true);
+    const foreign = changed.filter(
+      (prop) =>
+        !out.some((w) =>
+          w.kind === 'exists'
+            ? prop === 'exists' && w.after !== now.deleted
+            : w.kind === 'element' && w.prop === prop && sameValue(valueOf(now, w.prop), w.after),
+        ),
+    );
+    if (foreign.length === 0) return;
+    this.history.forget((w) => (w.kind === 'element' || w.kind === 'exists') && w.id === id);
+    const locked = now.locked && foreign.includes('locked');
+    this.refuse(
+      pending.filter((w) => {
+        // Both deleted it: ours is simply done.
+        if (w.kind === 'exists') return !w.after && !removed;
+        if (w.kind !== 'element') return false;
+        return (
+          removed ||
+          foreign.includes(w.prop) ||
+          (locked && isGeometry(w.prop)) ||
+          (foreign.includes('type') && isGeometry(w.prop) && w.prop !== 'position')
+        );
+      }),
+    );
   }
 
-  /** The same for the size of the hall and the grid, field by field. */
+  /** The same for one guest's seat. */
+  private adoptAssignment(assignment: SeatAssignmentDto): void {
+    const { guestId } = assignment;
+    const old = this.assignments.get(guestId) ?? unseated(guestId);
+    if (sameAssignment(old, assignment)) return;
+    this.assignments.set(guestId, assignment);
+    if (sameSeat(old.seat, assignment.seat)) return;
+    const ours = this.pendingOn(guestId, 'seat', true).some(
+      (w) => w.kind === 'seat' && sameSeat(w.after, assignment.seat),
+    );
+    // A table we are changing moves or unseats its guests itself.
+    const sideEffect = [old.seat, assignment.seat, assignment.displacedFrom].some(
+      (seat) => seat && this.pendingOn(seat.elementId, undefined, true).length > 0,
+    );
+    if (ours || sideEffect) return;
+    this.history.forget((w) => w.kind === 'seat' && w.id === guestId);
+    this.refuse(this.pendingOn(guestId, 'seat'));
+  }
+
   private adoptPlan(plan: PlanDto): void {
     const known = this.plan;
     if (plan.settingsRevision <= known.settingsRevision) return;
     this.plan = plan;
-    const theirs = HALL_FIELDS.filter((field) => known[field] !== plan[field]);
-    const commands = [...this.jobs].flatMap((job) => job.commands.filter((c) => c.kind === 'plan'));
-    const lost = theirs.filter((field) => {
-      const written = commands.filter((c) => field in c.patch).map((c) => c.patch[field]);
-      return written.length > 0 && !written.includes(plan[field]);
-    });
-    if (theirs.length > 0) this.history.drop('hall', theirs);
-    for (const job of this.jobs) {
-      for (const command of job.commands) {
-        if (command.kind === 'plan') for (const field of lost) delete command.patch[field];
-      }
-      job.commands = job.commands.filter(
-        (c) => c.kind !== 'plan' || Object.keys(c.patch).length > 0,
-      );
-    }
-    const mine = Object.assign(
-      {},
-      ...[...this.jobs].flatMap((job) =>
-        job.commands.flatMap((c) => (c.kind === 'plan' ? [c.patch] : [])),
-      ),
-    ) as Partial<PlanDto>;
-    this.store.setState({ plan: { ...plan, ...mine } });
-    this.flags();
-    if (lost.length > 0) this.emit({ kind: 'plan_conflict' });
+    const hall = (job: Job) => job.writes.filter((w) => !w.refused && w.kind === 'hall');
+    const pending = [...this.jobs].flatMap(hall);
+    const out = [...this.jobs].flatMap((job) => (job.inflight || job.sent ? hall(job) : []));
+    const theirs = HALL_FIELDS.filter(
+      (field: HallField) =>
+        known[field] !== plan[field] && !out.some((w) => w.id === field && w.after === plan[field]),
+    );
+    if (theirs.length === 0) return;
+    this.history.forget((w) => w.kind === 'hall' && theirs.includes(w.id));
+    this.refuse(pending.filter((w) => theirs.includes(w.id as HallField)));
   }
 
-  private refused(job: Job, error: unknown): void {
-    const elementIds = job.commands.flatMap((c) => targetOf(c) ?? []);
-    const seatOps = job.commands.flatMap((c) => (c.kind === 'seats' ? c.ops : []));
-    const resized = job.commands.some((c) => c.kind === 'plan');
-    if (seatOps.length > 0) {
-      this.history.drop(
-        'seats',
-        seatOps.map((op) => op.guestId),
-      );
-    } else if (resized) this.history.drop('hall', HALL_FIELDS);
-    else this.history.drop('elements', elementIds);
+  // --- refusing ------------------------------------------------------------------------------
 
-    const api = error instanceof ApiError ? error : null;
-    if (api?.code === 'stale_version' || api?.code === 'seat_taken') {
-      this.takeIn(api);
-      const current = (api.details as { assignments?: SeatAssignmentDto[] } | undefined)
-        ?.assignments;
-      for (const a of current ?? []) this.assignments.set(a.guestId, a);
-      for (const a of current ?? []) this.showAssignment(a.guestId);
-      // Refused although the server holds exactly what we asked for: only the reply was lost.
-      const done =
-        seatOps.length > 0 &&
-        current !== undefined &&
-        seatOps.every((op) => sameSeat(op.to, this.assignments.get(op.guestId)?.seat ?? null));
-      if (seatOps.length > 0) {
-        if (!done) this.emit({ kind: 'seats_conflict' });
-      } else if (resized) this.emit({ kind: 'plan_conflict' });
-      else {
-        for (const id of elementIds) {
-          const element = this.elements.get(id);
-          if (element) this.emit({ kind: 'conflict', element });
-        }
-      }
-      this.flags();
+  /** Takes writes out, with the rest of the same action on the same thing, and says so. */
+  private refuse(writes: readonly Write[]): void {
+    if (writes.length === 0) return;
+    const together = (a: Write, b: Write) =>
+      a.intent === b.intent && a.kind === b.kind && (a.kind === 'seat' || a.id === b.id);
+    const all = [...this.jobs].flatMap((job) =>
+      job.writes.filter((w) => !w.refused && writes.some((lost) => together(lost, w))),
+    );
+    this.tell(all);
+  }
+
+  private tell(writes: readonly Write[]): void {
+    for (const write of writes) {
+      write.refused = true;
+      // What a refused undo would have taken back now belongs to whoever was faster.
+      for (const original of write.replay?.of ?? []) original.stale = true;
+    }
+    const replays = writes.filter((w) => w.replay);
+    const own = writes.filter((w) => !w.replay);
+    if (replays.length > 0) this.emit({ kind: 'replay_conflict' });
+    const guestIds = own.flatMap((w) => (w.kind === 'seat' ? [w.id] : []));
+    if (guestIds.length > 0) this.emit({ kind: 'seats_conflict', guestIds });
+    if (own.some((w) => w.kind === 'hall')) this.emit({ kind: 'plan_conflict' });
+    const told = new Set<string>();
+    for (const write of own) {
+      if (write.kind === 'seat' || write.kind === 'hall' || told.has(write.id)) continue;
+      told.add(write.id);
+      const element =
+        this.elements.get(write.id) ??
+        this.state.elements[write.id] ??
+        (write.kind === 'exists' ? write.element : undefined);
+      if (element) this.emit({ kind: 'conflict', element, intent: write.intent });
+    }
+  }
+
+  /** The server would not take a job at all. */
+  private failed(job: Job, error: unknown): void {
+    const rest = job.writes.filter((w) => !w.refused);
+    const code = error instanceof ApiError ? error.code : null;
+    if (code === 'stale_version' || code === 'seat_taken') {
+      this.tell(rest);
       void this.poll();
       return;
     }
-    this.fail(error);
+    for (const write of rest) {
+      write.refused = true;
+      for (const original of write.replay?.of ?? []) original.stale = true;
+    }
+    // Nothing more can be done to an element that was never created.
+    const never = new Set(
+      rest.flatMap((w) =>
+        w.kind === 'exists' && w.after && !this.elements.has(w.id) ? [w.id] : [],
+      ),
+    );
+    for (const other of this.jobs) {
+      for (const write of other.writes) if (never.has(write.id)) write.refused = true;
+    }
+    this.history.forget((w) => never.has(w.id));
+    this.store.setState({ failed: true });
+    this.emit({ kind: 'error', error });
     // What the server holds now is unknown, so ask it.
     void this.reload();
   }
 
-  private fail(error: unknown): void {
-    this.store.setState({ failed: true });
-    this.emit({ kind: 'error', error });
-    this.flags();
-  }
-
   /** A request outside the queue (rules, releasing seats). */
-  private async direct(
+  private async request(
     conflict: 'rules_conflict' | 'seats_conflict',
     run: () => Promise<void>,
   ): Promise<boolean> {
-    this.count('direct', 1);
+    this.direct += 1;
+    this.guard();
+    this.store.setState({ pending: this.jobs.size + this.direct });
     try {
       await run();
       return true;
     } catch (error) {
       if (error instanceof ApiError && error.code === 'stale_version') {
-        this.emit({ kind: conflict });
+        this.emit(
+          conflict === 'rules_conflict' ? { kind: conflict } : { kind: conflict, guestIds: [] },
+        );
         void this.reload();
       } else this.emit({ kind: 'error', error });
       return false;
     } finally {
-      this.count('direct', -1);
+      this.direct -= 1;
+      this.guard();
+      this.store.setState({ pending: this.jobs.size + this.direct });
     }
-  }
-
-  private confirmAssignments(list: readonly SeatAssignmentDto[]): void {
-    for (const a of list) {
-      this.assignments.set(a.guestId, a);
-      if (!this.pending.has(guestKey(a.guestId))) this.showAssignment(a.guestId);
-    }
-  }
-
-  private setAssignment(a: SeatAssignmentDto): void {
-    this.store.setState((s) => {
-      const assignments = { ...s.assignments };
-      if (a.seat || a.displacedFrom) assignments[a.guestId] = a;
-      else delete assignments[a.guestId];
-      return { assignments };
-    });
-  }
-
-  private showAssignment(guestId: string): void {
-    const base = this.assignments.get(guestId) ?? unseated(guestId);
-    const shown = this.state.assignments[guestId] ?? unseated(guestId);
-    if (!sameAssignment(shown, base) || (held(base) && !this.state.assignments[guestId])) {
-      this.setAssignment(base);
-    }
-  }
-
-  /** Shows the confirmed state of an element. */
-  private show(id: string): void {
-    const base = this.elements.get(id);
-    this.store.setState((s) => {
-      if (!base || base.deleted) {
-        if (!s.elements[id]) return {};
-        const elements = { ...s.elements };
-        delete elements[id];
-        return { elements: freeze(elements, true) };
-      }
-      if (s.elements[id] === base) return {};
-      return { elements: freeze({ ...s.elements, [id]: base }, true) };
-    });
   }
 
   private flags(): void {
@@ -916,41 +1123,46 @@ export class FloorEngine {
 }
 
 const CREATE = 'create';
-const PLAN = 'plan';
-const GUEST = 'guest:';
-const guestKey = (id: string) => `${GUEST}${id}`;
 
-/** The element a command changes, if it changes one. */
-const targetOf = (command: Command): string | null =>
-  command.kind === 'add'
-    ? command.element.id
-    : command.kind === 'update' || command.kind === 'remove'
-      ? command.id
-      : null;
+/** A write that is no longer the person's own: refused, or since changed by somebody else. */
+const gone = (write: Write) => Boolean(write.refused || write.stale);
 
-const ownedBy = (commands: readonly Command[]): string[] =>
-  commands.flatMap((command) => {
-    if (command.kind === 'seats') return command.ops.map((op) => guestKey(op.guestId));
-    return command.kind === 'plan' ? [PLAN] : [targetOf(command)!];
-  });
+const warn = (event: BeforeUnloadEvent) => event.preventDefault();
 
-/** A position is one thing: two halves of two moves would put the table where nobody did. */
-const together = (field: ElementField): ElementField[] =>
-  field === 'x' || field === 'y' ? ['x', 'y'] : [field];
+/** The given record with every unchanged entry, or the whole of it, kept as the same object. */
+function kept<T>(old: Record<string, T>, next: Record<string, T>): Record<string, T> {
+  let same = Object.keys(old).length === Object.keys(next).length;
+  for (const [id, value] of Object.entries(next)) {
+    if (old[id] === value) continue;
+    if (sameValue(old[id], value)) next[id] = old[id]!;
+    else same = false;
+  }
+  return same ? old : next;
+}
 
-/** A repeated nudge or stepper click joins the update still waiting, when it is for the same. */
-function foldInto(job: Job, commands: readonly Command[]): boolean {
-  const changesOf = (command: Command) =>
-    commands.find((c) => c.kind === 'update' && c.id === targetOf(command));
-  if (job.commands.length !== commands.length) return false;
-  if (!job.commands.every((c) => c.kind === 'update' && changesOf(c))) return false;
-  job.commands = job.commands.map((command) => {
-    const next = changesOf(command);
-    return command.kind === 'update' && next?.kind === 'update'
-      ? { ...command, changes: { ...command.changes, ...next.changes } }
-      : command;
-  });
-  return true;
+/** The request for the changed values of one element. */
+function patchOf(base: ElementDto, todo: readonly Write[]): ElementPatch {
+  const patch: Record<string, unknown> = {};
+  for (const write of todo) {
+    if (write.kind !== 'element') continue;
+    const { prop, after } = write;
+    if (prop === 'position' || prop === 'type') Object.assign(patch, after);
+    else if (prop.startsWith('param:')) {
+      patch.shapeParams = {
+        // A new type starts from its own parameters.
+        ...('type' in patch ? null : base.shapeParams),
+        ...(patch.shapeParams as object | undefined),
+        [prop.slice(6)]: after,
+      };
+    } else patch[prop] = after;
+  }
+  const reshaped = ['type', 'w', 'h', 'shapeParams'].some((field) => field in patch);
+  // Without a seat count the server picks its own, which is not the one on the screen.
+  if (reshaped && !('seatCount' in patch) && isTableType(base.type)) {
+    const next = { ...base, ...patch } as ElementDto;
+    patch.seatCount = Math.min(base.seatCount, maxSeats(next));
+  }
+  return patch as ElementPatch;
 }
 
 const bodyOf = (element: ElementDto): CreateElementBody => {
@@ -958,4 +1170,4 @@ const bodyOf = (element: ElementDto): CreateElementBody => {
   return body as CreateElementBody;
 };
 
-export type { ElementChanges, RuleBody };
+export type { RuleBody };

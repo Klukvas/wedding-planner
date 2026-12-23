@@ -3,7 +3,7 @@
 /** What floats over the plan: zoom, the legend, a proposal or an old version being looked at. */
 import { Maximize, Minus, Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { IconButton } from '@/components/ui/icon-button';
 import { countTables } from '@/lib/floor/engine';
@@ -71,14 +71,21 @@ export function Legend() {
   );
 }
 
-const Bar = ({ children, label }: { children: React.ReactNode; label: string }) => (
-  <section
-    aria-label={label}
-    className="absolute inset-x-3 bottom-16 mx-auto max-w-160 rounded-xl border border-line-strong bg-surface p-3 shadow-lift md:p-4 lg:bottom-4 lg:w-fit lg:min-w-120"
-  >
-    {children}
-  </section>
-);
+function Bar({ children, label }: { children: React.ReactNode; label: string }) {
+  const ref = useRef<HTMLElement>(null);
+  // It takes over from the control that opened it, which is disabled or gone by now.
+  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  return (
+    <section
+      ref={ref}
+      tabIndex={-1}
+      aria-label={label}
+      className="absolute inset-x-3 bottom-16 mx-auto max-w-160 rounded-xl border border-line-strong bg-surface p-3 shadow-lift md:p-4 lg:bottom-4 lg:w-fit lg:min-w-120"
+    >
+      {children}
+    </section>
+  );
+}
 
 export function ProposalBar() {
   const t = useTranslations('seating.autoseat');
@@ -94,9 +101,9 @@ export function ProposalBar() {
     ids.flatMap((id) => (guests[id] ? [fullName(guests[id])] : [])).join(', ');
   const problems = proposal.unseated.length + proposal.unmet.length;
   const apply = () => {
-    engine.applyProposal(proposal.ops, proposal.revision);
+    const applied = engine.applyProposal(proposal.ops, proposal.revision);
     ui.setState({ proposal: null });
-    actions.announce(t('applied', { count: placed }));
+    if (applied !== null) actions.announce(t('applied', { count: placed }));
   };
   return (
     <Bar label={t('title')}>

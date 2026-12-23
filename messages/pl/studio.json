@@ -340,5 +340,10 @@
     "venue": "Organizujemy wesela we własnym obiekcie",
     "venueHint": "Pokażemy was parom jako salę. Można to zmienić później.",
     "submit": "Utwórz studio"
+  },
+  "noAccess": {
+    "title": "Nie masz dostępu do tej strony",
+    "body": "Dostęp mógł się zmienić: usunięto Cię z zespołu albo odłączono od wesela. Możliwe też, że link jest nieaktualny.",
+    "action": "Do moich paneli"
   }
 }

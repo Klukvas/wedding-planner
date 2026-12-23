@@ -59,6 +59,12 @@ export function BrandScreen({
   const [taken, setTaken] = useState<string | null>(null);
   const [busy, setBusy] = useState<'logo' | 'look' | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  const pickButton = useRef<HTMLButtonElement>(null);
+  // The buttons that save or remove a logo go away with what they acted on.
+  const keepFocus = () =>
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) pickButton.current?.focus();
+    });
   const path = `/studios/${studioId}/brand`;
 
   const editable = owner && writable && brand.available;
@@ -116,6 +122,7 @@ export function BrandScreen({
     try {
       apply(await api<StudioBrandDto>(`${path}/logo`, { method: 'PUT', body }));
       setFile(null);
+      keepFocus();
       toast({ message: t('logoSaved') });
     } catch (error) {
       setFileError(problem(error));
@@ -126,6 +133,7 @@ export function BrandScreen({
   const removeLogo = async () => {
     try {
       apply(await api<StudioBrandDto>(`${path}/logo`, { method: 'DELETE' }));
+      keepFocus();
     } catch (error) {
       setFileError(problem(error));
       throw error;
@@ -191,7 +199,12 @@ export function BrandScreen({
                   tabIndex={-1}
                   aria-hidden="true"
                 />
-                <Button icon={Upload} disabled={!editable} onClick={() => picker.current?.click()}>
+                <Button
+                  ref={pickButton}
+                  icon={Upload}
+                  disabled={!editable}
+                  onClick={() => picker.current?.click()}
+                >
                   {t(brand.logoUrl ? 'replaceLogo' : 'chooseLogo')}
                 </Button>
                 {file ? (
@@ -203,7 +216,13 @@ export function BrandScreen({
                     >
                       {t('saveLogo')}
                     </Button>
-                    <Button variant="quiet" onClick={() => setFile(null)}>
+                    <Button
+                      variant="quiet"
+                      onClick={() => {
+                        setFile(null);
+                        keepFocus();
+                      }}
+                    >
                       {common('cancel')}
                     </Button>
                   </>
