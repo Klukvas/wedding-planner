@@ -4,6 +4,14 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./floor": {
+      "types": "./dist/floor/index.d.ts",
+      "default": "./dist/floor/index.js"
+    },
+    "./seating": {
+      "types": "./dist/seating/index.d.ts",
+      "default": "./dist/seating/index.js"
+    },
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
