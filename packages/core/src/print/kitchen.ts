@@ -9,7 +9,10 @@ export interface KitchenGuest {
   ageGroup: 'adult' | 'infant' | 'child' | 'teen';
   status: 'attending' | 'pending' | 'declined';
   dishId: string | null;
+  /** The number on the table; null without a seat, and at a table nobody numbered. */
   table: string | null;
+  /** Tells tables apart where numbers repeat or are missing. */
+  tableId?: string | null;
   seat: number | null;
   /** Allergy or diet note; null when there is none or it must not be shown. */
   dietary: string | null;
@@ -29,7 +32,8 @@ export interface Allergy {
 }
 
 export interface KitchenTable {
-  /** Null for guests without a seat. */
+  /** Both null for guests without a seat. */
+  tableId: string | null;
   table: string | null;
   guests: number;
   children: number;
@@ -79,10 +83,20 @@ export function kitchenSummary(
   };
   for (const guest of guests) {
     if (guest.status === 'declined') continue;
-    let table = tables.get(guest.table);
+    const tableId = guest.tableId ?? null;
+    const key = tableId ?? guest.table;
+    let table = tables.get(key);
     if (!table) {
-      table = { table: guest.table, guests: 0, children: 0, dishes: {}, noDish: 0, allergies: [] };
-      tables.set(guest.table, table);
+      table = {
+        tableId,
+        table: guest.table,
+        guests: 0,
+        children: 0,
+        dishes: {},
+        noDish: 0,
+        allergies: [],
+      };
+      tables.set(key, table);
     }
     if (guest.dietary) {
       addAllergy(table.allergies, guest, withNames);
@@ -106,8 +120,10 @@ export function kitchenSummary(
       table.noDish += 1;
     }
   }
-  summary.tables = [...tables.values()].sort((a, b) =>
-    a.table === null ? 1 : b.table === null ? -1 : compareTables(a.table, b.table),
+  // Numbered tables, then those without a number, then guests without a seat.
+  const rank = (t: KitchenTable) => (t.table !== null ? 0 : t.tableId !== null ? 1 : 2);
+  summary.tables = [...tables.values()].sort(
+    (a, b) => rank(a) - rank(b) || compareTables(a.table ?? '', b.table ?? ''),
   );
   return summary;
 }

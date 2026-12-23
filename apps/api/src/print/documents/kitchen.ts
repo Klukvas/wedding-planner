@@ -33,8 +33,10 @@ const CSS = `
 .allergy li{list-style:none;overflow-wrap:anywhere}
 .allergy small{color:var(--muted);font-size:8.5pt}`;
 
-const tableName = (table: KitchenTable, context: DocumentContext) =>
-  table.table === null ? context.strings.noTable : `${context.strings.table} ${table.table}`;
+function tableName({ table, tableId }: KitchenTable, { strings }: DocumentContext): string {
+  if (table !== null) return `${strings.table} ${table}`;
+  return tableId === null ? strings.noTable : strings.unnamedTable;
+}
 
 const cell = (value: number) => `<td class="n num${value ? '' : ' zero'}">${value || '·'}</td>`;
 

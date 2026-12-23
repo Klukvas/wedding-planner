@@ -1,4 +1,5 @@
 /** The day plan for the photographer, the host, the kitchen and the venue. */
+import { zoneCaption } from '@wp/core/print';
 import { coupleLine, esc, sprig, type DocumentContext, type DocumentPart } from '../html.js';
 import { fill } from '../strings.js';
 
@@ -16,6 +17,8 @@ export interface TimelineDocumentEvent {
   subtitle: string;
   /** Zone label such as "GMT+3". */
   zone: string;
+  /** IANA zone of the wedding; with it the caption names the city. */
+  timezone?: string;
   items: TimelineRow[];
 }
 
@@ -65,7 +68,13 @@ export function timelineDocument(
 <header><h1 class="display">${esc(coupleLine(context))}</h1>
 <p class="lead caps muted">${esc(strings.timelineTitle)} · ${esc(event.subtitle)}</p>
 <div>${sprig(36)}</div>
-<p class="muted" style="font-size:8pt;margin-top:1.500mm">${esc(fill(strings.zone, { zone: event.zone }))}</p></header>
+<p class="muted" style="font-size:8pt;margin-top:1.500mm">${esc(
+        fill(strings.zone, {
+          zone: event.timezone
+            ? zoneCaption(event.timezone, context.locale, event.zone)
+            : event.zone,
+        }),
+      )}</p></header>
 ${event.items.map(slot).join('')}
 </section>`,
     )

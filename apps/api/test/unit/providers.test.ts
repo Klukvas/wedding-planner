@@ -147,6 +147,35 @@ describe('real payment and mail clients', () => {
     });
   });
 
+  it('cancels with the paid period, changes the product and reads every page', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json({}))
+      .mockResolvedValueOnce(json({}))
+      .mockResolvedValueOnce(json({ items: [{ id: 'a' }], pagination: { next_page: 2 } }))
+      .mockResolvedValueOnce(json({ items: [{ id: 'b' }], pagination: { next_page: null } }))
+      .mockResolvedValueOnce(new Response('{}', { status: 404 }));
+    const client = creem(fetcher);
+    await client.cancelSubscription('sub_1');
+    await client.changeSubscription('sub_1', 'prod_2');
+    expect(await client.listSubscriptions()).toEqual([{ id: 'a' }, { id: 'b' }]);
+    expect(await client.getCheckout('ch_1')).toBeNull();
+    const calls = fetcher.mock.calls.map(([url, init]) => [
+      (url as string).replace('https://pay.example/v1', ''),
+      init?.body ? JSON.parse(init.body as string) : undefined,
+    ]);
+    expect(calls).toEqual([
+      ['/subscriptions/sub_1/cancel', { mode: 'scheduled', onExecute: 'cancel' }],
+      [
+        '/subscriptions/sub_1/upgrade',
+        { product_id: 'prod_2', update_behavior: 'proration-charge-immediately' },
+      ],
+      ['/subscriptions/search?page_number=1&page_size=100', undefined],
+      ['/subscriptions/search?page_number=2&page_size=100', undefined],
+      ['/checkouts?checkout_id=ch_1', undefined],
+    ]);
+  });
+
   it('verifies the signature over the raw body', () => {
     const body = Buffer.from(
       JSON.stringify({ id: 'e1', eventType: 'checkout.completed', created_at: 1, object: {} }),

@@ -42,7 +42,11 @@ export function formatDate(date: string, locale: Locale): string {
     .replace(/\s?р\.$/, '');
 }
 
-/** Sheets with absolute layout, and sheets whose content flows on to further pages. */
+/**
+ * Sheets with absolute layout, and sheets whose content flows on to further pages. Chromium
+ * shrinks the whole file, the plan drawn to scale included, when anything is wider than its
+ * page, so flowing content breaks long words and may never stick out.
+ */
 const PAGES = `
 @page p-a4{size:210mm 297mm;margin:0}
 @page p-a4l{size:297mm 210mm;margin:0}
@@ -55,7 +59,7 @@ const PAGES = `
 .sheet-a4l{page:p-a4l;width:297mm;height:209.8mm}
 .sheet-a3{page:p-a3;width:297mm;height:419.8mm}
 .sheet-a3l{page:p-a3l;width:420mm;height:296.8mm}
-.flow{page:flow}
+.flow{page:flow;overflow-wrap:anywhere;overflow-x:clip}
 .sheet+.sheet,.sheet+.flow,.flow+.sheet,.flow+.flow{break-before:page}
 .abs{position:absolute}`;
 

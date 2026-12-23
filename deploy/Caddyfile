@@ -1,0 +1,48 @@
+# Reverse proxy of the production stack. Not agreed with the owner.
+{
+	admin 127.0.0.1:2019
+	# Certificates for studio subdomains are requested only for names the API knows.
+	on_demand_tls {
+		ask http://api:4000/api/v1/billing/tls-check
+	}
+	# Applies to access and error logs alike: link tokens must not be written anywhere.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp `(/(?:i|t|find|unsubscribe|consent|verify|reset|join|invite-links|timeline-shares|finder)/)[^/?#&]+|([?&](?:token|code|key|signature|q|next)=)[^&#]+` `${1}${2}[redacted]`
+				request>headers>Referer delete
+				request>headers>Cookie delete
+				request>headers>Authorization delete
+				request>headers>Creem-Signature delete
+				request>headers>X-Csrf-Token delete
+				resp_headers>Location delete
+				resp_headers>Set-Cookie delete
+			}
+		}
+	}
+}
+
+# Caddy sets X-Forwarded-For to the address it sees and drops what the client sent.
+{$SITE_ADDRESS} {
+	{$CADDY_TLS}
+	log
+	encode zstd gzip
+	request_body {
+		max_size 12MB
+	}
+	reverse_proxy web:3000
+}
+
+# Studio subdomains: a certificate per name, on the first visit.
+https:// {
+	tls {$CADDY_ISSUER} {
+		on_demand
+	}
+	log
+	encode zstd gzip
+	request_body {
+		max_size 12MB
+	}
+	reverse_proxy web:3000
+}
