@@ -133,7 +133,12 @@ function Evening(art: Art) {
 
 function Poster(art: Art) {
   const { tokens, face, partners } = art;
-  const size = fitNames(partners, face, { ideal: 140, room: 640, height: 510, leading: 1 });
+  const size = fitNames(partners, art.italic ? `${face}:italic` : face, {
+    ideal: 140,
+    room: 640,
+    height: 510,
+    leading: 1,
+  });
   const { day, month, year } = dateParts(art.date);
   return (
     <div style={{ ...full, background: tokens.paper, color: tokens.ink }}>

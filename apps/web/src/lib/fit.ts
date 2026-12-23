@@ -19,21 +19,29 @@ export function textEm(text: string, face: string): number {
 
 export const words = (text: string): string[] => text.split(/\s+|(?<=-)/).filter(Boolean);
 
-export function longestWordEm(texts: readonly string[], face: string): number {
-  const all = texts.flatMap(words).map((word) => textEm(word, face));
-  return Math.round(Math.max(1, ...all) * SAFETY * 1000) / 1000;
+export function longestWordEm(
+  texts: readonly string[],
+  face: string,
+  indents: readonly number[] = [],
+): number {
+  const all = texts.flatMap((text, i) =>
+    words(text).map((word) => textEm(word, face) * SAFETY + (indents[i] ?? 0)),
+  );
+  return Math.round(Math.max(1, ...all) * 1000) / 1000;
 }
 
 /**
  * CSS font-size: the design size, or smaller when the longest word would not fit `room`.
  * `ideal` and `room` are CSS length expressions such as "19cqi" or "100cqi - 80px".
+ * `indents` are what a stylesheet sets before the text of the same index, in em of this size:
+ * such lengths cannot be part of `room`, where `em` means the parent's size.
  */
 export function fitFontSize(
   texts: readonly string[],
   face: string,
-  { ideal, room }: { ideal: string; room: string },
+  { ideal, room, indents }: { ideal: string; room: string; indents?: readonly number[] },
 ): string {
-  return `min(${ideal}, calc((${room}) / ${longestWordEm(texts, face)}))`;
+  return `min(${ideal}, calc((${room}) / ${longestWordEm(texts, face, indents)}))`;
 }
 
 /** The same rule for drawings measured in pixels (link preview images). */

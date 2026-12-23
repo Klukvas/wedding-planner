@@ -18,6 +18,9 @@ const FAMILIES = [
   'forum',
   'tenor-sans',
   'poiret-one',
+  // The faces a template sets names in italic: their advance widths are not the upright ones.
+  'noto-serif-display:italic',
+  'playfair-display:italic',
 ];
 const range = (from, to) =>
   Array.from({ length: to - from + 1 }, (_, i) => String.fromCodePoint(from + i));
@@ -37,12 +40,13 @@ const browser = await chromium.launch(
 );
 const page = await browser.newPage();
 const tables = {};
-for (const family of FAMILIES) {
+for (const key of FAMILIES) {
+  const [family, style = 'normal'] = key.split(':');
   const weight = family === 'caveat' ? 500 : family === 'noto-serif-display' ? 300 : 400;
   const files = [];
   for (const subset of ['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext']) {
     try {
-      files.push(readFileSync(`${fonts}${family}-${subset}-${weight}-normal.woff2`, 'base64'));
+      files.push(readFileSync(`${fonts}${family}-${subset}-${weight}-${style}.woff2`, 'base64'));
     } catch {
       // Not every family ships an extended Cyrillic subset.
     }
@@ -57,9 +61,9 @@ for (const family of FAMILIES) {
       context.font = `1000px ${files.map((_, i) => `"${family}-${i}"`).join(',')}`;
       return chars.map((c) => Math.round(context.measureText(c).width));
     },
-    { family, files, chars: CHARS },
+    { family: key.replace(':', '-'), files, chars: CHARS },
   );
-  tables[family] = widths;
+  tables[key] = widths;
 }
 await browser.close();
 

@@ -5,7 +5,8 @@ import type { SiteEditorDto, TemplateKey } from '@wp/core/contracts/site';
 import { Eye, Globe, Mail } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { AiPanel, type Trial } from '@/components/studio-ai/ai-panel';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -143,9 +144,16 @@ export function InvitationEditor({
     draft.change({ templateKey, tokens: {} });
     setOffer(next);
   };
+  const shelf = useRef<HTMLDivElement>(null);
+  /** The notice takes the focus with it: it goes back to the chosen template, or to the tab. */
+  const closeOffer = () => {
+    flushSync(() => setOffer(null));
+    const at = (selector: string) => shelf.current?.querySelector<HTMLElement>(selector);
+    (at('input[name=template]:checked') ?? at('[role=tab][aria-selected=true]'))?.focus();
+  };
   const restore = ({ before, templateKey }: Offer) => {
-    draft.change(undoPatch(draft.state, before, { templateKey, tokens: {} }));
-    setOffer(null);
+    flushSync(() => draft.change(undoPatch(draft.state, before, { templateKey, tokens: {} })));
+    closeOffer();
   };
   // The shelf may be scrolled past the message: bring it into view when it first appears.
   const show = useCallback((element: HTMLDivElement | null) => {
@@ -245,7 +253,7 @@ export function InvitationEditor({
       </div>
 
       <div className="lg:grid lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:items-start lg:gap-8">
-        <div className={cx('min-w-0', mode === 'preview' && 'max-lg:hidden')}>
+        <div ref={shelf} className={cx('min-w-0', mode === 'preview' && 'max-lg:hidden')}>
           {offer ? (
             <Notice
               ref={show}
@@ -256,7 +264,7 @@ export function InvitationEditor({
                   <Button size="xs" onClick={() => restore(offer)}>
                     {t('template.restore')}
                   </Button>
-                  <Button size="xs" variant="quiet" onClick={() => setOffer(null)}>
+                  <Button size="xs" variant="quiet" onClick={closeOffer}>
                     {common('close')}
                   </Button>
                 </span>

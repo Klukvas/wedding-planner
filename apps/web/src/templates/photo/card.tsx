@@ -14,13 +14,13 @@ export function PhotoCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
   const [first, second] = data.partners;
   const [year, month, day] = data.date.split('-');
   const photo = data.photos?.hero;
-  const names = (className: string | undefined, cqi: number, rem: number, gutter: number) => (
+  const names = (className: string | undefined, cqi: number, rem: number, room: string) => (
     <Names
       className={className}
       style={{
         fontSize: fitFontSize(data.partners, face, {
           ideal: idealSize(data.partners, cqi, rem),
-          room: `100cqi - ${gutter}px`,
+          room,
         }),
       }}
     >
@@ -38,7 +38,7 @@ export function PhotoCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
             <span>{data.overline}</span>
             <span aria-hidden="true">{year}</span>
           </p>
-          {names(css.cover, 19, 7, 56)}
+          {names(css.cover, 19, 7, 'var(--room)')}
         </div>
         <div className={css.foot}>
           <p className={css.stamp} data-part="card-date">
@@ -68,8 +68,8 @@ export function PhotoCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
       </div>
       <div className={css.band}>
         {hasLongName(data.partners)
-          ? names(css.names, 11, 3.75, 88)
-          : names(css.names, 14, 4.5, 88)}
+          ? names(css.names, 11, 3.75, '100cqi - 88px')
+          : names(css.names, 14, 4.5, '100cqi - 88px')}
         <p className={css.date} data-part="card-date">
           <span aria-hidden="true">{`${day} · ${month} · ${year}`}</span>
           <span className="sr-only">{data.dateText}</span>

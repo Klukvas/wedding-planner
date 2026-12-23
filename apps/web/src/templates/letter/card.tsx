@@ -51,7 +51,7 @@ export function LetterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
             fontSize: fitFontSize(data.partners, face, {
               // A long signature is set smaller still, as a hand writing a long name would.
               ideal: idealSize(data.partners, 17, hasLongName(data.partners) ? 4.25 : 5),
-              room: '100cqi - 92px',
+              room: 'var(--room)',
             }),
           }}
         >

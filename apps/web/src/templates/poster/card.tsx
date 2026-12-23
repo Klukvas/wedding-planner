@@ -5,6 +5,9 @@ import { hasLongName, idealSize } from '../names';
 import type { CardProps } from '../types';
 import css from './card.module.css';
 
+/** The stylesheet's indent of the second name, in em of the names. */
+const INDENT = 0.3;
+
 /** "12 червня" from "12 червня 2027". */
 const withoutYear = (dateText: string) => dateText.replace(/\s\d{4}$/, '');
 
@@ -42,7 +45,8 @@ export function PosterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
         <Names
           className={css.names}
           style={{
-            fontSize: fitFontSize(data.partners, face, {
+            // Set in italic, and so measured in it.
+            fontSize: fitFontSize(data.partners, `${face}:italic`, {
               // Beside a photograph the names give it room, and the faces stay whole.
               ideal: !photo
                 ? // The names are the poster: a long one may take more of the screen than elsewhere.
@@ -52,6 +56,7 @@ export function PosterCard({ data, face, namesAs: Names = 'h1' }: CardProps) {
                   : idealSize(data.partners, 14, 6),
               // The stylesheet knows how wide the column of the names is.
               room: 'var(--room)',
+              indents: [0, INDENT],
             }),
           }}
         >
