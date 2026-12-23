@@ -1,10 +1,12 @@
 /**
  * Placement of guest names around a table. Names read along the seat's outward direction
  * (radially on round tables) or, when a round table has room, inwards towards a reserved centre
- * that keeps the table number free. No two returned labels overlap.
+ * that keeps the table number free. On rect and banquet tables deep enough for two lines of
+ * names around the number, the long sides are written inside, along the table, like a seating
+ * card. No two returned labels overlap.
  */
 import { CHAIR_OFFSET_CM, CHAIR_SIZE_CM, isTableType, type PlacedElement } from './shapes.js';
-import { partsOf, seatsOf, type Seat } from './seats.js';
+import { localSeats, partsOf, seatsOf, type Seat } from './seats.js';
 import { toPlan } from './geometry.js';
 import {
   circleOverlapsPolygon,
@@ -40,8 +42,8 @@ export interface SeatLabel {
   y: number;
   /** Reading direction in [-90, 90]; text is never upside down. */
   rotation: number;
-  /** Whether the text starts or ends at the anchor. */
-  align: 'start' | 'end';
+  /** Whether the text starts, is centred or ends at the anchor. */
+  align: 'start' | 'center' | 'end';
   width: number;
   placement: 'inside' | 'outside';
   /** No room even for initials: show the name on hover or tap only. */
@@ -90,6 +92,19 @@ interface Frame {
   direction: number;
 }
 
+function centredOutline(label: SeatLabel, fontSize: number): Point[] {
+  const half = (fontSize * LINE_HEIGHT) / 2;
+  return [
+    { x: -label.width / 2, y: -half },
+    { x: label.width / 2, y: -half },
+    { x: label.width / 2, y: half },
+    { x: -label.width / 2, y: half },
+  ].map((corner) => {
+    const p = rotatePoint(corner, label.rotation);
+    return { x: label.x + p.x, y: label.y + p.y };
+  });
+}
+
 function frameOf(seat: Seat, placement: 'inside' | 'outside'): Frame {
   const direction = placement === 'outside' ? seat.angle : normalizeAngle(seat.angle + 180);
   const offset = placement === 'outside' ? CHAIR_SIZE_CM / 2 + PAD : CHAIR_OFFSET_CM + PAD;
@@ -110,6 +125,64 @@ function outline(frame: Frame, width: number, fontSize: number): Point[] {
   });
 }
 
+/** Height of the table number and its caption that rows of names must leave free. */
+const NUMBER_BAND = 36;
+
+/**
+ * Names of the long sides of a rect or banquet table, written inside it along the edge. Each
+ * takes at most the room up to its neighbours on the same side. Null when the table is too
+ * shallow for that.
+ */
+function rowLabels(
+  element: PlacedElement,
+  named: readonly Seat[],
+  names: ReadonlyMap<number, PersonName>,
+  options: LabelOptions,
+): Map<number, SeatLabel> | null {
+  const { fontSize, measure } = options;
+  const line = fontSize * LINE_HEIGHT;
+  if (element.type !== 'rect' && element.type !== 'banquet') return null;
+  if (options.placement === 'outside' || element.h < 2 * (line + PAD) + NUMBER_BAND) return null;
+  const local = localSeats(element);
+  const rows = [-1, 1].map((sign) =>
+    local
+      .filter((seat) => Math.abs(seat.x) <= element.w / 2 && Math.sign(seat.y) === sign)
+      .sort((a, b) => a.x - b.x),
+  );
+  const wanted = new Set(named.map((seat) => seat.index));
+  let rotation = normalizeAngle(element.rotation);
+  if (rotation > 90 && rotation <= 270) rotation -= 180;
+  if (rotation > 270) rotation -= 360;
+  const out = new Map<number, SeatLabel>();
+  for (const [row, seats] of rows.entries()) {
+    const y = (row === 0 ? -1 : 1) * (element.h / 2 - PAD - line / 2);
+    seats.forEach((seat, i) => {
+      if (!wanted.has(seat.index)) return;
+      const before = i > 0 ? (seat.x - seats[i - 1]!.x) / 2 : seat.x + element.w / 2;
+      const after = i < seats.length - 1 ? (seats[i + 1]!.x - seat.x) / 2 : element.w / 2 - seat.x;
+      const room = Math.min(
+        options.maxWidth ?? DEFAULT_MAX_WIDTH,
+        2 * Math.min(before, after) - PAD,
+      );
+      const name = names.get(seat.index)!;
+      const text = fitName(name, room, fontSize, measure);
+      const anchor = toPlan(element, { x: seat.x, y });
+      out.set(seat.index, {
+        index: seat.index,
+        text: text ?? shortName(name),
+        x: round2(anchor.x),
+        y: round2(anchor.y),
+        rotation: round2(rotation),
+        align: 'center',
+        width: round2(text === null ? 0 : measure(text, fontSize)),
+        placement: 'inside',
+        hidden: text === null,
+      });
+    });
+  }
+  return out;
+}
+
 export function layoutSeatLabels(
   element: PlacedElement,
   names: ReadonlyMap<number, PersonName>,
@@ -123,6 +196,7 @@ export function layoutSeatLabels(
   const named = seats.filter((seat) => names.has(seat.index));
   if (named.length === 0) return [];
 
+  const rows = rowLabels(element, named, names, options);
   const insideRoom = element.w / 2 - PAD - reserve;
   let placement: 'inside' | 'outside' = 'outside';
   if (element.type === 'round' && options.placement !== 'outside') {
@@ -133,7 +207,11 @@ export function layoutSeatLabels(
       named.every((s) => measure(shortName(names.get(s.index)!), fontSize) <= insideRoom);
     if (options.placement === 'inside' || roomy) placement = 'inside';
   }
-  const limit = placement === 'inside' ? Math.min(maxWidth, Math.max(0, insideRoom)) : maxWidth;
+  const limit = rows
+    ? Math.min(maxWidth, Math.max(0, element.h / 2 - PAD))
+    : placement === 'inside'
+      ? Math.min(maxWidth, Math.max(0, insideRoom))
+      : maxWidth;
 
   const chairs = seats.map((s) => ({ index: s.index, centre: { x: s.x, y: s.y } }));
   const tables =
@@ -150,13 +228,25 @@ export function layoutSeatLabels(
   const taken: Point[][] = [];
   const blocked = (box: Point[], index: number): boolean =>
     taken.some((other) => polygonsOverlap(box, other)) ||
-    (placement === 'inside'
-      ? circleOverlapsPolygon({ x: element.x, y: element.y }, reserve, box)
-      : chairs.some(
-          (c) => c.index !== index && circleOverlapsPolygon(c.centre, CHAIR_SIZE_CM / 2, box),
-        ) || tables.some((table) => polygonsOverlap(box, table)));
+    (rows
+      ? circleOverlapsPolygon({ x: element.x, y: element.y }, NUMBER_BAND / 2, box)
+      : placement === 'inside'
+        ? circleOverlapsPolygon({ x: element.x, y: element.y }, reserve, box)
+        : chairs.some(
+            (c) => c.index !== index && circleOverlapsPolygon(c.centre, CHAIR_SIZE_CM / 2, box),
+          ) || tables.some((table) => polygonsOverlap(box, table)));
+
+  // End seats of a table written in rows read inwards, clear of the rows.
+  if (rows) {
+    placement = 'inside';
+    for (const label of rows.values()) {
+      if (!label.hidden) taken.push(centredOutline(label, fontSize));
+    }
+  }
 
   return named.map((seat) => {
+    const row = rows?.get(seat.index);
+    if (row) return row;
     const frame = frameOf(seat, placement);
     const name = names.get(seat.index)!;
     let room = limit;
