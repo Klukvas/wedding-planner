@@ -62,6 +62,10 @@ model StudioSubscription {
   /// Older provider events are ignored.
   lastProviderEventAt    DateTime?          @db.Timestamptz(3)
   reconciledAt           DateTime?          @db.Timestamptz(3)
+  /// Payment.requestId of the purchase that started it: later events need not say.
+  purchaseRequestId      String?
+  /// That payment took money and waits for the operator, while the provider goes on charging.
+  paymentHeld            Boolean            @default(false)
   createdAt              DateTime           @default(now()) @db.Timestamptz(3)
   updatedAt              DateTime           @updatedAt @db.Timestamptz(3)
 
@@ -80,7 +84,8 @@ enum PaymentStatus {
 }
 
 /// A checkout and its outcome. A paid couple purchase is what grants the Full plan.
-/// The database allows one pending row per wedding and per studio (partial indexes).
+/// The database allows one pending row per wedding and per studio: partial indexes, and a
+/// trigger that gives up the older row when a new one is inserted.
 model Payment {
   id                 String        @id @default(uuid(7))
   /// Kept for accounting after the wedding, studio or account is deleted.

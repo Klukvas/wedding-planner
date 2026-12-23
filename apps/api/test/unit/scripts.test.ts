@@ -1,4 +1,4 @@
-/** The backup and restore scripts against a stand-in for Docker that records what it was asked. */
+/** The backup, restore and rollback scripts against a stand-in for Docker that records what it was asked. */
 import { execFile } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -13,6 +13,8 @@ const DOCKER = `#!/usr/bin/env bash
 echo "tag=\${IMAGE_TAG:-unset} $*" >>"$DOCKER_LOG"
 case "$*" in
   'image inspect '*) [[ " $IMAGES " == *" \${3##*:} "* ]] ;;
+  'run --rm --entrypoint test '*) [[ " \${KNOWS_HELD:-} " == *" \${5##*:} "* ]] ;;
+  *'psql'*) [ -z "\${QUERY_FAILS:-}" ] && echo "\${HELD_ROWS:-0}" ;;
   *'pg_dump'*) [ -z "\${DUMP_FAILS:-}" ] && echo 'PGDMP secret-row' ;;
   *'pg_restore'* | *'journal.cli.js import'*) cat >/dev/null ;;
   *'journal.cli.js export'*) echo '' ;;
@@ -62,6 +64,7 @@ async function sandbox(settings: string[] = [], release: string | null = 'r2') {
   return { root, backups: backups!, run, calls, list: () => readdir(backups!) };
 }
 
+const ROLLBACK = 'scripts/deploy/rollback.sh';
 const composeCalls = (calls: string[]) => calls.filter((line) => line.includes(' compose '));
 const BACKUP = 'scripts/backup/backup.sh';
 const RESTORE = 'scripts/backup/restore.sh';
@@ -139,5 +142,30 @@ describe('backup and restore', () => {
     expect(failed.ok).toBe(false);
     expect(seen).toEqual(['/ping', '/ping/fail']);
     expect((await box.list()).filter((name) => name.endsWith('.partial'))).toEqual([]);
+  });
+});
+
+describe('rollback', () => {
+  const started = async (box: Awaited<ReturnType<typeof sandbox>>) =>
+    (await box.calls()).filter((line) => line.startsWith('tag=r1 ') && line.includes(' up '));
+
+  it.each([
+    ['payments are held', { HELD_ROWS: '2' }, '2 held payment'],
+    ['the database cannot be asked', { QUERY_FAILS: '1' }, 'cannot tell'],
+  ])('refuses a release that cannot read them when %s', async (_case, env, message) => {
+    const box = await sandbox();
+    const result = await box.run(ROLLBACK, ['r1'], env);
+    expect([result.ok, result.output.includes(message)]).toEqual([false, true]);
+    expect(await started(box)).toEqual([]);
+  });
+
+  it.each([
+    ['nothing is held', {}],
+    ['the release knows held payments', { HELD_ROWS: '2', KNOWS_HELD: 'r1' }],
+  ])('starts the older release when %s', async (_case, env) => {
+    const box = await sandbox();
+    // The smoke check that follows has no stack to talk to here.
+    await box.run(ROLLBACK, ['r1'], env);
+    expect(await started(box)).toHaveLength(1);
   });
 });
