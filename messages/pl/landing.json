@@ -4,8 +4,8 @@
     "homeDescription": "Zaproszenie jako strona, odpowiedzi gości przez osobisty link, sala w metrach i plan stołów. Po polsku, ukraińsku i angielsku.",
     "pricingTitle": "Cennik dla par i organizatorów",
     "pricingDescription": "Para zaczyna za darmo i płaci raz za pełny plan. Studia organizatorów płacą co miesiąc, a ich pary nie płacą nic.",
-    "studiosTitle": "Dla organizatorów ślubów i sal weselnych",
-    "studiosDescription": "Wszystkie śluby studia na jednej liście, szablony sal, Wasza marka i pełny dostęp dla par bez opłat.",
+    "studiosTitle": "Dla organizatorów wesel i sal weselnych",
+    "studiosDescription": "Wszystkie wesela studia na jednej liście, szablony sal, Wasza marka i pełny dostęp dla par bez opłat.",
     "ogKicker": "Zaproszenia, goście, sala"
   },
   "nav": {
@@ -15,7 +15,7 @@
     "pricing": "Cennik",
     "footer": "Linki w stopce"
   },
-  "title": "Cały ślub w jednym miejscu",
+  "title": "Całe wesele w jednym miejscu",
   "signIn": "Zaloguj się",
   "start": "Zacznij za darmo",
   "hero": {
@@ -67,7 +67,7 @@
     "caption": "Zrzut panelu z danymi demonstracyjnymi."
   },
   "paths": {
-    "title": "Dla pary i dla tego, kto prowadzi ślub",
+    "title": "Dla pary i dla tego, kto prowadzi wesele",
     "couple": {
       "title": "Bierzecie ślub",
       "lead": "Jedna droga od daty do wieczoru wesela. Ekran startowy pokazuje, co zostało.",
@@ -78,17 +78,17 @@
         "answers": "Odpowiedzi, dania i pilnowanie terminów",
         "seat": "Plan stołów i wydruk"
       },
-      "alt": "Ekran startowy pary: ile dni do ślubu i lista tego, co zostało"
+      "alt": "Ekran startowy pary: ile dni do wesela i lista tego, co zostało"
     },
     "studio": {
-      "title": "Prowadzicie śluby",
+      "title": "Prowadzicie wesela",
       "lead": "Panel studia ze wszystkimi parami. Zaproszone przez Was pary mają pełny dostęp bez opłat.",
-      "alt": "Panel studia: lista ślubów z odpowiedziami, gośćmi bez miejsca i następnym krokiem",
+      "alt": "Panel studia: lista wesel z odpowiedziami, gośćmi bez miejsca i następnym krokiem",
       "steps": {
         "studio": "Studio i zespół",
-        "couple": "Ślub i zaproszenie dla pary",
+        "couple": "Wesele i zaproszenie dla pary",
         "halls": "Sale obiektów jako szablony",
-        "watch": "Stan każdego ślubu na jednej liście",
+        "watch": "Stan każdego wesela na jednej liście",
         "brand": "Wasza marka na stronach pary"
       },
       "more": "Więcej dla organizatorów"
@@ -154,7 +154,7 @@
       "budget": "Budżet",
       "timeline": "Plan dnia",
       "watermark": "Bez znaku wodnego",
-      "weddings": "Aktywne śluby",
+      "weddings": "Aktywne wesela",
       "team": "Osoby w zespole",
       "couplesFull": "Pełny plan dla Waszych par",
       "hallTemplates": "Szablony sal",
@@ -162,7 +162,7 @@
       "poweredBy": "Bez podpisu serwisu"
     },
     "currencyNote": "Ceny dla pary podane są w złotych. Plany studiów są rozliczane w dolarach amerykańskich.",
-    "activeNote": "Aktywny ślub: data jest przed Wami albo minęło nie więcej niż {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Starsze śluby są dostępne tylko do odczytu."
+    "activeNote": "Aktywne wesele: data jest przed Wami albo minęło nie więcej niż {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Starsze wesela są dostępne tylko do odczytu."
   },
   "faq": {
     "title": "Pytania",
@@ -181,45 +181,45 @@
       },
       "planner": {
         "q": "Czy można później dołączyć organizatora?",
-        "a": "Tak. Ślub pozostaje Wasz, a organizator staje się współautorem. Jeśli go odłączycie, wszystkie dane zostają u Was."
+        "a": "Tak. Wesele pozostaje Wasze, a organizator staje się współautorem. Jeśli go odłączycie, wszystkie dane zostają u Was."
       },
       "diet": {
         "q": "Jak traktujecie alergie i diety?",
         "a": "Gość wypełnia to pole tylko za osobną zgodą, nigdy niezaznaczoną z góry, i może ją wycofać. Pomocnicy pary nie widzą tych notatek, dopóki nie dacie im dostępu."
       },
       "after": {
-        "q": "Co dzieje się z danymi po ślubie?",
+        "q": "Co dzieje się z danymi po weselu?",
         "a": "Po {months, plural, one {# miesiącu} few {# miesiącach} many {# miesiącach} other {# miesiąca}} od daty kontakty i notatki o dietach gości są usuwane. Wcześniej do Was napiszemy, żebyście zdążyli zapisać dane."
       },
       "pay": {
         "q": "Czy pełny plan płaci się co miesiąc?",
-        "a": "Nie, para płaci raz za swój ślub. Co miesiąc płacą tylko studia organizatorów."
+        "a": "Nie, para płaci raz za swoje wesele. Co miesiąc płacą tylko studia organizatorów."
       },
       "lapse": {
-        "q": "Co ze ślubami, gdy subskrypcja studia się skończy?",
-        "a": "Studio będzie je mogło tylko przeglądać, a strony, odpowiedzi gości i wyszukiwarka stołów będą działać jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po dacie ślubu. Marka studia zmieni się na neutralną."
+        "q": "Co z weselami, gdy subskrypcja studia się skończy?",
+        "a": "Studio będzie je mogło tylko przeglądać, a strony, odpowiedzi gości i wyszukiwarka stołów będą działać jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po dacie wesela. Marka studia zmieni się na neutralną."
       },
       "unlink": {
-        "q": "Czyj jest ślub, gdy para i studio się rozstają?",
-        "a": "Pary, jeśli dołączyła do ślubu. Pełny plan otrzymany dzięki studiu zostaje przy niej do daty ślubu i jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po niej."
+        "q": "Czyje jest wesele, gdy para i studio się rozstają?",
+        "a": "Pary, jeśli dołączyła do wesela. Pełny plan otrzymany dzięki studiu zostaje przy niej do daty wesela i jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po niej."
       }
     }
   },
   "end": {
     "title": "Zacznijcie od daty",
-    "cta": "Utwórz ślub"
+    "cta": "Utwórz wesele"
   },
   "footer": {
     "contact": "Napiszcie do nas"
   },
   "studios": {
-    "title": "Wszystkie śluby studia w jednym panelu",
+    "title": "Wszystkie wesela studia w jednym panelu",
     "lead": "Dla organizatorów i sal weselnych, którzy prowadzą kilka par naraz i chcą widzieć, gdzie trzeba zajrzeć.",
     "cta": "Załóż panel studia",
     "plans": "Plany dla studiów",
     "caption": "Zrzut panelu studia z danymi demonstracyjnymi.",
-    "altPhone": "Lista ślubów studia w telefonie",
-    "end": "Zacznijcie od następnego ślubu",
+    "altPhone": "Lista wesel studia w telefonie",
+    "end": "Zacznijcie od następnego wesela",
     "work": "Jak to działa",
     "items": {
       "list": {
@@ -232,7 +232,7 @@
       },
       "halls": {
         "term": "Szablony sal",
-        "text": "Narysujcie salę raz i otwierajcie ją przy każdym nowym ślubie. Plan Pro i wyższy."
+        "text": "Narysujcie salę raz i otwierajcie ją przy każdym nowym weselu. Plan Pro i wyższy."
       },
       "team": {
         "term": "Zespół",
@@ -240,7 +240,7 @@
       },
       "brand": {
         "term": "Wasza marka",
-        "text": "Logo, kolor i subdomena studia w panelu pary i na stronie ślubu. Plan Brand."
+        "text": "Logo, kolor i subdomena studia w panelu pary i na stronie wesela. Plan Brand."
       }
     }
   }

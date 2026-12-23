@@ -27,7 +27,6 @@ export function ReturnStatus({
   checking,
   onCheck,
   paidText,
-  supportEmail,
 }: {
   /** The purchase named in the address, as the server knows it. */
   payment: PaymentDto | undefined;
@@ -35,10 +34,10 @@ export function ReturnStatus({
   checking: boolean;
   onCheck: () => void;
   paidText: string;
-  supportEmail: string;
 }) {
   const t = useTranslations('billing.return');
-  if (!payment) return null;
+  // A held payment has its own notice, the only one.
+  if (!payment || payment.status === 'held') return null;
   const { status, refundDue } = payment;
   if (status === 'pending') {
     return (
@@ -60,11 +59,9 @@ export function ReturnStatus({
   const [tone, text] =
     refundDue === 'duplicate'
       ? (['warn', t('duplicate')] as const)
-      : status === 'held' || refundDue
-        ? (['warn', t('held', { email: supportEmail })] as const)
-        : status === 'paid'
-          ? (['ok', paidText] as const)
-          : (['warn', t(status)] as const);
+      : status === 'paid'
+        ? (['ok', paidText] as const)
+        : (['warn', t(status)] as const);
   return (
     <Notice tone={tone} role="status" className="mb-6">
       {text}

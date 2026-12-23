@@ -16,6 +16,8 @@ export default async function StudioCabinetLayout({ children }: { children: Reac
   const { me, studio } = await requireStudio();
   const t = await getTranslations('studio');
   const brand = getBrand().name;
+  // Where a payment is being checked, its notice speaks alone: "subscribe" would be wrong there.
+  const planBanner = 'mb-6 [main:has([data-held-payment])_&]:hidden';
   const billingLink = (
     <TextLink href="/studio/billing">{(await getTranslations('billing'))('studio.title')}</TextLink>
   );
@@ -68,12 +70,12 @@ export default async function StudioCabinetLayout({ children }: { children: Reac
       ) : null}
       {studio.subscriptionActive ? null : studio.usage.activeWeddings === 0 ? (
         // Nothing to lose yet: an explanation, not a warning.
-        <Notice role="status" className="mb-6" action={billingLink}>
+        <Notice role="status" className={planBanner} action={billingLink}>
           <p className="font-medium">{t('noPlan.title')}</p>
           <p>{t('noPlan.body')}</p>
         </Notice>
       ) : (
-        <Notice tone="warn" role="status" className="mb-6" action={billingLink}>
+        <Notice tone="warn" role="status" className={planBanner} action={billingLink}>
           <p className="font-medium">{t('lapsed.title')}</p>
           <p>{t(studio.role === 'owner' ? 'lapsed.body' : 'lapsed.memberBody')}</p>
         </Notice>

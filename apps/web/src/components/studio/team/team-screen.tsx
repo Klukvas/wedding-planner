@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { InviteDto, StudioTeamDto } from '@wp/core/contracts/team';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { StudioPlanLink } from '@/components/billing/studio-plan-link';
 import { EmailForm } from '@/components/access/email-form';
 import { InviteList } from '@/components/access/invite-list';
 import { useProblemText } from '@/components/access/problem-text';
@@ -77,7 +78,7 @@ export function TeamScreen({
       />
 
       {owner && team.members.some((member) => member.readOnly) ? (
-        <Notice tone="warn" className="mb-6">
+        <Notice tone="warn" className="mb-6" action={<StudioPlanLink from="team" />}>
           {t('overSize')}
         </Notice>
       ) : null}
@@ -146,9 +147,9 @@ export function TeamScreen({
             onRevoke={(item) => act(`${base}/invites/${item.id}`, { method: 'DELETE' })}
           />
           {!writable ? (
-            <p className="text-text-muted">{t('inviteLapsed')}</p>
+            <Notice action={<StudioPlanLink from="team" />}>{t('inviteLapsed')}</Notice>
           ) : full ? (
-            <Notice>{t('full')}</Notice>
+            <Notice action={<StudioPlanLink from="team" />}>{t('full')}</Notice>
           ) : (
             <EmailForm
               label={t('email')}

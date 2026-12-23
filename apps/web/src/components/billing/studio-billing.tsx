@@ -7,10 +7,10 @@ import type { PlanOfferDto, StudioBillingDto, SubscriptionDto } from '@wp/core/c
 import { ExternalLink } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useProblemText } from '@/components/access/problem-text';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
+import { Button, TextLink } from '@/components/ui/button';
 import { ConfirmDialog, Dialog } from '@/components/ui/dialog';
 import { InlineError, Notice } from '@/components/ui/inline-error';
 import { SectionHeading } from '@/components/ui/page-header';
@@ -18,15 +18,17 @@ import { Segmented } from '@/components/ui/segmented';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/error';
-import { longDate } from '@/lib/format';
+import { formatAmount, longDate } from '@/lib/format';
 import { CheckoutOpenDialog } from './checkout-open-dialog';
-import { formatPrice } from './money';
-import { HeldWarning, PaymentHistory, PaymentNotices } from './payments';
+import { recallOrigin, rememberOrigin, studioSection, type StudioSection } from './origin';
+import { PaymentHistory, PaymentNotices } from './payments';
 import { POLL_MS, ReturnStatus, usePatience } from './return-status';
-import { billed, consequences, signature, type Consequence } from './studio-rules';
+import { billed, consequences, inEffect, signature, type Consequence } from './studio-rules';
 import { useCheckout } from './use-checkout';
 
 type Interval = 'month' | 'year';
+
+const noSubscription = () => () => {};
 
 const TONES: Partial<Record<SubscriptionDto['status'], BadgeTone>> = {
   active: 'ok',
@@ -44,6 +46,7 @@ export function StudioBilling({
   checkoutId,
   supportEmail,
   timeZone,
+  from,
 }: {
   studioId: string;
   initial: StudioBillingDto;
@@ -53,10 +56,19 @@ export function StudioBilling({
   checkoutId: string | null;
   supportEmail: string;
   timeZone: string;
+  /** The studio screen whose limit led here. */
+  from: StudioSection | null;
 }) {
   const t = useTranslations('billing');
   const locale = useLocale() as Locale;
   const router = useRouter();
+  const nav = useTranslations('nav');
+  const stored = useSyncExternalStore(
+    noSubscription,
+    () => recallOrigin(studioId),
+    () => null,
+  );
+  const back = from ?? (checkoutId ? studioSection(stored) : null);
   const toast = useToast();
   const problem = useProblemText();
 
@@ -98,10 +110,14 @@ export function StudioBilling({
   const refresh = useCallback(() => void refetch(), [refetch]);
   const checkout = useCheckout(`/studios/${studioId}/billing/checkout`, refresh);
 
-  const sub = data.subscription;
+  const sub = inEffect(data);
   const charged = data.subscriptions.filter((s) => billed(s, data.heldPayment !== null));
   const single = charged.length === 1 ? charged[0]! : null;
   const settled = single?.status === 'active' || single?.status === 'trialing';
+  // Nothing can be bought or changed until the held money is settled by hand.
+  const heldUp = data.heldPayment !== null && !settled;
+  // Bought while a cancelled, higher plan still runs: charged now, in force afterwards.
+  const next = settled && sub?.status === 'scheduled_cancel' && single !== sub ? single : null;
   const cancellable = data.subscriptions.filter((s) => s.status !== 'scheduled_cancel');
   const currentOffer = data.plans.find((p) => p.key === sub?.planKey);
   // Limits of a plan that has ended bind nothing.
@@ -113,7 +129,7 @@ export function StudioBilling({
     offer?.prices.find((p) => p.interval === every && p.currency === currency);
   const label = (amountMinor: number, currency: string, every: string) =>
     t(every === 'year' ? 'studio.perYear' : 'studio.perMonth', {
-      price: formatPrice(locale, amountMinor, currency),
+      price: formatAmount(amountMinor, currency, locale),
     });
   const currency = single?.currency ?? data.currency;
 
@@ -166,7 +182,7 @@ export function StudioBilling({
       every,
       code,
     );
-    return price ? formatPrice(locale, price.amountMinor, price.currency) : code;
+    return price ? formatAmount(price.amountMinor, price.currency, locale) : code;
   };
 
   const date = (iso: string) => longDate(iso.slice(0, 10), locale);
@@ -209,6 +225,11 @@ export function StudioBilling({
 
   return (
     <>
+      {back ? (
+        <p className="mb-3">
+          <TextLink href={`/studio/${back}`}>{t('backTo', { section: nav(back) })}</TextLink>
+        </p>
+      ) : null}
       <ReturnStatus
         payment={returned}
         patient={patient}
@@ -220,7 +241,6 @@ export function StudioBilling({
         paidText={t('return.paidStudio', {
           plan: returned ? t(`plans.${returned.planKey}`) : '',
         })}
-        supportEmail={supportEmail}
       />
       <PaymentNotices
         payments={data.payments}
@@ -228,6 +248,7 @@ export function StudioBilling({
         returnedId={returned?.requestId ?? null}
         covered={data.subscriptions.some((s) => s.active)}
         supportEmail={supportEmail}
+        audience="studio"
       />
       {asked ? (
         <Notice role="status" className="mb-6">
@@ -251,7 +272,15 @@ export function StudioBilling({
               <p className="tabular-nums">{label(paid.amountMinor, paid.currency, sub.interval)}</p>
             ) : null}
             {line ? <p className="text-text-secondary">{line}</p> : null}
-            {sub.status === 'incomplete' ? (
+            {next && sub.currentPeriodEnd ? (
+              <p className="mt-2 max-w-2xl text-text-secondary">
+                {t('studio.after', {
+                  plan: t(`plans.${next.planKey}`),
+                  date: date(sub.currentPeriodEnd),
+                })}
+              </p>
+            ) : null}
+            {sub.status === 'incomplete' && !data.heldPayment ? (
               <p className="text-text-secondary">{t('studio.incomplete')}</p>
             ) : null}
             {sub.status === 'scheduled_cancel' && owner && charged.length === 0 ? (
@@ -354,13 +383,8 @@ export function StudioBilling({
             />
           </div>
         ) : null}
-        {owner && !single && data.heldPayment ? (
-          <div className="mb-4">
-            <HeldWarning held={data.heldPayment} supportEmail={supportEmail} />
-          </div>
-        ) : null}
         {checkout.error ? <InlineError className="mb-4">{checkout.error}</InlineError> : null}
-        {single && !settled && owner ? (
+        {single && !settled && owner && !heldUp ? (
           <Notice className="mb-4">{t('studio.settleFirst')}</Notice>
         ) : null}
         <ul className="grid gap-4 md:grid-cols-3">
@@ -392,7 +416,13 @@ export function StudioBilling({
               >
                 <p className="flex items-center justify-between gap-2">
                   <span className="font-display text-display-s">{name}</span>
-                  {isCurrent ? <Badge tone="ok">{t('studio.currentBadge')}</Badge> : null}
+                  {next && offer.key === sub?.planKey ? (
+                    <Badge tone="ok">{t('studio.currentBadge')}</Badge>
+                  ) : isCurrent ? (
+                    <Badge tone={next ? 'neutral' : 'ok'}>
+                      {t(next ? 'studio.nextBadge' : 'studio.currentBadge')}
+                    </Badge>
+                  ) : null}
                 </p>
                 <p className="mt-1 tabular-nums">
                   {price ? label(price.amountMinor, price.currency, interval) : '—'}
@@ -402,7 +432,13 @@ export function StudioBilling({
                     <li key={fact}>{fact}</li>
                   ))}
                 </ul>
-                {!owner || !price || isCurrent || charged.length > 1 ? null : single ? (
+                {/* A plan still in force is not sold again. */}
+                {!owner ||
+                !price ||
+                isCurrent ||
+                (next && offer.key === sub?.planKey) ||
+                charged.length > 1 ||
+                heldUp ? null : single ? (
                   <Button
                     block
                     className="mt-auto"
@@ -420,13 +456,12 @@ export function StudioBilling({
                   <Button
                     block
                     className="mt-auto"
-                    variant={
-                      offer.key === 'studio_pro' && !data.heldPayment ? 'primary' : 'secondary'
-                    }
+                    variant={offer.key === 'studio_pro' ? 'primary' : 'secondary'}
                     loading={checkout.busy}
-                    onClick={() =>
-                      checkout.start({ planKey: offer.key, interval, currency: price.currency })
-                    }
+                    onClick={() => {
+                      rememberOrigin(studioId, back);
+                      checkout.start({ planKey: offer.key, interval, currency: price.currency });
+                    }}
                   >
                     {t('studio.subscribe', { plan: name })}
                   </Button>

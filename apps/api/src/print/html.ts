@@ -42,6 +42,25 @@ export function formatDate(date: string, locale: Locale): string {
     .replace(/\s?р\.$/, '');
 }
 
+const PAGE_NUMBER = "font-family:'Golos Text';font-size:7.5pt;color:#68635a";
+
+/** The strip a sheet gives up so that the sheets of a package are numbered with its flowing pages. */
+const NUMBER_STRIP_MM = 6;
+
+const SHEETS = [
+  ['a4', 210, 296.8],
+  ['a4l', 297, 209.8],
+  ['a3', 297, 419.8],
+  ['a3l', 420, 296.8],
+] as const;
+
+const NUMBERED = SHEETS.map(
+  ([name, width, height]) => `
+@page p-${name}{size:${width}mm ${Math.ceil(height)}mm;margin:0 0 ${NUMBER_STRIP_MM}mm;
+  @bottom-right{content:counter(page) ' / ' counter(pages);${PAGE_NUMBER};vertical-align:top;padding-right:8mm}}
+.sheet-${name}{height:${(height - NUMBER_STRIP_MM).toFixed(1)}mm}`,
+).join('');
+
 /**
  * Sheets with absolute layout, and sheets whose content flows on to further pages. Chromium
  * shrinks the whole file, the plan drawn to scale included, when anything is wider than its
@@ -53,7 +72,7 @@ const PAGES = `
 @page p-a3{size:297mm 420mm;margin:0}
 @page p-a3l{size:420mm 297mm;margin:0}
 @page flow{size:210mm 297mm;margin:14mm 14mm 16mm;
-  @bottom-right{content:counter(page) ' / ' counter(pages);font-family:'Golos Text';font-size:7.5pt;color:#68635a}}
+  @bottom-right{content:counter(page) ' / ' counter(pages);${PAGE_NUMBER}}}
 .sheet{position:relative;overflow:hidden;break-inside:avoid}
 .sheet-a4{page:p-a4;width:210mm;height:296.8mm}
 .sheet-a4l{page:p-a4l;width:297mm;height:209.8mm}
@@ -87,7 +106,12 @@ export interface DocumentPart {
   html: string;
 }
 
-export function htmlDocument(context: DocumentContext, parts: readonly DocumentPart[]): string {
+/** `numbered` counts every page of the document in one sequence. */
+export function htmlDocument(
+  context: DocumentContext,
+  parts: readonly DocumentPart[],
+  { numbered = false } = {},
+): string {
   const { theme, watermark, locale } = context;
   const fonts = fontFaces([...CABINET_FONTS, theme.display, theme.text]);
   const styles = [...new Set(parts.map((p) => p.css))].join('\n');
@@ -96,8 +120,8 @@ export function htmlDocument(context: DocumentContext, parts: readonly DocumentP
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:">
 <style>${fonts}
 ${css(context)}
-${styles}</style></head>
-<body>${parts.map((p) => p.html).join('\n')}${
+${styles}${numbered ? NUMBERED : ''}</style></head>
+<body${numbered ? ' class="numbered"' : ''}>${parts.map((p) => p.html).join('\n')}${
     watermark ? `<div class="watermark">${esc(watermark)}</div>` : ''
   }</body></html>`;
 }

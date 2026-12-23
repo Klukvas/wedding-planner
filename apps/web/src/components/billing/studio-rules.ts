@@ -11,6 +11,16 @@ export const billed = (sub: SubscriptionDto, moneyHeld: boolean) =>
     ['past_due', 'unpaid', 'paused'].includes(sub.status) ||
     sub.active);
 
+const RANK = { studio_start: 1, studio_pro: 2, studio_brand: 3 };
+
+/**
+ * The subscription that sets the limits: the highest of those active, as the API counts it, and
+ * otherwise the latest.
+ */
+export const inEffect = (data: StudioBillingDto): SubscriptionDto | null =>
+  data.subscriptions.filter((s) => s.active).sort((a, b) => RANK[b.planKey] - RANK[a.planKey])[0] ??
+  data.subscription;
+
 /** What the provider tells us later, so a change is visible only when this differs. */
 export const signature = (data: StudioBillingDto) =>
   data.subscriptions.map((s) => `${s.planKey}/${s.interval}/${s.status}`).join(',');

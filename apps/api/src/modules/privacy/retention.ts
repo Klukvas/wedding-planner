@@ -14,7 +14,7 @@ import { CronRegistry } from '../../infra/cron-registry.js';
 import { NotificationLease } from '../../infra/notification-lease.js';
 import { DB, LOGGER, REPORTER } from '../../infra/tokens.js';
 import { transact } from '../../infra/transaction.js';
-import type { ErrorReporter } from '../../providers/sentry.js';
+import { OperatorAlert, type ErrorReporter } from '../../providers/sentry.js';
 import { DeletionService } from './deletion.service.js';
 import { purgeWedding } from './erase.js';
 import { formatDate, PrivacyMail } from './privacy-mail.js';
@@ -167,7 +167,9 @@ export class Retention implements OnModuleInit {
         weddingId: wedding.id,
       },
       async () => {
-        this.reporter.capture(new Error(`Retention notice not delivered: wedding ${wedding.id}`));
+        this.reporter.capture(
+          new OperatorAlert(`Retention notice not delivered: wedding ${wedding.id}`),
+        );
       },
     );
   }
@@ -182,7 +184,9 @@ export class Retention implements OnModuleInit {
       return files;
     });
     if (!wedding.retentionNoticeAt) {
-      this.reporter.capture(new Error(`Data removed without a delivered notice: ${weddingId}`));
+      this.reporter.capture(
+        new OperatorAlert(`Data removed without a delivered notice: ${weddingId}`),
+      );
     }
     await this.deletions.cleanup(cleanup);
   }

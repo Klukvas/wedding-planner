@@ -7,6 +7,7 @@ import { Archive, ArchiveRestore, Download, Plus } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { StudioPlanLink } from '@/components/billing/studio-plan-link';
 import { useProblemText } from '@/components/access/problem-text';
 import { Button, ButtonLink, TextLink } from '@/components/ui/button';
 import { Chip } from '@/components/ui/chips';
@@ -252,11 +253,13 @@ export function Dashboard({
         }
       />
       {active && data.counts.read_only > 0 ? (
-        <Notice tone="warn" className="mb-4">
+        <Notice tone="warn" className="mb-4" action={<StudioPlanLink from="weddings" />}>
           {t('overLimit', { count: data.counts.read_only })}
         </Notice>
       ) : blocked === 'limit' ? (
-        <Notice className="mb-4">{t('limit')}</Notice>
+        <Notice className="mb-4" action={<StudioPlanLink from="weddings" />}>
+          {t('limit')}
+        </Notice>
       ) : null}
 
       {data.counts.all === 0 ? (

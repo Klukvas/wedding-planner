@@ -7,8 +7,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { Badge, type BadgeTone } from '@/components/ui/badge';
 import { Notice } from '@/components/ui/inline-error';
 import { SectionHeading } from '@/components/ui/page-header';
-import { longDate } from '@/lib/format';
-import { formatPrice } from './money';
+import { formatAmount, longDate } from '@/lib/format';
 
 const TONES: Record<PaymentStatusDto, BadgeTone> = {
   pending: 'neutral',
@@ -29,36 +28,44 @@ export function PaymentNotices({
   returnedId,
   covered,
   supportEmail,
+  audience,
 }: {
   payments: readonly PaymentDto[];
   /** Taken and granting nothing yet; it may be older than the listed payments. */
   held: PaymentDto | null;
-  /** Spoken about by the return notice, so not repeated here. */
+  /** Spoken about by the return notice, so not repeated here; a held one only here. */
   returnedId: string | null;
   covered: boolean;
   supportEmail: string;
+  audience: 'couple' | 'studio';
 }) {
   const t = useTranslations('billing');
   const locale = useLocale() as Locale;
-  const price = (p: PaymentDto) => formatPrice(locale, p.amountMinor, p.currency);
+  const price = (p: PaymentDto) => formatAmount(p.amountMinor, p.currency, locale);
   const others = payments.filter((p) => p.requestId !== returnedId);
   const lost = covered
     ? undefined
     : others.find((p) => p.status === 'refunded' || p.status === 'disputed');
+  const prefix = audience === 'couple' ? 'notice' : 'studio';
   return (
     <div className="mb-6 grid gap-3 empty:hidden">
-      {held && !held.refundDue && held.requestId !== returnedId ? (
-        <Notice tone="warn" role="status">
-          {t('notice.held', { price: price(held), email: supportEmail })}
-        </Notice>
+      {held ? (
+        // Banners above the page step aside for this marker: it is the only thing to say.
+        <div data-held-payment>
+          <Notice tone="warn" role="status">
+            {held.paid
+              ? t(`${prefix}.held`, {
+                  price: formatAmount(held.paid.amountMinor, held.paid.currency, locale),
+                  email: supportEmail,
+                })
+              : t(`${prefix}.heldNoSum`, { email: supportEmail })}
+          </Notice>
+        </div>
       ) : null}
       {others.map((payment) =>
-        payment.refundDue ? (
+        payment.status === 'paid' && payment.refundDue ? (
           <Notice key={payment.requestId} tone="warn" role="status">
-            {t('notice.refundDue', {
-              price: price(payment),
-              reason: t(`reasons.${payment.refundDue}`),
-            })}
+            {t('notice.duplicate', { price: price(payment) })}
           </Notice>
         ) : null,
       )}
@@ -70,27 +77,6 @@ export function PaymentNotices({
         </Notice>
       ) : null}
     </div>
-  );
-}
-
-/** Beside every offer to pay, so nobody pays twice for money that already arrived. */
-export function HeldWarning({
-  held,
-  supportEmail,
-}: {
-  held: PaymentDto | null;
-  supportEmail: string;
-}) {
-  const t = useTranslations('billing');
-  const locale = useLocale() as Locale;
-  if (!held) return null;
-  return (
-    <Notice tone="warn">
-      {t('notice.heldAgain', {
-        price: formatPrice(locale, held.amountMinor, held.currency),
-        email: supportEmail,
-      })}
-    </Notice>
   );
 }
 
@@ -118,13 +104,13 @@ export function PaymentHistory({
             >
               <span className="min-w-0 max-md:order-1">{t(`plans.${payment.planKey}`)}</span>
               <span className="text-right tabular-nums max-md:order-2 md:order-1">
-                {formatPrice(locale, payment.amountMinor, payment.currency)}
+                {formatAmount(payment.amountMinor, payment.currency, locale)}
                 {payment.paid &&
                 (payment.paid.currency !== payment.currency ||
                   payment.paid.amountMinor !== payment.amountMinor) ? (
                   <span className="block text-caption text-text-muted">
                     {t('history.charged', {
-                      amount: formatPrice(locale, payment.paid.amountMinor, payment.paid.currency),
+                      amount: formatAmount(payment.paid.amountMinor, payment.paid.currency, locale),
                     })}
                   </span>
                 ) : null}

@@ -76,11 +76,11 @@
     "note": "Oznacz płatność jako opłaconą, aby przypomnienia przestały przychodzić."
   },
   "teamInvite": {
-    "subject": "{inviter} zaprasza do wspólnych przygotowań do ślubu",
+    "subject": "{inviter} zaprasza do wspólnych przygotowań do wesela",
     "eyebrow": "Zaproszenie do przygotowań",
     "heading": "{couple}",
-    "bodyCouple": "{inviter} zaprasza Cię do prowadzenia tego ślubu jako para",
-    "bodyHelper": "{inviter} zaprasza Cię do pomocy w przygotowaniach do ślubu",
+    "bodyCouple": "{inviter} zaprasza Cię do prowadzenia tego wesela jako para",
+    "bodyHelper": "{inviter} zaprasza Cię do pomocy w przygotowaniach do wesela",
     "action": "Przyjmij zaproszenie",
     "note": "Link jest jednorazowy, liczba dni jego ważności: {days}. Jeśli ta wiadomość jest niespodziewana, nie trzeba nic robić."
   },

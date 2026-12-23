@@ -250,6 +250,7 @@ const CSS = `
 .plan-area{left:10mm;top:30mm;display:flex;align-items:center;justify-content:center}
 .plan-area svg{display:block;flex:none}
 .plan-foot{left:10mm;right:10mm;bottom:10mm;height:12mm;display:flex;justify-content:space-between;align-items:flex-end;font-size:8pt}
+.numbered .plan-foot{bottom:4mm}
 .scale-bar{display:block;font-family:'Golos Text'}
 .plan-number{fill:var(--ink);font-family:'Golos Text';font-weight:500}
 .plan-caption{fill:var(--muted);font-family:'Golos Text'}
