@@ -13,3 +13,15 @@ F1 to F10 are fixed, checked live. 33 random two-tab runs with 122 focal point e
 Acceptance: eight distinct templates with long names, site sections, own events only, languages, own accents, answer pages, helper on the stub, reduced motion: pass. AA contrast: fail (N3). Keyboard in the answer form: fail (N2).
 
 Not covered: Lighthouse, real devices, screen reader, real providers.
+
+# Acceptance after round 4
+
+Verdict: FAIL on Q1. Tested at 2c02ef3. N1 (864 layouts, 366 dates, two engines), N2, N4 and N5 fixed; N3 fixed on the answer, thanks and closed pages. The unselected answer pill on dark templates is not an AA failure (text 7.2 to 7.9:1). The round the owner allowed is used.
+
+- Q1 High, blocks a release. Poster without a photo, phones 320 to 430, both engines: the second name splits ("Дмитр/о", "Наталі/я"), 40 of 120 common couples at 390. Older than round 4. Cause: `--room` in `templates/poster/card.module.css:34` subtracts `0.55em`, which inside `font-size` is the parent's size, not the name's. Remedy: count the indent and the connector in the fitted width; test second names. With a photo the names hold.
+- Q2 Medium. Helper palettes whose `bg` differs from `paper`: "Pl/En" 3.0 to 3.9:1, link warning 3.4 to 4.2:1. `mayFade` in `packages/core/src/site/theme.ts` checks `paper` instead of `bg` when unframed.
+- Q3 Low. Choosing in a select hides the send bar until the next tap.
+- Q4 Low. After typing, a click on the button's last 20 px is lost.
+- Q5 Low. Restore or close of the notice drops focus to the page body.
+
+Not checked: F6 at 393x659, F8, real devices, screen reader.
