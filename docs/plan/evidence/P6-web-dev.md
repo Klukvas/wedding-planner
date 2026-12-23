@@ -150,3 +150,17 @@ logos. Data archives are streamed; the deletion journal has one fixed key and no
 - Export keys now carry a suffix per attempt (`exports/{jobId}-{suffix}.pdf`): read the key from
   the row.
 - A withdrawal no longer waits for an export being stored; that export fails with `data_removed`.
+
+Round 3 (P5-api-acceptance.md, findings 1-7):
+
+- Every storage call takes an abort signal and has its own limit (upload 2 min, download and
+  folder removal 1 min, the rest 15 s). A cron scan still going after 30 s is left to finish
+  while the others run, and is not started twice.
+- When the reply to an activating commit is lost, the live row is kept: only a pending or already
+  dropped file is removed. The request still answers with an error. A photo kept this way may be
+  on no page and then still counts toward the wedding's picture limit.
+- A reply that refuses some keys of a folder is a failure. A refused row goes to the back of the
+  queue (`expiresAt` moves to now).
+- Erasure and deleting an export wait 2 s for the storage at most.
+- `restore.sh` on the live system removes exports the restored database does not name
+  (`reconcile.cli.js`) and only lists other unnamed objects.

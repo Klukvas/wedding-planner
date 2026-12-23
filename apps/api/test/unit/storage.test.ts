@@ -1,0 +1,162 @@
+/** No storage call, and no scheduled scan, may wait for ever. */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { createServer, type Server, type ServerResponse, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createLogger } from '../../src/common/logger.js';
+import { CronRegistry } from '../../src/infra/cron-registry.js';
+import { FsStorage } from '../../src/providers/storage/fs.js';
+import { S3Storage } from '../../src/providers/storage/s3.js';
+import type { StorageProvider } from '../../src/providers/storage/storage.js';
+
+const servers: Server[] = [];
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const server of servers.splice(0)) {
+    server.closeAllConnections();
+    server.close();
+  }
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+async function s3(
+  answer: (request: IncomingMessage, response: ServerResponse) => void,
+  timeoutMs?: number,
+) {
+  const server = createServer((request, response) => {
+    request.resume();
+    request.on('end', () => answer(request, response));
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return new S3Storage({
+    endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    region: 'us-east-1',
+    bucket: 'b',
+    accessKeyId: 'k',
+    secretAccessKey: 's',
+    forcePathStyle: true,
+    createMissingBucket: false,
+    timeoutMs,
+  });
+}
+
+const CALLS: [string, (storage: StorageProvider, signal?: AbortSignal) => Promise<unknown>][] = [
+  ['put', (storage, signal) => storage.put('a/b', Buffer.from('x'), 'text/plain', signal)],
+  ['get', (storage, signal) => storage.get('a/b', signal)],
+  ['exists', (storage, signal) => storage.exists('a/b', signal)],
+  ['delete', (storage, signal) => storage.delete('a/b', signal)],
+  ['deletePrefix', (storage, signal) => storage.deletePrefix('a', signal)],
+  ['list', (storage, signal) => storage.list('a', signal)],
+];
+
+const silent = () => {};
+
+describe('a storage that never answers', () => {
+  it.each(CALLS)(
+    '%s gives up at its time limit',
+    async (_name, call) => {
+      const storage = await s3(silent, 300);
+      await expect(call(storage)).rejects.toThrow(/abort|timeout/i);
+    },
+    5_000,
+  );
+
+  it.each(CALLS)(
+    '%s gives up when its caller does',
+    async (_name, call) => {
+      const storage = await s3(silent);
+      await expect(call(storage, AbortSignal.timeout(200))).rejects.toThrow(/abort|timeout/i);
+    },
+    5_000,
+  );
+
+  it('does not wait for the rest of a download that stopped', async () => {
+    const storage = await s3((_request, response) => {
+      response.writeHead(200, { 'content-length': '10' });
+      response.write('abc');
+    }, 300);
+    await expect(storage.get('a/b')).rejects.toThrow(/abort|timeout/i);
+  }, 5_000);
+});
+
+const LIST = `<?xml version="1.0"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
+<IsTruncated>false</IsTruncated><Contents><Key>a/1</Key></Contents><Contents><Key>a/2</Key></Contents>
+</ListBucketResult>`;
+const deleted = (errors: string) =>
+  `<?xml version="1.0"?><DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${errors}</DeleteResult>`;
+
+describe('removing a folder', () => {
+  const answering = (errors: string) =>
+    s3((request, response) => {
+      response.writeHead(200, { 'content-type': 'application/xml' });
+      response.end(request.method === 'GET' ? LIST : deleted(errors));
+    });
+
+  it('fails when the reply refuses some of the objects', async () => {
+    const storage = await answering('<Error><Key>a/2</Key><Code>InternalError</Code></Error>');
+    await expect(storage.deletePrefix('a')).rejects.toThrow('1 object');
+  });
+
+  it('succeeds when the reply refuses none', async () => {
+    const storage = await answering('');
+    await expect(storage.deletePrefix('a')).resolves.toBeUndefined();
+  });
+});
+
+describe('the file storage', () => {
+  async function files() {
+    const root = await mkdtemp(join(tmpdir(), 'wp-fs-'));
+    dirs.push(root);
+    return new FsStorage(root);
+  }
+
+  it('writes nothing for a caller that gave up', async () => {
+    const storage = await files();
+    await expect(
+      storage.put('a/b', Buffer.from('x'), 'text/plain', AbortSignal.abort()),
+    ).rejects.toThrow(/abort/i);
+    expect(await storage.list()).toEqual([]);
+  });
+
+  it('lists every key, or those of one folder', async () => {
+    const storage = await files();
+    for (const key of ['a/b/c', 'a/d', 'e/f']) await storage.put(key, Buffer.from('x'), 't');
+    expect((await storage.list()).sort()).toEqual(['a/b/c', 'a/d', 'e/f']);
+    expect((await storage.list('a')).sort()).toEqual(['a/b/c', 'a/d']);
+    expect(await storage.list('nothing')).toEqual([]);
+  });
+});
+
+describe('scheduled scans', () => {
+  const registry = () => new CronRegistry(createLogger('silent'), { capture: () => {} } as never);
+
+  it('go on past one that never ends, and do not start it twice', async () => {
+    const cron = registry();
+    let started = 0;
+    let after = 0;
+    cron.register('hung', () => {
+      started += 1;
+      return new Promise<void>(() => {});
+    });
+    cron.register('next', async () => {
+      after += 1;
+    });
+    const first = await cron.runAll(new Date(), undefined, 50);
+    const second = await cron.runAll(new Date(), undefined, 50);
+    expect(first).toEqual({ ran: ['next'], failed: ['hung'] });
+    expect(second).toEqual({ ran: ['next'], failed: [] });
+    expect([started, after]).toEqual([1, 2]);
+  }, 5_000);
+
+  it('stop being waited for when the run is out of time', async () => {
+    const cron = registry();
+    cron.register('hung', () => new Promise<void>(() => {}));
+    await expect(cron.runAll(new Date(), AbortSignal.timeout(50))).resolves.toEqual({
+      ran: [],
+      failed: ['hung'],
+    });
+  }, 5_000);
+});

@@ -10,6 +10,7 @@ import type { SessionContext, WeddingContext } from '../../access/types.js';
 import type { Logger } from '../../common/logger.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { DB, LOGGER } from '../../infra/tokens.js';
+import { briefly } from '../../infra/stored-files.js';
 import { transact } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
 import { DeletionService, deletionState } from './deletion.service.js';
@@ -196,10 +197,10 @@ export class PrivacyService {
       return files;
     });
     // The person is erased; a file that cannot be removed now goes with the cleanup scan.
-    await this.dietExports.removeDropped(weddingId);
-    await this.deletions
-      .cleanup(cleanup)
-      .catch((error: unknown) => this.logger.error({ err: error }, 'Export removal failed'));
+    await Promise.all([
+      this.dietExports.removeDropped(weddingId),
+      briefly(this.deletions.cleanup(cleanup)),
+    ]);
   }
 
   async accountExport(userId: string): Promise<Download> {

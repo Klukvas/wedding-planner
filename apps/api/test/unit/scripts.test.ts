@@ -18,6 +18,7 @@ case "$*" in
   *'pg_dump'*) [ -z "\${DUMP_FAILS:-}" ] && echo 'PGDMP secret-row' ;;
   *'pg_restore'* | *'journal.cli.js import'*) cat >/dev/null ;;
   *'journal.cli.js export'*) echo '' ;;
+  *'reconcile.cli.js'*) [ -z "\${RECONCILE_FAILS:-}" ] ;;
 esac
 `;
 
@@ -108,6 +109,35 @@ describe('backup and restore', () => {
     const saved = (await box.list()).filter((name) => name.startsWith('before-restore-'));
     expect(saved).toEqual([expect.stringMatching(/\.dump\.enc$/)]);
     expect((await readFile(join(box.backups, saved[0]!))).toString()).not.toContain('secret-row');
+  });
+
+  it('removes unnamed exports after the journal replay, on the live system only', async () => {
+    const box = await sandbox(['BACKUP_KEY_FILE=$ROOT/key']);
+    await box.run(BACKUP);
+    const dump = (await box.list()).find((name) => name.startsWith('db-'))!;
+    const step = async (env: Record<string, string>, args: string[] = []) => {
+      const before = (await box.calls()).length;
+      const result = await box.run(RESTORE, [join(box.backups, dump), ...args], env);
+      expect(result).toMatchObject({ ok: true });
+      const calls = (await box.calls()).slice(before);
+      const at = (text: string) => calls.findIndex((line) => line.includes(text));
+      return { replay: at('replay.cli.js'), reconcile: at('reconcile.cli.js'), up: at(' up ') };
+    };
+    expect(await step({ RESTORE_DB: 'drill' })).toMatchObject({ reconcile: -1 });
+    const live = await step({}, ['--yes']);
+    expect(live.reconcile).toBeGreaterThan(live.replay);
+    expect(live.up).toBeGreaterThan(live.reconcile);
+  });
+
+  it('starts the application but reports a failure when exports could not be removed', async () => {
+    const box = await sandbox();
+    await box.run(BACKUP);
+    const dump = (await box.list()).find((name) => name.startsWith('db-'))!;
+    const result = await box.run(RESTORE, [join(box.backups, dump), '--yes'], {
+      RECONCILE_FAILS: '1',
+    });
+    expect([result.ok, result.output.includes('reconcile.cli.js')]).toEqual([false, true]);
+    expect((await box.calls()).some((line) => line.includes(' up '))).toBe(true);
   });
 
   it('prunes the copies taken before a restore after thirty days', async () => {

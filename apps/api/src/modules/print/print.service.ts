@@ -14,11 +14,13 @@ import { safeEqual } from '@wp/core/tokens';
 import type { Db, ExportJob, StoredFile } from '@wp/db';
 import type { z } from 'zod';
 import type { SessionContext, WeddingContext } from '../../access/types.js';
+import type { Logger } from '../../common/logger.js';
 import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
 import { Queues } from '../../infra/queues.js';
-import { CONFIG, DB } from '../../infra/tokens.js';
+import { briefly, dropFile } from '../../infra/stored-files.js';
+import { CONFIG, DB, LOGGER } from '../../infra/tokens.js';
 import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
 import { VersionsService } from '../floor/versions.service.js';
@@ -91,6 +93,7 @@ export class PrintService {
     private readonly queues: Queues,
     private readonly versions: VersionsService,
     private readonly activity: ActivityLog,
+    @Inject(LOGGER) private readonly logger: Logger,
   ) {}
 
   private sign(exportId: string, userId: string, expires: number): string {
@@ -323,14 +326,21 @@ export class PrintService {
   }
 
   async remove(caller: Caller, exportId: string): Promise<void> {
-    const row = await this.find(caller, exportId);
-    if (row.file && !row.file.deletedAt) {
-      await this.storage.delete(row.file.storageKey);
-      await this.db.storedFile.update({
-        where: { id: row.file.id },
-        data: { deletedAt: new Date() },
-      });
-    }
-    await this.db.exportJob.delete({ where: { id: row.id } });
+    const { id } = await this.find(caller, exportId);
+    const weddingId = caller.context.wedding.id;
+    // Under the lock a file is recorded under: one recorded since the look above goes too.
+    const file = await transact(this.db, async (tx) => {
+      await lockWedding(tx, weddingId);
+      const row = await tx.exportJob.findFirst({ where: { id }, include: { file: true } });
+      if (!row) return null;
+      const held = row.file && !row.file.deletedAt ? row.file : null;
+      // The file's row stays until the storage let go of the object.
+      if (held) {
+        await tx.storedFile.update({ where: { id: held.id }, data: { expiresAt: new Date() } });
+      }
+      await tx.exportJob.delete({ where: { id } });
+      return held;
+    });
+    if (file) await briefly(dropFile(this.db, this.storage, this.logger, file));
   }
 }

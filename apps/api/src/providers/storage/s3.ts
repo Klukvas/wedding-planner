@@ -1,3 +1,4 @@
+import type { Readable } from 'node:stream';
 import {
   CreateBucketCommand,
   DeleteObjectCommand,
@@ -9,7 +10,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { AppError } from '@wp/core/errors';
-import { assertStorageKey, type StorageProvider } from './storage.js';
+import { assertStorageKey, limited, STORAGE_LIMITS, type StorageProvider } from './storage.js';
 
 export interface S3Options {
   endpoint?: string;
@@ -20,12 +21,15 @@ export interface S3Options {
   forcePathStyle: boolean;
   /** Convenience for local MinIO; production buckets are provisioned by the owner. */
   createMissingBucket: boolean;
+  /** Overrides every time limit; for tests. */
+  timeoutMs?: number;
 }
 
 const errorName = (error: unknown) => (error as { name?: string }).name;
 
-/** An upload must end: the cleanup of stored files counts on it (infra/stored-files.ts). */
-const PUT_LIMIT_MS = 120_000;
+interface CallOptions {
+  abortSignal: AbortSignal;
+}
 
 export class S3Storage implements StorageProvider {
   private readonly client: S3Client;
@@ -46,9 +50,20 @@ export class S3Storage implements StorageProvider {
     });
   }
 
+  private call<T>(
+    ms: number,
+    signal: AbortSignal | undefined,
+    work: (options: CallOptions) => Promise<T>,
+  ): Promise<T> {
+    return limited(this.options.timeoutMs ?? ms, signal, (abortSignal) => work({ abortSignal }));
+  }
+
   private ensureBucket(): Promise<void> {
     if (!this.options.createMissingBucket) return Promise.resolve();
-    this.ready ??= this.client.send(new CreateBucketCommand({ Bucket: this.options.bucket })).then(
+    // Shared by every upload waiting for it, so no single caller may abort it.
+    this.ready ??= this.call(STORAGE_LIMITS.command, undefined, (options) =>
+      this.client.send(new CreateBucketCommand({ Bucket: this.options.bucket }), options),
+    ).then(
       () => undefined,
       (error: unknown) => {
         const name = errorName(error);
@@ -61,37 +76,50 @@ export class S3Storage implements StorageProvider {
     return this.ready;
   }
 
-  async put(key: string, data: Buffer, contentType: string): Promise<void> {
+  async put(key: string, data: Buffer, contentType: string, signal?: AbortSignal): Promise<void> {
     assertStorageKey(key);
-    await this.ensureBucket();
-    await this.client.send(
-      new PutObjectCommand({
-        Bucket: this.options.bucket,
-        Key: key,
-        Body: data,
-        ContentType: contentType,
-      }),
-      { abortSignal: AbortSignal.timeout(PUT_LIMIT_MS) },
-    );
+    await this.call(STORAGE_LIMITS.upload, signal, async (options) => {
+      await this.ensureBucket();
+      options.abortSignal.throwIfAborted();
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: this.options.bucket,
+          Key: key,
+          Body: data,
+          ContentType: contentType,
+        }),
+        options,
+      );
+    });
   }
 
-  async get(key: string): Promise<Buffer> {
+  async get(key: string, signal?: AbortSignal): Promise<Buffer> {
     assertStorageKey(key);
     try {
-      const out = await this.client.send(
-        new GetObjectCommand({ Bucket: this.options.bucket, Key: key }),
-      );
-      return Buffer.from(await out.Body!.transformToByteArray());
+      return await this.call(STORAGE_LIMITS.transfer, signal, async (options) => {
+        const out = await this.client.send(
+          new GetObjectCommand({ Bucket: this.options.bucket, Key: key }),
+          options,
+        );
+        // The client stops listening once the reply has begun; the body is closed by hand.
+        const body = out.Body as unknown as Readable;
+        const stop = () => body.destroy(options.abortSignal.reason as Error);
+        options.abortSignal.addEventListener('abort', stop, { once: true });
+        if (options.abortSignal.aborted) stop();
+        return Buffer.from(await out.Body!.transformToByteArray());
+      });
     } catch (error) {
       if (errorName(error) === 'NoSuchKey') throw new AppError('not_found');
       throw error;
     }
   }
 
-  async exists(key: string): Promise<boolean> {
+  async exists(key: string, signal?: AbortSignal): Promise<boolean> {
     assertStorageKey(key);
     try {
-      await this.client.send(new HeadObjectCommand({ Bucket: this.options.bucket, Key: key }));
+      await this.call(STORAGE_LIMITS.command, signal, (options) =>
+        this.client.send(new HeadObjectCommand({ Bucket: this.options.bucket, Key: key }), options),
+      );
       return true;
     } catch (error) {
       if (errorName(error) === 'NotFound') return false;
@@ -99,32 +127,56 @@ export class S3Storage implements StorageProvider {
     }
   }
 
-  async delete(key: string): Promise<void> {
+  async delete(key: string, signal?: AbortSignal): Promise<void> {
     assertStorageKey(key);
-    await this.client.send(new DeleteObjectCommand({ Bucket: this.options.bucket, Key: key }));
+    await this.call(STORAGE_LIMITS.command, signal, (options) =>
+      this.client.send(new DeleteObjectCommand({ Bucket: this.options.bucket, Key: key }), options),
+    );
   }
 
-  async deletePrefix(prefix: string): Promise<void> {
-    assertStorageKey(prefix);
+  /** The keys under "prefix/", a page at a time, each request with its own limit. */
+  private async *pages(prefix: string | undefined, signal?: AbortSignal) {
     let token: string | undefined;
     do {
-      const page = await this.client.send(
-        new ListObjectsV2Command({
-          Bucket: this.options.bucket,
-          Prefix: `${prefix}/`,
-          ContinuationToken: token,
-        }),
-      );
-      const objects = (page.Contents ?? []).map((object) => ({ Key: object.Key! }));
-      if (objects.length > 0) {
-        await this.client.send(
-          new DeleteObjectsCommand({
+      const page = await this.call(STORAGE_LIMITS.command, signal, (options) =>
+        this.client.send(
+          new ListObjectsV2Command({
             Bucket: this.options.bucket,
-            Delete: { Objects: objects, Quiet: true },
+            Prefix: prefix && `${prefix}/`,
+            ContinuationToken: token,
           }),
-        );
-      }
+          options,
+        ),
+      );
+      yield (page.Contents ?? []).map((object) => object.Key!);
       token = page.NextContinuationToken;
     } while (token);
+  }
+
+  async deletePrefix(prefix: string, signal?: AbortSignal): Promise<void> {
+    assertStorageKey(prefix);
+    let refused = 0;
+    for await (const keys of this.pages(prefix, signal)) {
+      if (keys.length === 0) continue;
+      const reply = await this.call(STORAGE_LIMITS.transfer, signal, (options) =>
+        this.client.send(
+          new DeleteObjectsCommand({
+            Bucket: this.options.bucket,
+            Delete: { Objects: keys.map((Key) => ({ Key })), Quiet: true },
+          }),
+          options,
+        ),
+      );
+      // A reply of success lists the objects it did not remove.
+      refused += reply.Errors?.length ?? 0;
+    }
+    if (refused > 0) throw new Error(`Storage kept ${refused} object(s)`);
+  }
+
+  async list(prefix?: string, signal?: AbortSignal): Promise<string[]> {
+    if (prefix) assertStorageKey(prefix);
+    const all: string[] = [];
+    for await (const keys of this.pages(prefix, signal)) all.push(...keys);
+    return all;
   }
 }
