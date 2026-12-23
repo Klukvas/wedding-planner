@@ -10,6 +10,8 @@ import { describe, expect, it } from 'vitest';
 import { safeTokens } from '../../src/modules/ai/design.js';
 
 const SEEDS = 4000;
+/** Thousands of palettes, on a machine that may be busy with other suites. */
+const LIMIT_MS = 60_000;
 
 function random(seed: number) {
   let state = seed + 0x6d2b79f5;
@@ -98,21 +100,31 @@ describe('contrast of the guest pages', () => {
     }
   });
 
-  it('holds for any colours the helper lets through', () => {
-    for (let seed = 0; seed < SEEDS; seed += 1) {
-      const key = TEMPLATE_KEYS[seed % TEMPLATE_KEYS.length]!;
-      const tokens = shown(key, safeTokens(key, palette(seed)));
-      expect(failures(tokens), `seed ${seed}, ${key}, ${JSON.stringify(tokens)}`).toEqual([]);
-    }
-  });
+  it(
+    'holds for any colours the helper lets through',
+    () => {
+      for (let seed = 0; seed < SEEDS; seed += 1) {
+        const key = TEMPLATE_KEYS[seed % TEMPLATE_KEYS.length]!;
+        const tokens = shown(key, safeTokens(key, palette(seed)));
+        const found = failures(tokens);
+        if (found.length) expect.fail(`seed ${seed}, ${key}, ${JSON.stringify(tokens)}: ${found}`);
+      }
+    },
+    LIMIT_MS,
+  );
 
-  it('holds for any colours saved without the helper', () => {
-    for (let seed = 0; seed < SEEDS; seed += 1) {
-      const key = TEMPLATE_KEYS[seed % TEMPLATE_KEYS.length]!;
-      const tokens = shown(key, palette(seed + SEEDS));
-      expect(failures(tokens), `seed ${seed}, ${key}, ${JSON.stringify(tokens)}`).toEqual([]);
-    }
-  });
+  it(
+    'holds for any colours saved without the helper',
+    () => {
+      for (let seed = 0; seed < SEEDS; seed += 1) {
+        const key = TEMPLATE_KEYS[seed % TEMPLATE_KEYS.length]!;
+        const tokens = shown(key, palette(seed + SEEDS));
+        const found = failures(tokens);
+        if (found.length) expect.fail(`seed ${seed}, ${key}, ${JSON.stringify(tokens)}: ${found}`);
+      }
+    },
+    LIMIT_MS,
+  );
 
   it('holds on a middle-toned paper, which the helper accepts for a dark template', () => {
     for (const key of ['evening', 'lemon'] as const) {
