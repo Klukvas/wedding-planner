@@ -14,7 +14,7 @@
 | P4 сервер студий | merged | feat/initial-build | review: 14 исправлены |
 | P4 интерфейс | fix 1 | fix/p4-web | live QA: FAIL (P4-qa.md) |
 | P5 сервер печати, бюджета, таймлайна | fix 1 | fix/p5-api | 10 замечаний, 1 критическое (P5-api-review.md) |
-| P5 интерфейс | dev | feat/p5-web | |
+| P5 интерфейс | qa | feat/initial-build | unit 534, api 393 |
 | P6 сервер биллинга, приватности, эксплуатации | review: FAIL → fix 1 (в очереди) | fix/p6-api | 3 высоких, 7 средних (P6-api-review.md) |
 | P6 лендинг и аккаунт | dev | feat/p6-landing | |
 | P6 интерфейс оплаты и приватности | planned (после P6 сервера) | | |
