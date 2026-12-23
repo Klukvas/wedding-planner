@@ -242,7 +242,7 @@ export function CarryBanner() {
   return (
     <div
       role="status"
-      className="flex items-center gap-2 rounded-l bg-accent-soft py-1.5 pr-1 pl-3 text-small text-accent-soft-text"
+      className="flex min-w-0 items-center gap-2 rounded-l bg-accent-soft py-1.5 pr-1 pl-3 text-small text-accent-soft-text"
     >
       <p className="min-w-0 flex-1">
         <span className="block truncate font-medium">{names.join(', ')}</span>

@@ -105,7 +105,10 @@ export function RsvpForm({
     if (!saved || initial.answers !== 'open') return;
     const theirs = formFromView(initial);
     queueMicrotask(() => {
-      setForm(mergeForms(saved.base, saved.form, theirs, initial.plusOnes.remaining).form);
+      const { form } = mergeForms(saved.base, saved.form, theirs, initial.plusOnes.remaining);
+      // What the copy held may have been sent or taken back since: then nothing was restored.
+      if (JSON.stringify(withoutPrivate(form)) === JSON.stringify(withoutPrivate(theirs))) return;
+      setForm(form);
       setProblem({ kind: 'restored' });
     });
   }, [initial]);
@@ -160,7 +163,17 @@ export function RsvpForm({
     setProblem({ kind: 'error', text: `${errors(code)} ${t('kept')}` });
   };
 
-  const showProblem = () => requestAnimationFrame(() => alert.current?.focus());
+  // Focus moves once the notice is on the page: it is hidden while empty, and the button that
+  // had focus may be gone with what it did.
+  const focusAlert = useRef(false);
+  const showProblem = () => {
+    focusAlert.current = true;
+  };
+  useEffect(() => {
+    if (!focusAlert.current || !problem) return;
+    focusAlert.current = false;
+    alert.current?.focus();
+  }, [problem]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();

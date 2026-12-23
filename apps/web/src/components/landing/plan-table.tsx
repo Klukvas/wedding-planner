@@ -3,6 +3,7 @@ import type { Locale } from '@wp/config/locales';
 import type { PlanKey, PlanSeed } from '@wp/config/plans';
 import { Check, Minus } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
+import { cx } from '@/components/ui/cx';
 import { features as releases, freeLabel, plan, priceLabel } from './site';
 import { soldPlans } from './sold';
 
@@ -103,20 +104,35 @@ export async function PlanTable({
     return <span className="font-display text-display-s lining-nums">{value}</span>;
   };
 
+  // Three prices side by side do not fit a phone next to the row names, so there each name
+  // takes a line of its own. The roles keep it a table once the display changes.
+  const stacked = columns.length === 3;
+  const block = stacked ? 'max-[30rem]:block' : undefined;
+  const line = stacked ? 'max-[30rem]:grid max-[30rem]:grid-cols-3' : undefined;
+
   return (
-    <table className="w-full table-fixed border-collapse">
+    <table role="table" className={cx('w-full table-fixed border-collapse', block)}>
       <caption className="sr-only">
         {t(audience === 'couple' ? 'couplesCaption' : 'studiosCaption')}
       </caption>
-      <thead>
-        <tr className="border-b border-line-strong align-bottom">
-          <th scope="col" className="w-[37%] pb-4 text-left">
+      <thead role="rowgroup" className={block}>
+        <tr role="row" className={cx('border-b border-line-strong align-bottom', line)}>
+          <th
+            role="columnheader"
+            scope="col"
+            className={cx('w-[37%] pb-4 text-left', stacked && 'max-[30rem]:hidden')}
+          >
             <span className="sr-only">{t('feature')}</span>
           </th>
           {columns.map((column) => {
             const { amount, note, yearly } = price(column.key);
             return (
-              <th key={column.key} scope="col" className="px-1 pb-4 font-normal">
+              <th
+                key={column.key}
+                role="columnheader"
+                scope="col"
+                className="px-1 pb-4 font-normal"
+              >
                 <span className="block text-small text-text-secondary">{t(column.name)}</span>
                 <span className="block font-display text-display-s whitespace-nowrap lining-nums md:text-display-l">
                   {amount}
@@ -130,17 +146,21 @@ export async function PlanTable({
           })}
         </tr>
       </thead>
-      <tbody>
+      <tbody role="rowgroup" className={block}>
         {rows.map((row) => (
-          <tr key={row.key} className="border-b border-line">
+          <tr key={row.key} role="row" className={cx('border-b border-line', line)}>
             <th
+              role="rowheader"
               scope="row"
-              className="py-3 pr-2 text-left text-small font-normal md:text-body-touch"
+              className={cx(
+                'py-3 pr-2 text-left text-small font-normal md:text-body-touch',
+                stacked && 'max-[30rem]:col-span-3 max-[30rem]:pb-0',
+              )}
             >
               {t(`rows.${row.key}`)}
             </th>
             {columns.map((column) => (
-              <td key={column.key} className="px-1 py-3 text-center">
+              <td key={column.key} role="cell" className="px-1 py-3 text-center">
                 {cell(row.value(column.key))}
               </td>
             ))}

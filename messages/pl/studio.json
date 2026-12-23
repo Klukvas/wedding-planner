@@ -98,7 +98,8 @@
     "undo": "Cofnij",
     "removedTitle": "Nie należysz już do tego studia",
     "removedBody": "Właściciel usunął Cię z zespołu albo dostęp się zmienił. Pozostałe panele działają.",
-    "removedAction": "Przejdź dalej"
+    "removedAction": "Przejdź dalej",
+    "emptyHeld": "Wesela można tworzyć po sprawdzeniu płatności. Para może też zaprosić Cię do swojego."
   },
   "stage": {
     "overLimit": "Ponad limit",
@@ -163,7 +164,8 @@
     "open": "Otwórz wesele",
     "back": "Do listy wesel",
     "later": "Zaproszę później",
-    "datePast": "Od tej daty minęło ponad 30 dni. Sprawdź rok."
+    "datePast": "Od tej daty minęło ponad 30 dni. Sprawdź rok.",
+    "held": "Sprawdzamy Twoją płatność. Wesela można tworzyć po sprawdzeniu."
   },
   "attention": {
     "title": "Wymaga uwagi",
@@ -329,7 +331,8 @@
     "invitedHelpers": "Tych pomocników zaprosiła osoba, którą usuwasz. Zachowają dostęp, jeśli go nie odbierzesz.",
     "revokeHelpers": "Odbierz dostęp także im",
     "helpersRevoked": "Odebrano dostęp pomocnikom: {count}",
-    "retry": "Spróbuj ponownie"
+    "retry": "Spróbuj ponownie",
+    "inviteHeld": "Sprawdzamy Twoją płatność. Ludzi można zapraszać po sprawdzeniu."
   },
   "start": {
     "title": "Twoje studio",
@@ -345,5 +348,10 @@
     "title": "Nie masz dostępu do tej strony",
     "body": "Dostęp mógł się zmienić: usunięto Cię z zespołu albo odłączono od wesela. Możliwe też, że link jest nieaktualny.",
     "action": "Do moich paneli"
+  },
+  "held": {
+    "plan": "Plan w trakcie sprawdzania",
+    "title": "Sprawdzamy Twoją płatność",
+    "body": "Sprawdzamy ją ręcznie, więc plan nie jest jeszcze włączony. Pieniądze nie przepadły. Nie płać drugi raz."
   }
 }

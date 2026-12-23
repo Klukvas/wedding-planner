@@ -19,7 +19,7 @@ export default async function StudioWeddingsPage({
 }: {
   searchParams: Promise<Params>;
 }) {
-  const { studio } = await requireStudio();
+  const { studio, held } = await requireStudio();
   const filters = parseFilters(await searchParams);
   const [listing, halls] = await Promise.all([
     apiGet<Listing>(listPath(studio.id, filters)),
@@ -33,7 +33,9 @@ export default async function StudioWeddingsPage({
       active={studio.subscriptionActive && !studio.readOnly}
       blocked={
         !studio.subscriptionActive
-          ? 'lapsed'
+          ? held
+            ? 'held'
+            : 'lapsed'
           : studio.readOnly
             ? 'seat'
             : limit !== null && studio.usage.activeWeddings >= limit

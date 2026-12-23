@@ -69,7 +69,7 @@
       "subscription": "Anuluj subskrypcję studia: {name}.",
       "studio_owner": "Przekaż komuś z zespołu studio: {name}.",
       "sole_owner": "Tylko Ty masz dostęp jako właściciel do wesela {name}. Zaproś partnera albo usuń wesele.",
-      "no_couple": "Wesele {name} nie ma jeszcze pary, a Twoje studio zniknie razem z kontem. Zaproś parę albo usuń wesele."
+      "no_couple": "Te wesela nie mają jeszcze pary, a Twoje studio zniknie razem z kontem. Zaproś parę albo usuń wesele:"
     },
     "open": {
       "subscription": "Otwórz płatności",

@@ -2,7 +2,7 @@
 
 import { Plus } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '../ui/button';
 import { Checkbox } from '../ui/checkbox';
 import { cx } from '../ui/cx';
@@ -20,13 +20,30 @@ export function StoredNote({
   onWithdraw: () => void;
 }) {
   const t = useTranslations('rsvp');
+  const questionId = useId();
   const [asking, setAsking] = useState(false);
+  // Each of the two buttons replaces the other, so focus is handed over.
+  const answered = useRef(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const question = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (asking) question.current?.focus();
+    else if (answered.current) trigger.current?.focus();
+    answered.current = asking;
+  }, [asking]);
   return (
     <div className="grid justify-items-start gap-2 text-small text-text-secondary">
       <p>{t('dietary.stored')}</p>
       {asking ? (
-        <div role="group" aria-label={t('dietary.withdrawFor', { name })} className="grid gap-2">
-          <p>{t('dietary.question')}</p>
+        <div
+          ref={question}
+          tabIndex={-1}
+          role="group"
+          aria-label={t('dietary.withdrawFor', { name })}
+          aria-describedby={questionId}
+          className="grid gap-2 rounded-m"
+        >
+          <p id={questionId}>{t('dietary.question')}</p>
           <div className="flex flex-wrap gap-2">
             <Button variant="destructive" loading={busy} onClick={onWithdraw}>
               {t('dietary.confirm')}
@@ -38,6 +55,7 @@ export function StoredNote({
         </div>
       ) : (
         <button
+          ref={trigger}
           type="button"
           aria-label={t('dietary.withdrawFor', { name })}
           onClick={() => setAsking(true)}

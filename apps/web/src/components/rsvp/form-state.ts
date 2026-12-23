@@ -141,10 +141,11 @@ export function mergeForms(
   });
   const added = mine.people.filter((p) => p.id === null).slice(0, Math.max(0, companionsLeft));
   return {
+    // Keys in the order of `formFromView`: unsent changes are found by comparing as text.
     form: {
-      people: [...people, ...added],
       message: pick(base.message, mine.message, theirs.message),
       consent: mine.consent,
+      people: [...people, ...added],
     },
     changedByOthers,
   };

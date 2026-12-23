@@ -61,7 +61,7 @@ export function Dashboard({
   /** The caller may make changes: an active subscription and a place in the team. */
   active: boolean;
   /** Why a new wedding cannot be made now. */
-  blocked: 'lapsed' | 'seat' | 'limit' | null;
+  blocked: 'held' | 'lapsed' | 'seat' | 'limit' | null;
   initialFilters: Filters;
   initial: Listing;
   halls: readonly HallDto[];
@@ -266,7 +266,13 @@ export function Dashboard({
         <EmptyState
           title={t('emptyTitle')}
           description={t(
-            blocked === 'lapsed' ? 'emptyLapsed' : blocked === 'seat' ? 'emptySeat' : 'emptyBody',
+            blocked === 'held'
+              ? 'emptyHeld'
+              : blocked === 'lapsed'
+                ? 'emptyLapsed'
+                : blocked === 'seat'
+                  ? 'emptySeat'
+                  : 'emptyBody',
           )}
           action={create}
           alternative={<TextLink href="/studio/halls">{t('emptyHalls')}</TextLink>}

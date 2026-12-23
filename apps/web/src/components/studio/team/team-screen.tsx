@@ -23,11 +23,14 @@ export function TeamScreen({
   initial,
   owner,
   writable,
+  held,
 }: {
   studioId: string;
   initial: StudioTeamDto;
   owner: boolean;
   writable: boolean;
+  /** A payment waits to be checked: that, not a lapsed plan, is why nothing can be done. */
+  held: boolean;
 }) {
   const t = useTranslations('studio.team');
   const invites = useTranslations('access.invites');
@@ -147,7 +150,9 @@ export function TeamScreen({
             onRevoke={(item) => act(`${base}/invites/${item.id}`, { method: 'DELETE' })}
           />
           {!writable ? (
-            <Notice action={<StudioPlanLink from="team" />}>{t('inviteLapsed')}</Notice>
+            <Notice action={<StudioPlanLink from="team" />}>
+              {t(held ? 'inviteHeld' : 'inviteLapsed')}
+            </Notice>
           ) : full ? (
             <Notice action={<StudioPlanLink from="team" />}>{t('full')}</Notice>
           ) : (

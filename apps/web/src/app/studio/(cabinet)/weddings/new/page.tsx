@@ -8,7 +8,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function NewStudioWeddingPage() {
-  const { studio } = await requireStudio();
+  const { studio, held } = await requireStudio();
   const limit = studio.plan?.maxActiveWeddings ?? null;
   return (
     <NewWeddingForm
@@ -17,7 +17,9 @@ export default async function NewStudioWeddingPage() {
       quota={limit === null ? null : { used: studio.usage.activeWeddings, limit }}
       blocked={
         !studio.subscriptionActive
-          ? 'lapsed'
+          ? held
+            ? 'held'
+            : 'lapsed'
           : studio.readOnly
             ? 'seat'
             : limit !== null && studio.usage.activeWeddings >= limit

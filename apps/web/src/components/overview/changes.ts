@@ -46,7 +46,7 @@ export function describeChanges(entry: FeedEntryDto, t: Translate, names: Change
     } else if (field === 'message') {
       lines.push(t('message'));
     } else if (field === 'dietary') {
-      push(change, t('dietary'));
+      push(change, t(to === 'withdrawn' ? 'dietaryWithdrawn' : 'dietary'));
     } else if (field === 'name') {
       lines.push(t('renamed', { name: to ?? '' }));
     } else if (field === 'ageGroup') {

@@ -1,7 +1,13 @@
 import type { GuestViewDto } from '@wp/core/contracts/rsvp';
 import { describe, expect, it } from 'vitest';
+import { describeChanges } from '../src/components/overview/changes';
 import { eventInstants, icsFile, utcStamp } from '../src/components/invitation/calendar';
-import { formFromView, mergeForms, toRequest } from '../src/components/rsvp/form-state';
+import {
+  formFromView,
+  mergeForms,
+  toRequest,
+  withoutPrivate,
+} from '../src/components/rsvp/form-state';
 import { fitPixels, lineCount, textEm, words } from '../src/lib/fit';
 import { contrast, MIN_CONTRAST, resolveTheme } from '../src/templates/theme';
 
@@ -125,5 +131,36 @@ describe('reply form', () => {
     expect(form.people.map((p) => p.answers.e1?.status)).toEqual(['attending', 'attending']);
     expect(form.message).toBe('mine');
     expect(changedByOthers).toEqual(['Ігор']);
+  });
+
+  it('leaves nothing to send once it took a newer state with nothing typed here', () => {
+    const base = formFromView(view);
+    const theirs = answered(base, 0);
+    const { form } = mergeForms(base, base, theirs, 0);
+    // The draft is judged by comparing the two as text, so the order of keys counts too.
+    expect(JSON.stringify(withoutPrivate(form))).toBe(JSON.stringify(withoutPrivate(theirs)));
+  });
+});
+
+describe('change feed', () => {
+  const line = (to: string) =>
+    describeChanges(
+      {
+        seq: 1,
+        createdAt: '2027-01-01T00:00:00.000Z',
+        actorType: 'guest',
+        householdId: 'h',
+        householdName: 'Мельники',
+        changes: [
+          { guestId: 'g', guestName: 'Іван', eventId: null, field: 'dietary', from: null, to },
+        ],
+      },
+      (key, values) => `${key} ${values?.name ?? ''}${values?.text ?? ''}`,
+      { event: () => undefined, dish: () => undefined },
+    );
+
+  it('tells a withdrawn consent apart from updated details', () => {
+    expect(line('changed')).toEqual(['by Іванdietary ']);
+    expect(line('withdrawn')).toEqual(['by ІванdietaryWithdrawn ']);
   });
 });

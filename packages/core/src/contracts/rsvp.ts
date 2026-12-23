@@ -195,7 +195,10 @@ export const responseChangeSchema = z.strictObject({
   guestName: z.string().nullable(),
   eventId: z.string().nullable(),
   field: z.enum(CHANGE_FIELDS),
-  /** For dietary and message only "changed" is recorded, never the content. */
+  /**
+   * For dietary and message the content is never recorded: `to` is "changed", or "withdrawn"
+   * when the consent for a dietary note was taken back.
+   */
   from: z.string().nullable(),
   to: z.string().nullable(),
 });
