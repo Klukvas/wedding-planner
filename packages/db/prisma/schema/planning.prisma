@@ -1,0 +1,122 @@
+/// All amounts are minor units of the wedding currency.
+model BudgetCategory {
+  id        String   @id @default(uuid(7))
+  weddingId String
+  wedding   Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  name      String
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  items BudgetItem[]
+
+  @@index([weddingId, sortOrder])
+}
+
+model BudgetItem {
+  id           String         @id @default(uuid(7))
+  weddingId    String
+  wedding      Wedding        @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  categoryId   String
+  category     BudgetCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  vendorId     String?
+  vendor       Vendor?        @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  title        String
+  plannedMinor Int            @default(0)
+  actualMinor  Int?
+  note         String?
+  sortOrder    Int            @default(0)
+  createdAt    DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime       @updatedAt @db.Timestamptz(3)
+
+  @@index([weddingId])
+  @@index([categoryId, sortOrder])
+}
+
+model Vendor {
+  id             String      @id @default(uuid(7))
+  weddingId      String
+  wedding        Wedding     @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  name           String
+  service        String?
+  contactName    String?
+  phone          String?
+  email          String?
+  website        String?
+  note           String?
+  totalMinor     Int?
+  contractFileId String?
+  contractFile   StoredFile? @relation(fields: [contractFileId], references: [id], onDelete: SetNull)
+  createdAt      DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime    @updatedAt @db.Timestamptz(3)
+
+  items    BudgetItem[]
+  payments VendorPayment[]
+
+  @@index([weddingId])
+}
+
+enum VendorPaymentStatus {
+  planned
+  paid
+  cancelled
+}
+
+model VendorPayment {
+  id             String              @id @default(uuid(7))
+  weddingId      String
+  wedding        Wedding             @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  vendorId       String
+  vendor         Vendor              @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  amountMinor    Int
+  dueDate        DateTime            @db.Date
+  paidOn         DateTime?           @db.Date
+  status         VendorPaymentStatus @default(planned)
+  note           String?
+  contractFileId String?
+  contractFile   StoredFile?         @relation(fields: [contractFileId], references: [id], onDelete: SetNull)
+  createdAt      DateTime            @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @db.Timestamptz(3)
+
+  @@index([weddingId, status, dueDate])
+  @@index([vendorId])
+}
+
+model TimelineItem {
+  id          String   @id @default(uuid(7))
+  weddingId   String
+  wedding     Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  eventId     String
+  event       Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  startTime   String
+  /// 1 for times after midnight of the event date.
+  dayOffset   Int      @default(0)
+  durationMin Int?
+  title       String
+  description String?
+  responsible String?
+  location    String?
+  sortOrder   Int      @default(0)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([eventId, dayOffset, startTime])
+  @@index([weddingId])
+}
+
+/// Read-only public link; the token is derived like an invite link.
+model TimelineShare {
+  id         String    @id @default(uuid(7))
+  weddingId  String
+  wedding    Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  /// Empty shares every event.
+  eventId    String?
+  event      Event?    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  label      String
+  tokenHash  String    @unique
+  keyVersion Int
+  generation Int       @default(1)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  revokedAt  DateTime? @db.Timestamptz(3)
+
+  @@index([weddingId])
+}

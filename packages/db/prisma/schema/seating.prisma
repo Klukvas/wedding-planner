@@ -1,0 +1,155 @@
+model FloorPlan {
+  id               String   @id @default(uuid(7))
+  weddingId        String
+  wedding          Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  eventId          String   @unique
+  event            Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  widthCm          Int
+  heightCm         Int
+  gridCm           Int      @default(20)
+  /// Grows with every floor or seating transaction, taken under a row lock.
+  revision         Int      @default(0)
+  /// Revision that last changed width, height or grid; their If-Match value.
+  settingsRevision Int      @default(0)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(3)
+
+  elements FloorElement[]
+  versions FloorPlanVersion[]
+
+  @@index([weddingId])
+}
+
+enum ElementType {
+  round
+  rect
+  banquet
+  t
+  u
+  stage
+  dance_floor
+  bar
+  column
+  label
+}
+
+model FloorElement {
+  id          String      @id @default(uuid(7))
+  weddingId   String
+  wedding     Wedding     @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  planId      String
+  plan        FloorPlan   @relation(fields: [planId], references: [id], onDelete: Cascade)
+  type        ElementType
+  /// Centre, in centimetres.
+  x           Float
+  y           Float
+  rotation    Float       @default(0)
+  w           Float
+  h           Float
+  shapeParams Json        @default("{}")
+  seatCount   Int         @default(0)
+  /// Separate from the id and not unique: kept on copy and shape change.
+  tableLabel  String?
+  text        String?
+  locked      Boolean     @default(false)
+  zIndex      Int         @default(0)
+  /// Plan revision of the last change; the If-Match value of the element.
+  revision    Int         @default(0)
+  createdAt   DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime    @updatedAt @db.Timestamptz(3)
+  deletedAt   DateTime?   @db.Timestamptz(3)
+
+  assignments SeatAssignment[]
+
+  @@index([planId, revision])
+  @@index([weddingId])
+}
+
+/// A guest keeps one row per event. A row without a seat and without "displacedFrom" is the
+/// tombstone of an unseated guest, so the change feed can report it.
+model SeatAssignment {
+  id                     String        @id @default(uuid(7))
+  weddingId              String
+  wedding                Wedding       @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  eventId                String
+  event                  Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  guestId                String
+  guest                  Guest         @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  elementId              String?
+  element                FloorElement? @relation(fields: [elementId], references: [id], onDelete: NoAction)
+  seatIndex              Int?
+  displacedFromElementId String?
+  displacedFromSeatIndex Int?
+  displacedFromLabel     String?
+  revision               Int           @default(0)
+  createdAt              DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@unique([eventId, guestId])
+  @@unique([eventId, elementId, seatIndex])
+  @@index([eventId, revision])
+  @@index([elementId])
+  @@index([guestId])
+}
+
+enum SeatingRuleType {
+  apart
+  together
+}
+
+model SeatingRule {
+  id        String          @id @default(uuid(7))
+  weddingId String
+  wedding   Wedding         @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  eventId   String
+  event     Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  type      SeatingRuleType
+  revision  Int             @default(0)
+  createdAt DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime        @updatedAt @db.Timestamptz(3)
+  deletedAt DateTime?       @db.Timestamptz(3)
+
+  members SeatingRuleMember[]
+
+  @@index([eventId, revision])
+  @@index([weddingId])
+}
+
+/// Exactly one of guestId and householdId is set.
+model SeatingRuleMember {
+  id          String      @id @default(uuid(7))
+  ruleId      String
+  rule        SeatingRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
+  guestId     String?
+  guest       Guest?      @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  householdId String?
+  household   Household?  @relation(fields: [householdId], references: [id], onDelete: Cascade)
+
+  @@unique([ruleId, guestId])
+  @@unique([ruleId, householdId])
+  @@index([guestId])
+  @@index([householdId])
+}
+
+enum PlanVersionReason {
+  manual
+  export
+  before_restore
+}
+
+model FloorPlanVersion {
+  id              String            @id @default(uuid(7))
+  weddingId       String
+  wedding         Wedding           @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  planId          String
+  plan            FloorPlan         @relation(fields: [planId], references: [id], onDelete: Cascade)
+  name            String?
+  reason          PlanVersionReason
+  revision        Int
+  /// Plan size, elements, assignments and rules at that revision.
+  snapshot        Json
+  createdByUserId String?
+  createdAt       DateTime          @default(now()) @db.Timestamptz(3)
+
+  @@index([planId, createdAt])
+}

@@ -1,0 +1,145 @@
+/// Invitation design and wedding site content.
+model WeddingSite {
+  id              String      @id @default(uuid(7))
+  weddingId       String      @unique
+  wedding         Wedding     @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  templateKey     String
+  /// Palette, font pair, spacing and photo slots chosen for the template.
+  tokens          Json        @default("{}")
+  /// Texts per locale: invitation, story, FAQ, dress code, contact line. Never HTML.
+  content         Json        @default("{}")
+  /// Photo slots and gallery as StoredFile ids.
+  media           Json        @default("{}")
+  /// Monobank jar link, BLIK phone, bank details.
+  gift            Json?
+  photoAlbumUrl   String?
+  envelopeEnabled Boolean     @default(true)
+  ogImageFileId   String?
+  ogImageFile     StoredFile? @relation("SiteOgImage", fields: [ogImageFileId], references: [id], onDelete: SetNull)
+  publishedAt     DateTime?   @db.Timestamptz(3)
+  version         Int         @default(0)
+  createdAt       DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime    @updatedAt @db.Timestamptz(3)
+}
+
+enum FilePurpose {
+  studio_logo
+  site_photo
+  ai_image
+  og_image
+  vendor_contract
+  export
+  hall_background
+}
+
+model StoredFile {
+  id                String      @id @default(uuid(7))
+  weddingId         String?
+  wedding           Wedding?    @relation("WeddingFiles", fields: [weddingId], references: [id], onDelete: Cascade)
+  studioId          String?
+  studio            Studio?     @relation("StudioFiles", fields: [studioId], references: [id], onDelete: Cascade)
+  ownerUserId       String?
+  purpose           FilePurpose
+  storageKey        String      @unique
+  mimeType          String
+  sizeBytes         Int
+  width             Int?
+  height            Int?
+  originalName      String?
+  containsSensitive Boolean     @default(false)
+  createdAt         DateTime    @default(now()) @db.Timestamptz(3)
+  expiresAt         DateTime?   @db.Timestamptz(3)
+  deletedAt         DateTime?   @db.Timestamptz(3)
+
+  logoOfStudios    Studio[]        @relation("StudioLogo")
+  ogOfSites        WeddingSite[]   @relation("SiteOgImage")
+  exportJobs       ExportJob[]
+  aiGenerations    AiGeneration[]
+  vendorContracts  Vendor[]
+  paymentContracts VendorPayment[]
+
+  @@index([weddingId, purpose])
+  @@index([studioId])
+  @@index([expiresAt])
+}
+
+enum ExportKind {
+  floor_plan
+  seating_list
+  table_cards
+  place_cards
+  kitchen_summary
+  print_package
+  timeline
+  guests_csv
+  guests_xlsx
+  kitchen_csv
+  wedding_data
+  account_data
+}
+
+enum JobStatus {
+  queued
+  running
+  done
+  failed
+}
+
+model ExportJob {
+  id                String      @id @default(uuid(7))
+  /// Empty for an account data export.
+  weddingId         String?
+  wedding           Wedding?    @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  eventId           String?
+  event             Event?      @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  kind              ExportKind
+  params            Json        @default("{}")
+  status            JobStatus   @default(queued)
+  errorCode         String?
+  fileId            String?
+  file              StoredFile? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  containsSensitive Boolean     @default(false)
+  requestedByUserId String?
+  createdAt         DateTime    @default(now()) @db.Timestamptz(3)
+  startedAt         DateTime?   @db.Timestamptz(3)
+  finishedAt        DateTime?   @db.Timestamptz(3)
+  expiresAt         DateTime?   @db.Timestamptz(3)
+
+  @@index([weddingId, createdAt])
+  @@index([requestedByUserId])
+}
+
+enum AiKind {
+  design
+  image
+}
+
+enum AiStatus {
+  reserved
+  done
+  failed
+}
+
+/// Reserved before the provider call, so the quota holds under concurrency. Also the cache.
+model AiGeneration {
+  id           String      @id @default(uuid(7))
+  weddingId    String
+  wedding      Wedding     @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  userId       String?
+  kind         AiKind
+  status       AiStatus    @default(reserved)
+  inputHash    String
+  input        Json
+  output       Json?
+  fileId       String?
+  file         StoredFile? @relation(fields: [fileId], references: [id], onDelete: SetNull)
+  provider     String
+  model        String?
+  costMicroUsd Int         @default(0)
+  errorCode    String?
+  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
+  finishedAt   DateTime?   @db.Timestamptz(3)
+
+  @@index([weddingId, status])
+  @@index([weddingId, inputHash])
+}

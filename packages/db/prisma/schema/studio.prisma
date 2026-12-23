@@ -1,0 +1,95 @@
+enum StudioRole {
+  owner
+  member
+}
+
+model Studio {
+  id            String      @id @default(uuid(7))
+  name          String
+  isVenue       Boolean     @default(false)
+  subdomain     String?     @unique
+  accentColor   String?
+  logoFileId    String?
+  logoFile      StoredFile? @relation("StudioLogo", fields: [logoFileId], references: [id], onDelete: SetNull)
+  contactEmail  String?
+  contactPhone  String?
+  website       String?
+  locale        Locale      @default(uk)
+  dpaVersion    String?
+  dpaAcceptedAt DateTime?   @db.Timestamptz(3)
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime    @updatedAt @db.Timestamptz(3)
+
+  members       StudioMember[]
+  subscriptions StudioSubscription[]
+  weddingLinks  WeddingStudioLink[]
+  hallTemplates HallTemplate[]
+  teamInvites   TeamInvite[]
+  files         StoredFile[]         @relation("StudioFiles")
+  payments      Payment[]
+  activity      ActivityLog[]
+}
+
+model StudioMember {
+  id           String     @id @default(uuid(7))
+  studioId     String
+  studio       Studio     @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         StudioRole
+  lastDigestAt DateTime?  @db.Timestamptz(3)
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@unique([studioId, userId])
+  @@index([userId])
+}
+
+model HallTemplate {
+  id        String    @id @default(uuid(7))
+  studioId  String
+  studio    Studio    @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  name      String
+  widthCm   Int
+  heightCm  Int
+  gridCm    Int       @default(20)
+  /// Array of elements in the FloorElement shape, without ids and revisions.
+  elements  Json
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime  @updatedAt @db.Timestamptz(3)
+  deletedAt DateTime? @db.Timestamptz(3)
+
+  @@index([studioId])
+}
+
+enum TeamInviteKind {
+  studio_member
+  couple
+  helper
+  studio_link
+}
+
+/// Single-use e-mail invitation; accepted only by an account with the same verified address.
+model TeamInvite {
+  id               String         @id @default(uuid(7))
+  kind             TeamInviteKind
+  email            String
+  studioId         String?
+  studio           Studio?        @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  weddingId        String?
+  wedding          Wedding?       @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  /// Granted sections for a helper invitation.
+  sections         String[]       @default([])
+  tokenHash        String         @unique
+  invitedByUserId  String?
+  invitedBy        User?          @relation("TeamInviteSender", fields: [invitedByUserId], references: [id], onDelete: SetNull)
+  createdAt        DateTime       @default(now()) @db.Timestamptz(3)
+  expiresAt        DateTime       @db.Timestamptz(3)
+  acceptedAt       DateTime?      @db.Timestamptz(3)
+  acceptedByUserId String?
+  acceptedBy       User?          @relation("TeamInviteAcceptor", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+  revokedAt        DateTime?      @db.Timestamptz(3)
+
+  @@index([weddingId])
+  @@index([studioId])
+  @@index([email])
+}

@@ -1,0 +1,80 @@
+/// A missing row means enabled. Category "all" mutes every optional e-mail.
+model NotificationPreference {
+  id        String   @id @default(uuid(7))
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category  String
+  enabled   Boolean
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([userId, category])
+}
+
+enum NotificationStatus {
+  pending
+  sent
+}
+
+/// Idempotency and lease for every scheduled message. The key includes the target date.
+model NotificationLog {
+  id                String             @id @default(uuid(7))
+  key               String             @unique
+  kind              String
+  status            NotificationStatus @default(pending)
+  leaseUntil        DateTime           @db.Timestamptz(3)
+  attempts          Int                @default(1)
+  weddingId         String?
+  wedding           Wedding?           @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  providerMessageId String?
+  createdAt         DateTime           @default(now()) @db.Timestamptz(3)
+  sentAt            DateTime?          @db.Timestamptz(3)
+
+  @@index([weddingId, kind])
+  @@index([status, leaseUntil])
+}
+
+model ActivityLog {
+  id          String    @id @default(uuid(7))
+  weddingId   String?
+  wedding     Wedding?  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  studioId    String?
+  studio      Studio?   @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  actorType   ActorType
+  actorUserId String?
+  /// Name at the time of the action, so the log stays readable after account deletion.
+  actorLabel  String?
+  /// "<entity>.<verb>", e.g. "guest.updated".
+  action      String
+  entityType  String
+  entityId    String?
+  /// Field names and non-sensitive values only.
+  meta        Json?
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([weddingId, createdAt])
+  @@index([studioId, createdAt])
+  @@index([entityType, entityId])
+}
+
+enum DeletionKind {
+  account
+  wedding
+  retention
+}
+
+/// Journal without foreign keys: it must outlive what it deletes and be replayed after a restore.
+model DeletionRequest {
+  id                String       @id @default(uuid(7))
+  kind              DeletionKind
+  userId            String?
+  weddingId         String?
+  requestedByUserId String?
+  requestedAt       DateTime     @default(now()) @db.Timestamptz(3)
+  executeAt         DateTime     @db.Timestamptz(3)
+  cancelledAt       DateTime?    @db.Timestamptz(3)
+  executedAt        DateTime?    @db.Timestamptz(3)
+
+  @@index([executeAt])
+  @@index([userId])
+  @@index([weddingId])
+}
