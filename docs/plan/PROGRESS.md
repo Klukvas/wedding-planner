@@ -13,7 +13,7 @@
 | P3b сервер рассылки и уведомлений | merged | feat/initial-build | review: 14 исправлены, api 261 |
 | P3b интерфейс | qa | feat/initial-build | lint, typecheck, unit 508 |
 | P4 сервер студий | merged | feat/initial-build | review: 14 исправлены |
-| P4 интерфейс | qa | feat/initial-build | lint, typecheck, unit 496 |
+| P4 интерфейс | fix 1 (ждёт свободного разработчика) | fix/p4-web | live QA: FAIL (P4-qa.md), 2 критических |
 | P5 сервер печати, бюджета, таймлайна | review: FAIL → fix 1 (ждёт свободного разработчика) | fix/p5-api | 10 замечаний, 1 критическое (P5-api-review.md); п. 3 и 4 у P5 web |
 | P5 интерфейс | dev | feat/p5-web | |
 | P6 сервер биллинга, приватности, эксплуатации | dev | feat/p6-api | |
