@@ -28,3 +28,22 @@ Three rounds are used; these stay open:
 - By reading: a wrong `DATABASE_URL`, or one bucket for two installations, would delete exports in use. Only the first is documented.
 
 Not covered: real S3, HEIC, AI pictures, clock skew, `kill -9` with retention, browser screens.
+
+# Restore script: acceptance after round 4
+
+Verdict: PASS at 41e545c. A, B, C and E fixed. Real scripts, encrypted dumps, throwaway stacks on both storage drivers.
+
+- Wrong key, truncated or foreign plain dump, damaged journal, no space: live database untouched, application up, true message.
+- Ctrl+C and SIGTERM at 14 points each: the old database is back, or the restored one once the application has started. `kill -9` at 14 points: the database is always whole; the application may stay stopped and no message is possible.
+- A good restore differs from the dump only by the replayed deletions. Second restore and restore from the safety copy pass; smoke 10 of 10. Automatic rollback of a failed deploy passes.
+- 35 ways of setting `RESTORE_DB`: `--yes` refused whenever a name was set. Removing a contract takes 2.1 s while deletes hang.
+
+The rounds are used; these stay open:
+
+- N1 Medium. `restore.sh:201`: the dump of another Prisma application passes as ours and `--yes` puts an empty database live. The previous data is only in `before-restore-*`. Remedy: require our first migration and core tables before migrating.
+- N2 Low. `deploy/lib.sh`, `dump_database`: Ctrl+C during encryption leaves a truncated `before-restore-*.dump.enc` that looks valid. `backup.sh` shares the code. Remedy: encrypt to `.partial`, then rename.
+- N3 Low. Same function: `kill -9` leaves an unencrypted `.dump.partial` that the next run does not mention.
+- N4 Low. `restore.sh:268`: a database disk filled after the swap is reported as a storage problem.
+- N5 Low. Ctrl+C can leave a stopped `worker-run-*` container.
+
+Not covered: real S3, power loss, large databases, a dump newer than the release, parallel restores.
