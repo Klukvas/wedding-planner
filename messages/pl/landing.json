@@ -32,9 +32,10 @@
     "venue": "Ratusz"
   },
   "templates": {
-    "title": "{count, plural, one {# zaproszenie z charakterem} few {# zaproszenia, każde z innym charakterem} many {# zaproszeń, każde z innym charakterem} other {# zaproszenia, każde z innym charakterem}}",
-    "lead": "To te same kartki, które zobaczy gość. Długie imiona i podwójne nazwiska układają się równo, a kolory i kroje pisma można zmienić.",
-    "assistant": "Pomocnik od wyglądu podpowie paletę, kroje pisma i teksty na podstawie Waszego opisu.",
+    "title": "Zaproszenie w Waszym stylu",
+    "lead": "Weźcie gotową kartkę za podstawę i zróbcie ją po swojemu: zmieńcie kolory, kroje pisma i teksty. Długie imiona i podwójne nazwiska układają się równo.",
+    "assistant": "Albo opiszcie nastrój dnia w kilku słowach. Pomocnik zaproponuje paletę, kroje pisma i teksty oraz namaluje detal specjalnie dla Was.",
+    "create": "Stwórzcie własne zaproszenie",
     "list": "Szablony zaproszeń, przewijane w bok",
     "preview": "Szablon zaproszenia „{name}”"
   },
