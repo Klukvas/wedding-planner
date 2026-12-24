@@ -17,7 +17,7 @@ New tests: `packages/core/test/delivery.test.ts`, and in `apps/api/test/integrat
 
 Mail templates were rendered in uk, pl and en (light, dark, 375px) with the preinstalled
 Playwright and inspected; no horizontal overflow. Output:
-`/tmp/claude-0/s/069090075547/scratchpad/mail/`. Not tried in real mail clients.
+a scratch directory. Not tried in real mail clients.
 
 ## API for the UI
 
