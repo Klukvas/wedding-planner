@@ -92,12 +92,15 @@ export async function Invitations({ locale }: { locale: Locale }) {
     >
       <div className={css.wrap}>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] lg:gap-20">
-          <H2 id="invitations-title">{t('templates.title', { count: keys.length })}</H2>
+          <H2 id="invitations-title">{t('templates.title')}</H2>
           <div>
             <Lead>{t('templates.lead')}</Lead>
             {features().aiAssistant ? (
               <p className="mt-3 text-body-touch text-text-secondary">{t('templates.assistant')}</p>
             ) : null}
+            <ButtonLink href="/register" variant="secondary" size="lg" className="mt-5">
+              {t('templates.create')}
+            </ButtonLink>
           </div>
         </div>
       </div>

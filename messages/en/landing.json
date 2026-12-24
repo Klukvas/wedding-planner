@@ -32,9 +32,10 @@
     "venue": "Town Hall"
   },
   "templates": {
-    "title": "{count, plural, one {# invitation with a character of its own} other {# invitations, each with its own character}}",
-    "lead": "These are the very cards your guests will see. Long names and double surnames wrap neatly, and you can change colours and typefaces.",
-    "assistant": "The design helper suggests a palette, typefaces and wording from your description.",
+    "title": "An invitation in your own style",
+    "lead": "Start from a ready design and make it yours: change the colours, typefaces and wording. Long names and double surnames wrap neatly.",
+    "assistant": "Or describe the mood of the day in a few words. The helper suggests a palette, typefaces and wording, and paints a detail just for you.",
+    "create": "Create your own invitation",
     "list": "Invitation designs, scroll sideways",
     "preview": "“{name}” invitation design"
   },
