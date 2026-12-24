@@ -78,3 +78,12 @@ export async function choose(radio: Locator) {
   await radio.locator('xpath=..').click();
   await expect(radio).toBeChecked();
 }
+
+/**
+ * Ticks a checkbox whose own picture lies over it. Forcing the click also skips the wait for the
+ * page to be ready, and until then its controls take nothing.
+ */
+export async function tick(checkbox: Locator) {
+  await expect(checkbox).toBeEnabled();
+  await checkbox.check({ force: true });
+}

@@ -8,7 +8,7 @@ import { TEMPLATE_THEMES } from '../packages/core/src/site/templates.js';
 import { verifyEmail } from './support/account.js';
 import { register, type Api } from './support/api.js';
 import { BASE_URL, email, kyivDate } from './support/env.js';
-import { expect, test } from './support/test.js';
+import { expect, test, tick } from './support/test.js';
 import type { Client } from './support/test.js';
 
 const sharp = createRequire(join(process.cwd(), 'apps/api/package.json'))('sharp') as (input: {
@@ -603,7 +603,7 @@ test('the offer to bring back the colours stays until it is used, closed or out 
     await choose('Лист');
     await expect(restore).toBeVisible();
     await page.getByRole('tab', { name: 'Стиль' }).click();
-    await page.getByRole('tabpanel').getByRole('radio').nth(1).check({ force: true });
+    await tick(page.getByRole('tabpanel').getByRole('radio').nth(1));
     await expect(restore).toBeHidden();
   });
 });

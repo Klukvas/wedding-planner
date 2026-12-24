@@ -4,7 +4,10 @@ import { expect } from './test.js';
 /** The local stand-in for the provider's payment page. */
 async function payOnTestCheckout(page: Page) {
   await page.waitForURL(/\/app\/checkout\//);
-  await expect(page.getByText('Тестова оплата. Гроші не списуються.')).toBeVisible();
+  // Within the page itself: while it streams in, its text also waits in a hidden copy outside.
+  await expect(
+    page.getByRole('main').getByText('Тестова оплата. Гроші не списуються.'),
+  ).toBeVisible();
   await page.getByRole('button', { name: 'Сплачено, підтвердження одразу' }).click();
 }
 
