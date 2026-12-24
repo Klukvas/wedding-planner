@@ -1,5 +1,5 @@
-# On top of docker-compose.prod.yml for a test stand: a shared password in front of the site, and
-# a mailbox in the browser instead of real mail. scripts/deploy/test-stand.sh sets it up.
+# On top of docker-compose.prod.yml for a test stand: a mailbox in the browser, behind a password,
+# instead of real mail. scripts/deploy/test-stand.sh sets it up.
 services:
   mailpit:
     image: axllent/mailpit:v1.35.1
