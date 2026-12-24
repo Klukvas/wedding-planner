@@ -7,7 +7,7 @@ import { apiFor, register } from './support/api.js';
 import { buyCoupleFull } from './support/billing.js';
 import { email, kyivDate, PASSWORD } from './support/env.js';
 import { readPdf, squash } from './support/pdf.js';
-import { choose, expect, TELEGRAM_IOS_UA, test } from './support/test.js';
+import { choose, expect, TELEGRAM_IOS_UA, test, tick } from './support/test.js';
 
 // The family whose answer the test follows from the CSV to the printed page.
 const FAMILY = 'Гостинні';
@@ -85,7 +85,7 @@ test('a couple goes from registration to the printed plan and find-my-table', as
     await page.getByRole('button', { name: 'Далі' }).click();
     await page.getByLabel('Місто').fill('Львів');
     await page.getByRole('button', { name: 'Далі' }).click();
-    await page.getByRole('checkbox', { name: /^Вечірка/ }).check({ force: true });
+    await tick(page.getByRole('checkbox', { name: /^Вечірка/ }));
     await page.getByRole('button', { name: 'Далі' }).click();
     await page.getByRole('button', { name: 'Створити весілля' }).click();
     await page.waitForURL(/\/app\/w\/[^/]+\/overview/);
@@ -346,7 +346,7 @@ test('a couple goes from registration to the printed plan and find-my-table', as
     await page.goto(at('print'));
     await page.getByText('Пакет для ресторану', { exact: true }).click();
     await expect(page.getByRole('radio', { name: /^Пакет для ресторану/ })).toBeChecked();
-    await page.getByRole('checkbox', { name: /^Алергії та дієти/ }).check({ force: true });
+    await tick(page.getByRole('checkbox', { name: /^Алергії та дієти/ }));
     await page.getByRole('button', { name: 'Створити PDF' }).click();
     const link = page
       .getByRole('region', { name: 'Готові файли' })

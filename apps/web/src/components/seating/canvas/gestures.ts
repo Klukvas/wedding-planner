@@ -95,6 +95,9 @@ export class Gestures {
   private settle: ReturnType<typeof setTimeout> | undefined;
   private coarse = false;
   spaceHeld = false;
+  /** The latest movement that is still to be shown, and the frame that will show it. */
+  private latest: PointerEvent | null = null;
+  private frame = 0;
 
   constructor(
     private readonly surface: HTMLElement,
@@ -115,6 +118,7 @@ export class Gestures {
 
   destroy(): void {
     clearTimeout(this.settle);
+    this.forget();
     const s = this.surface;
     s.removeEventListener('pointerdown', this.down);
     s.removeEventListener('pointermove', this.move);
@@ -128,6 +132,7 @@ export class Gestures {
   /** Escape: forget what is being dragged. */
   abort(): boolean {
     const busy = this.mode.kind !== 'idle' && this.mode.kind !== 'press';
+    this.forget();
     this.mode = { kind: 'idle' };
     this.drop();
     return busy;
@@ -220,6 +225,7 @@ export class Gestures {
   private readonly menu = (event: Event) => event.preventDefault();
 
   private readonly down = (event: PointerEvent) => {
+    this.flush();
     this.coarse = event.pointerType !== 'mouse';
     // The handles are drawn where this pointer will find them.
     if (this.painter.coarse !== this.coarse) {
@@ -271,12 +277,38 @@ export class Gestures {
   };
 
   private readonly move = (event: PointerEvent) => {
-    const at = this.local(event);
     if (!this.pointers.has(event.pointerId)) {
-      if (event.pointerType === 'mouse') this.hover(at);
+      if (event.pointerType === 'mouse') this.hover(this.local(event));
       return;
     }
+    const at = this.local(event);
     this.pointers.set(event.pointerId, at);
+    const mode = this.mode;
+    if (mode.kind === 'press') {
+      if (Math.hypot(at.x - mode.at.x, at.y - mode.at.y) < (this.coarse ? 9 : 4)) return;
+      // At once: a guest drag takes this very event over.
+      return this.begin(mode, event);
+    }
+    // A mouse can report several times per frame; only where it is by then needs showing.
+    this.latest = event;
+    this.frame ||= requestAnimationFrame(this.flush);
+  };
+
+  private forget(): void {
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
+    this.latest = null;
+  }
+
+  /** Shows the movement not shown yet. Whatever acts on the gesture calls this first. */
+  private readonly flush = () => {
+    const event = this.latest;
+    this.forget();
+    const at = event && this.pointers.get(event.pointerId);
+    if (event && at) this.apply(at, event);
+  };
+
+  private apply(at: Pointer, event: PointerEvent): void {
     const mode = this.mode;
     if (mode.kind === 'pinch') {
       if (this.pointers.size < 2) return;
@@ -297,9 +329,6 @@ export class Gestures {
         { ...mode.view, x: mode.view.x + at.x - mode.at.x, y: mode.view.y + at.y - mode.at.y },
         true,
       );
-    } else if (mode.kind === 'press') {
-      if (Math.hypot(at.x - mode.at.x, at.y - mode.at.y) < (this.coarse ? 9 : 4)) return;
-      this.begin(mode, event);
     } else if (mode.kind === 'move') {
       this.drag(mode, toPlanPoint(this.painter.view, at), event.altKey);
     } else if (mode.kind === 'resize') {
@@ -316,7 +345,7 @@ export class Gestures {
     } else if (mode.kind === 'marquee') {
       this.marquee(mode, toPlanPoint(this.painter.view, at));
     }
-  };
+  }
 
   /** The pointer has travelled: decide what this press was the start of. */
   private begin(mode: Extract<Mode, { kind: 'press' }>, event: PointerEvent): void {
@@ -451,6 +480,7 @@ export class Gestures {
   }
 
   private readonly up = (event: PointerEvent) => {
+    this.flush();
     if (!this.pointers.delete(event.pointerId)) return;
     const mode = this.mode;
     if (mode.kind === 'pinch') {
@@ -548,6 +578,7 @@ export class Gestures {
 
   private readonly wheel = (event: WheelEvent) => {
     event.preventDefault();
+    this.flush();
     const at = this.local(event);
     const view = this.painter.view;
     // A mouse wheel steps in whole lines without sideways movement; a trackpad scrolls finely.
