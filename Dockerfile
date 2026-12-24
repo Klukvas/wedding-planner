@@ -47,6 +47,8 @@ COPY --from=build /app/packages/core/dist packages/core/dist
 COPY --from=build /app/packages/db/dist packages/db/dist
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY messages messages
+# The PDF documents embed the fonts of the site.
+COPY apps/web/src/fonts apps/web/src/fonts
 # Volumes mounted here take this ownership when first created.
 RUN mkdir -p /data/storage /data/mail && chown -R 1000:1000 /data
 
@@ -70,6 +72,8 @@ COPY --from=server-files --chown=1000:1000 /data /data
 USER 1000:1000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=4 \
   CMD node -e "process.exit(Date.now()-require('fs').statSync('/tmp/worker.alive').mtimeMs<60000?0:1)"
+# Without its fonts the image would fail every PDF, and only when one is asked for.
+RUN node --input-type=module -e "const { FONT_WHITELIST } = await import('/app/config/dist/fonts.js'); const { fontFaces } = await import('/app/apps/api/dist/print/fonts.js'); fontFaces(FONT_WHITELIST.map((font) => font.key))"
 CMD ["node", "apps/api/dist/worker.js"]
 
 # One-off: applies the database migrations, then exits.

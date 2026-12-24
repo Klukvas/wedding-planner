@@ -1,0 +1,21 @@
+# On top of docker-compose.prod.yml for a test stand: a shared password in front of the site, and
+# a mailbox in the browser instead of real mail. scripts/deploy/test-stand.sh sets it up.
+services:
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    environment:
+      MP_WEBROOT: /mail
+      MP_MAX_MESSAGES: 2000
+      MP_DATABASE: /data/mailpit.db
+    volumes:
+      - mailpit:/data
+
+  caddy:
+    environment:
+      GATE_BASIC: ${GATE_BASIC:?set GATE_BASIC}
+    volumes:
+      - ./deploy/Caddyfile.test:/etc/caddy/Caddyfile:ro
+
+volumes:
+  mailpit:

@@ -56,8 +56,8 @@ url() { printf 'postgresql://wedding:%s@postgres:5432/%s' "$password" "$1"; }
 cli=apps/api/dist/modules/privacy
 
 # Commands for a person to run, as this script would run them.
-prefix=$(printf 'IMAGE_TAG=%q ENV_FILE=%q docker compose --env-file %q -f %q' \
-  "$IMAGE_TAG" "$ENV_FILE" "$ENV_FILE" "$ROOT/docker-compose.prod.yml")
+prefix=$(printf 'IMAGE_TAG=%q ENV_FILE=%q docker compose --env-file %q' \
+  "$IMAGE_TAG" "$ENV_FILE" "$ENV_FILE")$(printf ' %q' "${compose_files[@]}")
 start_command="$prefix up -d --wait --no-build"
 run_command() { printf '%s run --rm --no-deps worker node %s/%s.cli.js' "$prefix" "$cli" "$1"; }
 sql_command() { printf "%s exec -T postgres psql -U wedding -d postgres -c '%s'" "$prefix" "$1"; }
@@ -103,7 +103,7 @@ on_exit() {
   log=$(mktemp) || log=/dev/null
   compose() {
     local code
-    setsid -w docker compose --env-file "$ENV_FILE" -f "$ROOT/docker-compose.prod.yml" "$@" 2>"$log"
+    setsid -w docker compose --env-file "$ENV_FILE" "${compose_files[@]}" "$@" 2>"$log"
     code=$?
     cat "$log" >&2
     return "$code"
