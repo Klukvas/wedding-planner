@@ -1,0 +1,255 @@
+.card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  container-type: inline-size;
+  background: var(--inv-paper);
+  color: var(--inv-ink);
+  overflow-wrap: break-word;
+}
+
+.top {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 0.8fr;
+  border-bottom: 1px solid var(--inv-ink);
+  font-family: var(--inv-text);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.top span {
+  display: flex;
+  min-height: min(52px, calc(var(--screen-h, 100svh) * 0.068));
+  align-items: center;
+  padding: 8px 16px;
+}
+
+.top span + span {
+  border-left: 1px solid var(--inv-ink);
+}
+
+.stage {
+  --room: 100cqi - 48px;
+
+  display: flex;
+  min-height: min(250px, calc(var(--screen-h, 100svh) * 0.26));
+  flex: 1;
+  align-items: center;
+  padding: min(32px, calc(var(--screen-h, 100svh) * 0.038)) 20px;
+}
+
+.names {
+  width: 100%;
+  font-family: var(--inv-display);
+  font-style: italic;
+  font-weight: var(--inv-display-weight);
+  letter-spacing: -0.01em;
+  line-height: calc(var(--inv-display-leading) * 0.98);
+}
+
+.names > span {
+  display: block;
+}
+
+/* The card counts this indent into the width the second name has. */
+.names > span + span {
+  padding-left: 0.3em;
+}
+
+.names i {
+  margin-right: 0.06em;
+  color: var(--inv-accent);
+}
+
+/* Takes what the names and the date leave of the screen, so both stay above the fold. */
+.photo {
+  position: relative;
+  min-height: min(150px, calc(var(--screen-h, 100svh) * 0.2));
+  flex: 1 1 0;
+  border-bottom: 1px solid var(--inv-ink);
+}
+
+.pictured .stage {
+  min-height: 0;
+  flex: none;
+  padding-block: min(16px, calc(var(--screen-h, 100svh) * 0.02));
+}
+
+.say {
+  padding: min(18px, calc(var(--screen-h, 100svh) * 0.022)) 20px
+    min(20px, calc(var(--screen-h, 100svh) * 0.024));
+  border-top: 1px solid var(--inv-ink);
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  font-size: clamp(1.125rem, calc(var(--screen-h, 100svh) * 0.035), 1.375rem);
+  line-height: 1.27;
+  text-wrap: balance;
+  white-space: pre-line;
+}
+
+.block {
+  /* The width the date has: the card less the block's sides, narrower in a column of its own. */
+  --date-room: 100cqi - 40px;
+
+  padding: 8px 20px 24px;
+  background: var(--inv-accent);
+  color: var(--inv-paper);
+}
+
+.big {
+  /* The widest "DD.MM" of either face is 2.49em. A date is one word and is never set broken. */
+  --date-fit: calc((var(--date-room)) / 2.55);
+
+  white-space: nowrap;
+  padding-bottom: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--inv-paper) 55%, transparent);
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  font-size: 7rem;
+  font-size: 32cqi;
+  font-size: min(32cqi, calc(var(--screen-h, 100svh) * 0.17), var(--date-fit));
+  font-variant-numeric: lining-nums;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+
+.facts {
+  display: grid;
+  padding-top: 14px;
+  font-family: var(--inv-text);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+
+/* With a photograph the foot is one line: the date, the place beside it. */
+.pictured .say {
+  padding-block: 12px 14px;
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+}
+
+.pictured .block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px 20px;
+  padding-block: 8px 16px;
+}
+
+.pictured .big {
+  padding-bottom: 0;
+  border-bottom: 0;
+  font-size: min(21cqi, calc(var(--screen-h, 100svh) * 0.11), 6rem, var(--date-fit));
+}
+
+.pictured .facts {
+  padding-block: 0 8px;
+}
+
+@container (min-width: 460px) {
+  /* The whole poster has to fit beside the programme on a 900px high screen. */
+  .big {
+    font-size: min(11rem, calc(var(--screen-h, 100svh) * 0.17), var(--date-fit));
+  }
+
+  .say {
+    font-size: 1.625rem;
+    line-height: 2rem;
+  }
+}
+
+/*
+ * On a wide screen held sideways there is width to spare and no height: the portrait gets a
+ * column of its own, the type the other.
+ */
+@media (orientation: landscape) {
+  @container invitation (min-width: 56.25rem) {
+    .pictured {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr) auto auto;
+    }
+
+    /* Long names need more of the sheet, or they are set too small to be the headline. */
+    .pictured.long {
+      grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    }
+
+    /* A couple photographed side by side needs the width; long names need it more. */
+    .pictured.wide:not(.long) {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    }
+
+    .pictured.wide:not(.long) .stage {
+      --room: 41.67cqi - 44px;
+    }
+
+    .pictured.wide:not(.long) .big {
+      font-size: min(13cqi, 7.5rem, var(--date-fit));
+    }
+
+    .pictured.wide:not(.long) .block {
+      --date-room: 41.67cqi - 40px;
+    }
+
+    .pictured .top {
+      grid-column: 1 / -1;
+    }
+
+    .pictured .photo {
+      grid-column: 1;
+      grid-row: 2 / -1;
+      border-right: 1px solid var(--inv-ink);
+      border-bottom: 0;
+    }
+
+    .pictured :is(.stage, .say, .block) {
+      grid-column: 2;
+    }
+
+    .pictured .stage {
+      --room: 50cqi - 44px;
+
+      align-self: stretch;
+      align-items: center;
+    }
+
+    .pictured.long .stage {
+      --room: 58.33cqi - 44px;
+    }
+
+    .pictured.long .block {
+      --date-room: 58.33cqi - 40px;
+    }
+
+    /* With both, they share the sheet. */
+    .pictured.long.wide {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .pictured.long.wide .stage {
+      --room: 50cqi - 44px;
+    }
+
+    .pictured.long.wide .block {
+      --date-room: 50cqi - 40px;
+    }
+
+    .pictured .block {
+      --date-room: 50cqi - 40px;
+
+      display: block;
+      padding-block: 12px 24px;
+    }
+
+    .pictured .big {
+      font-size: min(17cqi, 7.5rem, var(--date-fit));
+    }
+
+    .pictured .facts {
+      padding-block: 8px 0;
+    }
+  }
+}

@@ -1,0 +1,106 @@
+{
+  "title": "Wasza odpowiedź",
+  "hintUntil": "{names}. Odpowiedź można zmienić do {date}.",
+  "hintOpen": "{names}. Odpowiedź można później zmienić.",
+  "back": "Do zaproszenia",
+  "yes": "Będzie",
+  "no": "Nie będzie",
+  "answerFor": "{name}, {event}",
+  "allAttend": "Wszyscy będą",
+  "sameAsCeremony": "Tak samo jak na ceremonii",
+  "sameAs": "Powtórz odpowiedzi: {event}",
+  "dish": "Danie",
+  "dishFor": "Danie: {name}",
+  "dishEmpty": "Wybierzcie danie",
+  "childMenu": "Dziecięce: {dish}",
+  "ageFor": "Wiek: {name}",
+  "ages": {
+    "adult": "Dorosły",
+    "teen": "13–17 lat",
+    "child": "4–12 lat",
+    "infant": "0–3 lata"
+  },
+  "companion": {
+    "add": "Dodaj osobę towarzyszącą",
+    "title": "Osoba towarzysząca",
+    "firstName": "Imię",
+    "lastName": "Nazwisko",
+    "age": "Wiek",
+    "remove": "Usuń osobę towarzyszącą",
+    "nameRequired": "Wpiszcie imię osoby towarzyszącej.",
+    "question": "Usunąć osobę towarzyszącą „{name}”?",
+    "confirm": "Tak, usuń",
+    "keep": "Zostaw",
+    "removed": "Osoba towarzysząca została usunięta z zaproszenia."
+  },
+  "extras": {
+    "title": "Jeszcze kilka rzeczy",
+    "transfer": "Potrzebny transport",
+    "lodging": "Potrzebny nocleg",
+    "who": "Dla kogo"
+  },
+  "dietary": {
+    "add": "Dodaj alergie lub diety",
+    "title": "Alergie, diety medyczne lub religijne",
+    "placeholder": "Na przykład: alergia na orzechy",
+    "consent": "Zgadzam się na wykorzystanie tych informacji do zaplanowania posiłków na tym weselu. Odpowiadam za wskazane osoby, a one wyrażają na to zgodę.",
+    "note": "Zobaczą je para młoda i osoby przez nią upoważnione. Zgodę można wycofać w każdej chwili na tej stronie.",
+    "notSaved": "Bez zaznaczonej zgody ten tekst nie zostanie zapisany.",
+    "stored": "Informacja jest już zapisana. Nie pokazujemy jej tutaj, bo link można przekazać dalej.",
+    "replace": "Nowy tekst zastąpi zapisany",
+    "withdraw": "Wycofaj zgodę i usuń",
+    "withdrawFor": "Wycofaj zgodę i usuń: {name}",
+    "question": "Wycofać zgodę? Informacja o alergiach i diecie zostanie usunięta.",
+    "confirm": "Wycofaj i usuń",
+    "keep": "Zostaw",
+    "withdrawn": "Zgoda została wycofana, a informacja usunięta. Jeśli para młoda wydrukowała już lub pobrała listy, dajcie jej znać bezpośrednio."
+  },
+  "message": "Kilka słów dla pary młodej",
+  "submit": "Wyślij odpowiedź",
+  "submitChange": "Zapisz zmiany",
+  "sending": "Wysyłamy…",
+  "preparing": "Formularz jeszcze się ładuje…",
+  "needsScript": "Włącz JavaScript, aby odpowiedzieć",
+  "stuck": "Formularz wciąż nie jest gotowy: coś mogło się nie załadować.",
+  "stuckReload": "Odśwież stronę",
+  "nothing": "Zaznaczcie „Będzie” lub „Nie będzie” przynajmniej przy jednej osobie.",
+  "unanswered": "Jeszcze bez odpowiedzi: {names}. Można uzupełnić później.",
+  "conflict": {
+    "title": "Ktoś z rodziny właśnie odpowiedział",
+    "body": "Wczytaliśmy nowe odpowiedzi i zachowaliśmy Wasze zmiany. Sprawdźcie i wyślijcie jeszcze raz.",
+    "changed": "Zaktualizowane odpowiedzi: {names}."
+  },
+  "kept": "Nic nie przepadło: odpowiedzi zostały na tej stronie.",
+  "closed": {
+    "title": "Termin odpowiedzi minął",
+    "body": "Aby coś zmienić, napiszcie do osób, które Was zaprosiły."
+  },
+  "thanks": {
+    "title": "Dziękujemy",
+    "coming": "Mamy Waszą odpowiedź. Do zobaczenia na weselu.",
+    "declined": "Mamy Waszą odpowiedź. Szkoda, że się nie uda, i dziękujemy za wiadomość.",
+    "edit": "Zmień odpowiedź"
+  },
+  "summary": {
+    "attendingOne": "Będzie: {names}",
+    "attendingMany": "Będą: {names}",
+    "declinedOne": "Nie będzie: {names}",
+    "declinedMany": "Nie będą: {names}",
+    "pending": "Jeszcze bez odpowiedzi: {names}",
+    "transfer": "Potrzebny transport: {names}",
+    "lodging": "Potrzebny nocleg: {names}",
+    "message": "Wasze słowa dla pary młodej"
+  },
+  "changeUntil": "Odpowiedź można zmienić do {date}.",
+  "restored": "Przywróciliśmy to, co nie zostało jeszcze wysłane. Sprawdź i wyślij.",
+  "otherFamily": {
+    "title": "Otwarto tu inne zaproszenie",
+    "body": "Po tej stronie w tej przeglądarce otwarto zaproszenie innej rodziny. Aby odpowiedzieć za swoją, otwórz ponownie swój link: to, co wpisano tutaj, zachowamy na tym urządzeniu.",
+    "reload": "Pokaż drugie zaproszenie"
+  },
+  "unsent": {
+    "title": "To nie zostało wysłane",
+    "body": "Termin minął w trakcie wypełniania. Prześlij, proszę, te odpowiedzi osobom, które Cię zaprosiły.",
+    "saved": "A to jest zapisane teraz:"
+  }
+}

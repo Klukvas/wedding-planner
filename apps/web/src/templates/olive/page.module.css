@@ -1,0 +1,74 @@
+/* The order of the day as an engraved sheet: everything on one vertical axis. */
+.page {
+  --section-align: center;
+  --section-justify: center;
+  --section-title-style: italic;
+  --section-title-size: 2.125rem;
+  --button-radius: 2px;
+  --lead-margin: auto;
+  --cta-width: auto;
+  /* The inner rule of an engraved plate. */
+  --cta-shadow: inset 0 0 0 3px var(--inv-ink), inset 0 0 0 4px var(--inv-paper);
+}
+
+.page [data-part='stage'] + [data-part='details'] {
+  gap: 0;
+}
+
+/* A short double rule, as on the card's frame, parts one block from the next. */
+.page [data-part='details'] > * + *::before {
+  display: block;
+  width: 64px;
+  height: 3px;
+  margin: 48px auto;
+  border-block: 1px solid var(--inv-rule);
+  content: '';
+}
+
+.page [data-part='household'],
+.page [data-part='title'],
+.page [data-part='names'] {
+  font-style: italic;
+}
+
+.page [data-part='events'] {
+  gap: 0;
+}
+
+.page [data-part='events'] > li {
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+}
+
+/* The axis from one hour to the next. */
+.page [data-part='events'] > li + li::before {
+  width: 1px;
+  height: 56px;
+  margin: 16px 0 24px;
+  background: var(--inv-accent);
+  content: '';
+}
+
+.page [data-part='events'] > li > * {
+  grid-area: auto;
+}
+
+.page [data-part='time'] {
+  margin-bottom: 4px;
+  font-size: 2.25rem;
+  line-height: 2.5rem;
+}
+
+.page [data-part='until'] {
+  font-style: italic;
+}
+
+.page [data-part='title'] {
+  font-size: 1.625rem;
+}
+
+.page [data-section='gallery'] li button {
+  padding: 6px;
+  border: 1px solid var(--inv-rule);
+  background: var(--inv-paper);
+}

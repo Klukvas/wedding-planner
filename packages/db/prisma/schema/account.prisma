@@ -1,0 +1,54 @@
+model User {
+  id              String    @id @default(uuid(7))
+  email           String    @unique
+  passwordHash    String
+  name            String
+  locale          Locale    @default(uk)
+  emailVerifiedAt DateTime? @db.Timestamptz(3)
+  termsVersion    String?
+  termsAcceptedAt DateTime? @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+
+  sessions            Session[]
+  emailTokens         EmailToken[]
+  studioMemberships   StudioMember[]
+  weddingMemberships  WeddingMember[]
+  notificationPrefs   NotificationPreference[]
+  createdWeddings     Wedding[]                @relation("WeddingCreator")
+  sentTeamInvites     TeamInvite[]             @relation("TeamInviteSender")
+  acceptedTeamInvites TeamInvite[]             @relation("TeamInviteAcceptor")
+  payments            Payment[]
+}
+
+model Session {
+  id         String   @id @default(uuid(7))
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String   @unique
+  userAgent  String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  lastSeenAt DateTime @default(now()) @db.Timestamptz(3)
+  expiresAt  DateTime @db.Timestamptz(3)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+enum EmailTokenType {
+  verify
+  reset
+}
+
+model EmailToken {
+  id        String         @id @default(uuid(7))
+  userId    String
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type      EmailTokenType
+  tokenHash String         @unique
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  expiresAt DateTime       @db.Timestamptz(3)
+  usedAt    DateTime?      @db.Timestamptz(3)
+
+  @@index([userId, type])
+}

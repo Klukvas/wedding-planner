@@ -1,0 +1,99 @@
+{
+  "title": "Dane i prywatność",
+  "export": {
+    "title": "Kopia Waszych danych",
+    "wedding": "Jedno archiwum: goście, odpowiedzi, notatki o diecie, strona, sala i pliki.",
+    "account": "Twój profil, udział w weselach i dane wesel, które prowadzisz jako para.",
+    "button": "Pobierz archiwum",
+    "preparing": "Przygotowujemy plik…",
+    "received": "Pobrano {size}",
+    "done": "Zapisano: {name}",
+    "sensitive": "W pliku są notatki o dietach i alergiach. Przechowujcie go w bezpiecznym miejscu i usuńcie w ciągu doby."
+  },
+  "guest": {
+    "title": "Dane jednego gościa",
+    "body": "Gdy gość prosi o kopię swoich danych albo o ich usunięcie.",
+    "search": "Znajdź gościa po nazwisku",
+    "hint": "Wpiszcie imię lub nazwisko.",
+    "none": "Nikogo nie znaleziono. Sprawdźcie pisownię.",
+    "more": "Nie pokazano: {count}. Wpiszcie więcej liter.",
+    "export": "Pobierz dane",
+    "erase": "Usuń dane",
+    "exportFor": "Pobierz dane: {name}",
+    "eraseFor": "Usuń dane: {name}",
+    "eraseTitle": "Usunąć dane: {name}?",
+    "eraseBody": "Imię i nazwisko, odpowiedzi, notatka o diecie i miejsce przy stole znikną na zawsze, podobnie jak pliki PDF zrobione dla tego wesela. Jeśli gość prosił o kopię, najpierw ją pobierzcie.",
+    "eraseConfirm": "Usuń dane gościa",
+    "erased": "Dane gościa usunięto."
+  },
+  "consents": {
+    "title": "Zgody",
+    "body": "O kim zapisana jest notatka o diecie lub alergii i na jakiej podstawie.",
+    "empty": "Nie ma zapisanych notatek o dietach i alergiach.",
+    "guest": "Zgodę wyraził gość {date}",
+    "couple": "Dodane przez parę z potwierdzeniem zgody {date}",
+    "withdraw": "Notatkę można usunąć w karcie gościa na liście.",
+    "open": "Otwórz listę gości",
+    "showAll": "Pokaż wszystkie ({count})"
+  },
+  "retention": {
+    "title": "Jak długo przechowujemy",
+    "upcoming": "Kontakty gości i notatki o diecie zostaną usunięte {date}, {months, plural, one {# miesiąc} few {# miesiące} many {# miesięcy} other {# miesiąca}} po weselu. Imiona i odpowiedzi zostaną.",
+    "noticed": "Kontakty gości i notatki o diecie zostaną usunięte około {date}. Jeśli potrzebujecie kopii, pobierzcie ją wcześniej.",
+    "purged": "Kontakty gości i notatki o diecie usunięto {date}."
+  },
+  "wedding": {
+    "title": "Usunięcie wesela",
+    "body": "Wesele zostanie usunięte {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po zgłoszeniu: goście, odpowiedzi, strona, sala, budżet i pliki. Do tego czasu można zmienić zdanie.",
+    "button": "Usuń wesele",
+    "dialogTitle": "Usunąć wesele?",
+    "dialogBody": "Za {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} wszystko zniknie dla Was, pomocników i gości. Wpiszcie hasło, aby potwierdzić.",
+    "confirm": "Usuń wesele",
+    "scheduled": "Wesele zostanie usunięte {date}. Do tego dnia wszystko działa jak zwykle.",
+    "keep": "Nie usuwaj wesela",
+    "kept": "Usunięcie odwołane.",
+    "forbidden": "To wesele może usunąć tylko para."
+  },
+  "account": {
+    "title": "Usunięcie konta",
+    "body": "Twój profil i udział w weselach zostaną usunięte {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po zgłoszeniu. Wesela wspólne z partnerem u niego zostaną.",
+    "button": "Usuń konto",
+    "dialogTitle": "Usunąć konto?",
+    "dialogBody": "Za {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} nie będzie można się zalogować. Wpisz hasło, aby potwierdzić.",
+    "confirm": "Usuń moje konto",
+    "scheduled": "Twoje konto zostanie usunięte {date}.",
+    "keep": "Nie usuwaj konta",
+    "kept": "Usunięcie odwołane.",
+    "blockedTitle": "Najpierw zrób to",
+    "blockers": {
+      "subscription": "Anuluj subskrypcję studia: {name}.",
+      "studio_owner": "Przekaż komuś z zespołu studio: {name}.",
+      "sole_owner": "Tylko Ty masz dostęp jako właściciel do wesela {name}. Zaproś partnera albo usuń wesele.",
+      "no_couple": "Te wesela nie mają jeszcze pary, a Twoje studio zniknie razem z kontem. Zaproś parę albo usuń wesele:"
+    },
+    "open": {
+      "subscription": "Otwórz płatności",
+      "studio_owner": "Otwórz zespół",
+      "sole_owner": "Otwórz ustawienia"
+    },
+    "unnamed": "bez nazwy",
+    "studioToo": "Razem z kontem zostanie usunięte Twoje studio ({names}): jego szablony sal i marka. Wesela par zostaną u nich."
+  },
+  "password": {
+    "label": "Hasło",
+    "missing": "Wpisz hasło.",
+    "wrong": "Hasło się nie zgadza. Sprawdź je i spróbuj ponownie."
+  },
+  "banner": {
+    "wedding": "To wesele zostanie usunięte {date}.",
+    "account": "Twoje konto zostanie usunięte {date}.",
+    "retention": "Około {date} usuniemy kontakty gości i notatki o diecie.",
+    "manage": "Zarządzaj",
+    "download": "Pobierz kopię"
+  },
+  "studio": {
+    "title": "Dane i usunięcie",
+    "body": "Wesela studia można wyeksportować z listy wesel. Studio jest usuwane razem z kontem właściciela, gdy w zespole nie ma nikogo więcej; najpierw anuluj subskrypcję.",
+    "link": "Ustawienia konta"
+  }
+}

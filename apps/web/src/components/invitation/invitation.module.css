@@ -1,0 +1,481 @@
+.page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: var(--inv-bg);
+  color: var(--inv-ink);
+  font-family: var(--inv-text);
+  font-weight: var(--inv-text-weight);
+  font-synthesis: none;
+}
+
+.page[data-template='olive'],
+.page[data-template='letter'] {
+  background-image: var(
+    --inv-grain,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .2 0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")
+  );
+}
+
+.main {
+  position: relative;
+  outline: none;
+}
+
+/* The layout answers to the width of the page, so the cabinet preview can stage it. */
+.frame {
+  container: invitation / inline-size;
+}
+
+/* The fragment the skip link points at; out of the grid so it takes no cell. */
+.start {
+  position: absolute;
+  top: 0;
+}
+
+.page :focus-visible {
+  outline-color: var(--inv-ink);
+}
+
+.beside,
+.split,
+.banner {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: calc(40px + env(safe-area-inset-bottom));
+}
+
+.language {
+  width: 100%;
+  max-width: 560px;
+  justify-self: center;
+  padding: env(safe-area-inset-top) 8px 0;
+  color: var(--inv-on-bg);
+}
+
+.stage {
+  display: grid;
+  min-width: 0;
+}
+
+.beside .stage {
+  width: 100%;
+  max-width: 560px;
+  min-height: 820px;
+  min-height: min(calc(var(--screen-h, 100svh) - 60px), 820px);
+  justify-self: center;
+  padding: 0 14px;
+}
+
+.split .stage,
+.banner .stage {
+  min-height: 720px;
+  /* The floor is low enough for a phone with its browser bars showing. */
+  min-height: max(480px, calc(var(--screen-h, 100svh) - 44px));
+}
+
+/* Everything under the card. Templates set the variables and dress the `data-part` hooks. */
+.details {
+  display: grid;
+  width: 100%;
+  max-width: 560px;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--block-gap, 64px);
+  justify-self: center;
+  padding: 56px var(--page-pad, 24px) 0;
+  text-align: var(--section-align, start);
+  overflow-wrap: break-word;
+}
+
+.details p,
+.details dd,
+.details summary {
+  text-wrap: pretty;
+}
+
+.greeting h2 {
+  font-weight: 400;
+}
+
+.label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 0.75rem;
+  letter-spacing: 0.18em;
+  line-height: 1rem;
+  text-transform: uppercase;
+  color: var(--inv-muted);
+}
+
+.household {
+  display: block;
+  font-family: var(--inv-display);
+  font-size: 2rem;
+  line-height: 2.25rem;
+  text-wrap: balance;
+}
+
+.lead {
+  max-width: 36ch;
+  margin-top: 12px;
+  margin-inline: var(--lead-margin, 0);
+  font-size: 1.125rem;
+  line-height: 1.6875rem;
+  color: var(--inv-muted);
+}
+
+.plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+}
+
+.heading {
+  font-family: var(--inv-heading);
+  font-size: var(--section-title-size, 2rem);
+  font-style: var(--section-title-style, normal);
+  font-weight: var(--inv-heading-weight);
+  letter-spacing: var(--section-title-spacing, normal);
+  line-height: 1.15;
+  text-transform: var(--section-title-case, none);
+  text-wrap: balance;
+}
+
+.programme {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 32px;
+}
+
+.programme > li {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: 4.5rem minmax(0, 1fr);
+  align-content: start;
+  column-gap: 16px;
+}
+
+.time {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  font-family: var(--inv-heading);
+  font-size: 1.5rem;
+  font-weight: var(--inv-heading-weight);
+  line-height: 1.75rem;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.time > span {
+  display: block;
+  font-family: var(--inv-text);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  color: var(--inv-muted);
+}
+
+.what {
+  min-width: 0;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  color: var(--inv-muted);
+}
+
+.what h3 {
+  margin-bottom: 4px;
+  font-family: var(--inv-heading);
+  font-size: 1.5rem;
+  font-weight: var(--inv-heading-weight);
+  line-height: 1.75rem;
+  color: var(--inv-ink);
+  text-wrap: balance;
+}
+
+.about {
+  margin-block: 4px;
+  white-space: pre-line;
+}
+
+.place {
+  display: grid;
+  margin-top: 8px;
+  font-style: normal;
+}
+
+.place b {
+  font-weight: inherit;
+  color: var(--inv-ink);
+}
+
+.actions {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: var(--section-justify, start);
+  column-gap: 24px;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+}
+
+.action {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  text-decoration: underline;
+  text-decoration-color: var(--inv-rule);
+  text-underline-offset: 4px;
+}
+
+.calendar summary {
+  justify-content: var(--section-justify, start);
+  list-style: none;
+  cursor: pointer;
+}
+
+.calendar summary::-webkit-details-marker {
+  display: none;
+}
+
+.calendar summary svg {
+  flex: none;
+  transition: rotate var(--duration-standard) var(--ease-spring-standard);
+}
+
+.calendar[open] summary svg:last-child {
+  rotate: 180deg;
+}
+
+.calendar ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: var(--section-justify, start);
+  column-gap: 20px;
+}
+
+.answer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.reply {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: var(--section-justify, start);
+  gap: 16px;
+  text-align: var(--section-align, start);
+}
+
+.reply h2 {
+  font-family: var(--inv-heading);
+  font-size: 1.625rem;
+  font-weight: var(--inv-heading-weight);
+  line-height: 2rem;
+}
+
+.summary {
+  display: grid;
+  gap: 16px;
+}
+
+.summary dt {
+  font-family: var(--inv-display);
+  font-size: 1.25rem;
+  line-height: 1.625rem;
+}
+
+.summary dd {
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  color: var(--inv-muted);
+}
+
+.primary,
+.secondary {
+  display: flex;
+  width: var(--cta-width, 100%);
+  max-width: 100%;
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 32px;
+  border: 1px solid var(--cta-border, var(--inv-ink));
+  border-radius: var(--button-radius, 6px);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  text-align: center;
+  transition: transform var(--duration-press) var(--ease-spring-press);
+}
+
+.primary {
+  background: var(--cta-bg, var(--inv-ink));
+  color: var(--cta-fg, var(--inv-paper));
+  box-shadow: var(--cta-shadow, none);
+}
+
+.primary:active,
+.secondary:active {
+  transform: scale(0.98);
+}
+
+.deadline {
+  font-size: 0.9375rem;
+  font-style: italic;
+  color: var(--inv-muted);
+}
+
+.personal {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.signature {
+  container-type: inline-size;
+  font-family: var(--inv-display);
+  font-size: 1.25rem;
+  line-height: 1.625rem;
+  text-align: var(--section-align, start);
+}
+
+.signature p {
+  /* A surname stays whole: templates choose the size, the names may lower it. */
+  font-size: min(var(--signature-size, 1.25rem), calc(100cqi / var(--partners-em, 1)));
+  text-wrap: balance;
+}
+
+.signature > span {
+  display: block;
+  justify-items: var(--section-justify, start);
+  margin-top: 4px;
+  font-family: var(--inv-text);
+  font-size: 0.875rem;
+  color: var(--inv-muted);
+}
+
+.signature > a {
+  display: flex;
+  justify-content: var(--section-justify, start);
+}
+
+@container invitation (min-width: 40rem) {
+  /* A ticket lies flat here: it is as tall as it needs, and the programme follows. */
+  .banner .stage {
+    min-height: 0;
+  }
+}
+
+@container invitation (min-width: 56.25rem) {
+  .beside {
+    min-height: var(--screen-h, 100dvh);
+    grid-template-columns: minmax(0, 540px) minmax(0, 440px);
+    align-content: start;
+    justify-content: center;
+    column-gap: clamp(48px, 7vw, 112px);
+    padding: 0 48px 48px;
+  }
+
+  /* Out of the grid, so the card is centred in the window and not below the switch. */
+  .beside .language,
+  .split .language {
+    position: absolute;
+    z-index: 1;
+    top: 8px;
+    right: 24px;
+    width: auto;
+  }
+
+  .beside .stage {
+    position: sticky;
+    top: 0;
+    min-height: var(--screen-h, 100svh);
+    align-self: start;
+    align-content: center;
+    padding: 24px 0;
+  }
+
+  .beside .stage > * {
+    min-height: min(calc(var(--screen-h, 100svh) - 48px), 880px);
+  }
+
+  .beside .details {
+    align-self: start;
+    padding: 80px 0 0;
+  }
+
+  .split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    padding-bottom: 0;
+  }
+
+  .split .stage {
+    grid-column: 1;
+    grid-row: 1 / -1;
+    min-height: max(640px, var(--screen-h, 100svh));
+    align-self: start;
+    border-right: 1px solid var(--inv-rule);
+  }
+
+  .split .details {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    align-self: center;
+    padding: 80px var(--page-pad, clamp(32px, 6vw, 96px)) 64px;
+  }
+
+  .banner .language {
+    position: absolute;
+    z-index: 1;
+    top: 8px;
+    right: 24px;
+    width: auto;
+  }
+
+  .banner .stage,
+  .banner .details {
+    width: calc(100% - 96px);
+    max-width: 1120px;
+    justify-self: center;
+  }
+
+  .banner .stage {
+    padding-top: 56px;
+  }
+}
+
+/* The cabinet preview draws its own 800px screen, so the window's height says nothing about it. */
+@container invitation (min-width: 56.25rem) {
+  :global([data-preview-screen]) .split .stage {
+    position: sticky;
+    top: 0;
+  }
+}
+
+/* A card that fits the window stays in view while the programme scrolls past. */
+@media (min-height: 680px) {
+  @container invitation (min-width: 56.25rem) {
+    .split .stage {
+      position: sticky;
+      top: 0;
+    }
+  }
+}
+
+/* In a window shorter than the card, sticking would hide its foot until the very end. */
+@media (max-height: 679px) {
+  @container invitation (min-width: 56.25rem) {
+    .beside .stage {
+      position: static;
+    }
+  }
+}
+
+@media print {
+  .language,
+  .details {
+    display: none;
+  }
+}

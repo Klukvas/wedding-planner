@@ -1,0 +1,96 @@
+.card {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  min-width: 0;
+  flex-direction: column;
+  container-type: inline-size;
+  padding: min(40px, calc(var(--screen-h, 100svh) * 0.05)) 28px;
+  background: var(--inv-paper);
+  color: var(--inv-ink);
+  overflow-wrap: break-word;
+}
+
+/* Flexible, so long names shorten the drawing instead of pushing the date off the screen. */
+.sky {
+  position: relative;
+  min-height: min(130px, calc(var(--screen-h, 100svh) * 0.15));
+  flex: 1 1 0;
+}
+
+.art {
+  position: absolute;
+  top: -70px;
+  right: calc(-28px - 16cqi);
+  width: min(100cqi, 500px);
+  height: calc(100% + 70px);
+  color: var(--inv-accent);
+  pointer-events: none;
+}
+
+.over {
+  position: relative;
+  max-width: 7.5em;
+  overflow-wrap: normal;
+  font-family: var(--inv-text);
+  font-size: 1rem;
+  font-style: italic;
+  line-height: 1.375rem;
+  color: var(--inv-muted);
+}
+
+.names {
+  position: relative;
+  margin-top: 16px;
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  line-height: var(--inv-display-leading);
+}
+
+.names > span {
+  display: block;
+}
+
+.names i {
+  margin-right: 0.1em;
+  font-family: var(--inv-text);
+  font-size: max(1.125rem, 0.5em);
+  font-style: italic;
+  font-weight: 300;
+  color: var(--inv-accent);
+}
+
+.foot {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: end;
+  gap: 24px;
+  margin-top: min(32px, calc(var(--screen-h, 100svh) * 0.038));
+  padding-top: min(24px, calc(var(--screen-h, 100svh) * 0.03));
+  border-top: 1px solid var(--inv-rule);
+}
+
+.big {
+  font-family: var(--inv-display);
+  font-size: 3.5rem;
+  line-height: 3rem;
+  font-variant-numeric: lining-nums;
+}
+
+.big > span {
+  display: block;
+}
+
+.big > span:nth-child(2) {
+  color: var(--inv-accent);
+}
+
+.facts {
+  display: grid;
+  font-family: var(--inv-text);
+  font-size: 0.9375rem;
+  font-weight: 300;
+  line-height: 1.375rem;
+  color: var(--inv-muted);
+}

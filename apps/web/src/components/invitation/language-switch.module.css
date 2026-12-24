@@ -1,0 +1,25 @@
+.switch {
+  display: flex;
+  justify-content: flex-end;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+}
+
+.switch a {
+  display: flex;
+  min-width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  opacity: var(--inv-fade, 0.78);
+}
+
+.switch a[aria-current] {
+  opacity: 1;
+  text-decoration: underline;
+  text-underline-offset: 6px;
+}
+
+.switch a:focus-visible {
+  outline-color: currentColor;
+}

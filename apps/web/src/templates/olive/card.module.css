@@ -1,0 +1,147 @@
+.card {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  container-type: inline-size;
+  padding: 14px;
+  background-color: var(--inv-paper);
+  /* Paper grain. The tile stays small so the browser never counts it as the page's largest paint. */
+  background-image: var(
+    --inv-grain,
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='100'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .2 0 0 0 .11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")
+  );
+  box-shadow: var(--shadow-lift);
+  color: var(--inv-ink);
+  text-align: center;
+  overflow-wrap: break-word;
+}
+
+.frame {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: min(24px, calc(var(--screen-h, 100svh) * 0.029));
+  padding: min(36px, calc(var(--screen-h, 100svh) * 0.043)) 24px
+    min(28px, calc(var(--screen-h, 100svh) * 0.033));
+  border: 1px solid var(--inv-rule);
+  outline: 1px solid var(--inv-rule);
+  outline: 1px solid color-mix(in srgb, var(--inv-rule) 55%, var(--inv-paper));
+  outline-offset: -6px;
+  /* The pressed edge of letterpress: a light lip under each glyph. */
+  text-shadow: 0 1px 0 color-mix(in srgb, #fff 75%, transparent);
+}
+
+/* The drawings lean right of their own boxes; this puts their ink on the card's axis. */
+.branch {
+  width: min(100%, calc(var(--screen-h, 100svh) * 0.5));
+  height: auto;
+  translate: -4%;
+  color: var(--inv-accent);
+}
+
+.vignette {
+  width: 100%;
+}
+
+.seal {
+  width: 34%;
+  max-width: 160px;
+}
+
+.sprig {
+  translate: -4.5%;
+  width: 44%;
+  max-width: 220px;
+  color: var(--inv-accent);
+}
+
+.intro {
+  font-family: var(--inv-text);
+  font-size: 1.0625rem;
+  font-style: italic;
+  line-height: 1.5rem;
+  color: var(--inv-muted);
+  text-wrap: balance;
+  white-space: pre-line;
+}
+
+.names {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  line-height: calc(var(--inv-display-leading) * 0.98);
+  font-variant-numeric: lining-nums;
+}
+
+.names span {
+  max-width: 100%;
+  text-wrap: balance;
+}
+
+.names em {
+  margin-block: 0.12em;
+  font-size: max(1.125rem, 0.36em);
+  line-height: 1.4;
+  color: var(--inv-accent);
+}
+
+.date {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  font-family: var(--inv-text);
+  font-size: 0.75rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+
+.date > span:not(:first-child) {
+  padding-left: 0.22em;
+}
+
+.date b {
+  padding: 4px 16px;
+  border-block: 1px solid var(--inv-rule);
+  font-family: var(--inv-display);
+  font-size: 1.5rem;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  line-height: 2rem;
+  font-variant-numeric: lining-nums;
+}
+
+.venue {
+  display: grid;
+  font-family: var(--inv-text);
+  font-size: 1rem;
+  line-height: 1.4375rem;
+  color: var(--inv-muted);
+  text-wrap: balance;
+}
+
+/* A wide card must still fit a laptop screen: tighter rhythm, no foot sprig. */
+@container (min-width: 460px) {
+  .frame {
+    gap: 14px;
+    padding-block: 24px;
+  }
+
+  .branch {
+    width: 84%;
+  }
+
+  .sprig,
+  .seal {
+    display: none;
+  }
+
+  .vignette {
+    width: 70%;
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "countdown": "Do wesela {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}",
+  "today": "Dziś Wasze wesele",
+  "past": "Gratulacje z okazji ślubu",
+  "archived": "Wesele jest w archiwum: tylko do odczytu.",
+  "list": {
+    "title": "Wasze wesela",
+    "emptyTitle": "Zacznijcie od wesela",
+    "emptyBody": "Podajcie datę, miasto i wydarzenia, a potem dodawajcie gości.",
+    "create": "Utwórz wesele",
+    "daysLeft": "za {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}",
+    "today": "dzisiaj",
+    "past": "już po weselu",
+    "couple": "Para",
+    "helper": "Pomocnik",
+    "studio": "Studio"
+  },
+  "deadline": {
+    "see": "Pokaż",
+    "soon": "Odpowiedzi przyjmujemy do {date}. Czekamy jeszcze na: {count, plural, one {# rodzinę} few {# rodziny} many {# rodzin} other {# rodziny}}.",
+    "passed": "Termin odpowiedzi minął {date}. Bez odpowiedzi: {count, plural, one {# rodzina} few {# rodziny} many {# rodzin} other {# rodziny}}."
+  },
+  "checklist": {
+    "title": "Co zostało",
+    "progress": "Zrobione: {done} z {total}",
+    "events": {
+      "title": "Data, miasto i wydarzenia",
+      "action": "Dodaj wydarzenia",
+      "done": "{count, plural, one {# wydarzenie} few {# wydarzenia} many {# wydarzeń} other {# wydarzenia}}",
+      "todo": "Dodajcie ceremonię i przyjęcie"
+    },
+    "guests": {
+      "title": "Lista gości",
+      "action": "Dodaj gości",
+      "done": "{guests, plural, one {# gość} few {# gości} many {# gości} other {# gości}} w {households, plural, one {# rodzinie} few {# rodzinach} many {# rodzinach} other {# rodzinach}}",
+      "todo": "Dodajcie ręcznie lub przenieście z arkusza"
+    },
+    "deadline": {
+      "title": "Termin odpowiedzi",
+      "action": "Wybierz datę",
+      "done": "Goście odpowiadają do {date}",
+      "todo": "Do kiedy czekacie na odpowiedzi"
+    },
+    "invitation": {
+      "title": "Wygląd zaproszenia",
+      "action": "Zaprojektuj",
+      "done": "Zaproszenie gotowe",
+      "todo": "Szablon, tekst i języki"
+    },
+    "send": {
+      "title": "Wysłać zaproszenia",
+      "action": "Wyślij",
+      "empty": "Gdy pojawią się goście",
+      "done": "Wszystkie rodziny mają link",
+      "todo": "Bez linku jeszcze: {count, plural, one {# rodzina} few {# rodziny} many {# rodzin} other {# rodziny}}"
+    },
+    "responses": {
+      "title": "Zebrać odpowiedzi",
+      "action": "Zobacz",
+      "empty": "Gdy pojawią się goście",
+      "progress": "Odpowiedziało rodzin: {count} z {total}"
+    },
+    "seating": {
+      "title": "Rozsadzić gości",
+      "action": "Otwórz salę",
+      "empty": "Gdy goście potwierdzą udział",
+      "done": "Wszyscy, którzy przyjdą, mają miejsce",
+      "todo": "Bez miejsca: {count, plural, one {# gość} few {# gości} many {# gości} other {# gości}}"
+    }
+  },
+  "replies": {
+    "title": "Odpowiedzi",
+    "all": "Wszyscy goście",
+    "of": "{coming} z {invited}",
+    "nobody": "Nikt jeszcze nie jest zaproszony",
+    "rest": "Nie przyjdą: {declined} · bez odpowiedzi: {pending}"
+  },
+  "latest": {
+    "title": "Ostatnie zmiany",
+    "empty": "Tu będą się pojawiać nowe odpowiedzi i zmiany.",
+    "more": "i jeszcze {count, plural, one {# zmiana} few {# zmiany} many {# zmian} other {# zmiany}}",
+    "byTeam": "wpisane ręcznie",
+    "all": "Wszystkie zmiany",
+    "unread": "{count, plural, one {# nowa} few {# nowe} many {# nowych} other {# nowe}}"
+  }
+}

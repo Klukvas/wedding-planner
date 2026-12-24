@@ -1,0 +1,170 @@
+/* The structure is the same for all eight templates; each dresses the `data-part` hooks. */
+.slot {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.slot:empty {
+  display: none;
+}
+
+.section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  text-align: var(--section-align, start);
+  justify-items: var(--section-justify, start);
+}
+
+.body {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  justify-items: var(--section-justify, start);
+}
+
+.title {
+  font-family: var(--inv-heading);
+  font-size: var(--section-title-size, 2rem);
+  font-style: var(--section-title-style, normal);
+  font-weight: var(--inv-heading-weight);
+  letter-spacing: var(--section-title-spacing, normal);
+  line-height: 1.15;
+  text-transform: var(--section-title-case, none);
+  text-wrap: balance;
+}
+
+.paragraph {
+  max-width: 38ch;
+  font-size: 1.0625rem;
+  line-height: 1.6875rem;
+  color: var(--inv-muted);
+  white-space: pre-line;
+}
+
+.storyPhoto,
+.storyPhoto img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--thumb-radius, 2px);
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: var(--section-justify, start);
+  gap: 12px;
+}
+
+.swatches li {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--inv-rule);
+  border-radius: var(--swatch-radius, 9999px);
+}
+
+.note {
+  display: grid;
+  gap: 6px;
+  justify-items: var(--section-justify, start);
+}
+
+.note h3 {
+  font-size: 0.75rem;
+  letter-spacing: 0.16em;
+  line-height: 1rem;
+  text-transform: uppercase;
+}
+
+.faq {
+  width: 100%;
+  border-top: 1px solid var(--inv-rule);
+  text-align: start;
+}
+
+.faq details {
+  border-bottom: 1px solid var(--inv-rule);
+}
+
+.faq summary {
+  display: flex;
+  min-height: 56px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 8px;
+  font-family: var(--inv-heading);
+  font-size: 1.25rem;
+  font-weight: var(--inv-heading-weight);
+  line-height: 1.625rem;
+  list-style: none;
+  cursor: pointer;
+}
+
+.faq summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq summary svg {
+  flex: none;
+  transition: rotate var(--duration-standard) var(--ease-spring-standard);
+}
+
+.faq details[open] summary svg {
+  rotate: 180deg;
+}
+
+.faq details p {
+  padding-bottom: 16px;
+}
+
+.button {
+  display: inline-flex;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 24px;
+  border: 1px solid var(--inv-ink);
+  border-radius: var(--button-radius, 6px);
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.details {
+  width: 100%;
+  text-align: start;
+}
+
+.details > div {
+  padding-block: 10px;
+  border-bottom: 1px solid var(--inv-rule);
+}
+
+.details dt {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--inv-muted);
+}
+
+.details dd {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 1.0625rem;
+  line-height: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.fine {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  color: var(--inv-muted);
+}

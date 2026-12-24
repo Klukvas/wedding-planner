@@ -1,0 +1,56 @@
+{
+  "name": "@wp/core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./floor": {
+      "types": "./dist/floor/index.d.ts",
+      "default": "./dist/floor/index.js"
+    },
+    "./seating": {
+      "types": "./dist/seating/index.d.ts",
+      "default": "./dist/seating/index.js"
+    },
+    "./delivery": {
+      "types": "./dist/delivery/index.d.ts",
+      "default": "./dist/delivery/index.js"
+    },
+    "./finder": {
+      "types": "./dist/finder/index.d.ts",
+      "default": "./dist/finder/index.js"
+    },
+    "./print": {
+      "types": "./dist/print/index.d.ts",
+      "default": "./dist/print/index.js"
+    },
+    "./timeline": {
+      "types": "./dist/timeline/index.d.ts",
+      "default": "./dist/timeline/index.js"
+    },
+    "./budget": {
+      "types": "./dist/budget/index.d.ts",
+      "default": "./dist/budget/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@wp/config": "workspace:*",
+    "libphonenumber-js": "1.13.19",
+    "luxon": "3.7.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/luxon": "3.7.6",
+    "@types/node": "22.20.8",
+    "typescript": "5.9.3"
+  }
+}

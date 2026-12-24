@@ -1,0 +1,57 @@
+.box {
+  display: grid;
+  gap: 8px;
+  justify-items: var(--section-justify, start);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+}
+
+.box h2 {
+  font-family: var(--inv-heading, var(--font-display));
+  font-size: 1.375rem;
+  font-weight: 400;
+  line-height: 1.75rem;
+}
+
+.box button {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 16px;
+  border: 1px solid currentColor;
+  border-radius: var(--button-radius, 6px);
+  font-family: var(--font-ui);
+  font-weight: 500;
+}
+
+.manual {
+  display: grid;
+  width: 100%;
+  gap: 4px;
+}
+
+.manual input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid currentColor;
+  border-radius: var(--button-radius, 6px);
+  background: transparent;
+  font-family: var(--font-ui);
+  font-size: 1rem;
+}
+
+.status {
+  font-family: var(--font-ui);
+}
+
+.status:empty {
+  display: none;
+}
+
+.warning {
+  font-size: 0.8125rem;
+  font-style: italic;
+  opacity: var(--inv-fade, 0.85);
+}

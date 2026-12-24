@@ -1,0 +1,222 @@
+{
+  "story": {
+    "title": "Nasza historia",
+    "photo": "Zdjęcie pary"
+  },
+  "dresscode": {
+    "title": "Dress code",
+    "palette": "Kolory dnia"
+  },
+  "travel": {
+    "title": "Dojazd i nocleg",
+    "transfer": "Transport",
+    "lodging": "Gdzie przenocować"
+  },
+  "faq": {
+    "title": "Częste pytania"
+  },
+  "gallery": {
+    "title": "Zdjęcia",
+    "photo": "Zdjęcie {n} z {total}",
+    "close": "Zamknij",
+    "previous": "Poprzednie zdjęcie",
+    "next": "Następne zdjęcie",
+    "viewer": "Podgląd zdjęć"
+  },
+  "album": {
+    "title": "Wspólny album",
+    "body": "Podzielcie się kadrami z naszego dnia.",
+    "open": "Otwórz album"
+  },
+  "gift": {
+    "title": "Prezent",
+    "body": "Najlepszym prezentem jest Wasza obecność. Jeśli chcecie dodać coś jeszcze, oto jak.",
+    "mono": "Skarbonka monobank",
+    "blik": "BLIK na telefon",
+    "recipient": "Odbiorca",
+    "iban": "IBAN",
+    "bank": "Bank",
+    "purpose": "Tytuł przelewu",
+    "copy": "Kopiuj",
+    "copied": "Skopiowano",
+    "copyFailed": "Zaznacz i skopiuj",
+    "direct": "Pieniądze trafiają prosto do pary, z pominięciem naszego serwisu."
+  },
+  "brand": "Organizacja: {name}",
+  "watermark": "Stworzone w {brand}",
+  "editor": {
+    "title": "Zaproszenie",
+    "subtitle": "Wybierzcie papier, dopiszcie swoje słowa i spójrzcie oczami gości.",
+    "publish": "Opublikuj stronę",
+    "unpublish": "Cofnij publikację",
+    "published": "Opublikowane",
+    "draft": "Szkic",
+    "publishedToast": "Strona opublikowana. Goście widzą wszystkie sekcje.",
+    "unpublishedToast": "Goście znów widzą tylko samo zaproszenie.",
+    "unpublishTitle": "Cofnąć publikację strony?",
+    "unpublishBody": "Zaproszenie i odpowiedzi będą działać, ale historii, zdjęć i innych sekcji goście nie zobaczą.",
+    "previewAsGuest": "Widok gościa",
+    "backToEditor": "Wróć do edytora",
+    "readOnly": "Teraz dostępny jest tylko podgląd.",
+    "merged": "Druga osoba też coś zmieniła. Połączyliśmy obie wersje.",
+    "tabsLabel": "Co ustawić",
+    "tabs": {
+      "template": "Szablon",
+      "style": "Styl",
+      "texts": "Teksty",
+      "photos": "Zdjęcia",
+      "sections": "Sekcje",
+      "gift": "Prezent",
+      "ai": "Asystent"
+    },
+    "viewLabel": "Tryb",
+    "view": {
+      "edit": "Ustawienia",
+      "preview": "Podgląd"
+    },
+    "preview": {
+      "label": "Podgląd zaproszenia",
+      "device": "Urządzenie",
+      "phone": "Telefon",
+      "desktop": "Komputer",
+      "language": "Język zaproszenia",
+      "envelope": "Pokaż kopertę",
+      "unpublished": "Podgląd ze wszystkimi sekcjami. Goście zobaczą je po publikacji."
+    },
+    "template": {
+      "legend": "Szablon zaproszenia",
+      "hint": "Teksty i zdjęcia zostają po zmianie szablonu.",
+      "about": {
+        "olive": "Klasyka z gałązką oliwną",
+        "evening": "Ciemny wieczór i odręczne imiona",
+        "poster": "Plakat z dużymi literami",
+        "lemon": "Łuk z gałązek cytryny",
+        "letter": "List pisany ręcznie",
+        "ticket": "Bilet z odcinkiem i planem",
+        "monogram": "Duże inicjały i dużo światła",
+        "photo": "Wasze zdjęcie na pierwszym planie"
+      },
+      "styleReset": "Kolory i czcionki są teraz z nowego szablonu. Wasze własne ustawienia zostały usunięte.",
+      "restore": "Przywróć poprzedni wygląd"
+    },
+    "style": {
+      "palette": "Paleta",
+      "paletteName": "Paleta {n}",
+      "accent": "Własny akcent",
+      "accentHint": "Jeśli kolor będzie słabo czytelny, lekko go przyciemnimy lub rozjaśnimy.",
+      "adjusted": "Kolor lekko poprawiony, żeby tekst był czytelny.",
+      "fontPair": "Kroje pisma",
+      "reset": "Przywróć styl szablonu"
+    },
+    "texts": {
+      "language": "Język tekstów",
+      "fallback": "Puste pole pokaże tekst domyślny w tym języku.",
+      "groups": {
+        "card": "Zaproszenie",
+        "story": "Historia",
+        "day": "Dzień i dojazd",
+        "faq": "Częste pytania",
+        "share": "Wiadomość"
+      },
+      "intro": "Linijka nad imionami",
+      "greeting": "Powitanie w liście",
+      "lead": "Kilka słów do gości",
+      "contactLine": "Jak się z Wami skontaktować",
+      "contactHint": "Goście zobaczą to po terminie odpowiedzi.",
+      "storyTitle": "Tytuł historii",
+      "story": "Wasza historia",
+      "dressNote": "Uwagi do dress code",
+      "transfer": "Transport",
+      "lodging": "Noclegi dla gości",
+      "giftNote": "Słowa o prezentach",
+      "shareText": "Tekst z linkiem w komunikatorze",
+      "faq": {
+        "question": "Pytanie {n}",
+        "answer": "Odpowiedź {n}",
+        "add": "Dodaj pytanie",
+        "remove": "Usuń pytanie {n}",
+        "up": "W górę: pytanie {n}",
+        "down": "W dół: pytanie {n}",
+        "incomplete": "Uzupełnijcie pytanie i odpowiedź, aby je zapisać."
+      }
+    },
+    "photos": {
+      "hero": "Zdjęcie główne",
+      "heroHint": "Widoczne na samym zaproszeniu. Najlepiej pionowe.",
+      "noHero": "Ten szablon nie ma zdjęcia na zaproszeniu.",
+      "story": "Zdjęcie do historii",
+      "gallery": "Galeria",
+      "galleryHint": "Do {limit} zdjęć. W tej kolejności.",
+      "ornaments": "Ozdoby od asystenta",
+      "slots": {
+        "vignette": "Winieta",
+        "background": "Tło",
+        "monogram": "Monogram"
+      },
+      "upload": "Prześlij",
+      "add": "Dodaj zdjęcia",
+      "replace": "Zmień",
+      "remove": "Usuń",
+      "removeNamed": "Usuń: {name}",
+      "alt": "Opis zdjęcia {n}",
+      "altHint": "Dla osób, które słuchają strony zamiast ją oglądać.",
+      "earlier": "Wcześniej: zdjęcie {n}",
+      "later": "Później: zdjęcie {n}",
+      "removeOne": "Usuń zdjęcie {n}",
+      "uploading": "Przesyłamy zdjęcia…",
+      "formats": "JPG, PNG, WebP lub HEIC, do 10 MB. Dane o miejscu zdjęcia usuwamy.",
+      "galleryPhoto": "zdjęcie {n}",
+      "focusOpen": "Wybierz najważniejsze miejsce: {name}",
+      "focusHint": "Dotknij twarzy: przycięte zdjęcie zachowa to miejsce. Z klawiatury przesuwaj strzałkami.",
+      "focusArea": "Najważniejsze miejsce: {x}% od lewej, {y}% od góry. Strzałki przesuwają.",
+      "focusDone": "Gotowe",
+      "small": "Zdjęcie jest za małe ({width}×{height}): na ekranie będzie nieostre. Wybierz większy plik, najlepiej od 1200 pikseli po krótszym boku."
+    },
+    "sections": {
+      "legend": "Sekcje strony i ich kolejność",
+      "hint": "Pustej sekcji goście nie widzą.",
+      "names": {
+        "story": "Historia",
+        "dresscode": "Dress code",
+        "travel": "Dojazd i nocleg",
+        "faq": "Częste pytania",
+        "gallery": "Zdjęcia",
+        "album": "Wspólny album",
+        "gift": "Prezent"
+      },
+      "up": "W górę: {name}",
+      "down": "W dół: {name}",
+      "envelope": "Koperta przed zaproszeniem",
+      "envelopeHint": "Gość widzi ją raz i może pominąć.",
+      "dressColors": "Kolory dress code",
+      "color": "Kolor {n}",
+      "addColor": "Dodaj kolor",
+      "removeColor": "Usuń kolor {n}",
+      "album": "Link do wspólnego albumu",
+      "albumHint": "Google Photos, iCloud lub inna usługa. Tylko https.",
+      "albumError": "Podajcie pełny link zaczynający się od https://",
+      "albumNotSaved": "Nie zapisano: sprawdźcie link do albumu w zakładce „Sekcje”."
+    },
+    "gift": {
+      "hint": "Wypełnijcie to, co Wam wygodne. Goście płacą prosto do Was.",
+      "mono": "Link do skarbonki monobank",
+      "monoHint": "Zaczyna się od https://send.monobank.ua/",
+      "blik": "Telefon do BLIK",
+      "bank": "Przelew bankowy",
+      "recipient": "Odbiorca",
+      "iban": "IBAN",
+      "bankName": "Nazwa banku",
+      "purpose": "Tytuł przelewu",
+      "errors": {
+        "jar": "To nie jest link do skarbonki monobank.",
+        "phone": "Sprawdźcie numer telefonu.",
+        "iban": "Sprawdźcie IBAN, zawiera błąd.",
+        "recipient": "Podajcie odbiorcę."
+      },
+      "notSaved": "Nie zapisano: sprawdźcie pola w zakładce „Prezent”."
+    },
+    "mergedConflicts": "Druga osoba też coś zmieniła. Tam, gdzie oboje zmieniliście to samo, zostało Wasze: {places}.",
+    "faqNotSaved": "Nie zapisano: dokończcie pytanie i odpowiedź w zakładce „Teksty”.",
+    "mergedDropped": "Części Waszych zmian nie dało się połączyć ze zmianami drugiej osoby i nie zostały zapisane: {places}."
+  }
+}

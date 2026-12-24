@@ -1,0 +1,169 @@
+/* A second sheet of the same ticket: torn along perforations, laid out as a timetable. */
+.page {
+  --page-pad: 20px;
+  --section-title-size: 1.125rem;
+  --section-title-case: uppercase;
+  --section-title-spacing: 0.14em;
+  --button-radius: 4px;
+}
+
+.page [data-part='stage'] + [data-part='details'] {
+  width: calc(100% - 28px);
+  margin-bottom: 8px;
+  gap: 0;
+  padding: 32px var(--page-pad);
+  border-radius: 10px;
+  background: var(--inv-paper);
+}
+
+.page [data-part='details'] > * {
+  min-width: 0;
+}
+
+/* The tear line, with a half-moon bitten out of each edge. */
+.page [data-part='details'] > * + *::before {
+  display: block;
+  width: auto;
+  height: 24px;
+  margin: 20px calc(var(--page-pad) * -1) 16px;
+  background:
+    radial-gradient(circle at 0 50%, var(--inv-bg) 11.5px, transparent 12px) left / 24px 100%
+      no-repeat,
+    radial-gradient(circle at 100% 50%, var(--inv-bg) 11.5px, transparent 12px) right / 24px 100%
+      no-repeat,
+    repeating-linear-gradient(90deg, var(--inv-rule) 0 8px, transparent 8px 14px) center /
+      calc(100% - 40px) 2px no-repeat;
+  content: '';
+  justify-self: stretch;
+}
+
+.page [data-part='heading'] {
+  width: 100%;
+  padding-bottom: 10px;
+  border-bottom: 3px double var(--inv-accent);
+}
+
+.page [data-part='events'] {
+  gap: 0;
+}
+
+.page [data-part='events'] > li {
+  grid-template-columns: 5rem minmax(0, 1fr);
+  padding-block: 16px 4px;
+}
+
+.page [data-part='events'] > li + li {
+  border-top: 1px solid var(--inv-rule);
+}
+
+.page [data-part='time'] {
+  padding-right: 8px;
+  border-right: 2px dashed var(--inv-rule);
+  color: var(--inv-accent);
+  font-family: var(--inv-text);
+  font-size: 1.625rem;
+}
+
+.page [data-part='title'] {
+  font-size: 1.125rem;
+  letter-spacing: 0.06em;
+  line-height: 1.5rem;
+  text-transform: uppercase;
+}
+
+.page [data-part='actions'] {
+  column-gap: 20px;
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.page [data-part='answer'] :is(a, section > span) {
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.page [data-part='names'] {
+  /* A long surname stays whole on a narrow phone. */
+  font-size: min(1.125rem, calc(100cqi / var(--partners-caps-em, 1)));
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+/* Under a ticket lying flat the sheet is as wide as the ticket. */
+@container invitation (min-width: 40rem) {
+  .page [data-part='stage'] + [data-part='details'] {
+    width: calc(100% - 28px);
+    max-width: 1120px;
+  }
+}
+
+/* With room to spare: titles in the stub column, text beside. */
+@container invitation (min-width: 56.25rem) {
+  /* The page element is the query container, which a query cannot style itself. */
+  .page [data-part='details'] {
+    --page-pad: 48px;
+    --stub: 15rem;
+  }
+
+  .page [data-part='stage'] + [data-part='details'] {
+    /* The card keeps 14px of the page around the ticket; the sheet lines up with its edges. */
+    width: calc(100% - 124px);
+    max-width: 1092px;
+    margin-block: 24px 40px;
+    padding-block: 40px;
+  }
+
+  .page [data-part='greeting'],
+  .page [data-part='plan'],
+  .page [data-part='section'],
+  .page [data-part='answer'],
+  .page [data-part='personal'],
+  .page [data-part='signature'] {
+    display: grid;
+    grid-template-columns: var(--stub) minmax(0, 1fr);
+    align-content: start;
+    align-items: start;
+    justify-content: start;
+    column-gap: 48px;
+  }
+
+  .page [data-part='details'] > * + *::before {
+    grid-column: 1 / -1;
+  }
+
+  .page [data-part='greeting'] > h2 {
+    grid-column: 1;
+  }
+
+  .page [data-part='lead'] {
+    grid-column: 2;
+    margin-top: 0;
+    align-self: end;
+  }
+
+  .page [data-part='heading'] {
+    grid-column: 1;
+  }
+
+  .page [data-part='events'],
+  .page [data-part='body'],
+  .page [data-part='answer'] > :not(:empty),
+  .page [data-part='personal'] > *,
+  .page [data-part='signature'] > * {
+    grid-column: 2;
+  }
+
+  .page [data-part='events'] > li {
+    grid-template-columns: 7rem minmax(0, 1fr);
+  }
+
+  /* The second column runs to the edge for the tear lines; its text stops at a reading width. */
+  .page [data-part='lead'],
+  .page [data-part='events'],
+  .page [data-part='body'],
+  .page [data-part='answer'] > :not(:empty),
+  .page [data-part='personal'] > * {
+    max-width: 40rem;
+  }
+}

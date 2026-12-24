@@ -1,0 +1,35 @@
+/**
+ * Local defaults shared by the API, the web app, Prisma and scripts. WP_SLOT shifts ports,
+ * database name and Redis database so several checkouts run against the same services.
+ * Explicit environment variables always win.
+ */
+type Env = Record<string, string | undefined>;
+
+export function slot(env: Env = process.env): number {
+  const value = Number(env.WP_SLOT ?? 0);
+  if (!Number.isInteger(value) || value < 0 || value > 7) {
+    throw new Error(`WP_SLOT must be an integer from 0 to 7, got "${env.WP_SLOT}"`);
+  }
+  return value;
+}
+
+export const webPort = (env: Env = process.env) => Number(env.WEB_PORT || 3000 + 10 * slot(env));
+export const apiPort = (env: Env = process.env) => Number(env.API_PORT || 4000 + 10 * slot(env));
+export const webOrigin = (env: Env = process.env) =>
+  env.WEB_ORIGIN || `http://localhost:${webPort(env)}`;
+export const apiInternalUrl = (env: Env = process.env) =>
+  env.API_INTERNAL_URL || `http://127.0.0.1:${apiPort(env)}`;
+
+export const databaseUrl = (env: Env = process.env) =>
+  env.DATABASE_URL || `postgresql://wedding:wedding@127.0.0.1:5432/wedding_${slot(env)}`;
+export const testDatabaseUrl = (env: Env = process.env) =>
+  env.TEST_DATABASE_URL || `postgresql://wedding:wedding@127.0.0.1:5432/wedding_${slot(env)}_test`;
+
+export const redisUrl = (env: Env = process.env) =>
+  env.REDIS_URL || `redis://127.0.0.1:6379/${slot(env)}`;
+export const testRedisUrl = (env: Env = process.env) =>
+  env.TEST_REDIS_URL || `redis://127.0.0.1:6379/${8 + slot(env)}`;
+
+export const INTERNAL_IP_HEADER = 'x-wp-client-ip';
+export const INTERNAL_AUTH_HEADER = 'x-wp-internal';
+export const DEV_INTERNAL_API_SECRET = 'dev-only-internal-api-secret-not-for-production';

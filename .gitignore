@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+var/
+coverage/
+test-results/
+playwright-report/
+packages/db/src/generated/
+AGENTS.md

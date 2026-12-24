@@ -1,0 +1,80 @@
+{
+  "card": {
+    "first": "Imię",
+    "second": "Imię",
+    "date": "Data wesela",
+    "city": "Miasto",
+    "and": {
+      "uk": "і",
+      "pl": "i",
+      "en": "and"
+    },
+    "line": {
+      "uk": "запрошують на весілля",
+      "pl": "zapraszają na ślub",
+      "en": "invite you to their wedding"
+    }
+  },
+  "zone": {
+    "summary": "Strefa: {timezone} · waluta: {currency}",
+    "change": "Zmień",
+    "timezone": "Strefa czasowa",
+    "timezoneHint": "Według niej liczymy godziny i przypomnienia.",
+    "currency": "Waluta"
+  },
+  "wizard": {
+    "pageTitle": "Nowe wesele",
+    "close": "Zamknij i wróć później",
+    "existing": {
+      "title": "Macie już wesele",
+      "body": "Jedno konto prowadzi jedno wesele naraz.",
+      "open": "Otwórz wesele"
+    },
+    "progress": "Krok {step} z {total}",
+    "back": "Wstecz",
+    "next": "Dalej",
+    "finish": "Utwórz wesele",
+    "names": {
+      "title": "Kto bierze ślub?",
+      "hint": "Tak wasze imiona zobaczą goście.",
+      "first": "Pierwsze imię",
+      "second": "Drugie imię",
+      "missing": "Wpiszcie imię."
+    },
+    "date": {
+      "title": "Kiedy wesele?",
+      "hint": "Jeśli coś się zmieni, przesuniecie datę w ustawieniach.",
+      "label": "Data wesela",
+      "missing": "Wybierzcie datę.",
+      "past": "Ta data już minęła."
+    },
+    "city": {
+      "title": "W jakim mieście?",
+      "hint": "Ustawimy strefę czasową i walutę.",
+      "label": "Miasto",
+      "missing": "Wpiszcie miasto.",
+      "suggestions": "Szybki wybór miasta"
+    },
+    "events": {
+      "title": "Jakie będą wydarzenia?",
+      "hint": "Goście odpowiadają na każde osobno. Miejsca można dopisać później.",
+      "time": "Początek",
+      "timeMissing": "Podajcie godzinę.",
+      "venue": "Miejsce",
+      "address": "Adres",
+      "about": {
+        "ceremony": "Ślub w urzędzie lub kościele",
+        "banquet": "Wesele z rozsadzeniem gości",
+        "afterparty": "Tańce dla tych, którzy zostaną",
+        "second_day": "Spotkanie następnego dnia"
+      }
+    },
+    "languages": {
+      "title": "W jakich językach zapraszać?",
+      "hint": "Każdy gość może zmienić język na swojej stronie.",
+      "label": "Języki zaproszenia",
+      "main": "Język główny",
+      "missing": "Zostawcie choć jeden język."
+    }
+  }
+}

@@ -1,0 +1,184 @@
+{
+  "layout": {
+    "fallbackLink": "If the button does not work, open this link:",
+    "unsubscribe": "Unsubscribe",
+    "ignore": "If this was not you, ignore this message."
+  },
+  "verifyEmail": {
+    "subject": "Confirm your e-mail for {brand}",
+    "heading": "One more step",
+    "body": "{name}, confirm your address so you can invite helpers and keep your access.",
+    "action": "Confirm e-mail",
+    "note": "The link works for 48 hours. If you did not sign up, ignore this message."
+  },
+  "resetPassword": {
+    "subject": "A new password for {brand}",
+    "heading": "Set a new password",
+    "body": "{name}, you asked to restore access. Press the button and choose a new password.",
+    "action": "Set password",
+    "note": "The link works for 60 minutes. If you did not ask for this, nothing will change."
+  },
+  "share": {
+    "title": "Wedding invitation",
+    "invitation": "{partner1} and {partner2} invite you to their wedding on {date}\nOpen the invitation and let them know if you can come",
+    "invitationDeadline": "{partner1} and {partner2} invite you to their wedding on {date}\nOpen the invitation and reply by {deadline}",
+    "reminder": "A reminder about the wedding of {partner1} and {partner2} on {date}\nPlease let them know if you can come",
+    "reminderDeadline": "A reminder about the wedding of {partner1} and {partner2} on {date}\nPlease reply by {deadline}"
+  },
+  "householdInvite": {
+    "subject": "{partner1} and {partner2}: wedding invitation",
+    "eyebrow": "Wedding invitation",
+    "body": "We would love you to share the day with us",
+    "when": "{date}, {city}",
+    "deadline": "Kindly reply by {deadline}",
+    "action": "Open the invitation",
+    "note": "This link is personal to your household. Please do not forward it, so nobody answers in your place."
+  },
+  "householdReminder": {
+    "subject": "{partner1} and {partner2} are waiting for your reply",
+    "eyebrow": "A gentle reminder",
+    "body": "We have not received your reply to the invitation yet",
+    "when": "{date}, {city}",
+    "deadline": "You can reply until the end of {deadline}",
+    "action": "Reply",
+    "note": "This link is personal to your household. Please do not forward it, so nobody answers in your place."
+  },
+  "digest": {
+    "subject": "New replies from guests: {count}",
+    "heading": "New replies from guests",
+    "body": "Households that replied or changed a reply: {count}",
+    "answers": "{name}: coming {yes}, not coming {no}",
+    "other": "{name}: something changed",
+    "message": "{name}: left you a message",
+    "more": "More households: {count}",
+    "action": "See the replies",
+    "note": "You can receive these less often or turn them off in notification settings."
+  },
+  "deadline": {
+    "subject": "Guest replies are due by {deadline}",
+    "heading": "The reply date is close",
+    "body": "{couple}: guests can reply until the end of {deadline}",
+    "unanswered": "Households without a reply: {count}",
+    "emailed": "Reminded by e-mail: {count}",
+    "manual": "For you to remind personally: {count}",
+    "action": "Open the list",
+    "note": "Every household on the list has a ready message for your messenger."
+  },
+  "payment": {
+    "subjectSoon": "Payment due {date}: {vendor}",
+    "subjectToday": "Payment due today: {vendor}",
+    "heading": "Payment reminder",
+    "bodySoon": "This payment is due on {date}",
+    "bodyToday": "This payment is due today, {date}",
+    "vendor": "Vendor: {vendor}",
+    "amount": "Amount: {amount}",
+    "action": "Open the budget",
+    "note": "Mark the payment as paid and the reminders stop."
+  },
+  "teamInvite": {
+    "subject": "{inviter} invites you to plan a wedding together",
+    "eyebrow": "Invitation to help",
+    "heading": "{couple}",
+    "bodyCouple": "{inviter} invites you to run this wedding together as the couple",
+    "bodyHelper": "{inviter} invites you to help prepare the wedding",
+    "action": "Accept the invitation",
+    "note": "The link works once, for this many days: {days}. If you did not expect this message, there is nothing to do."
+  },
+  "studioMemberInvite": {
+    "subject": "{inviter} invites you to the {studio} team",
+    "eyebrow": "Team invitation",
+    "heading": "{studio}",
+    "body": "{inviter} invites you to work on weddings together",
+    "action": "Join the team",
+    "note": "The link works once, for this many days: {days}. If you did not expect this message, there is nothing to do."
+  },
+  "studioLinkInvite": {
+    "subject": "{couple} invite your studio to run their wedding",
+    "eyebrow": "Invitation for an organiser",
+    "heading": "{couple}",
+    "body": "{inviter} invites your studio to prepare this wedding together",
+    "action": "See the invitation",
+    "note": "The link works once, for this many days: {days}. If you did not expect this message, there is nothing to do."
+  },
+  "studioCoupleNotice": {
+    "subject": "{inviter} invited a couple to {couple}",
+    "eyebrow": "Notice to the studio owner",
+    "heading": "{couple}",
+    "body": "{inviter} from your team is inviting {email} to this wedding as the couple. Once they join, the couple cannot remove your studio for 72 hours. If you do not recognise the address, open the wedding team and cancel the invitation",
+    "action": "Open the wedding",
+    "note": "You get this every time somebody other than the studio owner invites a couple."
+  },
+  "weddingExport": {
+    "couple": "Couple",
+    "date": "Date",
+    "city": "City",
+    "status": "Status",
+    "households": "Households",
+    "answered": "Answered, %",
+    "unseated": "Unseated",
+    "notSent": "Not sent",
+    "active": "Active",
+    "archived": "Archived",
+    "read_only": "View only"
+  },
+  "export": {
+    "sheet": "Guests",
+    "household": "Household",
+    "firstName": "First name",
+    "lastName": "Last name",
+    "age": "Age",
+    "side": "Side",
+    "group": "Group",
+    "tags": "Tags",
+    "phone": "Phone",
+    "email": "E-mail",
+    "transfer": "Transfer",
+    "lodging": "Lodging",
+    "answer": "{event}: answer",
+    "dish": "{event}: dish",
+    "table": "{event}: table",
+    "dietary": "Dietary needs (sensitive, delete after {date})",
+    "yes": "yes",
+    "attending": "coming",
+    "declined": "not coming",
+    "pending": "waiting",
+    "notInvited": "not invited",
+    "ageGroups": {
+      "adult": "adult",
+      "teen": "teen",
+      "child": "child",
+      "infant": "infant"
+    },
+    "both": "both"
+  },
+  "privacy": {
+    "weddingDeletion": {
+      "subject": "Your wedding will be deleted on {date}",
+      "heading": "Deletion is scheduled",
+      "body": "Deletion of the wedding was requested. On {date} its guests, answers, plans and files are removed for good. Until then you can download everything or cancel in the wedding settings.",
+      "action": "Open settings",
+      "note": "If this was not you or your partner, cancel the deletion and change your password."
+    },
+    "accountDeletion": {
+      "subject": "Your {brand} account will be deleted on {date}",
+      "heading": "Deletion is scheduled",
+      "body": "On {date} your account is removed for good. Until then you can download your data or cancel on the account page.",
+      "action": "Open your account",
+      "note": "If this was not you, cancel the deletion and change your password."
+    },
+    "accountDeletionBlocked": {
+      "subject": "Your {brand} account was not deleted",
+      "heading": "The account is still here",
+      "body": "The deletion could not run on {date}: something changed and you are again the only owner of a wedding or a studio, or a subscription is running. The request was cancelled and nothing was removed. The account page shows what to do first.",
+      "action": "Open your account",
+      "note": "You can request the deletion again at any time."
+    },
+    "retentionNotice": {
+      "subject": "Guest contacts and dietary notes will be removed on {date}",
+      "heading": "Save what you need",
+      "body": "Months have passed since your wedding. On {date} guests’ phone numbers, e-mail addresses, messages, allergy and dietary notes are removed. Names and answers stay. If you want a copy, download your data in the wedding settings before that day.",
+      "action": "Download data",
+      "note": "We keep sensitive data only as long as it is needed for the celebration."
+    }
+  }
+}

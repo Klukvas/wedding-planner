@@ -1,0 +1,222 @@
+{
+  "story": {
+    "title": "Our story",
+    "photo": "The couple"
+  },
+  "dresscode": {
+    "title": "Dress code",
+    "palette": "Colours of the day"
+  },
+  "travel": {
+    "title": "Travel and stay",
+    "transfer": "Transfer",
+    "lodging": "Where to stay"
+  },
+  "faq": {
+    "title": "Questions and answers"
+  },
+  "gallery": {
+    "title": "Photographs",
+    "photo": "Photograph {n} of {total}",
+    "close": "Close",
+    "previous": "Previous photograph",
+    "next": "Next photograph",
+    "viewer": "Photo viewer"
+  },
+  "album": {
+    "title": "Shared album",
+    "body": "Share your pictures from our day.",
+    "open": "Open the album"
+  },
+  "gift": {
+    "title": "Gifts",
+    "body": "Having you there is the best gift. If you would like to add something, here is how.",
+    "mono": "monobank jar",
+    "blik": "BLIK to phone",
+    "recipient": "Recipient",
+    "iban": "IBAN",
+    "bank": "Bank",
+    "purpose": "Reference",
+    "copy": "Copy",
+    "copied": "Copied",
+    "copyFailed": "Select and copy",
+    "direct": "Money goes straight to the couple, never through this service."
+  },
+  "brand": "Planned by {name}",
+  "watermark": "Made with {brand}",
+  "editor": {
+    "title": "Invitation",
+    "subtitle": "Choose your paper, add your words and see it as a guest will.",
+    "publish": "Publish the site",
+    "unpublish": "Unpublish",
+    "published": "Published",
+    "draft": "Draft",
+    "publishedToast": "Published. Guests now see every section.",
+    "unpublishedToast": "Guests now see the invitation only.",
+    "unpublishTitle": "Unpublish the site?",
+    "unpublishBody": "Invitations and replies keep working, but guests will not see the story, photos or other sections.",
+    "previewAsGuest": "View as a guest",
+    "backToEditor": "Back to the editor",
+    "readOnly": "You can look, but not change anything here.",
+    "merged": "Your partner changed something too. Both versions are now combined.",
+    "tabsLabel": "What to edit",
+    "tabs": {
+      "template": "Template",
+      "style": "Style",
+      "texts": "Texts",
+      "photos": "Photos",
+      "sections": "Sections",
+      "gift": "Gifts",
+      "ai": "Helper"
+    },
+    "viewLabel": "Mode",
+    "view": {
+      "edit": "Edit",
+      "preview": "Preview"
+    },
+    "preview": {
+      "label": "Invitation preview",
+      "device": "Device",
+      "phone": "Phone",
+      "desktop": "Desktop",
+      "language": "Invitation language",
+      "envelope": "Show the envelope",
+      "unpublished": "Shown with every section. Guests see them once you publish."
+    },
+    "template": {
+      "legend": "Invitation template",
+      "hint": "Your words and photos stay when you switch.",
+      "about": {
+        "olive": "Classic, with an olive branch",
+        "evening": "A dark evening, handwritten names",
+        "poster": "A bold poster",
+        "lemon": "An arch of lemon boughs",
+        "letter": "A handwritten letter",
+        "ticket": "A ticket with a stub and timetable",
+        "monogram": "Grand initials, much air",
+        "photo": "Your photograph first"
+      },
+      "styleReset": "Colours and fonts are now the new template’s own. Your custom settings were removed.",
+      "restore": "Bring back the previous look"
+    },
+    "style": {
+      "palette": "Palette",
+      "paletteName": "Palette {n}",
+      "accent": "Your own accent",
+      "accentHint": "If a colour is hard to read, we darken or lighten it a little.",
+      "adjusted": "The colour was adjusted so the text stays readable.",
+      "fontPair": "Typefaces",
+      "reset": "Back to the template style"
+    },
+    "texts": {
+      "language": "Language of the texts",
+      "fallback": "An empty field shows our wording in this language.",
+      "groups": {
+        "card": "Invitation",
+        "story": "Story",
+        "day": "The day and travel",
+        "faq": "Questions",
+        "share": "Message"
+      },
+      "intro": "Line above the names",
+      "greeting": "Salutation of the letter",
+      "lead": "A few words to your guests",
+      "contactLine": "How to reach you",
+      "contactHint": "Guests see this once replies have closed.",
+      "storyTitle": "Story heading",
+      "story": "Your story",
+      "dressNote": "Dress code notes",
+      "transfer": "Transfer",
+      "lodging": "Places to stay",
+      "giftNote": "A word about gifts",
+      "shareText": "Message sent with the link",
+      "faq": {
+        "question": "Question {n}",
+        "answer": "Answer {n}",
+        "add": "Add a question",
+        "remove": "Remove question {n}",
+        "up": "Move question {n} up",
+        "down": "Move question {n} down",
+        "incomplete": "Fill in both the question and the answer to save them."
+      }
+    },
+    "photos": {
+      "hero": "Main photograph",
+      "heroHint": "Appears on the invitation itself. Portrait works best.",
+      "noHero": "This template shows no photograph on the card.",
+      "story": "Story photograph",
+      "gallery": "Gallery",
+      "galleryHint": "Up to {limit} photographs, in this order.",
+      "ornaments": "Ornaments from the helper",
+      "slots": {
+        "vignette": "Vignette",
+        "background": "Background",
+        "monogram": "Monogram"
+      },
+      "upload": "Upload",
+      "add": "Add photographs",
+      "replace": "Replace",
+      "remove": "Remove",
+      "removeNamed": "Remove {name}",
+      "alt": "Description of photograph {n}",
+      "altHint": "For guests who hear the page instead of seeing it.",
+      "earlier": "Move photograph {n} earlier",
+      "later": "Move photograph {n} later",
+      "removeOne": "Remove photograph {n}",
+      "uploading": "Uploading…",
+      "formats": "JPG, PNG, WebP or HEIC, up to 10 MB. Location data is removed.",
+      "galleryPhoto": "photograph {n}",
+      "focusOpen": "Choose what to keep in view: {name}",
+      "focusHint": "Tap a face: the photograph is cropped around that point. On a keyboard, use the arrow keys.",
+      "focusArea": "Kept in view: {x}% from the left, {y}% from the top. Arrow keys move it.",
+      "focusDone": "Done",
+      "small": "This photo is small ({width}×{height}) and will look blurred on screen. Choose a larger file, ideally 1200 pixels or more on the shorter side."
+    },
+    "sections": {
+      "legend": "Sections and their order",
+      "hint": "Guests never see an empty section.",
+      "names": {
+        "story": "Story",
+        "dresscode": "Dress code",
+        "travel": "Travel and stay",
+        "faq": "Questions",
+        "gallery": "Photographs",
+        "album": "Shared album",
+        "gift": "Gifts"
+      },
+      "up": "Move {name} up",
+      "down": "Move {name} down",
+      "envelope": "Envelope before the invitation",
+      "envelopeHint": "Shown once; guests can skip it.",
+      "dressColors": "Dress code colours",
+      "color": "Colour {n}",
+      "addColor": "Add a colour",
+      "removeColor": "Remove colour {n}",
+      "album": "Link to a shared album",
+      "albumHint": "Google Photos, iCloud or similar. https only.",
+      "albumError": "Enter a full link starting with https://",
+      "albumNotSaved": "Not saved: check the album link under Sections."
+    },
+    "gift": {
+      "hint": "Fill in what suits you. Guests pay you directly.",
+      "mono": "monobank jar link",
+      "monoHint": "Starts with https://send.monobank.ua/",
+      "blik": "BLIK phone number",
+      "bank": "Bank transfer",
+      "recipient": "Recipient",
+      "iban": "IBAN",
+      "bankName": "Bank name",
+      "purpose": "Payment reference",
+      "errors": {
+        "jar": "This is not a monobank jar link.",
+        "phone": "Check the phone number.",
+        "iban": "Check the IBAN, it has a mistake.",
+        "recipient": "Enter the recipient."
+      },
+      "notSaved": "Not saved: check the fields under Gifts."
+    },
+    "mergedConflicts": "Your partner changed something too. Where you both changed the same thing, yours was kept: {places}.",
+    "faqNotSaved": "Not saved: finish the question and its answer under Texts.",
+    "mergedDropped": "Some of your changes could not be combined with your partner's and were not saved: {places}."
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "name": "@wp/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "node scripts/dev.mjs",
+    "start": "node dist/main.js",
+    "start:worker": "node dist/worker.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1196.0",
+    "@nestjs/common": "12.7.6",
+    "@nestjs/core": "12.7.6",
+    "@nestjs/platform-express": "12.7.6",
+    "@sentry/node": "11.29.0",
+    "@wp/config": "workspace:*",
+    "@wp/core": "workspace:*",
+    "@wp/db": "workspace:*",
+    "bullmq": "6.9.0",
+    "cookie": "2.0.2",
+    "csv-parse": "7.0.3",
+    "exceljs": "4.4.0",
+    "express": "5.3.0",
+    "iconv-lite": "0.7.3",
+    "ioredis": "6.2.0",
+    "luxon": "3.7.2",
+    "nodemailer": "11.1.0",
+    "pino": "10.4.0",
+    "pino-http": "11.0.0",
+    "playwright": "1.63.0",
+    "qrcode": "1.5.4",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "sharp": "0.35.6",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@nestjs/testing": "12.7.6",
+    "@types/express": "5.0.6",
+    "@types/luxon": "3.7.6",
+    "@types/multer": "2.3.0",
+    "@types/node": "22.20.8",
+    "@types/nodemailer": "8.0.2",
+    "@types/qrcode": "1.5.6",
+    "typescript": "5.9.3"
+  }
+}

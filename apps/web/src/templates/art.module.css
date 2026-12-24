@@ -1,0 +1,26 @@
+/* Painted decorations a couple may add to a card. White paper of the picture disappears into
+   the card stock. */
+.wash,
+.emblem {
+  display: block;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.wash {
+  position: absolute;
+  inset: 0;
+  opacity: 0.55;
+}
+
+.wash img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.emblem img {
+  display: block;
+  width: 100%;
+  height: auto;
+}

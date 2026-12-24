@@ -1,0 +1,160 @@
+model Wedding {
+  id                String    @id @default(uuid(7))
+  /// Public identifier of the guest site (/g/{publicId}).
+  publicId          String    @unique
+  partner1Name      String
+  partner2Name      String
+  /// Local calendar date; drives entitlement, archive and retention.
+  date              DateTime  @db.Date
+  city              String
+  timezone          String
+  currency          Currency
+  locales           Locale[]
+  defaultLocale     Locale
+  /// Local date; answers are accepted until the end of this day in `timezone`.
+  rsvpDeadline      DateTime? @db.Date
+  /// Reminder thresholds already past at this instant are skipped.
+  rsvpDeadlineSetAt DateTime? @db.Timestamptz(3)
+
+  finderSlug       String  @unique
+  finderEnabled    Boolean @default(true)
+  finderDaysBefore Int     @default(1)
+  finderDaysAfter  Int     @default(2)
+
+  onboardedAt            DateTime? @db.Timestamptz(3)
+  retentionNoticeAt      DateTime? @db.Timestamptz(3)
+  /// First attempt to deliver it; the data goes 14 days later even if mail keeps failing.
+  retentionNoticeTriedAt DateTime? @db.Timestamptz(3)
+  purgedAt               DateTime? @db.Timestamptz(3)
+  createdByUserId        String?
+  createdBy              User?     @relation("WeddingCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  createdAt              DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime  @updatedAt @db.Timestamptz(3)
+
+  members        WeddingMember[]
+  studioLinks    WeddingStudioLink[]
+  teamInvites    TeamInvite[]
+  events         Event[]
+  households     Household[]
+  guests         Guest[]
+  inviteTokens   InviteToken[]
+  guestSessions  GuestSession[]
+  responses      EventResponse[]
+  revisions      ResponseRevision[]
+  submissions    RsvpSubmission[]
+  dietaryNotes   DietaryNote[]
+  messages       HouseholdMessage[]
+  menuOptions    MenuOption[]
+  deliveries     DeliveryLog[]
+  floorPlans     FloorPlan[]
+  floorElements  FloorElement[]
+  assignments    SeatAssignment[]
+  seatingRules   SeatingRule[]
+  planVersions   FloorPlanVersion[]
+  site           WeddingSite?
+  files          StoredFile[]        @relation("WeddingFiles")
+  exportJobs     ExportJob[]
+  aiGenerations  AiGeneration[]
+  budgetCats     BudgetCategory[]
+  budgetItems    BudgetItem[]
+  vendors        Vendor[]
+  vendorPayments VendorPayment[]
+  timelineItems  TimelineItem[]
+  timelineShares TimelineShare[]
+  payments       Payment[]
+  activity       ActivityLog[]
+  notifications  NotificationLog[]
+
+  @@index([date])
+}
+
+enum WeddingRole {
+  couple
+  helper
+}
+
+model WeddingMember {
+  id           String      @id @default(uuid(7))
+  weddingId    String
+  wedding      Wedding     @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  userId       String
+  user         User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role         WeddingRole
+  /// Granted sections of a helper (core/policy HELPER_SECTIONS); unused for the couple.
+  sections     String[]    @default([])
+  /// Newest entry of the response feed this member has seen.
+  feedSeenAt   DateTime?   @db.Timestamptz(3)
+  lastDigestAt DateTime?   @db.Timestamptz(3)
+  createdAt    DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@unique([weddingId, userId])
+  @@index([userId])
+}
+
+/// Kept after unlinking: the grace period and the history depend on it.
+model WeddingStudioLink {
+  id                 String    @id @default(uuid(7))
+  weddingId          String
+  wedding            Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  /// Empty once the studio account was deleted; an active link always has its studio (CHECK).
+  studioId           String?
+  studio             Studio?   @relation(fields: [studioId], references: [id], onDelete: SetNull)
+  linkedByUserId     String?
+  linkedAt           DateTime  @default(now()) @db.Timestamptz(3)
+  unlinkedAt         DateTime? @db.Timestamptz(3)
+  unlinkedByUserId   String?
+  /// Wedding date when the link ended; caps how far a postponement can stretch the grace.
+  dateAtUnlink       DateTime? @db.Date
+  /// First time an active subscription was seen during the link: the couple had Full through it.
+  fullProvidedAt     DateTime? @db.Timestamptz(3)
+  fullAccessAtUnlink Boolean   @default(false)
+  /// The studio put the wedding away in its own list; dates, access and limits are untouched.
+  archivedAt         DateTime? @db.Timestamptz(3)
+
+  @@index([weddingId])
+  @@index([studioId, unlinkedAt])
+}
+
+enum EventKind {
+  ceremony
+  banquet
+  afterparty
+  second_day
+  other
+}
+
+model Event {
+  id          String    @id @default(uuid(7))
+  weddingId   String
+  wedding     Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  kind        EventKind
+  /// Custom name per locale; the translated kind is used when empty.
+  title       Json?
+  date        DateTime  @db.Date
+  startTime   String
+  endTime     String?
+  venueName   String?
+  address     String?
+  mapUrl      String?
+  latitude    Float?
+  longitude   Float?
+  /// Per locale.
+  dressCode   Json?
+  /// Per locale.
+  description Json?
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+
+  householdInvites HouseholdEventInvite[]
+  responses        EventResponse[]
+  menuOptions      MenuOption[]
+  floorPlan        FloorPlan?
+  assignments      SeatAssignment[]
+  seatingRules     SeatingRule[]
+  timelineItems    TimelineItem[]
+  timelineShares   TimelineShare[]
+  exportJobs       ExportJob[]
+
+  @@index([weddingId, sortOrder])
+}

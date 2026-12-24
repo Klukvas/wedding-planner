@@ -1,0 +1,97 @@
+{
+  "templates": {
+    "olive": "Oliwka",
+    "evening": "Wieczorny kminek",
+    "poster": "Afisz",
+    "lemon": "Cytrynowy łuk",
+    "letter": "List",
+    "ticket": "Bilet",
+    "monogram": "Monogram",
+    "photo": "Fotografia"
+  },
+  "card": {
+    "overline": "Zaproszenie na ślub",
+    "intro": "Razem z rodzinami\nzapraszamy na nasz ślub",
+    "connector": "i",
+    "salutation": "Kochani",
+    "guests": "goście",
+    "salutationOne": "To zaproszenie jest specjalnie dla Ciebie.",
+    "stub": {
+      "guest": "Gość",
+      "guests": "Goście",
+      "place": "Miejsce",
+      "city": "Miasto",
+      "start": "Początek",
+      "seats": "Miejsc"
+    }
+  },
+  "greetingLabel": "W tym zaproszeniu",
+  "lead": "Ten dzień chcemy spędzić z bliskimi. Oto jego plan.",
+  "programme": "Plan dnia",
+  "events": {
+    "ceremony": "Ceremonia",
+    "banquet": "Przyjęcie weselne",
+    "afterparty": "After party",
+    "second_day": "Poprawiny",
+    "other": "Spotkanie"
+  },
+  "until": "do {time}",
+  "dressCode": "Strój",
+  "map": "Mapa",
+  "addToCalendar": "Do kalendarza",
+  "calendarFile": "Apple lub Outlook",
+  "googleCalendar": "Kalendarz Google",
+  "calendarSummary": "{event} · {first} i {second}",
+  "names": "{first} i {second}",
+  "meta": {
+    "description": "Zaproszenie na ślub, {date}"
+  },
+  "reply": {
+    "cta": "Odpowiedz za rodzinę",
+    "ctaOne": "Odpowiedz na zaproszenie",
+    "change": "Zmień odpowiedź",
+    "deadline": "Czekamy na odpowiedź do {date}",
+    "changeUntil": "Odpowiedź można zmienić do {date}",
+    "received": "Mamy Waszą odpowiedź",
+    "closedTitle": "Termin odpowiedzi minął",
+    "closedBody": "Aby coś zmienić, napiszcie do osób, które Was zaprosiły."
+  },
+  "personal": {
+    "title": "Wasz osobisty link",
+    "body": "Otworzone w komunikatorze? Skopiujcie link, aby wrócić z dowolnej przeglądarki.",
+    "warning": "Nie przekazujcie go dalej: można przez niego odpowiedzieć za Was.",
+    "copy": "Kopiuj mój link",
+    "copied": "Link skopiowany",
+    "manual": "Zaznaczcie i skopiujcie link",
+    "failed": "Nie udało się pobrać linku. Spróbujcie ponownie."
+  },
+  "envelope": {
+    "open": "Dotknij, aby otworzyć",
+    "skip": "Pomiń"
+  },
+  "neutral": {
+    "body": "Aby zobaczyć swoje zaproszenie, otwórzcie osobisty link z wiadomości od pary młodej."
+  },
+  "status": {
+    "revoked": {
+      "title": "Ten link już nie działa",
+      "body": "Poproście osoby, które Was zaprosiły, o nowy link."
+    },
+    "unknown": {
+      "title": "Nie ma takiego zaproszenia",
+      "body": "Być może link został skopiowany nie w całości. Otwórzcie go jeszcze raz z wiadomości."
+    },
+    "busy": {
+      "title": "Zbyt wiele prób",
+      "body": "Odczekajcie kilka minut i ponownie otwórzcie link z wiadomości."
+    },
+    "closed": {
+      "title": "To wesele już się odbyło",
+      "body": "Zaproszenie jest zamknięte. Dziękujemy, że byliście z nami."
+    },
+    "unavailable": {
+      "title": "Zaproszenie chwilowo się nie otwiera",
+      "body": "Spróbujcie za chwilę otworzyć link z wiadomości jeszcze raz."
+    }
+  }
+}

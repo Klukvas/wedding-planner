@@ -1,0 +1,151 @@
+.card {
+  --margin: clamp(44px, 14cqi, 60px);
+
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  overflow: hidden;
+  min-width: 0;
+  flex-direction: column;
+  container-type: inline-size;
+  background: var(--inv-paper);
+  box-shadow: var(--shadow-lift);
+  color: var(--inv-ink);
+  overflow-wrap: break-word;
+}
+
+/* The ruled margin of writing paper. */
+.card::before {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--margin) - 26px);
+  width: 4px;
+  border-inline: 1px solid var(--inv-accent);
+  content: '';
+  opacity: 0.55;
+}
+
+.sheet {
+  /* The card less the sheet's sides, with a little to spare. */
+  --room: 100cqi - 92px;
+
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  padding: min(32px, calc(var(--screen-h, 100svh) * 0.036)) 28px
+    min(36px, calc(var(--screen-h, 100svh) * 0.04)) var(--margin);
+}
+
+.date {
+  display: grid;
+  justify-items: end;
+  font-family: var(--inv-text);
+  font-size: 0.875rem;
+  font-style: italic;
+  line-height: 1.25rem;
+  color: var(--inv-muted);
+  text-align: right;
+}
+
+.vignette {
+  width: 82%;
+  margin: 20px 0 0 -6px;
+}
+
+.salutation {
+  margin-top: auto;
+  padding-top: min(40px, calc(var(--screen-h, 100svh) * 0.034));
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  font-size: clamp(1.375rem, calc(var(--screen-h, 100svh) * 0.043), 1.875rem);
+  line-height: 1.27;
+  text-wrap: balance;
+}
+
+.dedication {
+  display: block;
+  margin-top: 8px;
+  font-family: var(--inv-text);
+  font-style: italic;
+  font-weight: var(--inv-text-weight);
+  font-size: 1.125rem;
+  line-height: 1.625rem;
+  color: var(--inv-muted);
+}
+
+.body {
+  max-width: 30ch;
+  margin-top: min(20px, calc(var(--screen-h, 100svh) * 0.022));
+  font-family: var(--inv-text);
+  font-size: clamp(0.9375rem, calc(var(--screen-h, 100svh) * 0.027), 1.0625rem);
+  line-height: 1.55;
+  color: var(--inv-muted);
+  text-wrap: balance;
+  white-space: pre-line;
+}
+
+.names {
+  display: flex;
+  max-width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-top: auto;
+  padding-top: min(44px, calc(var(--screen-h, 100svh) * 0.03));
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  line-height: 1.15;
+  color: var(--inv-accent);
+  transform: rotate(-2deg);
+}
+
+.names span {
+  max-width: 100%;
+}
+
+.names span + em + span {
+  align-self: flex-end;
+}
+
+.names em {
+  padding-left: 1.2em;
+  font-family: var(--inv-text);
+  font-size: max(1rem, 0.36em);
+  font-style: italic;
+  line-height: 1.6;
+  color: var(--inv-muted);
+}
+
+.flourish {
+  width: 60%;
+  height: auto;
+  align-self: flex-end;
+  margin-top: 4px;
+  color: var(--inv-accent);
+}
+
+/*
+ * A long signature breaks into more lines once the script face arrives than it did in the
+ * fallback. Everything hangs from the top then, so nothing above or around it moves.
+ */
+.long .salutation {
+  margin-top: 0;
+}
+
+.long .names {
+  margin-top: 0;
+}
+
+@container (min-width: 460px) {
+  .sheet {
+    --room: 100cqi - 124px;
+
+    padding-inline: 76px 44px;
+  }
+
+  .salutation {
+    padding-top: 24px;
+  }
+}

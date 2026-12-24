@@ -1,0 +1,25 @@
+generator client {
+  provider               = "prisma-client"
+  output                 = "../../src/generated"
+  runtime                = "nodejs"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Locale {
+  uk
+  pl
+  en
+}
+
+enum Currency {
+  UAH
+  PLN
+  EUR
+  USD
+}

@@ -1,0 +1,139 @@
+/// Editable without a release; the seed only inserts missing keys.
+model Plan {
+  key       String   @id
+  audience  String
+  /// {maxTables, aiGenerations, maxActiveWeddings, teamSize}; null means unlimited.
+  limits    Json
+  features  Json
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  prices PlanPrice[]
+}
+
+enum PriceInterval {
+  once
+  month
+  year
+}
+
+model PlanPrice {
+  id                String        @id @default(uuid(7))
+  planKey           String
+  plan              Plan          @relation(fields: [planKey], references: [key], onDelete: Cascade)
+  currency          Currency
+  interval          PriceInterval
+  amountMinor       Int
+  providerProductId String?
+  createdAt         DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@unique([planKey, currency, interval])
+}
+
+enum SubscriptionStatus {
+  incomplete
+  trialing
+  active
+  scheduled_cancel
+  past_due
+  unpaid
+  paused
+  canceled
+  expired
+}
+
+model StudioSubscription {
+  id                     String             @id @default(uuid(7))
+  studioId               String
+  studio                 Studio             @relation(fields: [studioId], references: [id], onDelete: Cascade)
+  planKey                String
+  interval               PriceInterval
+  currency               Currency
+  status                 SubscriptionStatus
+  provider               String
+  providerSubscriptionId String
+  providerCustomerId     String?
+  currentPeriodStart     DateTime?          @db.Timestamptz(3)
+  currentPeriodEnd       DateTime?          @db.Timestamptz(3)
+  canceledAt             DateTime?          @db.Timestamptz(3)
+  /// Older provider events are ignored.
+  lastProviderEventAt    DateTime?          @db.Timestamptz(3)
+  reconciledAt           DateTime?          @db.Timestamptz(3)
+  /// Payment.requestId of the purchase that started it: later events need not say.
+  purchaseRequestId      String?
+  /// That payment took money and waits for the operator, while the provider goes on charging.
+  paymentHeld            Boolean            @default(false)
+  createdAt              DateTime           @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime           @updatedAt @db.Timestamptz(3)
+
+  @@unique([provider, providerSubscriptionId])
+  @@index([studioId])
+}
+
+enum PaymentStatus {
+  pending
+  paid
+  failed
+  refunded
+  disputed
+  /// Money arrived that grants nothing: see refundDue.
+  held
+}
+
+/// A checkout and its outcome. A paid couple purchase is what grants the Full plan.
+/// The database allows one pending row per wedding and per studio: partial indexes, and a
+/// trigger that gives up the older row when a new one is inserted.
+model Payment {
+  id                 String        @id @default(uuid(7))
+  /// Kept for accounting after the wedding, studio or account is deleted.
+  weddingId          String?
+  wedding            Wedding?      @relation(fields: [weddingId], references: [id], onDelete: SetNull)
+  studioId           String?
+  studio             Studio?       @relation(fields: [studioId], references: [id], onDelete: SetNull)
+  userId             String?
+  user               User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  planKey            String
+  interval           PriceInterval
+  currency           Currency
+  amountMinor        Int
+  status             PaymentStatus @default(pending)
+  provider           String
+  providerProductId  String?
+  /// Sent to the provider with the checkout and echoed back.
+  requestId          String        @unique
+  providerCheckoutId String?
+  providerPaymentId  String?
+  paidAt             DateTime?     @db.Timestamptz(3)
+  /// What the provider says it charged; amountMinor and currency stay what was ordered.
+  paidAmountMinor    Int?
+  paidCurrency       String?
+  /// Why the operator has to look at this payment and probably refund it.
+  refundDue          String?
+  refundedAt         DateTime?     @db.Timestamptz(3)
+  /// What has gone back so far, in the charged currency; never above the sum paid.
+  refundedAmountMinor Int?
+  createdAt          DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@unique([provider, providerCheckoutId])
+  @@index([weddingId, status])
+  @@index([studioId])
+}
+
+/// Written in the same transaction as its effect.
+model WebhookEvent {
+  id          String    @id @default(uuid(7))
+  provider    String
+  eventId     String
+  eventType   String
+  payload     Json
+  occurredAt  DateTime  @db.Timestamptz(3)
+  receivedAt  DateTime  @default(now()) @db.Timestamptz(3)
+  processedAt DateTime? @db.Timestamptz(3)
+
+  @@unique([provider, eventId])
+  @@index([processedAt])
+}

@@ -1,0 +1,131 @@
+/*
+ * The answer pages on the invitation's stock: the design tokens are given the template's colours
+ * and faces for this subtree, so the same controls are drawn in ink on its paper. Fields stay
+ * plain, in the reading face. The colours that have to be checked for contrast come from
+ * `sheetStyle` on the element itself.
+ */
+.ground {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background: var(--inv-bg);
+}
+
+.sheet {
+  --color-bg: var(--inv-paper);
+  --color-text: var(--inv-ink);
+  --color-text-on-ink: var(--inv-paper);
+  --color-ink-active: var(--inv-ink);
+  --color-line: color-mix(in srgb, var(--inv-rule) 65%, var(--inv-paper));
+  --color-line-soft: color-mix(in srgb, var(--inv-rule) 45%, var(--inv-paper));
+  --color-line-strong: var(--inv-rule);
+  --color-accent: var(--inv-accent);
+  --color-accent-soft-text: var(--inv-ink);
+  --font-display: var(--inv-heading);
+
+  min-height: inherit;
+  max-width: 32.5rem;
+  margin-inline: auto;
+  background: var(--inv-paper);
+  color: var(--inv-ink);
+}
+
+.sheet[data-dark] {
+  color-scheme: dark;
+}
+
+/* A field is told from the paper by its edge alone, so the edge is the stronger of the lines. */
+.sheet :is(input[type='text'], select, textarea):not([aria-invalid='true']) {
+  border-color: var(--color-control);
+}
+
+/*
+ * The send bar, at the end of the form, leaves the bottom edge for whoever is at the keys, so it
+ * covers nothing they reach, however tall a message is; with the focus inside it, it stays. The
+ * form clears `data-keys` only once a pointer's click is over: a bar that moved under a press would
+ * lose it. Choosing from a list by pointer sets nothing, so the bar stays where it is. Scrolling
+ * brings it back: see use-send-bar-return.ts.
+ */
+.sheet form[data-keys='1'] [data-send-bar]:not(:has(:focus-visible)) {
+  position: static;
+}
+
+/*
+ * The send button before the form is ready. A quick connection shows only its usual words; after
+ * a second it says why nothing answers yet, and without script it says so at once. The three lie
+ * on one another, so nothing moves.
+ */
+.waiting {
+  display: grid;
+  white-space: normal;
+}
+
+.waiting > * {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+
+.waiting > :first-child {
+  animation: give-way 0s 1s forwards;
+}
+
+.waiting > :nth-child(2) {
+  visibility: hidden;
+  animation: take-over 0s 1s forwards;
+}
+
+.waiting > :last-child {
+  visibility: hidden;
+}
+
+/*
+ * A script that failed to load leaves the form waiting for good: after 15 s it offers a reload.
+ * Until then it takes no room; a form that becomes ready removes it.
+ */
+.stuck {
+  max-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  animation: unfold 0s 15s forwards;
+}
+
+@media (scripting: none) {
+  .stuck {
+    display: none;
+  }
+
+  .waiting > :not(:last-child) {
+    visibility: hidden;
+    animation: none;
+  }
+
+  .waiting > :last-child {
+    visibility: visible;
+  }
+}
+
+@keyframes give-way {
+  to {
+    visibility: hidden;
+  }
+}
+
+@keyframes unfold {
+  to {
+    max-height: none;
+    visibility: visible;
+  }
+}
+
+@keyframes take-over {
+  to {
+    visibility: visible;
+  }
+}
+
+/* The couple's names in the face the card set them in. */
+.names {
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  line-height: calc(var(--inv-display-leading) * 1.15);
+  color: var(--inv-accent);
+}

@@ -1,0 +1,184 @@
+{
+  "layout": {
+    "fallbackLink": "Jeśli przycisk nie działa, otwórz ten link:",
+    "unsubscribe": "Wypisz się",
+    "ignore": "Jeśli to nie Ty, zignoruj tę wiadomość."
+  },
+  "verifyEmail": {
+    "subject": "Potwierdź e-mail w {brand}",
+    "heading": "Został jeden krok",
+    "body": "{name}, potwierdź adres, aby zapraszać pomocników i nie stracić dostępu.",
+    "action": "Potwierdź e-mail",
+    "note": "Link działa 48 godzin. Jeśli to nie Ty zakładasz konto, zignoruj tę wiadomość."
+  },
+  "resetPassword": {
+    "subject": "Nowe hasło w {brand}",
+    "heading": "Ustaw nowe hasło",
+    "body": "{name}, proszono o przywrócenie dostępu. Kliknij przycisk i ustaw nowe hasło.",
+    "action": "Ustaw hasło",
+    "note": "Link działa 60 minut. Jeśli to nie Twoja prośba, nic się nie zmieni."
+  },
+  "share": {
+    "title": "Zaproszenie na ślub",
+    "invitation": "{partner1} i {partner2} zapraszają na swój ślub, {date}\nOtwórzcie zaproszenie i dajcie znać, czy będziecie z nami",
+    "invitationDeadline": "{partner1} i {partner2} zapraszają na swój ślub, {date}\nOtwórzcie zaproszenie i odpowiedzcie do {deadline}",
+    "reminder": "Przypominamy o ślubie {date}, {partner1} i {partner2}\nDajcie znać, czy będziecie z nami",
+    "reminderDeadline": "Przypominamy o ślubie {date}, {partner1} i {partner2}\nCzekamy na odpowiedź do {deadline}"
+  },
+  "householdInvite": {
+    "subject": "{partner1} i {partner2}: zaproszenie na ślub",
+    "eyebrow": "Zaproszenie na ślub",
+    "body": "Zapraszamy, abyście spędzili ten dzień z nami",
+    "when": "{date}, {city}",
+    "deadline": "Prosimy o odpowiedź do {deadline}",
+    "action": "Otwórz zaproszenie",
+    "note": "Ten link jest przeznaczony tylko dla Waszej rodziny. Nie przesyłajcie go dalej, aby nikt nie odpowiedział za Was."
+  },
+  "householdReminder": {
+    "subject": "{partner1} i {partner2} czekają na Waszą odpowiedź",
+    "eyebrow": "Przypomnienie",
+    "body": "Nie mamy jeszcze Waszej odpowiedzi na zaproszenie",
+    "when": "{date}, {city}",
+    "deadline": "Odpowiedzieć można do {deadline} włącznie",
+    "action": "Odpowiedz",
+    "note": "Ten link jest przeznaczony tylko dla Waszej rodziny. Nie przesyłajcie go dalej, aby nikt nie odpowiedział za Was."
+  },
+  "digest": {
+    "subject": "Nowe odpowiedzi gości: {count}",
+    "heading": "Nowe odpowiedzi gości",
+    "body": "Liczba rodzin, które odpowiedziały lub zmieniły odpowiedź: {count}",
+    "answers": "{name}: będzie {yes}, nie będzie {no}",
+    "other": "{name}: są zmiany",
+    "message": "{name}: jest wiadomość dla Was",
+    "more": "Pozostałe rodziny: {count}",
+    "action": "Zobacz odpowiedzi",
+    "note": "Te wiadomości można otrzymywać rzadziej lub wyłączyć w ustawieniach powiadomień."
+  },
+  "deadline": {
+    "subject": "Na odpowiedzi gości czekamy do {deadline}",
+    "heading": "Zbliża się termin odpowiedzi",
+    "body": "{couple}: goście mogą odpowiedzieć do {deadline} włącznie",
+    "unanswered": "Rodziny bez odpowiedzi: {count}",
+    "emailed": "Przypomnienie e-mailem otrzymało: {count}",
+    "manual": "Do osobistego przypomnienia: {count}",
+    "action": "Otwórz listę",
+    "note": "Przy każdej rodzinie na liście jest gotowa wiadomość do komunikatora."
+  },
+  "payment": {
+    "subjectSoon": "Płatność {date}: {vendor}",
+    "subjectToday": "Dzisiaj płatność: {vendor}",
+    "heading": "Przypomnienie o płatności",
+    "bodySoon": "Termin płatności przypada {date}",
+    "bodyToday": "Termin płatności przypada dzisiaj, {date}",
+    "vendor": "Usługodawca: {vendor}",
+    "amount": "Kwota: {amount}",
+    "action": "Otwórz budżet",
+    "note": "Oznacz płatność jako opłaconą, aby przypomnienia przestały przychodzić."
+  },
+  "teamInvite": {
+    "subject": "{inviter} zaprasza do wspólnych przygotowań do wesela",
+    "eyebrow": "Zaproszenie do przygotowań",
+    "heading": "{couple}",
+    "bodyCouple": "{inviter} zaprasza Cię do prowadzenia tego wesela jako para",
+    "bodyHelper": "{inviter} zaprasza Cię do pomocy w przygotowaniach do wesela",
+    "action": "Przyjmij zaproszenie",
+    "note": "Link jest jednorazowy, liczba dni jego ważności: {days}. Jeśli ta wiadomość jest niespodziewana, nie trzeba nic robić."
+  },
+  "studioMemberInvite": {
+    "subject": "{inviter} zaprasza Cię do zespołu {studio}",
+    "eyebrow": "Zaproszenie do zespołu",
+    "heading": "{studio}",
+    "body": "{inviter} zaprasza Cię do wspólnej pracy nad weselami",
+    "action": "Dołącz",
+    "note": "Link działa jeden raz, liczba dni ważności: {days}. Jeśli nie czekasz na tę wiadomość, nie musisz nic robić."
+  },
+  "studioLinkInvite": {
+    "subject": "{couple} zapraszają Twoją pracownię do prowadzenia ich wesela",
+    "eyebrow": "Zaproszenie dla organizatora",
+    "heading": "{couple}",
+    "body": "{inviter} zaprasza Twoją pracownię do wspólnego przygotowania tego wesela",
+    "action": "Zobacz zaproszenie",
+    "note": "Link działa jeden raz, liczba dni ważności: {days}. Jeśli nie czekasz na tę wiadomość, nie musisz nic robić."
+  },
+  "studioCoupleNotice": {
+    "subject": "{inviter} zaprasza parę na wesele {couple}",
+    "eyebrow": "Wiadomość dla właściciela studia",
+    "heading": "{couple}",
+    "body": "{inviter} z Twojego zespołu wysyła zaproszenie dla pary na adres {email}. Po dołączeniu para może odłączyć studio najwcześniej po 72 godzinach. Jeśli nie znasz tego adresu, otwórz zespół wesela i cofnij zaproszenie",
+    "action": "Otwórz wesele",
+    "note": "Takie wiadomości wysyłamy za każdym razem, gdy parę zaprasza ktoś inny niż właściciel studia."
+  },
+  "weddingExport": {
+    "couple": "Para",
+    "date": "Data",
+    "city": "Miasto",
+    "status": "Status",
+    "households": "Rodziny",
+    "answered": "Odpowiedzi, %",
+    "unseated": "Bez miejsca",
+    "notSent": "Niewysłane",
+    "active": "Aktywne",
+    "archived": "W archiwum",
+    "read_only": "Tylko podgląd"
+  },
+  "export": {
+    "sheet": "Goście",
+    "household": "Rodzina",
+    "firstName": "Imię",
+    "lastName": "Nazwisko",
+    "age": "Wiek",
+    "side": "Strona",
+    "group": "Grupa",
+    "tags": "Tagi",
+    "phone": "Telefon",
+    "email": "E-mail",
+    "transfer": "Transport",
+    "lodging": "Nocleg",
+    "answer": "{event}: odpowiedź",
+    "dish": "{event}: danie",
+    "table": "{event}: stół",
+    "dietary": "Dieta (dane wrażliwe, usunąć po {date})",
+    "yes": "tak",
+    "attending": "będzie",
+    "declined": "nie będzie",
+    "pending": "czekamy",
+    "notInvited": "bez zaproszenia",
+    "ageGroups": {
+      "adult": "dorosły",
+      "teen": "nastolatek",
+      "child": "dziecko",
+      "infant": "niemowlę"
+    },
+    "both": "oboje"
+  },
+  "privacy": {
+    "weddingDeletion": {
+      "subject": "Wesele zostanie usunięte {date}",
+      "heading": "Usunięcie zaplanowane",
+      "body": "Otrzymaliśmy prośbę o usunięcie wesela. {date} goście, odpowiedzi, plany i pliki zostaną usunięte na zawsze. Do tego dnia można pobrać wszystkie dane albo anulować usunięcie w ustawieniach wesela.",
+      "action": "Otwórz ustawienia",
+      "note": "Jeśli to nie Ty ani Twój partner, anuluj usunięcie i zmień hasło."
+    },
+    "accountDeletion": {
+      "subject": "Konto {brand} zostanie usunięte {date}",
+      "heading": "Usunięcie zaplanowane",
+      "body": "{date} Twoje konto zostanie usunięte na zawsze. Do tego dnia możesz pobrać swoje dane albo anulować usunięcie na stronie konta.",
+      "action": "Otwórz konto",
+      "note": "Jeśli to nie Ty, anuluj usunięcie i zmień hasło."
+    },
+    "accountDeletionBlocked": {
+      "subject": "Konto {brand} nie zostało usunięte",
+      "heading": "Konto nadal istnieje",
+      "body": "Usunięcie nie zostało wykonane {date}: coś się zmieniło i znów jesteś jedynym właścicielem wesela lub studia albo działa subskrypcja. Prośba została anulowana, nic nie usunęliśmy. Strona konta pokazuje, co zrobić najpierw.",
+      "action": "Otwórz konto",
+      "note": "Prośbę o usunięcie możesz złożyć ponownie w każdej chwili."
+    },
+    "retentionNotice": {
+      "subject": "{date} usuniemy kontakty i diety gości",
+      "heading": "Zapisz to, czego potrzebujesz",
+      "body": "Od Waszego wesela minęło kilka miesięcy. {date} usuniemy numery telefonów, adresy e-mail i wiadomości gości oraz informacje o alergiach i dietach. Imiona i odpowiedzi zostaną. Jeśli potrzebujecie kopii, pobierzcie dane w ustawieniach wesela przed tym dniem.",
+      "action": "Pobierz dane",
+      "note": "Dane wrażliwe przechowujemy tylko tak długo, jak są potrzebne do uroczystości."
+    }
+  }
+}

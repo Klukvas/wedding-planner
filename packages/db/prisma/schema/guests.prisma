@@ -1,0 +1,306 @@
+enum AgeGroup {
+  adult
+  infant
+  child
+  teen
+}
+
+enum GuestSide {
+  partner1
+  partner2
+  both
+}
+
+model Household {
+  id              String    @id @default(uuid(7))
+  /// Sent with guest mutations so two families on one phone cannot mix.
+  publicId        String    @unique
+  weddingId       String
+  wedding         Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  name            String
+  preferredLocale Locale?
+  phoneE164       String?
+  email           String?
+  note            String?
+  plusOnesAllowed Int       @default(0)
+  version         Int       @default(0)
+  /// Last time the couple marked or sent the invitation.
+  sentAt          DateTime? @db.Timestamptz(3)
+  firstOpenedAt   DateTime? @db.Timestamptz(3)
+  lastOpenedAt    DateTime? @db.Timestamptz(3)
+  respondedAt     DateTime? @db.Timestamptz(3)
+  emailOptOutAt   DateTime? @db.Timestamptz(3)
+  splitFromId     String?
+  mergedIntoId    String?
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+  deletedAt       DateTime? @db.Timestamptz(3)
+
+  guests       Guest[]
+  eventInvites HouseholdEventInvite[]
+  inviteTokens InviteToken[]
+  messages     HouseholdMessage[]
+  deliveries   DeliveryLog[]
+  revisions    ResponseRevision[]
+  submissions  RsvpSubmission[]
+  ruleMembers  SeatingRuleMember[]
+
+  @@index([weddingId, deletedAt])
+}
+
+model HouseholdEventInvite {
+  id          String    @id @default(uuid(7))
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  eventId     String
+  event       Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([householdId, eventId])
+  @@index([eventId])
+}
+
+model Guest {
+  id            String     @id @default(uuid(7))
+  weddingId     String
+  wedding       Wedding    @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  householdId   String
+  household     Household  @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  firstName     String
+  lastName      String     @default("")
+  /// Age group only; no birth dates.
+  ageGroup      AgeGroup   @default(adult)
+  side          GuestSide?
+  groupName     String?
+  tags          String[]   @default([])
+  isPlusOne     Boolean    @default(false)
+  needsTransfer Boolean    @default(false)
+  needsLodging  Boolean    @default(false)
+  logisticsNote String?
+  position      Int        @default(0)
+  createdAt     DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime   @updatedAt @db.Timestamptz(3)
+  deletedAt     DateTime?  @db.Timestamptz(3)
+
+  responses   EventResponse[]
+  dietaryNote DietaryNote?
+  assignments SeatAssignment[]
+  ruleMembers SeatingRuleMember[]
+
+  @@index([weddingId, deletedAt])
+  @@index([householdId])
+}
+
+/// One row per issued link. Several may be active: merging households keeps both.
+model InviteToken {
+  id          String    @id @default(uuid(7))
+  weddingId   String
+  wedding     Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  /// The token itself is re-derived from id and generation; only its hash is stored.
+  tokenHash   String    @unique
+  keyVersion  Int
+  generation  Int       @default(1)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  lastUsedAt  DateTime? @db.Timestamptz(3)
+  revokedAt   DateTime? @db.Timestamptz(3)
+
+  sessions   GuestSession[]
+  deliveries DeliveryLog[]
+
+  @@index([householdId])
+  @@index([weddingId])
+}
+
+/// The household is resolved through the invite token, so revoking the link ends the session.
+model GuestSession {
+  id            String      @id @default(uuid(7))
+  weddingId     String
+  wedding       Wedding     @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  inviteTokenId String
+  inviteToken   InviteToken @relation(fields: [inviteTokenId], references: [id], onDelete: Cascade)
+  tokenHash     String      @unique
+  createdAt     DateTime    @default(now()) @db.Timestamptz(3)
+  lastSeenAt    DateTime    @default(now()) @db.Timestamptz(3)
+  expiresAt     DateTime    @db.Timestamptz(3)
+
+  @@index([inviteTokenId])
+  @@index([expiresAt])
+}
+
+enum RsvpStatus {
+  pending
+  attending
+  declined
+}
+
+enum ActorType {
+  user
+  guest
+  system
+}
+
+model EventResponse {
+  id              String      @id @default(uuid(7))
+  weddingId       String
+  wedding         Wedding     @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  eventId         String
+  event           Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  guestId         String
+  guest           Guest       @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  status          RsvpStatus  @default(pending)
+  menuOptionId    String?
+  menuOption      MenuOption? @relation(fields: [menuOptionId], references: [id], onDelete: SetNull)
+  /// Who wrote the current answer.
+  source          ActorType   @default(guest)
+  updatedByUserId String?
+  respondedAt     DateTime?   @db.Timestamptz(3)
+  createdAt       DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime    @updatedAt @db.Timestamptz(3)
+
+  @@unique([eventId, guestId])
+  @@index([weddingId, eventId, status])
+  @@index([guestId])
+}
+
+/// History of answers and the couple's change feed. Never holds dietary text.
+model ResponseRevision {
+  id          String    @id @default(uuid(7))
+  seq         Int       @unique @default(autoincrement())
+  weddingId   String
+  wedding     Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  actorType   ActorType
+  actorUserId String?
+  /// [{guestId, guestName, eventId, field, from, to}]
+  changes     Json
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([weddingId, seq])
+  @@index([householdId])
+}
+
+/// Makes a repeated RSVP submit harmless.
+model RsvpSubmission {
+  id             String    @id @default(uuid(7))
+  weddingId      String
+  wedding        Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  householdId    String
+  household      Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  idempotencyKey String
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@unique([householdId, idempotencyKey])
+}
+
+enum ConsentSource {
+  guest
+  couple
+}
+
+/// Special-category data (GDPR art. 9). The only place dietary text is stored.
+model DietaryNote {
+  id              String         @id @default(uuid(7))
+  weddingId       String
+  wedding         Wedding        @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  guestId         String         @unique
+  guest           Guest          @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  text            String?
+  consentAt       DateTime?      @db.Timestamptz(3)
+  consentVersion  String?
+  consentSource   ConsentSource?
+  consentByUserId String?
+  consentLocale   Locale?
+  withdrawnAt     DateTime?      @db.Timestamptz(3)
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime       @updatedAt @db.Timestamptz(3)
+
+  @@index([weddingId])
+}
+
+model HouseholdMessage {
+  id          String    @id @default(uuid(7))
+  weddingId   String
+  wedding     Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  householdId String
+  household   Household @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  text        String
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime  @updatedAt @db.Timestamptz(3)
+  readAt      DateTime? @db.Timestamptz(3)
+
+  @@index([weddingId, createdAt])
+  @@index([householdId])
+}
+
+enum DishKind {
+  meat
+  fish
+  vegetarian
+  vegan
+  other
+}
+
+model MenuOption {
+  id          String    @id @default(uuid(7))
+  weddingId   String
+  wedding     Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  eventId     String
+  event       Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  /// Per locale.
+  label       Json
+  /// Per locale.
+  description Json?
+  kind        DishKind  @default(other)
+  isChildMenu Boolean   @default(false)
+  sortOrder   Int       @default(0)
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  deletedAt   DateTime? @db.Timestamptz(3)
+
+  responses EventResponse[]
+
+  @@index([eventId, sortOrder])
+}
+
+enum DeliveryChannel {
+  telegram
+  whatsapp
+  viber
+  copy
+  share
+  email
+}
+
+enum DeliveryPurpose {
+  invitation
+  reminder
+}
+
+enum DeliveryStatus {
+  marked
+  queued
+  sent
+  failed
+}
+
+model DeliveryLog {
+  id            String          @id @default(uuid(7))
+  weddingId     String
+  wedding       Wedding         @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  householdId   String
+  household     Household       @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  inviteTokenId String?
+  inviteToken   InviteToken?    @relation(fields: [inviteTokenId], references: [id], onDelete: SetNull)
+  channel       DeliveryChannel
+  purpose       DeliveryPurpose @default(invitation)
+  status        DeliveryStatus
+  locale        Locale?
+  actorUserId   String?
+  errorCode     String?
+  createdAt     DateTime        @default(now()) @db.Timestamptz(3)
+
+  @@index([weddingId, createdAt])
+  @@index([householdId])
+}

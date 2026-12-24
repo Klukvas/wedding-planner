@@ -1,0 +1,353 @@
+.card {
+  --room: 100cqi - 92px;
+
+  display: grid;
+  min-width: 0;
+  align-content: center;
+  container-type: inline-size;
+  padding: min(18px, calc(var(--screen-h, 100svh) * 0.022)) 14px;
+  background: var(--inv-bg);
+  color: var(--inv-ink);
+  overflow-wrap: break-word;
+}
+
+.ticket {
+  display: flex;
+  min-width: 0;
+  min-height: 100%;
+  flex-direction: column;
+}
+
+.main,
+.stub {
+  position: relative;
+  min-width: 0;
+  background: var(--inv-paper);
+}
+
+.main {
+  display: flex;
+  isolation: isolate;
+  overflow: hidden;
+  flex: 1;
+  flex-direction: column;
+  padding: min(24px, calc(var(--screen-h, 100svh) * 0.03)) 26px 24px;
+  border-radius: 10px 10px 0 0;
+}
+
+.head {
+  position: relative;
+  padding-bottom: 12px;
+  border-bottom: 3px double var(--inv-accent);
+  font-family: var(--inv-text);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  color: var(--inv-muted);
+}
+
+.names {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  padding-block: min(28px, calc(var(--screen-h, 100svh) * 0.032));
+  font-family: var(--inv-display);
+  font-weight: var(--inv-display-weight);
+  line-height: 1.08;
+  color: var(--inv-accent);
+  text-transform: uppercase;
+}
+
+.names span {
+  max-width: 100%;
+  font-size: 0.82em;
+}
+
+.names em {
+  font-family: var(--inv-text);
+  font-size: max(1.125rem, 0.4em);
+  font-style: italic;
+  line-height: 1.6;
+  color: var(--inv-ink);
+  text-transform: none;
+}
+
+.intro {
+  position: relative;
+  max-width: 34ch;
+  margin-bottom: min(20px, calc(var(--screen-h, 100svh) * 0.022));
+  font-family: var(--inv-text);
+  font-size: 1rem;
+  font-style: italic;
+  line-height: 1.4375rem;
+  color: var(--inv-muted);
+  text-wrap: balance;
+  white-space: pre-line;
+}
+
+.date {
+  position: relative;
+  display: grid;
+  padding-top: 12px;
+  border-top: 1px solid var(--inv-rule);
+  font-family: var(--inv-text);
+  font-size: 0.8125rem;
+  line-height: 1.125rem;
+  color: var(--inv-muted);
+}
+
+.date b {
+  font-family: var(--inv-display);
+  font-size: 2.25rem;
+  font-weight: var(--inv-display-weight);
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: 2.75rem;
+  color: var(--inv-ink);
+}
+
+/* The tear line, with a half-moon bitten out of each edge. */
+.perforation {
+  position: relative;
+  height: 24px;
+  background:
+    radial-gradient(circle at 0 50%, var(--inv-bg) 11.5px, transparent 12px) left / 24px 100%
+      no-repeat,
+    radial-gradient(circle at 100% 50%, var(--inv-bg) 11.5px, transparent 12px) right / 24px 100%
+      no-repeat,
+    var(--inv-paper);
+}
+
+.perforation::after {
+  position: absolute;
+  top: 11px;
+  right: 20px;
+  left: 20px;
+  border-top: 2px dashed var(--inv-rule);
+  content: '';
+}
+
+.stub {
+  padding: 8px 26px 22px;
+  border-radius: 0 0 10px 10px;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px 20px;
+  font-family: var(--inv-text);
+  font-size: 1rem;
+  line-height: 1.375rem;
+}
+
+.wide {
+  grid-column: 1 / -1;
+}
+
+.fields dt {
+  margin-bottom: 2px;
+  font-size: 0.6875rem;
+  letter-spacing: 0.16em;
+  line-height: 1rem;
+  text-transform: uppercase;
+  color: var(--inv-muted);
+}
+
+.fields dd {
+  display: grid;
+}
+
+.fields b {
+  font-family: var(--inv-display);
+  font-size: 1.75rem;
+  font-weight: var(--inv-display-weight);
+  font-variant-numeric: lining-nums tabular-nums;
+  line-height: 2rem;
+  color: var(--inv-accent);
+}
+
+.fields .guest {
+  font-family: var(--inv-display);
+  font-size: 1.5rem;
+  font-weight: var(--inv-display-weight);
+  line-height: 1.875rem;
+  text-wrap: balance;
+}
+
+.seats {
+  grid-column: -2;
+  justify-items: end;
+  text-align: end;
+}
+
+.mark {
+  padding-block: 20px 4px;
+  font-family: var(--inv-display);
+  font-size: 2.5rem;
+  line-height: 1;
+  text-align: center;
+  color: var(--inv-accent);
+}
+
+/* Wide enough, the stub tears off to the side. */
+@container (min-width: 620px) {
+  .ticket {
+    --room: (100cqi - 52px) * 0.64 - 64px;
+
+    /* A ticket with little on its stub must not shrink to it. */
+    width: 100%;
+    min-height: 460px;
+    flex-direction: row;
+  }
+
+  .main {
+    flex: 0 0 64%;
+    padding: 32px;
+    border-radius: 10px 0 0 10px;
+  }
+
+  .names {
+    padding-block: 24px;
+  }
+
+  .perforation {
+    width: 24px;
+    height: auto;
+    background:
+      radial-gradient(circle at 50% 0, var(--inv-bg) 11.5px, transparent 12px) top / 100% 24px
+        no-repeat,
+      radial-gradient(circle at 50% 100%, var(--inv-bg) 11.5px, transparent 12px) bottom / 100% 24px
+        no-repeat,
+      var(--inv-paper);
+  }
+
+  .perforation::after {
+    top: 20px;
+    right: auto;
+    bottom: 20px;
+    left: 11px;
+    border-top: 0;
+    border-left: 2px dashed var(--inv-rule);
+  }
+
+  .stub {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    padding: 32px 24px 32px 12px;
+    border-radius: 0 10px 10px 0;
+  }
+
+  /* One field under another, spread down the stub and ruled apart like a printed form. */
+  .fields {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .fields > div + div {
+    padding-top: 14px;
+    border-top: 1px solid var(--inv-rule);
+  }
+
+  .seats {
+    justify-items: start;
+    text-align: start;
+  }
+
+  .seats b {
+    font-size: 3.5rem;
+    line-height: 3.75rem;
+  }
+
+  /* Alone on the stub the initials stand in its middle. */
+  .mark {
+    margin-block: auto;
+    padding-block: 0;
+    font-size: 3rem;
+  }
+
+  .fields:empty {
+    display: none;
+  }
+}
+
+@container (min-width: 900px) {
+  .ticket {
+    --room: (100cqi - 52px) * 0.64 - 96px;
+
+    min-height: min(540px, calc(var(--screen-h, 100svh) - 160px));
+  }
+
+  /* The pair across the width of the ticket, what it is and when along its foot. */
+  .main {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto 1fr auto;
+    padding: 40px 48px;
+  }
+
+  .head,
+  .names {
+    grid-column: 1 / -1;
+  }
+
+  .names {
+    flex-flow: row wrap;
+    align-content: center;
+    align-items: baseline;
+    justify-content: flex-start;
+    column-gap: 0.35em;
+  }
+
+  .main .intro {
+    align-self: stretch;
+    max-width: none;
+    margin: 0;
+    padding: 16px 32px 0 0;
+    border-top: 1px solid var(--inv-rule);
+  }
+
+  .main .date {
+    align-content: start;
+    padding-left: 32px;
+    border-left: 1px solid var(--inv-rule);
+  }
+
+  .stub {
+    padding: 40px 40px 40px 28px;
+  }
+
+  .intro {
+    font-size: 1.125rem;
+    line-height: 1.625rem;
+  }
+
+  .date b {
+    font-size: 3.5rem;
+    line-height: 4rem;
+  }
+
+  .fields {
+    font-size: 1.125rem;
+    line-height: 1.625rem;
+  }
+
+  .fields .guest {
+    font-size: 2rem;
+    line-height: 2.375rem;
+  }
+
+  .fields b {
+    font-size: 2.25rem;
+    line-height: 2.5rem;
+  }
+
+  .seats b {
+    font-size: 5rem;
+    line-height: 5.25rem;
+  }
+}

@@ -1,0 +1,163 @@
+{
+  "title": "Sending",
+  "description": "Every household gets its own link and a message in its language.",
+  "noAccess": "Sending is open to the couple and to people with access to invitations.",
+  "readOnly": "Someone who may edit invitations can send them.",
+  "emptyTitle": "Nobody to send to yet",
+  "empty": "Add guests or import your list and every household gets its link.",
+  "toGuests": "Go to guests",
+  "tabs": {
+    "label": "What to send",
+    "invitation": "Invitations",
+    "reminder": "Remind · {count}"
+  },
+  "progress": "Sent: {sent} of {total}",
+  "filters": {
+    "label": "Status",
+    "all": "All",
+    "not_sent": "Not sent",
+    "sent": "Sent",
+    "opened": "Opened",
+    "answered": "Replied"
+  },
+  "search": "Search households",
+  "noMatch": "Nobody matches.",
+  "select": "Select: {name}",
+  "quick": "Send: {name}",
+  "stage": {
+    "none": "Not sent yet",
+    "sent": "Sent",
+    "opened": "Opened",
+    "answered": "Replied",
+    "revoked": "Link switched off",
+    "queued": "E-mail queued",
+    "emailFailed": "e-mail did not arrive"
+  },
+  "share": "Share",
+  "copyMessage": "Copy",
+  "copyFailed": "We could not copy it.",
+  "copyText": "Copy the text",
+  "viberMissing": "Viber did not open on this device.",
+  "preview": "What the household gets",
+  "editText": "Edit the text",
+  "revoked": "The link is switched off: the old message no longer opens.",
+  "emailFailed": "The last e-mail did not arrive. Check the address or send it another way.",
+  "createLink": "Create a link",
+  "newLink": "Create a new link",
+  "last": {
+    "marked": "Last: {channel}, {date}",
+    "sent": "E-mail sent: {date}",
+    "queued": "E-mail queued since {date}",
+    "failed": "E-mail did not arrive: {date}"
+  },
+  "marked": "Marked {count, plural, one {# household} other {# households}}",
+  "markSkipped": "Skipped {count, plural, one {# household with a switched-off link} other {# households with a switched-off link}}.",
+  "pending": {
+    "question": "{name}: did you send it?",
+    "yes": "Yes, mark it",
+    "no": "No",
+    "copied": "Copied with the link. Paste it into a message."
+  },
+  "emailAll": "E-mail everyone not yet sent · {count}",
+  "confirmEmail": {
+    "title": "Send {count, plural, one {# e-mail} other {# e-mails}}?",
+    "invitation": "Each household gets the invitation with its own link, in its language.",
+    "reminder": "Each household gets a short reminder with its own link.",
+    "confirm": "Send"
+  },
+  "batch": {
+    "progress": "E-mails: {done} of {total} sent",
+    "queued": "{count, plural, one {# e-mail queued} other {# e-mails queued}}",
+    "dismiss": "Hide"
+  },
+  "skip": {
+    "no_email": "No e-mail address",
+    "opted_out": "Unsubscribed from e-mail",
+    "revoked": "Link switched off",
+    "already_queued": "An e-mail just went out",
+    "answered": "Already replied",
+    "deadline_passed": "The reply date has passed"
+  },
+  "toAccount": "Go to your account",
+  "bulk": {
+    "label": "Actions for the selection",
+    "clear": "Clear selection",
+    "selected": "Selected: {count}",
+    "mark": "Mark sent",
+    "email": "E-mail"
+  },
+  "next": {
+    "start": "Send one by one · {count}",
+    "title": "One by one",
+    "progress": "{index} of {total}",
+    "asked": "Did you send it?",
+    "yes": "Yes, next",
+    "again": "Not yet",
+    "skip": "Skip",
+    "doneTitle": "That is all",
+    "done": "Marked as sent: {count}",
+    "back": "Back to the list"
+  },
+  "schedule": {
+    "none": "No reply date is set, so reminders will not go out by themselves.",
+    "set": "Set the date",
+    "deadline": "Reply by {date}",
+    "label": "Automatic e-mail reminders",
+    "step": "{date} · {days, plural, one {# day} other {# days}} before",
+    "passed": " — done"
+  },
+  "remind": {
+    "summary": "No reply: {count}. Already reminded by e-mail: {emailed}.",
+    "emailAll": "Remind by e-mail · {count}",
+    "quick": "Remind: {name}",
+    "reminded": "Reminded {date}",
+    "nobodyTitle": "Nobody to remind",
+    "nobody": "Everyone who got an invitation has replied. Or nothing has been sent yet.",
+    "allRemindedTitle": "Everyone is reminded",
+    "allReminded": "{count, plural, one {# household got the e-mail.} other {# households got the e-mail.}}",
+    "toList": "Go to invitations",
+    "reason": {
+      "no_email": "No e-mail address — write to them yourself",
+      "opted_out": "Unsubscribed from e-mail — write to them yourself",
+      "email_failed": "The e-mail did not arrive",
+      "not_emailed": "Not reminded by e-mail yet"
+    }
+  },
+  "text": {
+    "title": "Message text",
+    "intro": "It travels with the link in messengers and shows in the link preview.",
+    "language": "Language",
+    "label": "Your text",
+    "hint": "Up to {max} characters. Leave it empty to use ours."
+  },
+  "unsubscribe": {
+    "tab": "E-mail",
+    "home": "Home page",
+    "confirm": "Unsubscribe",
+    "resubscribe": "Send them again",
+    "ask": {
+      "title": "Stop these e-mails?",
+      "household": "We will no longer send invitations or reminders to your address. You can still reply through your link.",
+      "all": "You will get no summaries, reminders or other optional messages.",
+      "digest": "You will no longer get summaries of replies.",
+      "deadline": "You will no longer get reply date reminders.",
+      "payments": "You will no longer get e-mail about payments."
+    },
+    "done": {
+      "title": "E-mail switched off",
+      "household": "We will not write to this address about the invitation again. Your link works as before.",
+      "all": "Optional messages will no longer arrive.",
+      "digest": "Summaries of replies will no longer arrive.",
+      "deadline": "Reply date reminders will no longer arrive.",
+      "payments": "E-mail about payments will no longer arrive."
+    },
+    "invalid": {
+      "title": "This link did not work",
+      "body": "Open the link straight from the e-mail. If that fails, write to whoever invited you."
+    },
+    "limited": {
+      "title": "Too many attempts",
+      "body": "Wait a little and open the link again."
+    }
+  }
+}

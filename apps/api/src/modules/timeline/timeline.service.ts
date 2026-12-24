@@ -1,0 +1,203 @@
+import { Inject, Injectable } from '@nestjs/common';
+import type {
+  createTimelineItemSchema,
+  reorderTimelineSchema,
+  shiftTimelineSchema,
+  TimelineDto,
+  updateTimelineItemSchema,
+} from '@wp/core/contracts/timeline';
+import type { LocalizedText } from '@wp/core/contracts/events';
+import { AppError } from '@wp/core/errors';
+import { can } from '@wp/core/policy';
+import { fromDbDate } from '@wp/core/time';
+import {
+  minuteOf,
+  overlaps,
+  reorder,
+  shiftFrom,
+  sortSchedule,
+  type TimeChange,
+} from '@wp/core/timeline';
+import type { Db, TimelineItem } from '@wp/db';
+import type { z } from 'zod';
+import type { SessionContext, WeddingContext } from '../../access/types.js';
+import { ActivityLog } from '../../infra/activity-log.js';
+import { Plans } from '../../infra/plans.js';
+import { DB } from '../../infra/tokens.js';
+import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
+import { userActor } from '../guests/actor.js';
+import { entry, EVENT_ORDER, zoneOf } from './view.js';
+
+export const MAX_ITEMS_PER_EVENT = 200;
+
+export interface Caller {
+  context: WeddingContext;
+  session: SessionContext;
+}
+
+const outOfRange = (path: string) =>
+  new AppError('validation_failed', 'The time would leave the plan', [
+    { path, message: 'out_of_range' },
+  ]);
+
+@Injectable()
+export class TimelineService {
+  constructor(
+    @Inject(DB) private readonly db: Db,
+    private readonly plans: Plans,
+    private readonly activity: ActivityLog,
+  ) {}
+
+  async included(weddingId: string): Promise<boolean> {
+    return (await this.plans.forWedding(weddingId)).features.timeline;
+  }
+
+  async get({ context }: Caller): Promise<TimelineDto> {
+    const { wedding, facts } = context;
+    const [events, items, included] = await Promise.all([
+      this.db.event.findMany({ where: { weddingId: wedding.id }, orderBy: [...EVENT_ORDER] }),
+      this.db.timelineItem.findMany({ where: { weddingId: wedding.id } }),
+      this.included(wedding.id),
+    ]);
+    return {
+      events: events.map((event) => {
+        const own = sortSchedule(items.filter((i) => i.eventId === event.id));
+        return {
+          id: event.id,
+          kind: event.kind,
+          title: event.title as LocalizedText | null,
+          date: fromDbDate(event.date),
+          zone: zoneOf(event, wedding.timezone),
+          items: own.map((item) => ({
+            ...entry(item, event, wedding.timezone),
+            id: item.id,
+            eventId: item.eventId,
+            sortOrder: item.sortOrder,
+          })),
+          overlaps: overlaps(own).map(([a, b]) => ({
+            itemIds: [a.id, b.id] as [string, string],
+            sameResponsible: a.responsible !== null && a.responsible === b.responsible,
+          })),
+        };
+      }),
+      included,
+      canWrite: included && can(facts, 'timeline', 'write'),
+    };
+  }
+
+  private async change<T>(
+    { context, session }: Caller,
+    action: string,
+    work: (tx: Tx, weddingId: string) => Promise<{ entityId: string; result: T }>,
+  ): Promise<T> {
+    const weddingId = context.wedding.id;
+    await this.plans.assertFeature(weddingId, 'timeline');
+    return transact(this.db, async (tx) => {
+      await lockWedding(tx, weddingId);
+      const { entityId, result } = await work(tx, weddingId);
+      await this.activity.record(
+        {
+          weddingId,
+          actor: userActor(session),
+          action,
+          entityType: 'timeline_item',
+          entityId,
+        },
+        tx,
+      );
+      return result;
+    });
+  }
+
+  private async item(tx: Tx, weddingId: string, id: string): Promise<TimelineItem> {
+    const item = await tx.timelineItem.findFirst({ where: { id, weddingId } });
+    if (!item) throw new AppError('not_found');
+    return item;
+  }
+
+  private async apply(tx: Tx, changes: readonly TimeChange[]): Promise<void> {
+    for (const { id, ...data } of changes) await tx.timelineItem.update({ where: { id }, data });
+  }
+
+  create(
+    caller: Caller,
+    input: z.output<typeof createTimelineItemSchema>,
+  ): Promise<{ id: string }> {
+    return this.change(caller, 'timeline_item.created', async (tx, weddingId) => {
+      const event = await tx.event.count({ where: { id: input.eventId, weddingId } });
+      if (!event) throw new AppError('not_found');
+      const existing = await tx.timelineItem.findMany({
+        where: { eventId: input.eventId },
+        select: { sortOrder: true },
+      });
+      if (existing.length >= MAX_ITEMS_PER_EVENT) {
+        throw new AppError('limit_reached', 'Limit reached', {
+          name: 'timelineItems',
+          limit: MAX_ITEMS_PER_EVENT,
+        });
+      }
+      const sortOrder = Math.max(-1, ...existing.map((i) => i.sortOrder)) + 1;
+      const { id } = await tx.timelineItem.create({ data: { ...input, weddingId, sortOrder } });
+      return { entityId: id, result: { id } };
+    });
+  }
+
+  update(
+    caller: Caller,
+    id: string,
+    { shiftFollowing, ...input }: z.output<typeof updateTimelineItemSchema>,
+  ): Promise<void> {
+    return this.change(caller, 'timeline_item.updated', async (tx, weddingId) => {
+      const current = await this.item(tx, weddingId, id);
+      if (shiftFollowing) {
+        const delta =
+          minuteOf({
+            startTime: input.startTime ?? current.startTime,
+            dayOffset: input.dayOffset ?? current.dayOffset,
+          }) - minuteOf(current);
+        if (delta !== 0) {
+          const items = await tx.timelineItem.findMany({ where: { eventId: current.eventId } });
+          const changes = shiftFrom(items, id, delta);
+          if (!changes) throw outOfRange('startTime');
+          await this.apply(tx, changes);
+        }
+      }
+      await tx.timelineItem.update({ where: { id }, data: input });
+      return { entityId: id, result: undefined };
+    });
+  }
+
+  remove(caller: Caller, id: string): Promise<void> {
+    return this.change(caller, 'timeline_item.deleted', async (tx, weddingId) => {
+      await this.item(tx, weddingId, id);
+      await tx.timelineItem.delete({ where: { id } });
+      return { entityId: id, result: undefined };
+    });
+  }
+
+  shift(caller: Caller, { itemId, minutes }: z.output<typeof shiftTimelineSchema>): Promise<void> {
+    return this.change(caller, 'timeline_item.shifted', async (tx, weddingId) => {
+      const current = await this.item(tx, weddingId, itemId);
+      const items = await tx.timelineItem.findMany({ where: { eventId: current.eventId } });
+      const changes = shiftFrom(items, itemId, minutes);
+      if (!changes) throw outOfRange('minutes');
+      await this.apply(tx, changes);
+      return { entityId: itemId, result: undefined };
+    });
+  }
+
+  reorder(
+    caller: Caller,
+    { eventId, itemIds }: z.output<typeof reorderTimelineSchema>,
+  ): Promise<void> {
+    return this.change(caller, 'timeline_item.reordered', async (tx, weddingId) => {
+      const items = await tx.timelineItem.findMany({ where: { weddingId, eventId } });
+      if (items.length === 0) throw new AppError('not_found');
+      const changes = reorder(items, itemIds);
+      // The list the caller saw is no longer the list there is.
+      if (!changes) throw new AppError('conflict', 'The plan has changed', { reason: 'items' });
+      await this.apply(tx, changes);
+      return { entityId: eventId, result: undefined };
+    });
+  }
+}
