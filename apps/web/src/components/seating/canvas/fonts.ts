@@ -30,14 +30,26 @@ function adopt(theme: Theme): boolean {
   return true;
 }
 
+/** How long an empty canvas waits for its fonts before it shows the plan in others. */
+const PATIENCE_MS = 3000;
+
 /**
  * Calls `then` once `theme` can be painted with: at once when the fonts are there already, so
- * that the first picture of the canvas is the plan and not an empty sheet.
+ * that the first picture of the canvas is the plan and not an empty sheet. Fonts that fail or
+ * hang do not keep the plan back; `then` is called again if they come after all.
  */
 export function withCanvasFonts(theme: Theme, then: () => void): void {
   if (adopt(theme)) return then();
-  void Promise.resolve(early).then(async () => {
-    if (!adopt(theme)) await loadCanvasFonts(theme);
+  const patience = setTimeout(then, PATIENCE_MS);
+  const show = () => {
+    clearTimeout(patience);
     then();
+  };
+  void Promise.resolve(early).then(async () => {
+    if (adopt(theme)) return show();
+    // They were tried for this very theme: show the plan now and try again behind it.
+    if (loaded?.display === theme.display) show();
+    await loadCanvasFonts(theme).catch(() => undefined);
+    show();
   });
 }

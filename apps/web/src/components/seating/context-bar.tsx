@@ -22,7 +22,6 @@ import { useTranslations } from 'next-intl';
 import {
   memo,
   useCallback,
-  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -384,29 +383,19 @@ function ScrollRow({ children }: { children: ReactNode }) {
   );
 }
 
-interface BarProps {
-  onDuplicate: () => void;
-  onDelete: () => void;
-}
-
-export function ContextBar(props: BarProps) {
-  const selection = useUi((s) => s.selection);
-  // A press on a table starts a drag, which must not wait for the controls of that table to
-  // appear: they follow in a render that gives way to the pointer. Letting go shows at once,
-  // as what was selected may be gone.
-  const later = useDeferredValue(selection);
-  return <BarContents {...props} selection={selection.length === 0 ? selection : later} />;
-}
-
-const BarContents = memo(function BarContents({
+/** Never deferred: controls of the table selected before would still take edits, and save them. */
+export const ContextBar = memo(function ContextBar({
   onDuplicate,
   onDelete,
-  selection,
-}: BarProps & { selection: readonly string[] }) {
+}: {
+  onDuplicate: () => void;
+  onDelete: () => void;
+}) {
   const t = useTranslations('seating');
   const { engine, canBuild } = useEditor();
   // A proposal or a saved version has its own bar over the plan.
   const looking = useUi((s) => s.proposal !== null || s.preview !== null);
+  const selection = useUi((s) => s.selection);
   const elements = useEngine((s) => s.elements);
   const readOnly = useEngine((s) => selection.some((id) => isReadOnlyTable(s, id)));
   const chosen = selection.flatMap((id) => elements[id] ?? []);
