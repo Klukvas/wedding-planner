@@ -152,6 +152,27 @@ test('two browsers see each other’s tables and are told about a shared one', a
     expect((await elements()).map((e) => e.tableLabel)).toEqual(['11', '22', '3']);
   });
 
+  await test.step('the controls belong to the table just pressed, from the press on', async () => {
+    const { page } = one;
+    await select(page, START[0]!);
+    await expect(page.getByRole('textbox', { name: 'Номер стола' })).toHaveValue('11');
+    // Looked at right behind the press: a moment later any click would already be too late.
+    const shown = page.evaluate(
+      () =>
+        new Promise<string | undefined>((resolve) => {
+          const read = () =>
+            [...document.querySelectorAll<HTMLInputElement>('[data-testid="context-bar"] input')]
+              .map((input) => input.value)
+              .find((value) => value === '11' || value === '22');
+          window.addEventListener('pointerdown', () => queueMicrotask(() => resolve(read())), {
+            once: true,
+          });
+        }),
+    );
+    await select(page, START[1]!);
+    expect(await shown).toBe('22');
+  });
+
   await test.step('the same table: the second writer is warned and keeps the first', async () => {
     // The second browser hears nothing until it has made its own change.
     const held: Route[] = [];

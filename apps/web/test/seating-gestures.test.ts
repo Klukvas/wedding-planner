@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ElementDto } from '@wp/core/contracts/floor';
+import { handleLayout, handlePoints } from '../src/lib/floor/handles';
 import { Gestures } from '../src/components/seating/canvas/gestures';
 import { createUiStore } from '../src/lib/floor/ui-store';
 
@@ -87,7 +88,7 @@ function setup() {
       shiftKey: false,
       altKey: false,
     });
-  return { gestures, painter, engine, lifted, hooks, send };
+  return { gestures, painter, engine, lifted, hooks, ui, send };
 }
 
 /** Picks the table up by its middle. */
@@ -143,6 +144,21 @@ describe('pointer movement and frames', () => {
     t.send('pointerup', 300, 250);
     expect(t.engine.commitGesture).not.toHaveBeenCalled();
   });
+
+  it.each(['resize', 'rotate'] as const)(
+    'holds the table from the first movement of a %s',
+    (kind) => {
+      const t = setup();
+      t.ui.setState({ selection: ['t1'] });
+      const { pad, stem } = handleLayout(false);
+      const at = handlePoints(table, stem, pad)[kind === 'resize' ? 'se' : 'rotate'];
+      t.send('pointerdown', at.x, at.y);
+      expect(t.gestures.busy).toBe(false);
+      t.send('pointermove', 320, 320);
+      // Before any frame: a Delete pressed now has to find the table in the hand.
+      expect(t.gestures.busy).toBe(true);
+    },
+  );
 
   it('pans once a frame', () => {
     const t = setup();

@@ -60,8 +60,37 @@ describe('canvas fonts', () => {
     const paint = vi.fn();
     withCanvasFonts(mine, paint);
     await settled();
-    expect(paint).toHaveBeenCalledOnce();
+    // Once without them, once more when the second try brought them.
+    expect(paint).toHaveBeenCalledTimes(2);
     expect(mine.numerals).toBe('Lining, Serif');
     expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not keep the plan back for a second failure', async () => {
+    load.mockImplementationOnce(async () => {});
+    load.mockImplementation(() => new Promise(() => {}));
+    const { requestCanvasFonts, withCanvasFonts } =
+      await import('../src/components/seating/canvas/fonts');
+    requestCanvasFonts();
+    await settled();
+    const paint = vi.fn();
+    withCanvasFonts(theme(), paint);
+    await settled();
+    expect(paint).toHaveBeenCalledOnce();
+  });
+
+  it('shows the plan without fonts that never answer', async () => {
+    vi.useFakeTimers();
+    load.mockImplementation(() => new Promise(() => {}));
+    const { requestCanvasFonts, withCanvasFonts } =
+      await import('../src/components/seating/canvas/fonts');
+    requestCanvasFonts();
+    const paint = vi.fn();
+    withCanvasFonts(theme(), paint);
+    await vi.advanceTimersByTimeAsync(2900);
+    expect(paint).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(paint).toHaveBeenCalledOnce();
+    vi.useRealTimers();
   });
 });

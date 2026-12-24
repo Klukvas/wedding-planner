@@ -323,10 +323,8 @@ try {
   };
   console.log('median', JSON.stringify(verdict));
   // "visibleMs" is the plan on screen (drawn by the server), "openMs" the canvas ready to edit.
-  const over = verdict.visibleMs > BUDGET.openMs || verdict.dragP95 > BUDGET.frameP95Ms;
-  if (verdict.openMs > BUDGET.openMs) {
-    console.log(`note: the editable canvas took ${verdict.openMs} ms`);
-  }
+  // The budget holds the latter: a plan that cannot be edited yet is not open.
+  const over = verdict.openMs > BUDGET.openMs || verdict.dragP95 > BUDGET.frameP95Ms;
   console.log(over ? 'OVER BUDGET' : 'within budget', JSON.stringify(BUDGET));
   process.exitCode = over ? 1 : 0;
 } finally {

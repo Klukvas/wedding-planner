@@ -289,6 +289,10 @@ export class Gestures {
       // At once: a guest drag takes this very event over.
       return this.begin(mode, event);
     }
+    // At once too: from the first movement on, the keyboard has to leave the table alone.
+    if ((mode.kind === 'resize' || mode.kind === 'rotate') && !this.painter.drag) {
+      return this.apply(at, event);
+    }
     // A mouse can report several times per frame; only where it is by then needs showing.
     this.latest = event;
     this.frame ||= requestAnimationFrame(this.flush);

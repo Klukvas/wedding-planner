@@ -267,6 +267,8 @@ export default function FloorCanvas(props: FloorCanvasProps) {
       if (!alive) return;
       resetTextMeasure();
       sprites.clear();
+      // Fonts that come late find a plan already drawn without them.
+      update();
       setReady(true);
     });
     return () => {
