@@ -38,7 +38,7 @@ state_dir() {
   printf '%s' "${directory:-$ROOT/var/releases}"
 }
 
-# An image prefix like "account/name" is a repository in a registry: images come from there.
+# An image prefix like "ghcr.io/account/name" is a repository in a registry: images come from there.
 from_registry() { [[ $(env_value IMAGE_PREFIX) == */* ]]; }
 
 # Removes the images of this project except those of the running and the previous release.

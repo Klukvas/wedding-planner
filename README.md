@@ -270,16 +270,15 @@ Playwright), `postgres`, `redis`, разовый `migrate`. Процессы п�
 ### Автодеплой
 
 `.github/workflows/deploy.yml`: на каждый PR — typecheck, lint, все тесты и e2e. На `main` после
-них образы публикуются в Docker Hub (`аккаунт/wedding-planner-{api,web,worker,migrate}`, тег —
+них образы публикуются в реестре GitHub (`ghcr.io/аккаунт/wedding-planner-{api,web,worker,migrate}`, тег —
 полный хеш коммита), затем GitHub по SSH обновляет тестовый стенд в `/opt/wedding-planner`:
 бэкап, миграции, запуск, smoke. При неудаче возвращается предыдущий релиз. На сервере остаются
-образы текущего и предыдущего релизов, остальные удаляются; теги в Docker Hub не удаляются.
+образы текущего и предыдущего релизов, остальные удаляются; в реестре — 10 последних. Доступ к реестру GitHub выдаёт сам на время
+деплоя.
 Секреты приложения и пароль стенда создаёт сервер, в GitHub их нет.
 
 | Где | Имя | Что |
 | --- | --- | --- |
-| repository secret | `DOCKERHUB_TOKEN` | токен Docker Hub с правом Read & Write |
-| repository variable | `DOCKERHUB_USERNAME` | имя аккаунта Docker Hub |
 | environment `test`, secret | `SSH_KEY` | закрытый ключ для входа на сервер |
 | environment `test`, variable | `SERVER_HOST` | IP сервера |
 | environment `test`, variable | `SERVER_USER` | пользователь, по умолчанию `root` |

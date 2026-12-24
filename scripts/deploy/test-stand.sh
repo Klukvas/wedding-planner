@@ -2,7 +2,7 @@
 # Sets up or updates a test stand on this server: payments are simulated, mail stays on the
 # server, and the site asks for a shared password. Not for real couples and guests.
 # usage: scripts/deploy/test-stand.sh <address> [tag]  (203-0-113-7.sslip.io or test.example.com)
-# With IMAGE_PREFIX=account/name the images are downloaded, not built: then pass their tag.
+# With IMAGE_PREFIX=ghcr.io/account/name the images are downloaded, not built: then pass their tag.
 # The settings are written once, to ENV_FILE (.env.production); later runs keep them.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

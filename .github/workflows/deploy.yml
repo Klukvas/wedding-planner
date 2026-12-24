@@ -1,5 +1,5 @@
-# Checks every pull request. A push to main is checked, published to Docker Hub and deployed to
-# the server of the "test" environment. A manual run with a tag returns to that release.
+# Checks every pull request. A push to main is checked, its images go to the GitHub registry and
+# from there to the server of the "test" environment. A manual run with a tag returns to that release.
 # The names of the secrets and variables are in README, "Автодеплой".
 name: Check and deploy
 
@@ -52,9 +52,13 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
     env:
-      IMAGE_PREFIX: ${{ vars.DOCKERHUB_USERNAME }}/wedding-planner
       IMAGE_TAG: ${{ github.sha }}
+      # One registry entry per image, so that counting entries counts releases.
+      BUILDX_NO_DEFAULT_ATTESTATIONS: '1'
       # The compose file insists on these; an image build uses none of them.
       POSTGRES_PASSWORD: unused
       INTERNAL_API_SECRET: unused
@@ -66,8 +70,11 @@ jobs:
         with: { persist-credentials: false }
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
-          username: ${{ vars.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Image names are lower case, the account name is not.
+      - run: echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}" >>"$GITHUB_ENV"
       - run: docker compose -f docker-compose.prod.yml build migrate api worker web
       - run: docker compose -f docker-compose.prod.yml push migrate api worker web
 
@@ -79,13 +86,15 @@ jobs:
       && (needs.images.result == 'success' || inputs.rollback_to) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
     environment:
       name: test
       url: https://${{ vars.SITE_ADDRESS }}
     env:
       SERVER: ${{ vars.SERVER_USER || 'root' }}@${{ vars.SERVER_HOST }}
       SITE_ADDRESS: ${{ vars.SITE_ADDRESS }}
-      IMAGE_PREFIX: ${{ vars.DOCKERHUB_USERNAME }}/wedding-planner
       ROLLBACK_TO: ${{ inputs.rollback_to }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,4 +109,27 @@ jobs:
           printf '%s\n' "$SSH_KNOWN_HOSTS" >~/.ssh/known_hosts
           printf 'Host *\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n  BatchMode yes\n  StrictHostKeyChecking yes\n  ServerAliveInterval 30\n' >~/.ssh/config
       - name: Deploy
-        run: scripts/deploy/remote.sh
+        env:
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: IMAGE_PREFIX="ghcr.io/${GITHUB_REPOSITORY,,}" scripts/deploy/remote.sh
+
+  clean:
+    name: remove old images (${{ matrix.image }})
+    needs: deploy
+    # Not after a rollback: the release returned to may be an old one.
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && !inputs.rollback_to }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [api, web, worker, migrate]
+    steps:
+      - uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5.0.0
+        with:
+          package-name: wedding-planner-${{ matrix.image }}
+          package-type: container
+          min-versions-to-keep: 10
