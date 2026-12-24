@@ -10,10 +10,12 @@ base=${base%/}
 [ -n "$base" ] || die "no address: pass it or set WEB_ORIGIN"
 cacert=$(env_value SMOKE_CACERT)
 resolve=$(env_value SMOKE_RESOLVE)
+gate=$(env_value GATE_PASSWORD)
 failed=0
 
 request() {
   curl --silent --show-error --max-time 20 --retry 5 --retry-delay 3 --retry-all-errors \
+    ${gate:+--user "$(env_value GATE_USER):$gate"} \
     ${cacert:+--cacert "$cacert"} ${resolve:+--resolve "$resolve"} "$@"
 }
 
@@ -29,7 +31,8 @@ check() {
 status() { request -o /dev/null -w '%{http_code}' "$@" || echo 000; }
 contains() { if grep -q -- "$2" <<<"$1"; then echo yes; else echo no; fi; }
 
-health=$(request "$base/api/v1/health" || true)
+# Right after the first start the certificate may still be on its way.
+health=$(request --retry 30 "$base/api/v1/health" || true)
 check 'database and queue are reachable' yes "$(contains "$health" '"status":"ok"')"
 for locale in uk pl en; do
   check "landing page /$locale" 200 "$(status "$base/$locale")"

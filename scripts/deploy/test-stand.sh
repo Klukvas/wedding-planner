@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# Sets up or updates a test stand on this server: payments are simulated, mail stays on the
+# server, and the site asks for a shared password. Not for real couples and guests.
+# usage: scripts/deploy/test-stand.sh <address>     (e.g. 203-0-113-7.sslip.io or test.example.com)
+# The settings are written once, to ENV_FILE (.env.production); later runs keep them.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+export ENV_FILE=${ENV_FILE:-$PWD/.env.production}
+
+fail() {
+  echo "error: $*" >&2
+  exit 1
+}
+secret() { openssl rand -hex 32; }
+
+for tool in docker openssl git curl; do
+  command -v "$tool" >/dev/null || fail "$tool is not installed"
+done
+docker compose version >/dev/null 2>&1 || fail 'the Docker Compose plugin is not installed'
+
+if [ ! -f "$ENV_FILE" ]; then
+  address=${1:-}
+  [[ $address =~ ^[a-z0-9.-]+\.[a-z0-9-]+$ ]] || fail 'pass the address of the stand, without https://'
+  password=$(openssl rand -hex 6)
+  umask 077
+  cat >"$ENV_FILE.new" <<SETTINGS
+COMPOSE_EXTRA_FILE=docker-compose.test.yml
+COMPOSE_PROJECT_NAME=wedding-test
+SITE_ADDRESS=$address
+WEB_ORIGIN=https://$address
+BRAND_DOMAIN=$address
+POSTGRES_PASSWORD=$(secret)
+APP_SECRET=$(secret)
+INVITE_TOKEN_SECRET=$(secret)
+INTERNAL_API_SECRET=$(secret)
+ALLOW_FAKE_PROVIDERS=true
+FAKE_PAYMENTS_SECRET=$(secret)
+MAIL_DRIVER=smtp
+SMTP_URL=smtp://mailpit:1025
+MAIL_FROM="Wedding Planner <no-reply@$address>"
+SUPPORT_EMAIL=support@$address
+GATE_USER=test
+GATE_PASSWORD=$password
+GATE_BASIC=$(printf 'test:%s' "$password" | base64)
+SETTINGS
+  mv "$ENV_FILE.new" "$ENV_FILE"
+fi
+source scripts/deploy/lib.sh
+[ "$(env_value COMPOSE_EXTRA_FILE)" = docker-compose.test.yml ] ||
+  fail "$ENV_FILE is not the settings file of a test stand"
+
+project=$(env_value COMPOSE_PROJECT_NAME)
+for port in "$(env_value HTTP_PORT)" "$(env_value HTTPS_PORT)"; do
+  [ -n "$port" ] || continue
+  ports="${ports:-} $port"
+done
+for port in ${ports:-80 443}; do
+  other=$(docker ps --filter "publish=$port" --format '{{.Names}}' | grep -v "^$project-" || true)
+  [ -z "$other" ] || fail "port $port is taken by $other: stop it first"
+done
+
+# Building the site needs more than a small server has.
+memory=$(awk '/^(MemTotal|SwapTotal):/ { sum += $2 } END { print int(sum / 1024) }' /proc/meminfo)
+if [ "$memory" -lt 6000 ] && [ ! -e /swapfile ]; then
+  [ "$(id -u)" = 0 ] || fail 'not enough memory to build: run as root once, to add a swap file'
+  echo 'Adding 4 GB of swap in /swapfile'
+  fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null
+  swapon /swapfile
+  grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+fi
+
+scripts/deploy/deploy.sh
+
+origin=$(env_value WEB_ORIGIN)
+cat <<DONE
+
+The test stand is ready.
+  Site:     $origin
+  Mailbox:  $origin/mail/
+  Login:    $(env_value GATE_USER)
+  Password: $(env_value GATE_PASSWORD)
+DONE

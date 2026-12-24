@@ -1,0 +1,54 @@
+# Reverse proxy of a test stand: docker-compose.test.yml uses it in place of deploy/Caddyfile.
+# The cabinet, the landing page and the mailbox ask for one shared password. Guest pages do not:
+# they open from messengers, whose browsers may not ask, and their links cannot be guessed.
+{
+	admin 127.0.0.1:2019
+	on_demand_tls {
+		ask http://api:4000/api/v1/billing/tls-check
+	}
+}
+
+(stand) {
+	encode zstd gzip
+	request_body {
+		max_size 12MB
+	}
+	header X-Robots-Tag "noindex, nofollow"
+
+	handle /robots.txt {
+		respond "User-agent: *
+Disallow: /
+"
+	}
+
+	@closed {
+		not path /g/* /i/* /t/* /find/* /unsubscribe /unsubscribe/* /_next/* /api/* /icon.svg
+		not header Authorization "Basic {$GATE_BASIC}"
+	}
+	handle @closed {
+		header WWW-Authenticate `Basic realm="Test stand", charset="UTF-8"`
+		respond "The test stand asks for its password." 401
+	}
+
+	# Every mail the stand sends ends up here; none leaves the server.
+	handle /mail* {
+		reverse_proxy mailpit:8025
+	}
+	handle {
+		reverse_proxy web:3000 {
+			header_up -Authorization
+		}
+	}
+}
+
+{$SITE_ADDRESS} {
+	{$CADDY_TLS}
+	import stand
+}
+
+https:// {
+	tls {$CADDY_ISSUER} {
+		on_demand
+	}
+	import stand
+}

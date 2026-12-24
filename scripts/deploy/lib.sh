@@ -9,10 +9,6 @@ die() {
 
 [ -f "$ENV_FILE" ] || die "no settings file at $ENV_FILE (see README, or set ENV_FILE)"
 
-compose() {
-  docker compose --env-file "$ENV_FILE" -f "$ROOT/docker-compose.prod.yml" "$@"
-}
-
 # The value of a variable: from the environment, else from the settings file. The file is read,
 # never executed.
 env_value() {
@@ -25,6 +21,14 @@ env_value() {
   line=${line#*=}
   line=${line%\"}
   printf '%s' "${line#\"}"
+}
+
+compose_files=(-f "$ROOT/docker-compose.prod.yml")
+# COMPOSE_EXTRA_FILE, relative to the repository, is laid over the production stack.
+extra_file=$(env_value COMPOSE_EXTRA_FILE)
+[ -z "$extra_file" ] || compose_files+=(-f "$ROOT/$extra_file")
+compose() {
+  docker compose --env-file "$ENV_FILE" "${compose_files[@]}" "$@"
 }
 
 # Where deploy.sh records what is running.
