@@ -41,6 +41,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      # Poppler reads the printed PDFs; a test that needs it is skipped without it.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
       - if: matrix.services
         run: docker compose up -d --wait ${{ matrix.services }}
       - if: matrix.browser
