@@ -9,7 +9,7 @@ Commits: `<type>(<scope>): <description>`, body says why, last line `[skip ci]`,
 
 ## Deploy
 
-**Not agreed with the owner. Never deploy, create accounts or change DNS without the owner's approval (docs/plan/OWNER-QUEUE.md).** Verified only on a throwaway local stack.
+**A merge into `main` deploys the test stand (`.github/workflows/deploy.yml`, README "Автодеплой"), so merging needs the owner's approval, as do accounts and DNS.** There is no production yet.
 
 - Stack: `docker-compose.prod.yml` + `deploy/Caddyfile`; images from `Dockerfile` (targets web, api, worker, migrate). Settings: `.env.production` (or `ENV_FILE`), variables in `.env.example`.
 - Release: `scripts/deploy/deploy.sh [tag]` (build, backup, migrate, start, smoke; returns to the previous release on failure). Rollback: `scripts/deploy/rollback.sh [tag]`. Check: `scripts/smoke/smoke.sh`.

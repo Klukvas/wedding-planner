@@ -232,7 +232,7 @@ docker compose --env-file .env.production -f docker-compose.prod.yml exec postgr
 
 ## Production: сборка, деплой, откат
 
-**Не согласовано с владельцем. Никуда не развёрнуто.** Проверено только локально, на временном
+Боевой установки ещё не было. Проверено только локально, на временном
 наборе контейнеров.
 
 Состав `docker-compose.prod.yml`: `caddy` (единственный открытый наружу, TLS, поддомены
@@ -266,6 +266,28 @@ Playwright), `postgres`, `redis`, разовый `migrate`. Процессы п�
 адрес вида `203-0-113-7.sslip.io`, где цифры — IP сервера. Настройки и пароль скрипт создаёт один
 раз в `.env.production`; повторный запуск без адреса обновляет стенд. Если памяти меньше 6 ГБ,
 добавляет файл подкачки `/swapfile` на 4 ГБ.
+
+### Автодеплой
+
+`.github/workflows/deploy.yml`: на каждый PR — typecheck, lint, все тесты и e2e. На `main` после
+них образы публикуются в Docker Hub (`аккаунт/wedding-planner-{api,web,worker,migrate}`, тег —
+полный хеш коммита), затем GitHub по SSH обновляет тестовый стенд в `/opt/wedding-planner`:
+бэкап, миграции, запуск, smoke. При неудаче возвращается предыдущий релиз. На сервере остаются
+образы текущего и предыдущего релизов, остальные удаляются; теги в Docker Hub не удаляются.
+Секреты приложения и пароль стенда создаёт сервер, в GitHub их нет.
+
+| Где | Имя | Что |
+| --- | --- | --- |
+| repository secret | `DOCKERHUB_TOKEN` | токен Docker Hub с правом Read & Write |
+| repository variable | `DOCKERHUB_USERNAME` | имя аккаунта Docker Hub |
+| environment `test`, secret | `SSH_KEY` | закрытый ключ для входа на сервер |
+| environment `test`, variable | `SERVER_HOST` | IP сервера |
+| environment `test`, variable | `SERVER_USER` | пользователь, по умолчанию `root` |
+| environment `test`, variable | `SSH_KNOWN_HOSTS` | строка ключа сервера из `known_hosts` |
+| environment `test`, variable | `SITE_ADDRESS` | адрес стенда без `https://` |
+
+Откат: Actions → Check and deploy → Run workflow, в поле — хеш нужного релиза. Коммит с пометкой
+`[skip ci]` в сообщении GitHub не проверяет и не деплоит.
 
 Локальный прогон: в файле настроек задать `COMPOSE_PROJECT_NAME`, `WEB_ORIGIN` и
 `SITE_ADDRESS` на `*.localhost`, `HTTP_PORT`, `HTTPS_PORT`, `CADDY_TLS="tls internal"`,

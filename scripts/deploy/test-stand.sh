@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Sets up or updates a test stand on this server: payments are simulated, mail stays on the
 # server, and the site asks for a shared password. Not for real couples and guests.
-# usage: scripts/deploy/test-stand.sh <address>     (e.g. 203-0-113-7.sslip.io or test.example.com)
+# usage: scripts/deploy/test-stand.sh <address> [tag]  (203-0-113-7.sslip.io or test.example.com)
+# With IMAGE_PREFIX=account/name the images are downloaded, not built: then pass their tag.
 # The settings are written once, to ENV_FILE (.env.production); later runs keep them.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -13,7 +14,7 @@ fail() {
 }
 secret() { openssl rand -hex 32; }
 
-for tool in docker openssl git curl; do
+for tool in docker openssl curl; do
   command -v "$tool" >/dev/null || fail "$tool is not installed"
 done
 docker compose version >/dev/null 2>&1 || fail 'the Docker Compose plugin is not installed'
@@ -45,6 +46,11 @@ GATE_BASIC=$(printf 'test:%s' "$password" | base64)
 SETTINGS
   mv "$ENV_FILE.new" "$ENV_FILE"
 fi
+if [ -n "${IMAGE_PREFIX:-}" ] && ! grep -qx "IMAGE_PREFIX=$IMAGE_PREFIX" "$ENV_FILE"; then
+  # Rollback and backup need it too.
+  sed -i '/^IMAGE_PREFIX=/d' "$ENV_FILE"
+  echo "IMAGE_PREFIX=$IMAGE_PREFIX" >>"$ENV_FILE"
+fi
 source scripts/deploy/lib.sh
 [ "$(env_value COMPOSE_EXTRA_FILE)" = docker-compose.test.yml ] ||
   fail "$ENV_FILE is not the settings file of a test stand"
@@ -59,19 +65,24 @@ for port in ${ports:-80 443}; do
   [ -z "$other" ] || fail "port $port is taken by $other: stop it first"
 done
 
-# Building the site needs more than a small server has.
+# Building the site, or several PDFs and photos at once, needs more than a small server has.
 memory=$(awk '/^(MemTotal|SwapTotal):/ { sum += $2 } END { print int(sum / 1024) }' /proc/meminfo)
 if [ "$memory" -lt 6000 ] && [ ! -e /swapfile ]; then
-  [ "$(id -u)" = 0 ] || fail 'not enough memory to build: run as root once, to add a swap file'
+  [ "$(id -u)" = 0 ] || fail 'not enough memory: run as root once, to add a swap file'
   echo 'Adding 4 GB of swap in /swapfile'
   fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null
   swapon /swapfile
   grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
 fi
 
-scripts/deploy/deploy.sh
+scripts/deploy/deploy.sh ${2:+"$2"}
 
 origin=$(env_value WEB_ORIGIN)
+if [ -n "${CI:-}" ]; then
+  # The log of a CI run may be public.
+  echo "The test stand is ready: $origin (the password is in $ENV_FILE)"
+  exit 0
+fi
 cat <<DONE
 
 The test stand is ready.

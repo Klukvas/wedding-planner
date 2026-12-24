@@ -38,6 +38,24 @@ state_dir() {
   printf '%s' "${directory:-$ROOT/var/releases}"
 }
 
+# An image prefix like "account/name" is a repository in a registry: images come from there.
+from_registry() { [[ $(env_value IMAGE_PREFIX) == */* ]]; }
+
+# Removes the images of this project except those of the running and the previous release.
+remove_old_images() {
+  local prefix keep service image
+  prefix=$(env_value IMAGE_PREFIX)
+  prefix=${prefix:-wedding-planner}
+  keep=" $(cat "$(state_dir)/current" "$(state_dir)/previous" 2>/dev/null | tr '\n' ' ') "
+  for service in migrate api worker web; do
+    for image in $(docker images --format '{{.Repository}}:{{.Tag}}' "$prefix-$service"); do
+      [[ $keep == *" ${image##*:} "* ]] && continue
+      docker rmi "$image" >/dev/null && echo "Removed $image" ||
+        echo "warning: $image is in use, not removed" >&2
+    done
+  done
+}
+
 # require_images <tag> <service>...
 require_images() {
   local tag=$1 prefix service

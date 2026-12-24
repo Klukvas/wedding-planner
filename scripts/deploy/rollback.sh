@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Returns to an earlier release whose images are still on this machine. Migrations only add, so
+# Returns to an earlier release: its images are on this machine or in the registry. Migrations only add, so
 # the old code runs on the newer database; where data written since would break it, this refuses.
-# Not agreed with the owner.
 # usage: scripts/deploy/rollback.sh [tag]   (tag: the previous release by default)
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
@@ -9,6 +8,7 @@ source "$(dirname "$0")/lib.sh"
 state=$(state_dir)
 tag=${1:-$(cat "$state/previous" 2>/dev/null || true)}
 [ -n "$tag" ] || die "no previous release is recorded; pass its tag"
+if from_registry; then IMAGE_TAG=$tag compose pull --quiet migrate api worker web; fi
 require_images "$tag" api worker web
 
 # Releases without this migration fail on every read of a held payment.

@@ -1,0 +1,103 @@
+# Checks every pull request. A push to main is checked, published to Docker Hub and deployed to
+# the server of the "test" environment. A manual run with a tag returns to that release.
+# The names of the secrets and variables are in README, "Автодеплой".
+name: Check and deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      rollback_to:
+        description: Tag of an earlier release to return to; empty deploys main
+        required: false
+
+permissions:
+  contents: read
+
+# A newer commit replaces the checks of a pull request, never a deployment under way.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  check:
+    if: ${{ !inputs.rollback_to }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: code, run: pnpm typecheck && pnpm lint && pnpm test }
+          - { name: api, run: pnpm test:api, services: postgres redis }
+          - { name: e2e, run: 'pnpm e2e --trace off', services: postgres redis, browser: true }
+    name: check (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: corepack enable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.services
+        run: docker compose up -d --wait ${{ matrix.services }}
+      - if: matrix.browser
+        run: pnpm exec playwright install --with-deps chromium
+      - run: ${{ matrix.run }}
+
+  images:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      IMAGE_PREFIX: ${{ vars.DOCKERHUB_USERNAME }}/wedding-planner
+      IMAGE_TAG: ${{ github.sha }}
+      # The compose file insists on these; an image build uses none of them.
+      POSTGRES_PASSWORD: unused
+      INTERNAL_API_SECRET: unused
+      WEB_ORIGIN: https://unused.example
+      SITE_ADDRESS: unused.example
+      ENV_FILE: /dev/null
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: ${{ vars.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - run: docker compose -f docker-compose.prod.yml build migrate api worker web
+      - run: docker compose -f docker-compose.prod.yml push migrate api worker web
+
+  deploy:
+    needs: images
+    # A rollback skips the jobs before this one.
+    if: >-
+      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && (needs.images.result == 'success' || inputs.rollback_to) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: test
+      url: https://${{ vars.SITE_ADDRESS }}
+    env:
+      SERVER: ${{ vars.SERVER_USER || 'root' }}@${{ vars.SERVER_HOST }}
+      SITE_ADDRESS: ${{ vars.SITE_ADDRESS }}
+      IMAGE_PREFIX: ${{ vars.DOCKERHUB_USERNAME }}/wedding-planner
+      ROLLBACK_TO: ${{ inputs.rollback_to }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Prepare SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          (umask 077 && printf '%s\n' "$SSH_KEY" >~/.ssh/deploy)
+          printf '%s\n' "$SSH_KNOWN_HOSTS" >~/.ssh/known_hosts
+          printf 'Host *\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n  BatchMode yes\n  StrictHostKeyChecking yes\n  ServerAliveInterval 30\n' >~/.ssh/config
+      - name: Deploy
+        run: scripts/deploy/remote.sh
