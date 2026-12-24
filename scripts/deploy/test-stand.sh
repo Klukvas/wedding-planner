@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sets up or updates a test stand on this server: payments are simulated, mail stays on the
-# server, and the site asks for a shared password. Not for real couples and guests.
+# Sets up or updates a test stand on this server: payments are simulated and mail stays on the
+# server, in a mailbox with a password. The site itself is open to everyone.
 # usage: scripts/deploy/test-stand.sh <address> [tag]  (203-0-113-7.sslip.io or test.example.com)
 # With IMAGE_PREFIX=ghcr.io/account/name the images are downloaded, not built: then pass their tag.
 # The settings are written once, to ENV_FILE (.env.production); later runs keep them.
@@ -80,7 +80,7 @@ scripts/deploy/deploy.sh ${2:+"$2"}
 origin=$(env_value WEB_ORIGIN)
 if [ -n "${CI:-}" ]; then
   # The log of a CI run may be public.
-  echo "The test stand is ready: $origin (the password is in $ENV_FILE)"
+  echo "The test stand is ready: $origin (the mailbox password is in $ENV_FILE)"
   exit 0
 fi
 cat <<DONE
@@ -88,6 +88,6 @@ cat <<DONE
 The test stand is ready.
   Site:     $origin
   Mailbox:  $origin/mail/
-  Login:    $(env_value GATE_USER)
-  Password: $(env_value GATE_PASSWORD)
+  Mailbox login:    $(env_value GATE_USER)
+  Mailbox password: $(env_value GATE_PASSWORD)
 DONE

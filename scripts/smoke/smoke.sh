@@ -10,12 +10,10 @@ base=${base%/}
 [ -n "$base" ] || die "no address: pass it or set WEB_ORIGIN"
 cacert=$(env_value SMOKE_CACERT)
 resolve=$(env_value SMOKE_RESOLVE)
-gate=$(env_value GATE_PASSWORD)
 failed=0
 
 request() {
   curl --silent --show-error --max-time 20 --retry 5 --retry-delay 3 --retry-all-errors \
-    ${gate:+--user "$(env_value GATE_USER):$gate"} \
     ${cacert:+--cacert "$cacert"} ${resolve:+--resolve "$resolve"} "$@"
 }
 
@@ -50,5 +48,8 @@ driver=$(env_value PAYMENTS_DRIVER)
 forged=$(request -X POST -H 'content-type: application/json' -H 'creem-signature: 0' \
   --data '{}' "$base/api/v1/billing/webhooks/${driver:-fake}" || true)
 check 'an unsigned webhook is refused' yes "$(contains "$forged" unauthenticated)"
+if [ -n "$(env_value GATE_PASSWORD)" ]; then
+  check 'the mailbox of the test stand asks for its password' 401 "$(status "$base/mail/")"
+fi
 
 exit $failed
