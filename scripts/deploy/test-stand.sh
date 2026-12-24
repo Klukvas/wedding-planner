@@ -77,6 +77,51 @@ fi
 
 scripts/deploy/deploy.sh ${2:+"$2"}
 
+# A backup every night; a run missed while the server was off happens when it is on again.
+schedule_backup() {
+  local unit=$project-backup units=/etc/systemd/system new
+  new=$(mktemp -d)
+  cat >"$new/$unit.service" <<UNIT
+[Unit]
+Description=Backup of $project
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=$PWD
+Environment=HOME=/root ENV_FILE=$ENV_FILE
+ExecStart=$PWD/scripts/backup/backup.sh
+UNIT
+  cat >"$new/$unit.timer" <<UNIT
+[Unit]
+Description=Nightly backup of $project
+
+[Timer]
+OnCalendar=*-*-* 02:17:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+  if ! cmp -s "$new/$unit.service" "$units/$unit.service" ||
+    ! cmp -s "$new/$unit.timer" "$units/$unit.timer"; then
+    install -m 644 "$new/$unit.service" "$new/$unit.timer" "$units/"
+    systemctl daemon-reload
+    # Once right away: a schedule that cannot work must not wait for the night to show it.
+    systemctl start "$unit.service" ||
+      fail "the site runs, but its backup does not: journalctl -u $unit.service"
+  fi
+  rm -rf "$new"
+  systemctl enable --quiet --now "$unit.timer"
+  echo "Backups run every night: $(systemctl show -p NextElapseUSecRealtime --value "$unit.timer")"
+}
+if [ -d /run/systemd/system ] && [ "$(id -u)" = 0 ]; then
+  schedule_backup
+else
+  echo 'warning: no systemd or not root: schedule scripts/backup/backup.sh yourself' >&2
+fi
+
 origin=$(env_value WEB_ORIGIN)
 if [ -n "${CI:-}" ]; then
   # The log of a CI run may be public.
