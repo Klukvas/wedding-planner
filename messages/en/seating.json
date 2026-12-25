@@ -86,6 +86,7 @@
     "width": "Width",
     "depth": "Depth",
     "length": "Length",
+    "hallShape": "Hall shape",
     "arm": "Arm width",
     "ends": "Seats at the ends",
     "inner": "Inner seats",
@@ -115,6 +116,65 @@
     "repeatedOne": "Another table also has number {number}",
     "more": "Show more settings",
     "back": "Back to the first settings"
+  },
+  "shape": {
+    "title": "Hall shape",
+    "description": "Cut a corner or add an alcove with the buttons around the outline. Tables stay where they are.",
+    "done": "Done",
+    "spots": "Cut a corner or add an alcove",
+    "parts": "Corners and alcoves of the hall",
+    "empty": "The hall is a rectangle. The buttons around the outline cut a corner or add an alcove.",
+    "cutCorner": "Cut the {corner}",
+    "addAlcove": "Add an alcove: {wall}, {place}",
+    "unavailable": {
+      "parts": "Nothing more can be added: up to {max} parts",
+      "annexes": "No more alcoves can be added: up to {max}",
+      "cornerCut": "Already cut: {corner}",
+      "cornerNoRoom": "Not enough room to cut the {corner}",
+      "wallNoRoom": "Not enough free wall here: {wall}, {place}",
+      "wallTaken": "An alcove is already here: {wall}, {place}"
+    },
+    "cutRow": "Cut {corner}",
+    "alcoveRow": "Alcove: {wall}",
+    "remove": "Remove: {name}",
+    "corners": {
+      "nw": "top left corner",
+      "ne": "top right corner",
+      "se": "bottom right corner",
+      "sw": "bottom left corner"
+    },
+    "walls": {
+      "top": "top wall",
+      "right": "right wall",
+      "bottom": "bottom wall",
+      "left": "left wall"
+    },
+    "places": {
+      "across": {
+        "start": "left",
+        "middle": "middle",
+        "end": "right"
+      },
+      "down": {
+        "start": "top",
+        "middle": "middle",
+        "end": "bottom"
+      }
+    },
+    "fields": {
+      "width": "Width",
+      "length": "Length",
+      "depth": "Depth",
+      "fromLeft": "From the left end",
+      "fromTop": "From the top end"
+    },
+    "clamped": "Does not fully fit. In the hall: {size}.",
+    "sizeCut": "{w} × {h} m",
+    "sizeAlcove": "{length} × {depth} m, {offset} m from the end",
+    "dropped": "Does not fit in the hall, so it is not shown. Change the sizes or remove it.",
+    "behind": "Outside the walls: {count, plural, one {# table} other {# tables}}",
+    "limitParts": "Nothing more can be added: up to {max} parts.",
+    "limitAlcoves": "No more alcoves can be added: up to {max}."
   },
   "panel": {
     "label": "Guests",
@@ -278,7 +338,7 @@
     "unseated": "{name}: seat freed",
     "conflict": "{name} was updated by your partner",
     "seatsConflict": "Your partner has just changed these seats. Showing their version.",
-    "planConflict": "Your partner has just changed the hall size.",
+    "planConflict": "Your partner has just changed the hall.",
     "replayConflict": "Not applied: your partner has already changed this.",
     "rulesConflict": "Your partner has just changed a rule. The list is up to date.",
     "removed": "{count, plural, one {# item removed} other {# items removed}}",
