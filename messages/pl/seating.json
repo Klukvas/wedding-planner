@@ -86,6 +86,7 @@
     "width": "Szerokość",
     "depth": "Głębokość",
     "length": "Długość",
+    "hallShape": "Kształt sali",
     "arm": "Szerokość ramienia",
     "ends": "Miejsca na szczytach",
     "inner": "Miejsca od środka",
@@ -115,6 +116,65 @@
     "repeatedOne": "Numer {number} ma też inny stół",
     "more": "Pokaż pozostałe ustawienia",
     "back": "Wróć do pierwszych ustawień"
+  },
+  "shape": {
+    "title": "Kształt sali",
+    "description": "Zetnij róg albo dodaj wnękę przyciskami wokół schematu. Stoły zostają na swoich miejscach.",
+    "done": "Gotowe",
+    "spots": "Zetnij róg albo dodaj wnękę",
+    "parts": "Rogi i wnęki sali",
+    "empty": "Sala jest prostokątna. Przyciski wokół schematu ścinają róg albo dodają wnękę.",
+    "cutCorner": "Zetnij {corner}",
+    "addAlcove": "Dodaj wnękę: {wall}, {place}",
+    "unavailable": {
+      "parts": "Nie da się dodać więcej: części może być najwyżej {max}",
+      "annexes": "Nie da się dodać więcej wnęk: może ich być najwyżej {max}",
+      "cornerCut": "Już ścięty: {corner}",
+      "cornerNoRoom": "Za mało miejsca, by ściąć: {corner}",
+      "wallNoRoom": "Za mało wolnej ściany: {wall}, {place}",
+      "wallTaken": "Tu już jest wnęka: {wall}, {place}"
+    },
+    "cutRow": "Ścięty {corner}",
+    "alcoveRow": "Wnęka: {wall}",
+    "remove": "Usuń: {name}",
+    "corners": {
+      "nw": "lewy górny róg",
+      "ne": "prawy górny róg",
+      "se": "prawy dolny róg",
+      "sw": "lewy dolny róg"
+    },
+    "walls": {
+      "top": "górna ściana",
+      "right": "prawa ściana",
+      "bottom": "dolna ściana",
+      "left": "lewa ściana"
+    },
+    "places": {
+      "across": {
+        "start": "z lewej",
+        "middle": "pośrodku",
+        "end": "z prawej"
+      },
+      "down": {
+        "start": "u góry",
+        "middle": "pośrodku",
+        "end": "u dołu"
+      }
+    },
+    "fields": {
+      "width": "Szerokość",
+      "length": "Długość",
+      "depth": "Głębokość",
+      "fromLeft": "Od lewej krawędzi",
+      "fromTop": "Od górnej krawędzi"
+    },
+    "clamped": "Nie mieści się w całości. W sali: {size}.",
+    "sizeCut": "{w} × {h} m",
+    "sizeAlcove": "{length} × {depth} m, od krawędzi {offset} m",
+    "dropped": "Nie mieści się w sali i nie widać tego na planie. Zmień wymiary albo usuń.",
+    "behind": "Za ścianą: {count, plural, one {# stół} few {# stoły} many {# stołów} other {# stołu}}",
+    "limitParts": "Nie da się dodać więcej: części może być najwyżej {max}.",
+    "limitAlcoves": "Nie da się dodać więcej wnęk: może ich być najwyżej {max}."
   },
   "panel": {
     "label": "Goście",
@@ -278,7 +338,7 @@
     "unseated": "{name}: miejsce zwolnione",
     "conflict": "{name}: zmiana od drugiej osoby",
     "seatsConflict": "Druga osoba właśnie zmieniła te miejsca. Pokazujemy jej układ.",
-    "planConflict": "Druga osoba właśnie zmieniła wymiary sali.",
+    "planConflict": "Druga osoba właśnie zmieniła salę.",
     "replayConflict": "Nie zastosowano: druga osoba już to zmieniła.",
     "rulesConflict": "Druga osoba właśnie zmieniła zasadę. Lista odświeżona.",
     "removed": "Usunięto: {count, plural, one {# element} few {# elementy} many {# elementów} other {# elementu}}",

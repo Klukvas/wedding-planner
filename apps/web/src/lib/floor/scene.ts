@@ -8,8 +8,10 @@ import {
   outOfHall,
   unionBox,
   type Box,
+  type HallSize,
 } from '@wp/core/floor';
 import { evaluateRules, type Placement, type Violation } from '@wp/core/seating';
+import { hallShapeOf } from './hall-outline';
 
 export interface Occupant {
   guestId: string;
@@ -93,11 +95,11 @@ const LAYER: Partial<Record<ElementDto['type'], number>> = {
   label: 5,
 };
 
-/** The hall together with anything that sticks out of it: what "fit" shows. */
-export const contentBox = (plan: PlanDto, elements: Record<string, ElementDto>): Box =>
+/** The hall, annexes included, together with anything that sticks out of it: what "fit" shows. */
+export const contentBox = (plan: HallSize, elements: Record<string, ElementDto>): Box =>
   Object.values(elements)
     .map((e) => boundsOf(e))
-    .reduce(unionBox, { minX: 0, minY: 0, maxX: plan.widthCm, maxY: plan.heightCm });
+    .reduce(unionBox, hallShapeOf(plan).box);
 
 export function drawOrder(elements: Record<string, ElementDto>): ElementDto[] {
   return Object.values(elements).sort(

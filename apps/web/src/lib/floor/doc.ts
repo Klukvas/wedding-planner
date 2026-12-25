@@ -3,12 +3,18 @@
  * the value it was based on. Sending, merging, refusing and undo all work on these.
  */
 import type { ElementDto } from '@wp/core/contracts/floor';
-import { DEFAULT_PARAMS, type ShapeParams } from '@wp/core/floor';
+import { DEFAULT_PARAMS, type HallPart, type ShapeParams } from '@wp/core/floor';
 import { sameSeat, type SeatRef } from '@wp/core/seating';
 
-export const HALL_FIELDS = ['widthCm', 'heightCm', 'gridCm'] as const;
+export const HALL_FIELDS = ['widthCm', 'heightCm', 'gridCm', 'parts'] as const;
 export type HallField = (typeof HALL_FIELDS)[number];
-export type Hall = Record<HallField, number>;
+export interface Hall {
+  widthCm: number;
+  heightCm: number;
+  gridCm: number;
+  /** The whole list is one value: two people shaping the hall at once conflict. */
+  parts: readonly HallPart[];
+}
 
 export interface Doc {
   /** Size of the hall and the grid step. */
@@ -40,7 +46,7 @@ export type Change =
   | { kind: 'exists'; id: string; before: boolean; after: boolean; element: ElementDto }
   | { kind: 'element'; id: string; prop: Prop; before: unknown; after: unknown }
   | { kind: 'seat'; id: string; before: SeatRef | null; after: SeatRef | null }
-  | { kind: 'hall'; id: HallField; before: number; after: number };
+  | { [F in HallField]: { kind: 'hall'; id: F; before: Hall[F]; after: Hall[F] } }[HallField];
 
 /** A change somebody made, on its way to the server and in the undo history. */
 export type Write = Change & {
@@ -108,13 +114,21 @@ export function propsBetween(before: ElementDto, after: ElementDto): Prop[] {
 export const isGeometry = (prop: Prop): boolean =>
   !['tableLabel', 'text', 'locked', 'zIndex'].includes(prop);
 
+/** Only the hall values a partial plan names. */
+export function pickHall(source: Partial<Hall>): Partial<Hall> {
+  return Object.fromEntries(
+    HALL_FIELDS.flatMap((field) => (source[field] === undefined ? [] : [[field, source[field]]])),
+  ) as Partial<Hall>;
+}
+
+const hallChange = <F extends HallField>(id: F, before: Doc, after: Doc): Change =>
+  ({ kind: 'hall', id, before: before.hall[id], after: after.hall[id] }) as Change;
+
 /** What has to happen to turn `before` into `after`. Removals come last, so seats move first. */
 export function diffDoc(before: Doc, after: Doc): Change[] {
   const changes: Change[] = [];
   for (const id of HALL_FIELDS) {
-    if (before.hall[id] !== after.hall[id]) {
-      changes.push({ kind: 'hall', id, before: before.hall[id], after: after.hall[id] });
-    }
+    if (!sameValue(before.hall[id], after.hall[id])) changes.push(hallChange(id, before, after));
   }
   for (const [id, element] of Object.entries(after.elements)) {
     const old = before.elements[id];

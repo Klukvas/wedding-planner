@@ -2,6 +2,7 @@
 // and a WebKit server, runs Playwright and stops everything it started.
 //
 //   WP_SLOT=n        ports, database wedding_<n>_e2e and Redis db n of this run
+//   WP_PG_PORT, WP_REDIS_PORT  Postgres and Redis ports (5432, 6379 by default)
 //   E2E_REBUILD=1    build even if the sources did not change
 //   E2E_WEBKIT=0     run the phone steps in Chromium with the iPhone profile
 //   --serve          start the stack and wait instead of running tests
@@ -33,6 +34,9 @@ const browserPort = 3900 + 10 * slot + 1;
 const database = `wedding_${slot}_e2e`;
 const container = `wp-e2e-webkit-${slot}`;
 const origin = `http://localhost:${webPort}`;
+// Same variables as scripts/dev-services.sh, for a machine where another project holds the defaults.
+const pgPort = Number(process.env.WP_PG_PORT ?? 5432);
+const redisPort = Number(process.env.WP_REDIS_PORT ?? 6379);
 
 const args = process.argv.slice(2);
 const serve = args.includes('--serve');
@@ -66,7 +70,7 @@ function run(command, commandArgs, options = {}) {
 }
 
 async function services() {
-  if ((await listening(5432)) && (await listening(6379))) return;
+  if ((await listening(pgPort)) && (await listening(redisPort))) return;
   log('starting local services');
   const docker = spawnSync('bash', ['scripts/dev-services.sh', 'up'], {
     cwd: root,
@@ -123,7 +127,7 @@ function build() {
 async function freshStores(env) {
   const pg = createRequire(join(root, 'packages/db/package.json'))('pg');
   const admin = new pg.Client({
-    connectionString: `postgresql://wedding:wedding@127.0.0.1:5432/postgres`,
+    connectionString: `postgresql://wedding:wedding@127.0.0.1:${pgPort}/postgres`,
   });
   await admin.connect();
   try {
@@ -251,8 +255,8 @@ async function main() {
     API_PORT: String(apiPort),
     API_INTERNAL_URL: `http://127.0.0.1:${apiPort}`,
     WEB_ORIGIN: origin,
-    DATABASE_URL: `postgresql://wedding:wedding@127.0.0.1:5432/${database}`,
-    REDIS_URL: `redis://127.0.0.1:6379/${slot}`,
+    DATABASE_URL: `postgresql://wedding:wedding@127.0.0.1:${pgPort}/${database}`,
+    REDIS_URL: `redis://127.0.0.1:${redisPort}/${slot}`,
     STORAGE_DRIVER: 'fs',
     STORAGE_DIR: join(state, 'storage'),
     MAIL_DRIVER: 'file',

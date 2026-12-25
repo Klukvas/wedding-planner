@@ -6,11 +6,13 @@ import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Button } from './button';
+import { cx } from './cx';
 import { IconButton } from './icon-button';
 
 export const scrimClass = 'anim-fade fixed inset-0 z-40 bg-scrim';
 const content =
-  'anim-dialog fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] max-w-110 flex-col overflow-y-auto rounded-l bg-surface p-6 shadow-lift';
+  'anim-dialog fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] flex-col overflow-y-auto rounded-l bg-surface p-6 shadow-lift';
+const narrow = 'max-w-110';
 const title = 'font-display text-display-s';
 const description = 'mt-2 text-body text-text-secondary';
 // Stacked on phones with the primary action on top.
@@ -136,6 +138,8 @@ export interface DialogProps {
   description?: ReactNode;
   footer?: ReactNode;
   children?: ReactNode;
+  /** `wide` holds two columns side by side on a laptop. */
+  size?: 'default' | 'wide';
 }
 
 export function Dialog(props: DialogProps) {
@@ -148,7 +152,7 @@ export function Dialog(props: DialogProps) {
         <RadixDialog.Overlay className={scrimClass} />
         <RadixDialog.Content
           {...focusReturn}
-          className={content}
+          className={cx(content, props.size === 'wide' ? 'max-w-180' : narrow)}
           {...(props.description ? {} : { 'aria-describedby': undefined })}
         >
           <div className="flex items-start justify-between gap-4">
@@ -222,7 +226,7 @@ export function ConfirmDialog({
       {trigger ? <Alert.Trigger asChild>{trigger}</Alert.Trigger> : null}
       <Alert.Portal>
         <Alert.Overlay className={scrimClass} />
-        <Alert.Content {...focusReturn} className={content}>
+        <Alert.Content {...focusReturn} className={cx(content, narrow)}>
           <Alert.Title className={title}>{heading}</Alert.Title>
           <Alert.Description className={description}>{body}</Alert.Description>
           <div className={footer}>

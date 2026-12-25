@@ -4,6 +4,7 @@ import type { ElementDto, PlanDto } from '@wp/core/contracts/floor';
 import { describeElement, rotatePoint, type Primitive } from '@wp/core/floor';
 import { Spinner } from '@/components/ui/spinner';
 import { memo } from 'react';
+import { hallPath } from '@/lib/floor/hall-outline';
 import { contentBox, drawOrder } from '@/lib/floor/scene';
 
 const FILL: Record<string, string> = {
@@ -55,11 +56,7 @@ export const PlanPreview = memo(function PlanPreview({
         preserveAspectRatio="xMidYMid meet"
         className="size-full overflow-visible [&_*]:[vector-effect:non-scaling-stroke]"
       >
-        <rect
-          width={plan.widthCm}
-          height={plan.heightCm}
-          className="fill-wall stroke-text stroke-2"
-        />
+        <path d={hallPath(plan)} data-role="wall" className="fill-wall stroke-text stroke-2" />
         {drawOrder(elements).map((element) => {
           const drawing = describeElement(element);
           return (

@@ -5,9 +5,11 @@
  */
 import {
   describeElement,
+  hallShape,
   isTableType,
   toPlan,
   type DrawnElement,
+  type HallPart,
   type PersonName,
   type Primitive,
 } from '@wp/core/floor';
@@ -38,6 +40,7 @@ export type PlanElement = DrawnElement & { id: string; zIndex: number };
 export interface PlanData {
   widthCm: number;
   heightCm: number;
+  parts: readonly HallPart[];
   elements: PlanElement[];
   /** Seated guests by element and seat index. */
   seats: ReadonlyMap<string, ReadonlyMap<number, PersonName>>;
@@ -142,7 +145,10 @@ function drawing(data: PlanData, scale: PlanScale, placed: PlanLabels | null): s
     }
   }
 
-  const wall = `<rect x="0" y="0" width="${data.widthCm}" height="${data.heightCm}" fill="none" stroke="var(--ink)" stroke-width="${cm(0.6)}" data-role="wall"/>`;
+  const outline = hallShape(data)
+    .outline.map((p) => `${p.x} ${p.y}`)
+    .join(' L ');
+  const wall = `<path d="M ${outline} Z" fill="none" stroke="var(--ink)" stroke-width="${cm(0.6)}" data-role="wall"/>`;
   return `${wall}${bodies.join('')}${labels.join('')}${texts.join('')}`;
 }
 

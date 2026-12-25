@@ -3,6 +3,7 @@ import { LIMITS } from '@wp/config/limits';
 import { z } from 'zod';
 import type { Locale } from '@wp/config/locales';
 import type { Primitive } from '../floor/draw.js';
+import type { HallPart } from '../floor/hall-shape.js';
 import { textSchema } from './common.js';
 import type { ThemeOverrides } from './site.js';
 import type { BrandDto } from './studio.js';
@@ -72,6 +73,7 @@ export interface FinderEventDto {
   plan: {
     widthCm: number;
     heightCm: number;
+    parts: HallPart[];
     tables: FinderTableDto[];
     fixtures: FinderFixtureDto[];
   };

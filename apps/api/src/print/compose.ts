@@ -3,7 +3,7 @@
  * service that loads the data decides who may see what, this module only lays it out.
  */
 import type { PrintKind } from '@wp/core/contracts/print';
-import { isTableType, type PersonName } from '@wp/core/floor';
+import { isTableType, type HallPart, type PersonName } from '@wp/core/floor';
 import {
   compareTables,
   kitchenSummary,
@@ -34,6 +34,7 @@ export interface Attendee {
 export interface HallSnapshot {
   widthCm: number;
   heightCm: number;
+  parts: HallPart[];
   elements: PlanElement[];
   seats: { guestId: string; elementId: string; seatIndex: number }[];
 }
@@ -100,7 +101,8 @@ function planData(event: EventData): PlanData {
     if (!at) seats.set(table.id, (at = new Map()));
     at.set(seatIndex, { firstName: guest.firstName, lastName: guest.lastName });
   }
-  return { widthCm: hall.widthCm, heightCm: hall.heightCm, elements: hall.elements, seats };
+  const { widthCm, heightCm, parts, elements } = hall;
+  return { widthCm, heightCm, parts, elements, seats };
 }
 
 function listGuests(event: EventData) {

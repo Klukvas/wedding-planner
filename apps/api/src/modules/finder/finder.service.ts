@@ -17,7 +17,7 @@ import type { LocalizedText } from '@wp/core/contracts/events';
 import type { ThemeOverrides } from '@wp/core/contracts/site';
 import { AppError } from '@wp/core/errors';
 import { findPeople, finderState, isEntranceCaption, tableLabelProblems } from '@wp/core/finder';
-import { describeElement, isTableType, toPlan } from '@wp/core/floor';
+import { describeElement, isTableType, readHallParts, toPlan } from '@wp/core/floor';
 import { tableLabelRoom } from '@wp/core/print';
 import { fromDbDate } from '@wp/core/time';
 import type { Db, Event, Wedding } from '@wp/db';
@@ -203,7 +203,13 @@ export class FinderService {
       kind: event.kind,
       title: event.title as LocalizedText | null,
       date: fromDbDate(event.date),
-      plan: { widthCm: plan.widthCm, heightCm: plan.heightCm, tables, fixtures },
+      plan: {
+        widthCm: plan.widthCm,
+        heightCm: plan.heightCm,
+        parts: readHallParts(plan.parts),
+        tables,
+        fixtures,
+      },
     };
   }
 }

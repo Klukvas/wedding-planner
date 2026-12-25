@@ -23,6 +23,7 @@ import {
   diffDoc,
   HALL_FIELDS,
   isGeometry,
+  pickHall,
   propsBetween,
   sameAs,
   sameValue,
@@ -406,19 +407,23 @@ export class FloorEngine {
     });
   }
 
-  /** The size of the hall and its grid; one undoable step like any other. */
-  updatePlan(patch: PlanPatch, seen?: Partial<PlanDto>): void {
+  /**
+   * The size, shape and grid of the hall; one undoable step like any other. Edits sharing a
+   * `merge` key within a short while become one step and one request.
+   */
+  updatePlan(patch: PlanPatch, seen?: Partial<PlanDto>, options: { merge?: string } = {}): void {
     this.change(
       (doc) => {
         Object.assign(doc.hall, patch);
       },
-      seen
-        ? {
-            seen: (doc) => {
-              for (const field of HALL_FIELDS) doc.hall[field] = seen[field] ?? doc.hall[field];
-            },
-          }
-        : {},
+      {
+        merge: options.merge,
+        ...(seen && {
+          seen: (doc: Draft<Doc>) => {
+            Object.assign(doc.hall, pickHall(seen));
+          },
+        }),
+      },
     );
   }
 
@@ -568,7 +573,12 @@ export class FloorEngine {
 
   private doc(): Doc {
     const { plan, elements, assignments } = this.state;
-    const hall = { widthCm: plan.widthCm, heightCm: plan.heightCm, gridCm: plan.gridCm };
+    const hall = {
+      widthCm: plan.widthCm,
+      heightCm: plan.heightCm,
+      gridCm: plan.gridCm,
+      parts: plan.parts,
+    };
     return freeze({ hall, elements, seats: seatsOfAssignments(assignments) }, true);
   }
 
@@ -890,7 +900,7 @@ export class FloorEngine {
 
   private overtaken(job: Job, write: Write): boolean {
     if (this.holds(write)) return false;
-    if (write.kind === 'hall') return this.plan[write.id] !== write.before;
+    if (write.kind === 'hall') return !sameValue(this.plan[write.id], write.before);
     if (write.kind === 'seat') {
       return !sameSeat(this.assignments.get(write.id)?.seat ?? null, write.before);
     }
@@ -904,7 +914,7 @@ export class FloorEngine {
   }
 
   private holds(write: Write): boolean {
-    if (write.kind === 'hall') return this.plan[write.id] === write.after;
+    if (write.kind === 'hall') return sameValue(this.plan[write.id], write.after);
     if (write.kind === 'seat') {
       return sameSeat(this.assignments.get(write.id)?.seat ?? null, write.after);
     }
@@ -1111,7 +1121,8 @@ export class FloorEngine {
     const out = [...this.jobs].flatMap((job) => (job.inflight || job.sent ? hall(job) : []));
     const theirs = HALL_FIELDS.filter(
       (field: HallField) =>
-        known[field] !== plan[field] && !out.some((w) => w.id === field && w.after === plan[field]),
+        !sameValue(known[field], plan[field]) &&
+        !out.some((w) => w.id === field && sameValue(w.after, plan[field])),
     );
     if (theirs.length === 0) return;
     this.history.forget((w) => w.kind === 'hall' && theirs.includes(w.id));

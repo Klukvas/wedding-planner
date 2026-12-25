@@ -52,6 +52,8 @@ model HallTemplate {
   widthCm   Int
   heightCm  Int
   gridCm    Int       @default(20)
+  /// Cut corners and annexes as entered (HallPart[]); read through readHallParts.
+  parts     Json      @default("[]")
   /// Array of elements in the FloorElement shape, without ids and revisions.
   elements  Json
   /// Raised by every change; the editor sends the one it built on.
