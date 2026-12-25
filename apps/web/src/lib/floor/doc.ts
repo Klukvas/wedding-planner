@@ -18,7 +18,7 @@ export interface Doc {
   seats: Record<string, SeatRef>;
 }
 
-const PLAIN = [
+export const PLAIN = [
   'rotation',
   'w',
   'h',
@@ -53,6 +53,14 @@ export type Write = Change & {
   /** The history writes an undo or redo replays. */
   replay?: { direction: 'undo' | 'redo'; of: Write[] };
 };
+
+/** One action of the person as it was made, for a page that has to send it again later. */
+export interface UnsentAction {
+  intent: number;
+  /** An autoseat proposal is refused if the plan has changed at all since it was made. */
+  expectedRevision?: number;
+  writes: Change[];
+}
 
 /** Equal as data; the server may hand back an object with its keys in another order. */
 export function sameValue(a: unknown, b: unknown): boolean {

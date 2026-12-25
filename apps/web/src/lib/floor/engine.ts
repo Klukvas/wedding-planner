@@ -32,10 +32,11 @@ import {
   type Doc,
   type HallField,
   type Prop,
+  type UnsentAction,
   type Write,
 } from './doc';
 import { classify, type Failure, type Link } from './failure';
-import { History, type Replay } from './history';
+import { bare, History, type Replay } from './history';
 
 export interface EngineState {
   plan: PlanDto;
@@ -156,6 +157,7 @@ export class FloorEngine {
   private readonly tails = new Map<string, Promise<void>>();
   private readonly waiting = new Map<string, Job>();
   private readonly listeners = new Set<(notice: Notice) => void>();
+  private readonly queueListeners = new Set<() => void>();
   private polling: Promise<void> | null = null;
   private disposed = false;
   /** Why the last read failed. */
@@ -212,6 +214,12 @@ export class FloorEngine {
   subscribeNotices(listener: (notice: Notice) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** Called after anything that may have changed what is unsent. */
+  subscribeQueue(listener: () => void): () => void {
+    this.queueListeners.add(listener);
+    return () => this.queueListeners.delete(listener);
   }
 
   /**
@@ -272,6 +280,40 @@ export class FloorEngine {
       }
     }
     return actions.size;
+  }
+
+  /**
+   * Own actions not yet confirmed, one per action as it was made. Undo and redo are left out, and
+   * so is what an unsent undo takes back: after a fresh load they would not mean the same.
+   */
+  queued(): UnsentAction[] {
+    const live = [...this.jobs]
+      .filter((job) => job.type !== 'dismiss')
+      .flatMap((job) => job.writes.filter((w) => !w.refused).map((write) => ({ job, write })))
+      .sort((a, b) => a.write.intent - b.write.intent);
+    const last = new Map<Write, 'undo' | 'redo'>();
+    for (const { replay } of live.map(({ write }) => write)) {
+      if (replay) for (const of of replay.of) last.set(of, replay.direction);
+    }
+    const actions = new Map<number, UnsentAction>();
+    for (const { job, write } of live) {
+      if (write.replay || last.get(write) === 'undo') continue;
+      const action = actions.get(write.intent) ?? {
+        intent: write.intent,
+        ...(job.expectedRevision !== undefined && { expectedRevision: job.expectedRevision }),
+        writes: [],
+      };
+      action.writes.push(bare(write));
+      actions.set(write.intent, action);
+    }
+    return [...actions.values()];
+  }
+
+  /** Makes again, one by one, actions an earlier page did not get to send; how many applied. */
+  resume(actions: readonly UnsentAction[]): number {
+    return actions.filter(
+      ({ writes, expectedRevision }) => this.submit([...writes], { expectedRevision }) !== null,
+    ).length;
   }
 
   // --- user actions ------------------------------------------------------------------------
@@ -434,18 +476,23 @@ export class FloorEngine {
     return this.polling;
   }
 
-  async reload(): Promise<void> {
+  /** True when the plan was read. */
+  async reload(): Promise<boolean> {
     let payload;
     try {
       payload = await this.adapter.load();
     } catch (error) {
       this.missed(classify(error));
-      return;
+      return false;
     }
-    if (this.disposed) return;
+    if (this.disposed) return false;
     // No plan where there was one: it is gone, or no longer the person's to see.
-    if (!payload) return this.missed({ kind: 'no_access', readOnly: false });
+    if (!payload) {
+      this.missed({ kind: 'no_access', readOnly: false });
+      return false;
+    }
     this.replace(payload);
+    return true;
   }
 
   /** A read that brought nothing. */
@@ -629,6 +676,7 @@ export class FloorEngine {
       assignments: kept(shown.assignments, assignments),
       pending: this.jobs.size + this.direct,
     });
+    for (const listener of this.queueListeners) listener();
   }
 
   // --- submitting --------------------------------------------------------------------------

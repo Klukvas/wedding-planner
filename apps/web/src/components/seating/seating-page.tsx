@@ -3,17 +3,20 @@
 import type { FloorPayloadDto } from '@wp/core/contracts/floor';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Spinner } from '@/components/ui/spinner';
+import { useToast } from '@/components/ui/toast';
 import { FloorEngine } from '@/lib/floor/engine';
 import { weddingFloorAdapter } from '@/lib/floor/http-adapter';
+import { keepUnsent } from '@/lib/floor/keep-unsent';
 import { useLiveFeed } from '@/lib/query/live';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { Editor } from './editor';
 import type { EventChoice } from './top-bar';
 
 export function SeatingPage({
+  userId,
   weddingId,
   eventId,
   events,
@@ -22,6 +25,8 @@ export function SeatingPage({
   versions,
   live,
 }: {
+  /** Whose kept edits this page may make again. */
+  userId: string;
   weddingId: string;
   eventId: string;
   events: readonly EventChoice[];
@@ -34,6 +39,7 @@ export function SeatingPage({
   const t = useTranslations('seating');
   const router = useRouter();
   const errorText = useErrorText();
+  const toast = useToast();
   const adapter = useMemo(
     () => weddingFloorAdapter(weddingId, eventId, { versions }),
     [weddingId, eventId, versions],
@@ -66,6 +72,20 @@ export function SeatingPage({
     void engine.poll();
     return disconnect;
   }, [engine]);
+
+  const restored = useRef<(count: number) => void>(() => {});
+  useEffect(() => {
+    restored.current = (count) =>
+      toast({ id: 'restored', message: t('notice.restored', { count }) });
+  });
+  // After `connect`: what closed tabs left unsent is made again on a fresh read of the plan.
+  useEffect(
+    () =>
+      engine
+        ? keepUnsent(engine, { userId, onRestored: (count) => restored.current(count) })
+        : undefined,
+    [engine, userId],
+  );
 
   useEffect(() => engine?.store.subscribe((s) => setCutOff(s.link !== 'ok')), [engine]);
 

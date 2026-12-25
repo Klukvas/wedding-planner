@@ -8,7 +8,7 @@ import { eventName } from '@/components/events/event-text';
 import { SeatingPage } from '@/components/seating/seating-page';
 import { Notice } from '@/components/ui/inline-error';
 import { ApiError, apiGet } from '@/lib/server/api';
-import { requireWedding } from '@/lib/server/session';
+import { requireUser, requireWedding } from '@/lib/server/session';
 
 async function loadFloor(path: string): Promise<FloorPayloadDto | null> {
   try {
@@ -27,7 +27,7 @@ export default async function Page({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ event?: string }>;
 }) {
-  const wedding = await requireWedding((await params).id);
+  const [wedding, me] = await Promise.all([requireWedding((await params).id), requireUser()]);
   const access = wedding.access.seating;
   if (!access) notFound();
   const base = `/weddings/${encodeURIComponent(wedding.id)}/events`;
@@ -46,6 +46,7 @@ export default async function Page({
   return (
     <SeatingPage
       key={event.id}
+      userId={me.user.id}
       weddingId={wedding.id}
       eventId={event.id}
       events={events.map((e) => ({

@@ -286,7 +286,8 @@
     "dropped": "Your change was not saved. {reason}",
     "noAccess": "Your change was not saved: it is gone, or your access has changed.",
     "replayPartial": "Done only in part: your partner has since changed the rest.",
-    "rejected": "The server did not accept this change, and it was not saved."
+    "rejected": "The server did not accept this change, and it was not saved.",
+    "restored": "{count, plural, one {Restored # unsaved change} other {Restored # unsaved changes}}"
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",

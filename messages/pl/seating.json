@@ -286,7 +286,8 @@
     "dropped": "Zmiany nie zapisano. {reason}",
     "noAccess": "Zmiany nie zapisano: tego już nie ma albo zmienił się Wasz dostęp.",
     "replayPartial": "Wykonano tylko częściowo: resztę druga osoba już zmieniła.",
-    "rejected": "Serwer nie przyjął tej zmiany i jej nie zapisał."
+    "rejected": "Serwer nie przyjął tej zmiany i jej nie zapisał.",
+    "restored": "Przywrócono niezapisane zmiany: {count, plural, one {# zmiana} few {# zmiany} many {# zmian} other {# zmiany}}"
   },
   "shortcuts": {
     "title": "Skróty klawiszowe",

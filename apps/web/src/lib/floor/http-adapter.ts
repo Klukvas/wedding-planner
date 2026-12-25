@@ -4,6 +4,15 @@ import { ApiError } from '../api/error';
 import type { FloorAdapter } from './adapter';
 import { deadline } from './failure';
 
+/**
+ * Browsers allow 64 KB for all requests that outlive the page together. A bigger body is sent
+ * without, or it would fail as offline every time.
+ */
+const KEEPALIVE_BYTES = 60_000;
+
+const outlivesPage = (body: unknown): boolean =>
+  new TextEncoder().encode(JSON.stringify(body)).length < KEEPALIVE_BYTES;
+
 /** The floor plan of one event of a wedding. */
 export function weddingFloorAdapter(
   weddingId: string,
@@ -30,20 +39,40 @@ export function weddingFloorAdapter(
     },
     ensure: (size) => call(floor, { method: 'PUT', body: size }),
     changes: (since) => call(`${floor}/changes?since=${since}`),
-    createElement: (body) => call<ElementResultDto>(`${floor}/elements`, { method: 'POST', body }),
+    createElement: (body) =>
+      call<ElementResultDto>(`${floor}/elements`, {
+        method: 'POST',
+        body,
+        keepalive: outlivesPage(body),
+      }),
     updateElement: (id, revision, body) =>
       call(element(id), { method: 'PATCH', body, headers: ifMatch(revision), keepalive: true }),
     removeElement: (id, revision) =>
       call(element(id), { method: 'DELETE', headers: ifMatch(revision), keepalive: true }),
     restoreElement: (id, revision) =>
-      call(`${element(id)}/restore`, { method: 'POST', headers: ifMatch(revision) }),
+      call(`${element(id)}/restore`, {
+        method: 'POST',
+        headers: ifMatch(revision),
+        keepalive: true,
+      }),
     moveElements: (moves) =>
-      call(`${floor}/elements/bulk`, { method: 'POST', body: { moves }, keepalive: true }),
+      call(`${floor}/elements/bulk`, {
+        method: 'POST',
+        body: { moves },
+        keepalive: outlivesPage({ moves }),
+      }),
     updatePlan: (revision, body) =>
-      call(floor, { method: 'PATCH', body, headers: ifMatch(revision) }),
+      call(floor, {
+        method: 'PATCH',
+        body,
+        headers: ifMatch(revision),
+        keepalive: outlivesPage(body),
+      }),
     seating: {
-      batch: (ops, expectedRevision) =>
-        call(`${seating}/batch`, { method: 'POST', body: { ops, expectedRevision } }),
+      batch: (ops, expectedRevision) => {
+        const body = { ops, expectedRevision };
+        return call(`${seating}/batch`, { method: 'POST', body, keepalive: outlivesPage(body) });
+      },
       autoseat: (reseat) => api(`${seating}/autoseat`, { method: 'POST', body: { reseat } }),
       releaseDeclined: () => call(`${seating}/release-declined`, { method: 'POST', body: {} }),
       createRule: (body) => call(`${seating}/rules`, { method: 'POST', body }),
