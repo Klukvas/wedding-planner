@@ -78,6 +78,7 @@ function fakeServer() {
       widthCm: 2000,
       heightCm: 1500,
       gridCm: 20,
+      parts: [],
       revision,
       settingsRevision: 1,
     },

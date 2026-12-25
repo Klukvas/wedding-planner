@@ -45,7 +45,7 @@ export function HallsScreen({
   const duplicate = async (hall: HallDto) => {
     try {
       // The card may be older than the hall it shows.
-      const { widthCm, heightCm, gridCm, elements } = await api<HallDto>(
+      const { widthCm, heightCm, gridCm, parts, elements } = await api<HallDto>(
         `/studios/${studioId}/halls/${hall.id}`,
       );
       await api(`/studios/${studioId}/halls`, {
@@ -55,6 +55,7 @@ export function HallsScreen({
           widthCm,
           heightCm,
           gridCm,
+          parts,
           elements,
         },
       });

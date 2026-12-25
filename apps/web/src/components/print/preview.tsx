@@ -21,6 +21,7 @@ import {
 } from '@wp/core/print';
 import { useTranslations } from 'next-intl';
 import type { CSSProperties, ReactNode } from 'react';
+import { hallPath } from '@/lib/floor/hall-outline';
 import { longDate } from '@/lib/format';
 import { attending, seatedTables, type PrintEvent, type SeatedTable } from './preview-data';
 
@@ -47,6 +48,7 @@ export const planElements = (floor: FloorPayloadDto) =>
 export const planSize = (floor: FloorPayloadDto) => ({
   widthCm: floor.plan.widthCm,
   heightCm: floor.plan.heightCm,
+  parts: floor.plan.parts,
   elements: planElements(floor),
 });
 
@@ -113,9 +115,9 @@ function PlanSketch({ floor, props }: { floor: FloorPayloadDto; props: PreviewPr
           className="mt-[1.5cqw] min-h-0 w-full flex-1"
           style={{ fontFamily: "'Golos Text', sans-serif", fill: theme.ink }}
         >
-          <rect
-            width={size.widthCm}
-            height={size.heightCm}
+          <path
+            d={hallPath(size)}
+            data-role="wall"
             fill="none"
             stroke={theme.ink}
             strokeWidth={line(0.8)}

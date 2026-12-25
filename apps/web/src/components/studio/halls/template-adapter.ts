@@ -5,7 +5,7 @@
  */
 import type { ElementDto, FloorPayloadDto, PlanDto } from '@wp/core/contracts/floor';
 import type { HallDto, HallElement } from '@wp/core/contracts/halls';
-import { DEFAULT_PARAMS, isTableType } from '@wp/core/floor';
+import { DEFAULT_PARAMS, isTableType, type HallPart } from '@wp/core/floor';
 import { ApiError } from '../../../lib/api/error';
 import type { FloorAdapter } from '../../../lib/floor/adapter';
 import { classify } from '../../../lib/floor/failure';
@@ -14,6 +14,7 @@ export interface TemplateBody {
   widthCm: number;
   heightCm: number;
   gridCm: number;
+  parts: HallPart[];
   elements: HallElement[];
 }
 
@@ -33,8 +34,8 @@ const canonical = (value: unknown): string =>
   );
 
 /** What of a hall or of a save tells one from another. */
-const shapeOf = ({ widthCm, heightCm, gridCm, elements }: TemplateBody) =>
-  canonical({ widthCm, heightCm, gridCm, elements });
+const shapeOf = ({ widthCm, heightCm, gridCm, parts, elements }: TemplateBody) =>
+  canonical({ widthCm, heightCm, gridCm, parts, elements });
 
 const hallNow = (error: unknown): HallDto | undefined =>
   error instanceof ApiError && error.code === 'stale_version'
@@ -45,6 +46,7 @@ const bodyOf = ({ plan, elements }: State): TemplateBody => ({
   widthCm: plan.widthCm,
   heightCm: plan.heightCm,
   gridCm: plan.gridCm,
+  parts: plan.parts,
   elements: [...elements.values()]
     .filter((element) => !element.deleted)
     .map(({ id: _, revision: __, deleted: ___, ...element }) => element),
@@ -71,6 +73,7 @@ export function templateFloorAdapter(
       widthCm: hall.widthCm,
       heightCm: hall.heightCm,
       gridCm: hall.gridCm,
+      parts: hall.parts,
       revision: 1,
       settingsRevision: 1,
     },

@@ -12,10 +12,13 @@ import {
   type Box,
   type Point,
 } from './math.js';
+import { boxInHall, hallShape, type HallPart, type HallShape } from './hall-shape.js';
 
 export interface HallSize {
   widthCm: number;
   heightCm: number;
+  /** Cut corners and annexes; none means the plain W×H room. */
+  parts?: readonly HallPart[];
 }
 
 const CHAIR_RADIUS = CHAIR_SIZE_CM / 2;
@@ -218,15 +221,66 @@ export function findCollisions(elements: readonly (PlacedElement & { id: string 
 
 export type HallSide = 'left' | 'top' | 'right' | 'bottom';
 
-/** Walls the element crosses, chairs included. */
+/** The last shape built by `outOfHall`, since it runs once per element of the same hall. */
+let lastShape: { hall: HallSize; parts: readonly HallPart[] | undefined; shape: HallShape } | null =
+  null;
+
+function shapeOf(hall: HallSize): HallShape {
+  const last = lastShape;
+  if (
+    last &&
+    last.parts === hall.parts &&
+    last.hall.widthCm === hall.widthCm &&
+    last.hall.heightCm === hall.heightCm
+  ) {
+    return last.shape;
+  }
+  const shape = hallShape(hall);
+  lastShape = {
+    hall: { widthCm: hall.widthCm, heightCm: hall.heightCm },
+    parts: hall.parts,
+    shape,
+  };
+  return shape;
+}
+
+/** Which way the biggest piece of outside within the box lies from the box centre. */
+function sideOfOutside(shape: HallShape, box: Box): HallSide {
+  let best: { area: number; x: number; y: number } | null = null;
+  for (const cell of shape.outside) {
+    const minX = Math.max(cell.minX, box.minX);
+    const maxX = Math.min(cell.maxX, box.maxX);
+    const minY = Math.max(cell.minY, box.minY);
+    const maxY = Math.min(cell.maxY, box.maxY);
+    const area = Math.max(0, maxX - minX) * Math.max(0, maxY - minY);
+    if (!best || area > best.area) best = { area, x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  }
+  const dx = (best?.x ?? box.minX) - (box.minX + box.maxX) / 2;
+  const dy = (best?.y ?? box.minY) - (box.minY + box.maxY) / 2;
+  if (Math.abs(dx) >= Math.abs(dy)) return dx < 0 ? 'left' : 'right';
+  return dy < 0 ? 'top' : 'bottom';
+}
+
+/** Walls the element crosses, chairs included; never empty for an element outside the hall. */
 export function outOfHall(element: PlacedElement, hall: HallSize): HallSide[] {
   const box = boundsOf(element);
+  const shape = hall.parts?.length ? shapeOf(hall) : null;
+  if (!shape || shape.isRectangle) {
+    const sides: HallSide[] = [];
+    if (box.minX < -0.5) sides.push('left');
+    if (box.minY < -0.5) sides.push('top');
+    if (box.maxX > hall.widthCm + 0.5) sides.push('right');
+    if (box.maxY > hall.heightCm + 0.5) sides.push('bottom');
+    return sides;
+  }
+  if (boxInHall(shape, box)) return [];
+  const outer = shape.box;
   const sides: HallSide[] = [];
-  if (box.minX < -0.5) sides.push('left');
-  if (box.minY < -0.5) sides.push('top');
-  if (box.maxX > hall.widthCm + 0.5) sides.push('right');
-  if (box.maxY > hall.heightCm + 0.5) sides.push('bottom');
-  return sides;
+  if (box.minX < outer.minX - 0.5) sides.push('left');
+  if (box.minY < outer.minY - 0.5) sides.push('top');
+  if (box.maxX > outer.maxX + 0.5) sides.push('right');
+  if (box.maxY > outer.maxY + 0.5) sides.push('bottom');
+  return sides.length > 0 ? sides : [sideOfOutside(shape, box)];
 }
 
 export type Alignment = 'left' | 'centerX' | 'right' | 'top' | 'centerY' | 'bottom';

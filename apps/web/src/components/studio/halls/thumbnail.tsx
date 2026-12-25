@@ -1,6 +1,8 @@
 import type { HallElement } from '@wp/core/contracts/halls';
+import type { HallPart } from '@wp/core/floor';
 import { describeElement, type Primitive, type ShapeRole } from '@wp/core/floor/draw';
 import { cx } from '@/components/ui/cx';
+import { hallPath, hallShapeOf } from '@/lib/floor/hall-outline';
 
 const FILLS: Record<ShapeRole, string> = {
   table: 'fill-table stroke-table-line',
@@ -37,27 +39,31 @@ function Shape({ shape }: { shape: Primitive }) {
 export function HallThumbnail({
   widthCm,
   heightCm,
+  parts,
   elements,
   label,
   className,
 }: {
   widthCm: number;
   heightCm: number;
+  parts?: readonly HallPart[];
   elements: readonly HallElement[];
   label: string;
   className?: string;
 }) {
-  const margin = Math.max(widthCm, heightCm) * 0.03;
+  const hall = { widthCm, heightCm, parts };
+  const box = hallShapeOf(hall).box;
+  const [width, height] = [box.maxX - box.minX, box.maxY - box.minY];
+  const margin = Math.max(width, height) * 0.03;
   return (
     <svg
       role="img"
       aria-label={label}
-      viewBox={`${-margin} ${-margin} ${widthCm + margin * 2} ${heightCm + margin * 2}`}
+      viewBox={`${box.minX - margin} ${box.minY - margin} ${width + margin * 2} ${height + margin * 2}`}
       className={cx('block h-full w-full', className)}
     >
-      <rect
-        width={widthCm}
-        height={heightCm}
+      <path
+        d={hallPath(hall)}
         className="fill-wall stroke-control"
         vectorEffect="non-scaling-stroke"
       />

@@ -1,7 +1,7 @@
 /** Turning stored hall templates into floor rows and back. */
 import type { HallElement, HallSummaryDto } from '@wp/core/contracts/halls';
 import { AppError } from '@wp/core/errors';
-import { isTableType, paramsOf, type ShapeParams } from '@wp/core/floor';
+import { isTableType, paramsOf, readHallParts, type ShapeParams } from '@wp/core/floor';
 import type { DbClient, FloorElement, HallTemplate, Prisma } from '@wp/db';
 
 export const elementsOf = (template: Pick<HallTemplate, 'elements'>) =>
@@ -18,6 +18,7 @@ export function toHallSummary(template: HallTemplate): HallSummaryDto {
     widthCm: template.widthCm,
     heightCm: template.heightCm,
     gridCm: template.gridCm,
+    parts: readHallParts(template.parts),
     tables: elements.filter((e) => isTableType(e.type)).length,
     seats: elements.reduce((sum, e) => sum + e.seatCount, 0),
     revision: template.revision,
@@ -71,11 +72,19 @@ export async function findHall(
 export async function createPlanFrom(
   tx: Prisma.TransactionClient,
   target: { weddingId: string; eventId: string },
-  source: { widthCm: number; heightCm: number; gridCm: number; elements: readonly HallElement[] },
+  source: {
+    widthCm: number;
+    heightCm: number;
+    gridCm: number;
+    /** Stored JSON of a template or a plan. */
+    parts: unknown;
+    elements: readonly HallElement[];
+  },
 ): Promise<void> {
   const { widthCm, heightCm, gridCm, elements } = source;
+  const parts = readHallParts(source.parts);
   const plan = await tx.floorPlan.create({
-    data: { ...target, widthCm, heightCm, gridCm, revision: 1, settingsRevision: 1 },
+    data: { ...target, widthCm, heightCm, gridCm, parts, revision: 1, settingsRevision: 1 },
   });
   await tx.floorElement.createMany({ data: elementRows(elements, plan, 1) });
 }

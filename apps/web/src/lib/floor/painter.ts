@@ -6,12 +6,21 @@
  */
 import type { ElementDto, PlanDto } from '@wp/core/contracts/floor';
 import type { SeatRef, Violation } from '@wp/core/seating';
-import { boundsOf, seatsOf, unionBox, type Box, type Distance, type Guide } from '@wp/core/floor';
+import {
+  boundsOf,
+  seatsOf,
+  unionBox,
+  type Box,
+  type Distance,
+  type Guide,
+  type Point,
+} from '@wp/core/floor';
 import { frameOf, handleLayout, handlePoints, RESIZE_HANDLES } from './handles';
 import { CHAIR_DRAW_RADIUS, type ElementLook } from './draw';
 import type { SpriteCache } from './sprites';
 import type { Theme } from './theme';
 import { nameFont, pixelSize, toScreenPoint, type View } from './view';
+import { hallShapeOf } from './hall-outline';
 import type { Occupancy } from './scene';
 
 export interface Scene {
@@ -56,6 +65,13 @@ export interface Labels {
 }
 
 const EMPTY: ElementLook['seats'] = new Map();
+
+/** The walls of the hall as the current path. */
+function traceOutline(ctx: CanvasRenderingContext2D, outline: readonly Point[]): void {
+  ctx.beginPath();
+  outline.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.closePath();
+}
 const HANDLE_PX = 8;
 
 export class Painter {
@@ -131,29 +147,37 @@ export class Painter {
 
   private paintHall(ctx: CanvasRenderingContext2D) {
     const { plan, grid } = this.scene!;
+    const { outline, box } = hallShapeOf(plan);
     const px = 1 / this.frame.scale;
+    traceOutline(ctx, outline);
     ctx.fillStyle = this.theme.wall;
-    ctx.fillRect(0, 0, plan.widthCm, plan.heightCm);
+    ctx.fill();
     if (grid) {
+      ctx.save();
+      ctx.clip();
       // A step that would be closer than 9 px is drawn every few steps instead.
       let step = plan.gridCm;
       while (step * this.frame.scale < 9) step *= 5;
+      // Lines stay on whole steps from the corner of the room, annexes included.
+      const first = (from: number) => Math.floor(from / step) * step + step;
       ctx.beginPath();
-      for (let x = step; x < plan.widthCm; x += step) {
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, plan.heightCm);
+      for (let x = first(box.minX); x < box.maxX; x += step) {
+        ctx.moveTo(x, box.minY);
+        ctx.lineTo(x, box.maxY);
       }
-      for (let y = step; y < plan.heightCm; y += step) {
-        ctx.moveTo(0, y);
-        ctx.lineTo(plan.widthCm, y);
+      for (let y = first(box.minY); y < box.maxY; y += step) {
+        ctx.moveTo(box.minX, y);
+        ctx.lineTo(box.maxX, y);
       }
       ctx.lineWidth = px;
       ctx.strokeStyle = this.theme.lineSoft;
       ctx.stroke();
+      ctx.restore();
+      traceOutline(ctx, outline);
     }
     ctx.lineWidth = Math.max(4, 2 * px);
     ctx.strokeStyle = this.theme.text;
-    ctx.strokeRect(0, 0, plan.widthCm, plan.heightCm);
+    ctx.stroke();
   }
 
   paintBase(ctx: CanvasRenderingContext2D): void {

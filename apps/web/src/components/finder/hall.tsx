@@ -2,6 +2,7 @@ import type { FinderEventDto } from '@wp/core/contracts/finder';
 import type { Primitive } from '@wp/core/floor';
 import { fitTableLabel, printTextWidth } from '@wp/core/print';
 import { useTranslations } from 'next-intl';
+import { hallPath, hallShapeOf } from '@/lib/floor/hall-outline';
 
 const Outline = ({ shapes, width }: { shapes: Primitive[]; width: number }) =>
   shapes.map((shape, i) =>
@@ -33,12 +34,13 @@ export function Hall({
   label: string;
 }) {
   const t = useTranslations('finder');
+  const hall = hallShapeOf(plan).box;
   // Text is sized against the hall, so it stays readable when a large room fits a phone.
-  const size = Math.max(plan.widthCm, plan.heightCm) / 26;
+  const size = Math.max(hall.maxX - hall.minX, hall.maxY - hall.minY) / 26;
   // Tables pushed against or past a wall stay in view.
   const points = [...plan.tables, ...plan.fixtures];
-  const xs = [0, plan.widthCm, ...points.flatMap((p) => [p.x - size * 2, p.x + size * 2])];
-  const ys = [0, plan.heightCm, ...points.flatMap((p) => [p.y - size * 2, p.y + size * 2])];
+  const xs = [hall.minX, hall.maxX, ...points.flatMap((p) => [p.x - size * 2, p.x + size * 2])];
+  const ys = [hall.minY, hall.maxY, ...points.flatMap((p) => [p.y - size * 2, p.y + size * 2])];
   // Room for the walls' own stroke at the edges.
   const [left, top] = [Math.min(...xs) - size / 4, Math.min(...ys) - size / 4];
   const [width, height] = [Math.max(...xs) + size / 4 - left, Math.max(...ys) + size / 4 - top];
@@ -49,9 +51,9 @@ export function Hall({
       viewBox={`${left} ${top} ${width} ${height}`}
       className="h-auto max-h-[60dvh] w-full rounded-l border border-line bg-surface p-1"
     >
-      <rect
-        width={plan.widthCm}
-        height={plan.heightCm}
+      <path
+        d={hallPath(plan)}
+        data-role="wall"
         fill="none"
         className="stroke-line-strong"
         strokeWidth={2}
@@ -65,7 +67,7 @@ export function Hall({
           : 0;
         // A marker stands in the doorway; its word stays inside the walls.
         const half = name ? printTextWidth(name, fontSize) / 2 + size / 4 : 0;
-        const x = Math.min(Math.max(fixture.x, half), plan.widthCm - half);
+        const x = Math.min(Math.max(fixture.x, hall.minX + half), hall.maxX - half);
         return (
           <g key={i} data-fixture={fixture.type}>
             <g

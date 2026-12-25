@@ -42,6 +42,7 @@ function hallData(title = 'Банкет', dish = 'Судак'): PrintData {
         menu: [{ id: 'd', label: dish, isChildMenu: false }],
         hall: {
           ...HALL,
+          parts: [],
           elements,
           seats: tables.map((t, i) => ({ guestId: `g${i}`, elementId: t.id, seatIndex: 0 })),
         },

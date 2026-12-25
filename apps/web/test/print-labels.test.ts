@@ -135,7 +135,7 @@ describe('plan document', () => {
     ['a3', 100],
     ['a4', 200],
   ] as const)('numbers every seat and lists every table on %s at 1:%i', (paper, scale) => {
-    const data = { ...HALL, elements, seats: demo(1) };
+    const data = { ...HALL, parts: [], elements, seats: demo(1) };
     const { html } = planDocument(data, { paper, names: true, subtitle: 'Банкет' }, context);
     expect(html).toContain(`data-scale="${scale}"`);
     expect(count(html, /class="plan-name"/g)).toBe(0);
@@ -148,14 +148,14 @@ describe('plan document', () => {
   });
 
   it('writes every name on a plan that has room, without seat numbers', () => {
-    const data = { ...HALL, elements: sparse, seats: fourEach };
+    const data = { ...HALL, parts: [], elements: sparse, seats: fourEach };
     const { html } = planDocument(data, { paper: 'a3', names: true, subtitle: 'Банкет' }, context);
     expect(count(html, /class="plan-name"/g)).toBe(16);
     expect(html).not.toContain('class="plan-seat');
   });
 
   it('draws neither names nor numbers when names are not wanted', () => {
-    const data = { ...HALL, elements, seats: demo(1) };
+    const data = { ...HALL, parts: [], elements, seats: demo(1) };
     const { html } = planDocument(data, { paper: 'a3', names: false, subtitle: 'Банкет' }, context);
     expect(html).not.toMatch(/class="plan-(name|seat)|plan-legend"/);
   });

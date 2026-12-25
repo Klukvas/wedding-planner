@@ -75,6 +75,12 @@ const hallWidth = (widthCm: number) => (who: Editor) => {
   const seen = who.engine.state.plan;
   return () => who.engine.updatePlan({ widthCm }, { widthCm: seen.widthCm });
 };
+const hallShape = (w: number) => (who: Editor) => {
+  // The dialog edits the live list; `seen` is the list on screen when the edit began.
+  const seen = who.engine.state.plan.parts;
+  return () =>
+    who.engine.updatePlan({ parts: [{ kind: 'cut', corner: 'nw', w, h: 300 }] }, { parts: seen });
+};
 const seats = (seatCount: number) => (who: Editor) => () =>
   reshape(who.engine, 't7', { seatCount }, { merge: 'seats' });
 const ends = (who: Editor) => () => {
@@ -139,6 +145,13 @@ const EDITS: Edit[] = [
     start: hallWidth(3000),
     partner: (them) => them.engine.updatePlan({ widthCm: 2500 }),
     key: 'hall.widthCm',
+    notice: 'plan_conflict',
+  },
+  {
+    name: 'hall shape',
+    start: hallShape(400),
+    partner: (them) => hallShape(250)(them)(),
+    key: 'hall.parts',
     notice: 'plan_conflict',
   },
   {

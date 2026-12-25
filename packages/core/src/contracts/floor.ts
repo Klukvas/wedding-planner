@@ -1,6 +1,7 @@
 /** Request and response contracts of the floor area. */
 import { LIMITS } from '@wp/config/limits';
 import { z } from 'zod';
+import { hallPartsSchema, type HallPart } from '../floor/hall-shape.js';
 import { maxSeats } from '../floor/seats.js';
 import {
   ELEMENT_TYPES,
@@ -125,7 +126,7 @@ export const createPlanSchema = z.strictObject({
 });
 
 export const patchPlanSchema = z
-  .strictObject({ widthCm: hallSide, heightCm: hallSide, gridCm: grid })
+  .strictObject({ widthCm: hallSide, heightCm: hallSide, gridCm: grid, parts: hallPartsSchema })
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: 'empty_patch' });
 
@@ -145,8 +146,10 @@ export interface PlanDto {
   widthCm: number;
   heightCm: number;
   gridCm: number;
+  /** Stored as entered; normalized by `hallShape` when drawn. */
+  parts: HallPart[];
   revision: number;
-  /** If-Match value of width, height and grid. */
+  /** If-Match value of width, height, grid and shape. */
   settingsRevision: number;
 }
 
@@ -253,6 +256,7 @@ export interface VersionPreviewDto extends VersionDto {
   widthCm: number;
   heightCm: number;
   gridCm: number;
+  parts: HallPart[];
   elements: ElementDto[];
   assignments: SeatAssignmentDto[];
   rules: RuleDto[];

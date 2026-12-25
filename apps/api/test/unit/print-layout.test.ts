@@ -51,6 +51,7 @@ function data(people: number): PrintData {
         hall: {
           widthCm: 1000,
           heightCm: 800,
+          parts: [],
           elements: [
             {
               id: 't',

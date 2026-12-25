@@ -118,6 +118,23 @@ describe('find your table', () => {
     }
   });
 
+  it('draws the hall with its cut corners and annexes, without broken ones', async () => {
+    const cut = { kind: 'cut', corner: 'ne', w: 300, h: 250 };
+    const annex = { kind: 'annex', side: 'left', offset: 200, length: 400, depth: 150 };
+    await t.db.floorPlan.update({
+      where: { eventId: scene.eventId },
+      data: {
+        parts: [cut, { kind: 'cut', corner: 'ne', w: 400, h: 400 }, { kind: 'door' }, annex],
+      },
+    });
+    try {
+      const reply = await search('Щербак', '203.0.113.40');
+      expect(reply.body.events[0]!.plan.parts).toEqual([cut, annex]);
+    } finally {
+      await t.db.floorPlan.update({ where: { eventId: scene.eventId }, data: { parts: [] } });
+    }
+  });
+
   it('answers about several events that are open at once', async () => {
     const second = await t.db.event.create({
       data: {
