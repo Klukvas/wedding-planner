@@ -13,6 +13,38 @@ export const LIVE_INTERVAL_MS = 3000;
 export const feedHead = (feed: Pick<FeedDto, 'entries'> | undefined): number | undefined =>
   feed && (feed.entries[0]?.seq ?? 0);
 
+/** Holders that must not be sent away to sign in: their edits live only in this page. */
+let signInHolds = 0;
+
+/**
+ * Keeps the page where it is when the session ends, until the returned function runs. Only the
+ * floor plan uses it: it keeps its edits and offers sign-in in a new tab. Forms elsewhere rely
+ * on the reload to sign in and get their drafts back.
+ */
+export function holdSignIn(): () => void {
+  signInHolds += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    signInHolds -= 1;
+  };
+}
+
+type Here = Pick<Location, 'pathname' | 'search' | 'assign'>;
+
+/**
+ * The session ended while the page was open: sign in again and come back. True when the error
+ * was that, so that nobody shows it as a failure.
+ */
+export function signInAgain(error: unknown, here: Here = window.location): boolean {
+  if (!(error instanceof ApiError) || error.code !== 'unauthenticated') return false;
+  if (signInHolds > 0) return true;
+  const next = encodeURIComponent(here.pathname + here.search);
+  here.assign(`/login?next=${next}`);
+  return true;
+}
+
 /** A refusal will not turn into an answer by asking again; a lost connection may. */
 export const keepAsking = (error: unknown) =>
   !(error instanceof ApiError && error.status >= 400 && error.status < 500);

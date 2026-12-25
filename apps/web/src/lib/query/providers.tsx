@@ -12,6 +12,7 @@ import { ToastProvider, useToast } from '@/components/ui/toast';
 import { api } from '../api/client';
 import { ApiError } from '../api/error';
 import { UnsavedChangesProvider } from '../unsaved';
+import { signInAgain } from './live';
 import { useErrorText } from './use-error-text';
 
 declare module '@tanstack/react-query' {
@@ -19,15 +20,6 @@ declare module '@tanstack/react-query' {
     /** `silent`: the screen shows the failure itself, so no toast. */
     mutationMeta: { silent?: boolean };
   }
-}
-
-/** The session ended while the page was open: sign in again and come back. */
-function signInAgain(error: unknown): boolean {
-  if (!(error instanceof ApiError) || error.code !== 'unauthenticated') return false;
-  const next = encodeURIComponent(window.location.pathname + window.location.search);
-  // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- a full load drops cached account data
-  window.location.assign(`/login?next=${next}`);
-  return true;
 }
 
 // Only a lost connection or a server fault is worth repeating; a refusal stays a refusal.
