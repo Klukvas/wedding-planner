@@ -168,6 +168,21 @@ describe('unsent edits of a closed tab', () => {
     expect(storage.kept()).toEqual([]);
   });
 
+  it('reads the plan again only when a tab has left something', async () => {
+    const srv = server();
+    const reload = vi.spyOn(FloorEngine.prototype, 'reload');
+    const storage = new MemoryStorage();
+    const browser = new Browser();
+    const a = await openTab(srv, 'a', { storage, browser });
+    expect(reload).not.toHaveBeenCalled();
+    a.cut();
+    drag(a.engine, 't7', 300);
+    a.close();
+
+    await openTab(srv, 'b', { storage, browser });
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   it('applies the second drag when only the first reached the server', async () => {
     const srv = server();
     const storage = new MemoryStorage();

@@ -203,6 +203,12 @@ export class FloorJournal {
     } else this.remove();
   }
 
+  /** Whether another tab has left an entry; it may still be open, or the entry of no use. */
+  get hasOthers(): boolean {
+    const keys = quietly('listing', () => keysOf(this.storage, this.prefix)) ?? [];
+    return keys.some((key) => key !== this.key);
+  }
+
   /**
    * Takes the entries of this person's tabs on this plan that are closed, oldest first, and
    * removes them. Broken, foreign or expired entries are removed unread.

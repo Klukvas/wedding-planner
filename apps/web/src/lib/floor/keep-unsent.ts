@@ -87,7 +87,8 @@ export async function restoreUnsent(
   }: { signal: AbortSignal; retryIn?: () => Promise<void> },
 ): Promise<number> {
   const writable = () => !signal.aborted && engine.state.canWrite;
-  if (!writable()) return 0;
+  // Most openings: the plan came with the page, and reading it again would only slow that down.
+  if (!writable() || !journal.hasOthers) return 0;
   while (!(await engine.reload())) {
     if (!writable()) return 0;
     await retryIn();
