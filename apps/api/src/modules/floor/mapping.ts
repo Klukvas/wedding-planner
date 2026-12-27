@@ -1,6 +1,6 @@
 import type { ElementDto, PlanDto } from '@wp/core/contracts/floor';
 import type { RuleDto, SeatAssignmentDto } from '@wp/core/contracts/seating';
-import { paramsOf, type ShapeParams } from '@wp/core/floor';
+import { paramsOf, readHallParts, type ShapeParams } from '@wp/core/floor';
 import type {
   FloorElement,
   FloorPlan,
@@ -15,6 +15,7 @@ export const toPlanDto = (plan: FloorPlan): PlanDto => ({
   widthCm: plan.widthCm,
   heightCm: plan.heightCm,
   gridCm: plan.gridCm,
+  parts: readHallParts(plan.parts),
   revision: plan.revision,
   settingsRevision: plan.settingsRevision,
 });

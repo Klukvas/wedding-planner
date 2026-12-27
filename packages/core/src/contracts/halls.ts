@@ -2,6 +2,7 @@
 import { LIMITS } from '@wp/config/limits';
 import { z } from 'zod';
 import { defaultSeats } from '../floor/seats.js';
+import { hallPartsSchema, type HallPart } from '../floor/hall-shape.js';
 import { DEFAULT_SIZE, type ElementType, type ShapeParams } from '../floor/shapes.js';
 import { idSchema, nameSchema } from './common.js';
 import { createElementSchema, elementShapeSchema } from './floor.js';
@@ -66,12 +67,20 @@ export const createHallSchema = z.strictObject({
   widthCm: side.default(2000),
   heightCm: side.default(1500),
   gridCm: grid.default(20),
+  parts: hallPartsSchema.default([]),
   elements: elements.default([]),
 });
 export type CreateHallInput = z.input<typeof createHallSchema>;
 
 export const updateHallSchema = z
-  .strictObject({ name: nameSchema, widthCm: side, heightCm: side, gridCm: grid, elements })
+  .strictObject({
+    name: nameSchema,
+    widthCm: side,
+    heightCm: side,
+    gridCm: grid,
+    parts: hallPartsSchema,
+    elements,
+  })
   .partial()
   .refine((value) => Object.keys(value).length > 0, { message: 'empty_update' });
 export type UpdateHallInput = z.input<typeof updateHallSchema>;
@@ -101,6 +110,7 @@ export interface HallSummaryDto {
   widthCm: number;
   heightCm: number;
   gridCm: number;
+  parts: HallPart[];
   tables: number;
   seats: number;
   /** Sent back as If-Match with a change or a deletion. */

@@ -65,6 +65,7 @@ export function values(
   found.set('hall.widthCm', plan.widthCm);
   found.set('hall.heightCm', plan.heightCm);
   found.set('hall.gridCm', plan.gridCm);
+  found.set('hall.parts', JSON.stringify(plan.parts));
   return found;
 }
 
@@ -76,6 +77,7 @@ export function server(initial: ElementDto[] = [element('t7'), element('t8', { x
     widthCm: 2000,
     heightCm: 1500,
     gridCm: 20,
+    parts: [],
     revision: 1,
     settingsRevision: 1,
   };
@@ -297,7 +299,9 @@ export function server(initial: ElementDto[] = [element('t7'), element('t8', { x
           }
           const previousRevision = revision;
           revision += 1;
-          plan = { ...plan, ...(patch as Partial<PlanDto>), settingsRevision: revision, revision };
+          // Stored and read back as JSON, as the database does: never the object that was sent.
+          const stored = JSON.parse(JSON.stringify(patch)) as Partial<PlanDto>;
+          plan = { ...plan, ...stored, settingsRevision: revision, revision };
           return { previousRevision, plan: { ...plan }, outOfHall: [] };
         }),
       seating: {

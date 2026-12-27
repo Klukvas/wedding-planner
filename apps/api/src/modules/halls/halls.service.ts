@@ -11,7 +11,7 @@ import {
   type updateHallSchema,
 } from '@wp/core/contracts/halls';
 import { AppError } from '@wp/core/errors';
-import { isTableType } from '@wp/core/floor';
+import { isTableType, readHallParts, type HallPart } from '@wp/core/floor';
 import type { Db, HallTemplate, Prisma, User } from '@wp/db';
 import type { z } from 'zod';
 import type { StudioContext } from '../../access/types.js';
@@ -103,6 +103,7 @@ export class HallsService {
       widthCm,
       heightCm,
       gridCm,
+      parts: readHallParts(plan.parts),
       elements: elements.map(fromFloorElement),
     });
   }
@@ -115,6 +116,7 @@ export class HallsService {
       widthCm: number;
       heightCm: number;
       gridCm: number;
+      parts: HallPart[];
       elements: HallElement[];
     },
   ): Promise<HallDto> {
@@ -184,11 +186,12 @@ export class HallsService {
     const template = await findHall(this.db, studioId, hallId);
     const elements = elementsOf(template);
     const { widthCm, heightCm, gridCm } = template;
+    const parts = readHallParts(template.parts);
     const wedding = await this.plans.forWedding(weddingId);
     const maxTables = wedding.limits.maxTables;
     await this.store.assertEvent(weddingId, eventId);
     await this.db.floorPlan.createMany({
-      data: [{ weddingId, eventId, widthCm, heightCm, gridCm }],
+      data: [{ weddingId, eventId, widthCm, heightCm, gridCm, parts }],
       skipDuplicates: true,
     });
 
@@ -238,7 +241,7 @@ export class HallsService {
         );
         await ctx.tx.floorPlan.update({
           where: { id: ctx.plan.id },
-          data: { widthCm, heightCm, gridCm, settingsRevision: revision },
+          data: { widthCm, heightCm, gridCm, parts, settingsRevision: revision },
         });
         await ctx.tx.floorElement.createMany({
           data: elementRows(elements, ctx.plan, revision),

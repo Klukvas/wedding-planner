@@ -5,6 +5,7 @@
  */
 import type { Box } from './math.js';
 import type { HallSize } from './geometry.js';
+import { hallShape, wallsOf, type HallShape } from './hall-shape.js';
 
 export type Axis = 'x' | 'y';
 
@@ -21,6 +22,7 @@ interface Anchor {
 export interface SnapIndex {
   items: readonly SnapItem[];
   hall: HallSize;
+  shape: HallShape;
   lines: Record<Axis, Anchor[]>;
 }
 
@@ -59,13 +61,30 @@ const anchors = (box: Box, axis: Axis): number[] => {
   return [box[k.min], (box[k.min] + box[k.max]) / 2, box[k.max]];
 };
 
+/** Each wall of a shaped hall adds only its own line; a rectangle adds none beyond the room. */
+function wallAnchors(shape: HallShape, axis: Axis): Anchor[] {
+  if (shape.isRectangle) return [];
+  return wallsOf(shape).flatMap(({ from, to }) => {
+    const box: Box = {
+      minX: Math.min(from.x, to.x),
+      minY: Math.min(from.y, to.y),
+      maxX: Math.max(from.x, to.x),
+      maxY: Math.max(from.y, to.y),
+    };
+    const across = axis === 'x' ? from.x === to.x : from.y === to.y;
+    return across ? [{ value: axis === 'x' ? from.x : from.y, box }] : [];
+  });
+}
+
 export function createSnapIndex(items: readonly SnapItem[], hall: HallSize): SnapIndex {
   const room: Box = { minX: 0, minY: 0, maxX: hall.widthCm, maxY: hall.heightCm };
+  const shape = hallShape(hall);
   const lines = (axis: Axis): Anchor[] =>
     [{ box: room }, ...items]
       .flatMap(({ box }) => anchors(box, axis).map((value) => ({ value, box })))
+      .concat(wallAnchors(shape, axis))
       .sort((a, b) => a.value - b.value);
-  return { items, hall, lines: { x: lines('x'), y: lines('y') } };
+  return { items, hall, shape, lines: { x: lines('x'), y: lines('y') } };
 }
 
 function firstAtLeast(list: readonly Anchor[], value: number): number {
@@ -167,15 +186,35 @@ function guidesFor(index: SnapIndex, box: Box, axis: Axis): Guide[] {
   return guides;
 }
 
+/**
+ * The nearest walls in front of the box on both sides along `axis`: walls across the axis that
+ * overlap the box's cross span. Without one, the bounds of the hall.
+ */
+function wallsAround(index: SnapIndex, box: Box, axis: Axis): { before: number; after: number } {
+  const k = KEYS[axis];
+  const { shape } = index;
+  if (shape.isRectangle) {
+    return { before: 0, after: axis === 'x' ? index.hall.widthCm : index.hall.heightCm };
+  }
+  let before = shape.box[k.min];
+  let after = shape.box[k.max];
+  for (const { box: wall, value } of wallAnchors(shape, axis)) {
+    if (wall[k.crossMin] >= box[k.crossMax] || wall[k.crossMax] <= box[k.crossMin]) continue;
+    if (value <= box[k.min]) before = Math.max(before, value);
+    if (value >= box[k.max]) after = Math.min(after, value);
+  }
+  return { before, after };
+}
+
 /** Free space to the nearest neighbour (or wall) on both sides, flagging repeated gaps. */
 function distancesFor(index: SnapIndex, box: Box, axis: Axis): Distance[] {
   const k = KEYS[axis];
   const { before, after } = neighbours(index.items, box, axis);
   const cross = (box[k.crossMin] + box[k.crossMax]) / 2;
-  const wall = axis === 'x' ? index.hall.widthCm : index.hall.heightCm;
+  const walls = wallsAround(index, box, axis);
   const spans = [
-    { from: before[0]?.[k.max] ?? 0, to: box[k.min], other: before },
-    { from: box[k.max], to: after[0]?.[k.min] ?? wall, other: after },
+    { from: before[0]?.[k.max] ?? walls.before, to: box[k.min], other: before },
+    { from: box[k.max], to: after[0]?.[k.min] ?? walls.after, other: after },
   ];
   const gaps = spans.map((s) => s.to - s.from);
   return spans.flatMap(({ from, to, other }, i) => {

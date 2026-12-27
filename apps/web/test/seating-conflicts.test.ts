@@ -33,6 +33,7 @@ function server() {
     widthCm: 2000,
     heightCm: 1500,
     gridCm: 20,
+    parts: [],
     revision: 1,
     settingsRevision: 1,
   };

@@ -5,8 +5,9 @@
  */
 import { elementTypeSchema } from '@wp/core/contracts/floor';
 import { seatRefSchema } from '@wp/core/contracts/seating';
+import { hallPartsSchema } from '@wp/core/floor';
 import { z } from 'zod';
-import { HALL_FIELDS, PLAIN, type UnsentAction } from './doc';
+import { PLAIN, type Hall, type HallField, type UnsentAction } from './doc';
 
 const PREFIX = 'wp-floor:';
 const VERSION_PREFIX = `${PREFIX}v1:`;
@@ -52,6 +53,9 @@ const propSchema = z.union([
   z.templateLiteral(['param:', z.string().regex(/^[A-Za-z]{1,16}$/)]),
 ]);
 
+const hallChange = <F extends HallField, V extends z.ZodType<Hall[F]>>(id: F, value: V) =>
+  z.object({ kind: z.literal('hall'), id: z.literal(id), before: value, after: value });
+
 const changeSchema = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('exists'),
@@ -73,12 +77,12 @@ const changeSchema = z.discriminatedUnion('kind', [
     before: seatRefSchema.nullable(),
     after: seatRefSchema.nullable(),
   }),
-  z.object({
-    kind: z.literal('hall'),
-    id: z.enum(HALL_FIELDS),
-    before: z.number(),
-    after: z.number(),
-  }),
+  z.discriminatedUnion('id', [
+    hallChange('widthCm', z.number()),
+    hallChange('heightCm', z.number()),
+    hallChange('gridCm', z.number()),
+    hallChange('parts', hallPartsSchema),
+  ]),
 ]);
 
 const entrySchema = z.object({

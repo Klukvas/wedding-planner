@@ -1,4 +1,5 @@
 import { updateHallSchema, type HallDto } from '@wp/core/contracts/halls';
+import type { HallPart } from '@wp/core/floor';
 import { describe, expect, it } from 'vitest';
 import {
   templateFloorAdapter,
@@ -14,6 +15,7 @@ const hall: HallDto = {
   widthCm: 2000,
   heightCm: 1500,
   gridCm: 20,
+  parts: [],
   tables: 1,
   seats: 8,
   revision: 3,
@@ -35,6 +37,9 @@ const hall: HallDto = {
     },
   ],
 };
+
+const CUT: HallPart = { kind: 'cut', corner: 'ne', w: 300, h: 300 };
+const ANNEX: HallPart = { kind: 'annex', side: 'left', offset: 200, length: 400, depth: 300 };
 
 /** The server's side of the template: its revision rule, and what it holds. */
 function server() {
@@ -174,6 +179,53 @@ describe('hall template editor', () => {
     expect(second.saved).toEqual([]);
     expect(second.conflicts).toHaveLength(1);
     expect(second.conflicts[0]).toMatchObject({ revision: 4 });
+  });
+
+  it('keeps the shape of the hall in every save', async () => {
+    const remote = server();
+    const { widthCm, heightCm, gridCm, elements } = hall;
+    remote.write({ widthCm, heightCm, gridCm, parts: [CUT], elements }, hall.revision);
+    const { engine, last } = open(undefined, remote);
+    expect(engine.state.plan.parts).toEqual([CUT]);
+
+    addElement(engine, 'round', { x: 900, y: 900 });
+    await engine.settled();
+    expect(last().parts).toEqual([CUT]);
+
+    engine.updatePlan({ parts: [CUT, ANNEX] }, { parts: engine.state.plan.parts });
+    await engine.settled();
+    expect(remote.hall.parts).toEqual([CUT, ANNEX]);
+
+    engine.undo();
+    await engine.settled();
+    expect(remote.hall.parts).toEqual([CUT]);
+  });
+
+  it('tells a shape saved elsewhere from its own', async () => {
+    const remote = server();
+    const first = open(undefined, remote);
+    const second = open(undefined, remote);
+    first.engine.updatePlan({ parts: [CUT] });
+    await first.engine.settled();
+
+    // The same shape is no conflict; another one is, even with nothing else changed.
+    second.engine.updatePlan({ parts: [{ ...CUT, w: 250 }] });
+    await second.engine.settled();
+    expect(remote.hall.parts).toEqual([CUT]);
+    expect(second.conflicts).toHaveLength(1);
+    expect(second.conflicts[0]!.parts).toEqual([CUT]);
+  });
+
+  it('knows its own shape after a lost reply', async () => {
+    const { engine, remote, conflicts, loseReply } = open();
+    loseReply.next = true;
+    engine.updatePlan({ parts: [CUT] });
+    await engine.settled();
+    addElement(engine, 'round', { x: 1200, y: 900 });
+    await engine.settled();
+    expect(conflicts).toEqual([]);
+    expect(remote.hall.parts).toEqual([CUT]);
+    expect(remote.hall.elements).toHaveLength(2);
   });
 
   it('is not alarmed when its own save arrived and only the reply was lost', async () => {

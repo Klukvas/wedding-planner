@@ -89,7 +89,12 @@ export function shownPlan(
 } {
   if (preview) {
     return {
-      plan: { ...state.plan, widthCm: preview.widthCm, heightCm: preview.heightCm },
+      plan: {
+        ...state.plan,
+        widthCm: preview.widthCm,
+        heightCm: preview.heightCm,
+        parts: preview.parts,
+      },
       elements: indexById(preview.elements),
       assignments: Object.fromEntries(preview.assignments.map((a) => [a.guestId, a])),
       rules: indexById(preview.rules),

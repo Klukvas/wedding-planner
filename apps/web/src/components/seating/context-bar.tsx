@@ -50,6 +50,7 @@ import {
 import { countTables } from '@/lib/floor/engine';
 import { isReadOnlyTable } from '@/lib/floor/seating-actions';
 import { useEditor, useEngine, useUi } from './context';
+import { HallShapeButton } from './hall-shape-dialog';
 import { NumberField, useDraft } from './number-field';
 
 const ALIGNMENTS: { mode: Alignment; icon: typeof Copy }[] = [
@@ -310,6 +311,7 @@ function HallControls() {
         value={meters(plan.heightCm)}
         onCommit={(m, seen) => engine.updatePlan({ heightCm: cm(m) }, { heightCm: cm(seen) })}
       />
+      <HallShapeButton />
       <div className="flex shrink-0 items-center gap-2 text-text-muted">
         <span aria-hidden="true" className="whitespace-nowrap">
           {t('bar.gridStep')}

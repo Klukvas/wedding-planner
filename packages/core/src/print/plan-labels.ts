@@ -7,14 +7,17 @@ import {
   boundsOf,
   CHAIR_SIZE_CM,
   circleOverlapsPolygon,
+  hallShape,
   isTableType,
   normalizeAngle,
   partsOf,
+  pointInHall,
   polygonsOverlap,
   rotatePoint,
   seatsOf,
   shortName,
   toPlan,
+  type HallPart,
   type PersonName,
   type PlacedElement,
   type Point,
@@ -34,13 +37,16 @@ export const planTextCm = (points: number, scale: PlanScale): number =>
 export function planBox({
   widthCm,
   heightCm,
+  parts,
   elements,
 }: {
   widthCm: number;
   heightCm: number;
+  parts?: readonly HallPart[];
   elements: readonly PlacedElement[];
 }): Box {
-  let [minX, minY, maxX, maxY] = [0, 0, widthCm, heightCm];
+  const hall = hallShape({ widthCm, heightCm, parts }).box;
+  let [minX, minY, maxX, maxY] = [hall.minX, hall.minY, hall.maxX, hall.maxY];
   for (const element of elements) {
     const b = boundsOf(element, { seats: true });
     minX = Math.min(minX, b.minX);
@@ -109,7 +115,7 @@ export interface PlanLabel {
 }
 
 export interface PlanLabelOptions {
-  hall: { widthCm: number; heightCm: number };
+  hall: { widthCm: number; heightCm: number; parts?: readonly HallPart[] };
   /** Preferred and smallest readable size, in plan centimetres. */
   fontSize: number;
   minFontSize: number;
@@ -162,11 +168,17 @@ export function placePlanLabels(
         : [{ x: -element.w / 2, y: -element.h / 2, w: element.w, h: element.h }]
     ).map((p) => rectangle(p.x, p.y, p.w, p.h).map((corner) => toPlan(element, corner))),
   }));
-  const inside = (p: Point) => p.x >= 0 && p.y >= 0 && p.x <= hall.widthCm && p.y <= hall.heightCm;
+  const shape = hallShape(hall);
+  const inside = (p: Point) => pointInHall(shape, p);
+  const outside = shape.outside.map((c) =>
+    rectangle(c.minX, c.minY, c.maxX - c.minX, c.maxY - c.minY),
+  );
+  const withinWalls = (box: Point[]) =>
+    box.every(inside) && !outside.some((cell) => polygonsOverlap(box, cell));
 
   const free = (box: Point[], taken: Point[][], table: PlanLabelElement, seatIndex: number) =>
     // A table standing outside the walls has no wall to respect.
-    (!inside(table) || box.every(inside)) &&
+    (!inside(table) || withinWalls(box)) &&
     !taken.some((other) => polygonsOverlap(box, other)) &&
     !chairs.some(
       (c) =>

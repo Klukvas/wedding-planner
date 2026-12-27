@@ -245,11 +245,12 @@ export class FloorService {
         where: { planId: plan.id, deletedAt: null },
       });
       await this.record(ctx, user, 'floor.resized', plan.id, patch);
+      const hall = toPlanDto(plan);
       return {
         previousRevision: ctx.previous,
-        plan: { ...toPlanDto(plan), revision: ctx.current() },
+        plan: { ...hall, revision: ctx.current() },
         outOfHall: elements
-          .filter((e) => outOfHall(toElementDto(e), plan).length > 0)
+          .filter((e) => outOfHall(toElementDto(e), hall).length > 0)
           .map((e) => e.id),
       };
     });

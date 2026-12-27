@@ -4,6 +4,7 @@ import type { Locale } from '@wp/config/locales';
 import type { LocalizedText } from '@wp/core/contracts/events';
 import type { ElementDto } from '@wp/core/contracts/floor';
 import type { SeatAssignmentDto } from '@wp/core/contracts/seating';
+import { readHallParts } from '@wp/core/floor';
 import { sortSchedule } from '@wp/core/timeline';
 import { fromDbDate, resolveLocal, zoneLabel } from '@wp/core/time';
 import type { Db, Event } from '@wp/db';
@@ -58,12 +59,15 @@ export class PrintDataLoader {
       const snapshot = version.snapshot as unknown as {
         widthCm: number;
         heightCm: number;
+        /** Missing in snapshots saved before hall shapes. */
+        parts?: unknown;
         elements: ElementDto[];
         assignments: SeatAssignmentDto[];
       };
       return {
         widthCm: snapshot.widthCm,
         heightCm: snapshot.heightCm,
+        parts: readHallParts(snapshot.parts),
         elements: snapshot.elements.filter((e) => !e.deleted),
         seats: snapshot.assignments.flatMap((a) =>
           a.seat ? [{ guestId: a.guestId, ...a.seat }] : [],
@@ -84,6 +88,7 @@ export class PrintDataLoader {
     return {
       widthCm: plan.widthCm,
       heightCm: plan.heightCm,
+      parts: readHallParts(plan.parts),
       elements: plan.elements.map((e) => ({ ...e, shapeParams: e.shapeParams as object })),
       seats: seats.map((s) => ({
         guestId: s.guestId,

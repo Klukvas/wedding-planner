@@ -241,6 +241,27 @@ describe('unsent edits of a closed tab', () => {
     expect(b.restored()).toBe(1);
   });
 
+  it('keeps and makes again a change of the hall shape, with the edits beside it', async () => {
+    const srv = server();
+    const storage = new MemoryStorage();
+    const browser = new Browser();
+    const a = await openTab(srv, 'a', { storage, browser });
+    a.cut();
+    const parts = [
+      { kind: 'cut', corner: 'ne', w: 300, h: 400 },
+      { kind: 'annex', side: 'left', offset: 200, length: 500, depth: 300 },
+    ] as const;
+    a.engine.updatePlan({ parts: [...parts] });
+    a.engine.updatePlan({ widthCm: 2400 });
+    a.close();
+
+    const b = await openTab(srv, 'b', { storage, browser });
+    await b.engine.settled();
+    expect(srv.plan().parts).toEqual(parts);
+    expect(srv.plan().widthCm).toBe(2400);
+    expect(b.restored()).toBe(2);
+  });
+
   it('brings back a table that was added and never sent', async () => {
     const srv = server();
     const storage = new MemoryStorage();

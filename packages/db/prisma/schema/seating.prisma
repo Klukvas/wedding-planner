@@ -7,9 +7,11 @@ model FloorPlan {
   widthCm          Int
   heightCm         Int
   gridCm           Int      @default(20)
+  /// Cut corners and annexes as entered (HallPart[]); read through readHallParts.
+  parts            Json     @default("[]")
   /// Grows with every floor or seating transaction, taken under a row lock.
   revision         Int      @default(0)
-  /// Revision that last changed width, height or grid; their If-Match value.
+  /// Revision that last changed width, height, grid or shape; their If-Match value.
   settingsRevision Int      @default(0)
   createdAt        DateTime @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime @updatedAt @db.Timestamptz(3)

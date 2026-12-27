@@ -2,6 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import type { HallPart } from '@wp/core/floor';
 import { UpgradeLink } from '@/components/billing/plan-link';
 import { Button } from '@/components/ui/button';
 import { Segmented } from '@/components/ui/segmented';
@@ -27,7 +28,8 @@ export function QuickStartCard({
   guests: number;
   /** Tables the plan still takes; null is unlimited. */
   maxTables: number | null;
-  hall: { widthCm: number; heightCm: number };
+  /** The shape stays as it is; the layout keeps out of its cut corners. */
+  hall: { widthCm: number; heightCm: number; parts: readonly HallPart[] };
   busy: boolean;
   /** `seen` is the hall size the typed one was meant to replace. */
   onCreate: (result: QuickStart, seen: { widthCm: number; heightCm: number }) => void;
@@ -50,7 +52,7 @@ export function QuickStartCard({
     kind,
     tables: count,
     perTable: each,
-    hall: { widthCm: cm(widthM), heightCm: cm(lengthM) },
+    hall: { widthCm: cm(widthM), heightCm: cm(lengthM), parts: hall.parts },
     stageText: t('stage'),
   });
   return (

@@ -7,7 +7,7 @@ import type {
 } from '@wp/core/contracts/floor';
 import type { RuleDto, SeatAssignmentDto } from '@wp/core/contracts/seating';
 import { AppError } from '@wp/core/errors';
-import { isTableType } from '@wp/core/floor';
+import { isTableType, readHallParts } from '@wp/core/floor';
 import type { Db, FloorPlanVersion, PlanVersionReason, Prisma, User } from '@wp/db';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
@@ -25,6 +25,8 @@ interface Snapshot {
   widthCm: number;
   heightCm: number;
   gridCm: number;
+  /** Missing in snapshots saved before hall shapes; always read through `readHallParts`. */
+  parts?: unknown;
   elements: ElementDto[];
   assignments: SeatAssignmentDto[];
   rules: RuleDto[];
@@ -94,6 +96,7 @@ export class VersionsService {
     return {
       ...toVersionDto(version),
       ...snapshot,
+      parts: readHallParts(snapshot.parts),
       missingGuestIds: snapshot.assignments.map((a) => a.guestId).filter((id) => !invited.has(id)),
     };
   }
@@ -142,6 +145,7 @@ export class VersionsService {
           widthCm: snapshot.widthCm,
           heightCm: snapshot.heightCm,
           gridCm: snapshot.gridCm,
+          parts: readHallParts(snapshot.parts),
           settingsRevision: revision,
         },
       });
@@ -203,6 +207,7 @@ export class VersionsService {
       widthCm: plan.widthCm,
       heightCm: plan.heightCm,
       gridCm: plan.gridCm,
+      parts: readHallParts(plan.parts),
       elements: elements.map(toElementDto),
       assignments: assignments.map(toAssignmentDto),
       rules: rules.map(toRuleDto),
