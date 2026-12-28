@@ -1,5 +1,6 @@
 import type { BillingInterval, PlanKey, PriceCurrency } from '@wp/config/plans';
 import { AppError } from '@wp/core/errors';
+import type { PaymentMode } from './mode.js';
 
 export interface CheckoutRequest {
   /** Our Payment.requestId, echoed back by the provider. */
@@ -28,6 +29,8 @@ export interface ProviderEvent {
 
 export interface PaymentProvider {
   readonly name: 'fake' | 'creem' | 'off';
+  /** Which events it may accept; null when sales are off. */
+  readonly mode: PaymentMode | null;
   createCheckout(request: CheckoutRequest): Promise<CheckoutSession>;
   /** Verifies the signature over the raw bytes; throws AppError unauthenticated otherwise. */
   parseWebhook(rawBody: Buffer, headers: Record<string, unknown>): ProviderEvent;

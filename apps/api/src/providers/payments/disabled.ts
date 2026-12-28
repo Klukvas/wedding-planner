@@ -5,6 +5,7 @@ const refuse = (): Promise<never> => Promise.reject(salesDisabled());
 
 export class DisabledPayments implements PaymentProvider {
   readonly name = 'off';
+  readonly mode = null;
 
   readonly createCheckout = refuse;
   readonly cancelSubscription = refuse;

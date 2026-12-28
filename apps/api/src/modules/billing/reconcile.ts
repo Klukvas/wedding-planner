@@ -52,12 +52,32 @@ export class Reconciliation implements OnModuleInit {
     });
   }
 
+  /**
+   * One failing stage does not keep the others from running. The run still fails at the end,
+   * naming the stages, so the cron scan reports it and the released lease lets the next tick
+   * try again; every stage is safe to repeat.
+   */
   async run(now: Date): Promise<void> {
-    await this.forgetPayloads(now);
-    if (this.provider.name === 'off') return;
-    await this.checkouts(now);
-    await this.subscriptions();
-    await this.reversals();
+    const stages: [string, () => Promise<void>][] = [['payloads', () => this.forgetPayloads(now)]];
+    if (this.provider.name !== 'off') {
+      stages.push(
+        ['checkouts', () => this.checkouts(now)],
+        ['subscriptions', () => this.subscriptions()],
+        ['reversals', () => this.reversals()],
+      );
+    }
+    const failed: string[] = [];
+    for (const [stage, work] of stages) {
+      try {
+        await work();
+      } catch (error) {
+        this.logger.error({ err: error, stage }, 'Reconciliation stage failed');
+        failed.push(stage);
+      }
+    }
+    if (failed.length > 0) {
+      throw new Error(`Reconciliation stages failed: ${failed.join(', ')}`);
+    }
   }
 
   /**
@@ -152,6 +172,11 @@ export class Reconciliation implements OnModuleInit {
     });
   }
 
+  /**
+   * Refunds and disputes whose webhook was lost. A partial refund only records its sum; the
+   * same answer read again changes nothing. A transaction whose order is no purchase's own,
+   * such as a renewal, is left alone: a subscription follows its own state.
+   */
   private async reversals(): Promise<void> {
     const list = await this.provider.listTransactions(TRANSACTIONS_READ);
     await this.each(list, async (raw) => {
@@ -159,7 +184,7 @@ export class Reconciliation implements OnModuleInit {
       if (!parsed.success) return;
       const { status, order } = parsed.data;
       const kind =
-        status === 'refunded'
+        status === 'refunded' || status === 'partialRefund'
           ? 'refund'
           : status === 'chargedBack' || status === 'chargeback'
             ? 'dispute'

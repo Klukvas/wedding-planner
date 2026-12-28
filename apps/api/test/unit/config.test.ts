@@ -50,6 +50,56 @@ describe('configuration', () => {
     ).toMatchObject({ apiBase: 'https://test-api.creem.io/v1' });
   });
 
+  it('takes only the test Creem address on the test stand', () => {
+    const stand = { ...production, DEPLOY_TARGET: 'test', CREEM_API_KEY: 'creem_test_key' };
+    const test = 'https://test-api.creem.io/v1';
+    expect(problems({ ...stand, CREEM_API_BASE: test })).toEqual([]);
+    expect(problems({ ...stand, CREEM_API_BASE: 'https://api.creem.io/v1' })).toEqual([
+      'CREEM_API_BASE must be https://test-api.creem.io/v1 on the test stand',
+    ]);
+    expect(
+      problems({ ...stand, CREEM_API_BASE: 'https://api.creem.io/v1', CREEM_API_KEY: 'live' }),
+    ).toEqual(['CREEM_API_BASE must be https://test-api.creem.io/v1 on the test stand']);
+  });
+
+  it('in production pairs the Creem address with a key of the same mode', () => {
+    const key = 'creem_test_private-marker';
+    const test = 'https://test-api.creem.io/v1';
+    expect(problems({ ...production, CREEM_API_BASE: `${test}/`, CREEM_API_KEY: key })).toEqual([]);
+    expect(problems({ ...production, CREEM_API_BASE: 'https://api.creem.io/v1/' })).toEqual([]);
+    expect(problems({ ...production, CREEM_API_KEY: key })).toEqual([
+      'CREEM_API_KEY must be a live key, not creem_test_, with the live CREEM_API_BASE',
+    ]);
+    expect(problems({ ...production, CREEM_API_BASE: test })).toEqual([
+      'CREEM_API_KEY must be a creem_test_ key with the test CREEM_API_BASE',
+    ]);
+    for (const base of [
+      'http://api.creem.io/v1',
+      'https://api.creem.io/v2',
+      'https://api.creem.io.example/v1',
+      'http://127.0.0.1:9/v1',
+    ]) {
+      expect(problems({ ...production, CREEM_API_BASE: base, CREEM_API_KEY: key })).toEqual([
+        'CREEM_API_BASE must be https://api.creem.io/v1 or https://test-api.creem.io/v1',
+      ]);
+    }
+    const refused = (() => {
+      try {
+        loadConfig({ ...production, CREEM_API_KEY: key });
+      } catch (error) {
+        return error;
+      }
+    })();
+    expect(refused).toBeInstanceOf(ConfigError);
+    expect((refused as Error).message).not.toContain('private-marker');
+    // Outside production any address works, so tests can point at a local stub.
+    const { NODE_ENV: _env, ...development } = production;
+    expect(
+      loadConfig({ ...development, CREEM_API_BASE: 'http://127.0.0.1:9/v1', CREEM_API_KEY: key })
+        .payments,
+    ).toMatchObject({ driver: 'creem', apiBase: 'http://127.0.0.1:9/v1' });
+  });
+
   it('starts with no variables at all, on local providers', () => {
     const config = loadConfig({});
     expect(config).toMatchObject({

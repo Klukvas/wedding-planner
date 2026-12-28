@@ -220,6 +220,30 @@ describe('real payment and mail clients', () => {
     ]);
   });
 
+  it('reads a product, null when unknown, and an error with the status but not the key', async () => {
+    const product = { id: 'prod_1', price: 3900, currency: 'USD', mode: 'test' };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json(product))
+      .mockResolvedValueOnce(json({}, 404))
+      .mockResolvedValueOnce(json({ message: 'bad key creem_test_secret' }, 401));
+    const client = new CreemPayments(
+      { apiKey: 'creem_test_secret', webhookSecret: 'whsec', apiBase: 'https://pay.example/v1/' },
+      fetcher,
+    );
+    expect(await client.getProduct('prod_1')).toEqual(product);
+    expect(await client.getProduct('prod/2')).toBeNull();
+    const error: unknown = await client.getProduct('prod_3').catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 401 });
+    expect(String((error as Error).message)).not.toContain('creem_test_secret');
+    expect(fetcher.mock.calls.map(([url, init]) => [url, init?.method])).toEqual([
+      ['https://pay.example/v1/products/prod_1', 'GET'],
+      ['https://pay.example/v1/products/prod%2F2', 'GET'],
+      ['https://pay.example/v1/products/prod_3', 'GET'],
+    ]);
+    expect(fetcher.mock.calls[0]![1]!.headers).toMatchObject({ 'x-api-key': 'creem_test_secret' });
+  });
+
   it('verifies the signature over the raw body', () => {
     const body = Buffer.from(
       JSON.stringify({ id: 'e1', eventType: 'checkout.completed', created_at: 1, object: {} }),

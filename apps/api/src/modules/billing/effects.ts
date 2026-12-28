@@ -23,7 +23,7 @@ import type { Db, Payment, Prisma, StudioSubscription } from '@wp/db';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
 import { DB } from '../../infra/tokens.js';
-import { lockWedding, type Tx } from '../../infra/transaction.js';
+import type { Tx } from '../../infra/transaction.js';
 import { parseFakeProductId } from '../../providers/payments/fake.js';
 import {
   PAYMENTS,
@@ -42,6 +42,7 @@ import {
   type SubscriptionObject,
 } from './objects.js';
 import { PaymentWebhooks } from './payment-webhooks.js';
+import { chargeOf, judgeRefund, refundShare } from './refund-rule.js';
 
 interface Product {
   planKey: PlanKey;
@@ -129,7 +130,7 @@ export class PaymentEffects implements OnModuleInit {
       const reversal = reversalObject.safeParse(object);
       const kind = type === 'refund.created' ? 'refund' : 'dispute';
       if (!reversal.success) unreadable();
-      else await this.reversed(reversal.data, kind, tx, alert, defer);
+      else await this.reversed(reversal.data, kind, tx, alert, defer, { eventId: event.id });
     } else if (type.startsWith('subscription.')) {
       const subscription = subscriptionObject.safeParse(object);
       if (!subscription.success) return unreadable();
@@ -154,8 +155,23 @@ export class PaymentEffects implements OnModuleInit {
   }
 
   private async lockOwner(payment: Payment, tx: Tx): Promise<Payment | null> {
-    if (payment.weddingId) await lockWedding(tx, payment.weddingId);
-    if (payment.studioId) await lockStudioRow(tx, payment.studioId);
+    // The same locks as lockWedding and lockStudioRow, in the same order, telling whether a row
+    // was there to lock: `payment` was read before, and its owner may be gone since.
+    let owned = false;
+    if (payment.weddingId) {
+      const rows = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM "Wedding" WHERE "id" = ${payment.weddingId} FOR NO KEY UPDATE`;
+      owned ||= rows.length > 0;
+    }
+    if (payment.studioId) {
+      const rows = await tx.$queryRaw<unknown[]>`
+        SELECT 1 FROM "Studio" WHERE "id" = ${payment.studioId} FOR UPDATE`;
+      owned ||= rows.length > 0;
+    }
+    // With its owner gone, the payment itself is what two events must not change at once.
+    if (!owned) {
+      await tx.$queryRaw`SELECT 1 FROM "Payment" WHERE "id" = ${payment.id} FOR UPDATE`;
+    }
     // Read again: it may have changed while we waited.
     return tx.payment.findUnique({ where: { id: payment.id } });
   }
@@ -284,7 +300,7 @@ export class PaymentEffects implements OnModuleInit {
     const verdict = !judged
       ? null
       : (problem ??
-        ((await this.boughtTwice(payment, checkout.subscription?.id, tx)) ? 'duplicate' : null));
+        ((await this.boughtTwice(payment, checkout.subscriptionId, tx)) ? 'duplicate' : null));
     const held = verdict !== null && HELD.has(verdict);
     const { amount_paid, amount_due, amount, currency } = checkout.order ?? {};
     const charged = amount_paid ?? amount_due ?? amount;
@@ -314,8 +330,12 @@ export class PaymentEffects implements OnModuleInit {
           `order ${updated.providerPaymentId ?? 'unknown'}`,
       );
     }
-    // A resent copy carries a new time and must not overwrite newer subscription states.
-    if (checkout.subscription && updated.studioId) {
+    const subscriptionId = checkout.subscriptionId;
+    if (!subscriptionId || !updated.studioId) return;
+    const own = { provider, providerSubscriptionId: subscriptionId };
+    // A resent copy carries a new time and must not overwrite newer subscription states. A
+    // subscription sent as its id alone tells nothing of its state: its own events bring that.
+    if (checkout.subscription) {
       const sub = checkout.subscription;
       const metadata = {
         ...sub.metadata,
@@ -323,7 +343,6 @@ export class PaymentEffects implements OnModuleInit {
         studioId: updated.studioId,
       };
       const status = statusOf(sub.status) ?? 'active';
-      const own = { provider, providerSubscriptionId: sub.id };
       // The event that lifts a hold may be older than what was heard of the subscription since:
       // then it releases the plan and brings nothing else up to date.
       const row = await tx.studioSubscription.findFirst({ where: own });
@@ -333,25 +352,25 @@ export class PaymentEffects implements OnModuleInit {
       } else {
         await this.subscriptionChanged({ ...sub, metadata }, status, at, tx, alert, defer);
       }
-      // The subscription's own events may have come first: they are linked here, and a plan
-      // they started is taken back.
+    }
+    // The subscription's own events may have come first: they are linked here, and a plan
+    // they started is taken back.
+    await tx.studioSubscription.updateMany({
+      where: own,
+      data: { purchaseRequestId: updated.requestId },
+    });
+    if (held && takenBack) {
+      await this.close(updated, tx, defer);
+    } else if (held) {
+      // One that is running out keeps its plan until the period ends: it ends now instead.
       await tx.studioSubscription.updateMany({
-        where: own,
-        data: { purchaseRequestId: updated.requestId },
+        where: { ...own, status: 'scheduled_cancel' },
+        data: { status: 'canceled' },
       });
-      if (held && takenBack) {
-        await this.close(updated, tx, defer);
-      } else if (held) {
-        // One that is running out keeps its plan until the period ends: it ends now instead.
-        await tx.studioSubscription.updateMany({
-          where: { ...own, status: 'scheduled_cancel' },
-          data: { status: 'canceled' },
-        });
-        await tx.studioSubscription.updateMany({
-          where: { ...own, status: { notIn: [...ENDED] } },
-          data: { status: 'incomplete', paymentHeld: true },
-        });
-      }
+      await tx.studioSubscription.updateMany({
+        where: { ...own, status: { notIn: [...ENDED] } },
+        data: { status: 'incomplete', paymentHeld: true },
+      });
     }
   }
 
@@ -417,8 +436,13 @@ export class PaymentEffects implements OnModuleInit {
       const end = incoming.current_period_end_date?.getTime() ?? 0;
       if (end <= (current.currentPeriodEnd?.getTime() ?? 0)) return;
     }
+    const named = await this.product(incoming.product, tx);
+    // The plan stays as it was: guessing from an unknown product could take away or give too much.
+    if (incoming.product && !named && current) {
+      alert(`Subscription ${incoming.id} moved to an unknown product`);
+    }
     const product =
-      (await this.product(incoming.product, tx)) ??
+      named ??
       (current && {
         planKey: current.planKey as PlanKey,
         currency: current.currency,
@@ -493,7 +517,7 @@ export class PaymentEffects implements OnModuleInit {
       reversal.metadata.requestId;
     const order = reversal.order ?? reversal.transaction?.order;
     const ways: Prisma.PaymentWhereInput[] = [
-      ...(reversal.checkout ? [{ providerCheckoutId: reversal.checkout.id }] : []),
+      ...(reversal.checkoutId ? [{ providerCheckoutId: reversal.checkoutId }] : []),
       ...(order ? [{ providerPaymentId: order }] : []),
       ...(requestId ? [{ requestId }] : []),
     ];
@@ -502,25 +526,70 @@ export class PaymentEffects implements OnModuleInit {
   }
 
   /**
-   * Keeps how much has gone back; returns whether that grew, or cannot be told. A transaction
-   * states its total, so late and repeated events change nothing; a refund that comes without
-   * one is added, once per event. A renewal has no purchase row, so its money is left out
-   * rather than counted against the first charge.
+   * Whether another event has already counted the refund with this id: the provider may send
+   * one refund again under a new event id. It runs after the owner's lock, so of two copies
+   * delivered at once the second sees the first. Payloads are emptied after 90 days, so a copy
+   * resent later than that would be counted again.
    */
-  private async addRefunded(payment: Payment, reversal: ReversalObject, tx: Tx): Promise<boolean> {
-    const money = reversal.transaction;
-    const order = reversal.order ?? money?.order;
-    if (order && payment.providerPaymentId && order !== payment.providerPaymentId) return true;
-    const before = payment.refundedAmountMinor ?? 0;
-    const added = reversal.refund_amount;
-    const reported = money?.refunded_amount || (added === undefined ? undefined : before + added);
-    if (reported === undefined) return true;
-    const paid =
-      payment.paidAmountMinor ?? money?.amount_paid ?? money?.amount ?? payment.amountMinor;
-    const total = Math.min(Math.max(before, reported), paid);
-    if (total <= before) return false;
-    await tx.payment.update({ where: { id: payment.id }, data: { refundedAmountMinor: total } });
-    return true;
+  private async counted(refundId: string, eventId: string | undefined, tx: Tx): Promise<boolean> {
+    const others = await tx.webhookEvent.count({
+      where: {
+        provider: this.provider.name,
+        eventType: 'refund.created',
+        processedAt: { not: null },
+        payload: { path: ['id'], equals: refundId },
+        ...(eventId === undefined ? {} : { eventId: { not: eventId } }),
+      },
+    });
+    return others > 0;
+  }
+
+  /**
+   * The share of each other refund of this purchase that events have counted before, one per
+   * refund id, in the currency we charged; one whose amount cannot be compared counts as 0. Like
+   * `counted`, it runs after the owner's lock and sees only the payloads of the last 90 days, so
+   * a refund older than that is missing from the sum and a later one is judged without it.
+   */
+  private async earlierRefunds(payment: Payment, refundId: string, tx: Tx): Promise<number[]> {
+    const { providerPaymentId: order, providerCheckoutId: checkout, requestId } = payment;
+    const paths = [
+      ...(order
+        ? [
+            ['order'],
+            ['order', 'id'],
+            ['transaction', 'order'],
+            ['transaction', 'order', 'id'],
+          ].map((path) => ({ path, value: order }))
+        : []),
+      ...(checkout
+        ? [['checkout'], ['checkout', 'id']].map((path) => ({ path, value: checkout }))
+        : []),
+      ...[
+        ['metadata', 'requestId'],
+        ['checkout', 'request_id'],
+        ['checkout', 'metadata', 'requestId'],
+      ].map((path) => ({ path, value: requestId })),
+    ];
+    const events = await tx.webhookEvent.findMany({
+      where: {
+        provider: this.provider.name,
+        eventType: 'refund.created',
+        processedAt: { not: null },
+        OR: paths.map(({ path, value }) => ({ payload: { path, equals: value } })),
+      },
+      select: { payload: true },
+    });
+    const shares = new Map<string, number>();
+    for (const { payload } of events) {
+      const refund = reversalObject.safeParse(payload).data;
+      // A renewal's refund carries the purchase's checkout too, but was never added up.
+      if (!refund?.id || refund.id === refundId || chargeOf(payment, refund) !== 'purchase') {
+        continue;
+      }
+      const part = refundShare(payment, refund) ?? 0;
+      shares.set(refund.id, Math.max(part, shares.get(refund.id) ?? 0));
+    }
+    return [...shares.values()];
   }
 
   /** Once one of two payments for a wedding is taken back, the other one is the purchase. */
@@ -568,8 +637,10 @@ export class PaymentEffects implements OnModuleInit {
 
   /**
    * A full refund or a dispute takes the purchase away: the Full plan goes, data over the free
-   * limits stays readable. A running subscription follows its own events, not the refund of a
-   * charge; the operator is told, since the studio keeps the plan until such an event arrives.
+   * limits stays readable. A partial refund only records the sum. Money returned for another
+   * charge, a renewal, leaves the purchase alone: a subscription follows its own events. The
+   * operator is told whenever the studio keeps a plan the money no longer backs. `eventId` is
+   * the delivering event's, absent when reconciliation found the transaction.
    */
   async reversed(
     reversal: ReversalObject,
@@ -577,30 +648,57 @@ export class PaymentEffects implements OnModuleInit {
     tx: Tx,
     alert: Alert,
     defer: Defer,
+    { eventId }: { eventId?: string } = {},
   ): Promise<void> {
     requireSales(this.provider.name);
     const taken = kind === 'refund' ? 'refunded' : 'disputed';
+    const order = reversal.order ?? reversal.transaction?.order;
     const found = await this.reversalTarget(reversal, tx);
     if (!found) {
       // Renewal charges have no purchase row of their own.
-      const order = reversal.order ?? reversal.transaction?.order ?? 'unknown';
-      alert(`A charge with no purchase was ${taken}: order ${order}`);
+      alert(`A charge with no purchase was ${taken}: order ${order ?? 'unknown'}`);
       return;
     }
     const payment = await this.lockOwner(found, tx);
     if (!payment) return;
+    // A renewal carries the purchase's checkout and metadata: only the order tells them apart.
+    if (chargeOf(payment, reversal) !== 'purchase') {
+      alert(
+        `A charge other than the purchase was ${taken}: payment ${payment.id}, ` +
+          `order ${order ?? 'unknown'}`,
+      );
+      return;
+    }
     if (kind === 'refund') {
-      const grown = await this.addRefunded(payment, reversal, tx);
-      const money = reversal.transaction;
-      const refunded = money?.refunded_amount || reversal.refund_amount;
-      const paid = money?.amount_paid ?? money?.amount;
-      const partial =
-        money?.status !== 'refunded' &&
-        refunded !== undefined &&
-        paid !== undefined &&
-        refunded < paid;
-      if (partial) {
-        if (grown) await this.record(payment, 'billing.partially_refunded', tx);
+      const counted = reversal.id !== undefined && (await this.counted(reversal.id, eventId, tx));
+      const earlier =
+        reversal.id === undefined || counted
+          ? []
+          : await this.earlierRefunds(payment, reversal.id, tx);
+      const verdict = judgeRefund({ payment, refund: reversal, counted, earlier });
+      const grown = verdict.refunded > (payment.refundedAmountMinor ?? 0);
+      if (grown) {
+        await tx.payment.update({
+          where: { id: payment.id },
+          data: { refundedAmountMinor: verdict.refunded },
+        });
+      }
+      if (verdict.rule === 'incomparable' && payment.status !== 'refunded') {
+        alert(
+          `Refund of payment ${payment.id} cannot be compared with what was paid; plan kept, ` +
+            `check order ${order ?? 'unknown'}`,
+        );
+      }
+      if (verdict.doubtful && payment.status !== 'refunded') {
+        alert(
+          `Refunds of payment ${payment.id} may add up to all of it; plan kept, ` +
+            `check order ${order ?? 'unknown'}`,
+        );
+      }
+      if (!verdict.full) {
+        if (grown && payment.status !== 'refunded') {
+          await this.record(payment, 'billing.partially_refunded', tx);
+        }
         return;
       }
     }

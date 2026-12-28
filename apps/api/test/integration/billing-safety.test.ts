@@ -131,9 +131,14 @@ describe('one open purchase per wedding', () => {
     expect((await billingOf(f)).plan.key).toBe('couple_full');
   });
 
-  it('asks before replacing the open page with another price', async () => {
+  it('asks before replacing a page opened in a currency no longer sold', async () => {
     const f = await buyer();
     const first = await start(f);
+    // A page opened in hryvnias before only the dollar price was offered.
+    await t.db.payment.update({
+      where: { requestId: first.requestId },
+      data: { currency: 'UAH', amountMinor: 99900 },
+    });
     const other = await checkout(f, { currency: 'USD' });
     expect([other.status, details(other)]).toMatchObject([
       409,
@@ -215,7 +220,7 @@ describe('one open purchase per wedding', () => {
         id: providerCheckoutId,
         request_id: dto.requestId,
         product: providerProductId,
-        order: { id: 'ord_restored', amount: 99900, currency: 'UAH' },
+        order: { id: 'ord_restored', amount: 3900, currency: 'USD' },
         metadata: { requestId: dto.requestId, userId: f.userId, weddingId: f.weddingId },
       }) as Promise<Reply>,
     );
@@ -226,11 +231,11 @@ describe('one open purchase per wedding', () => {
 
 describe('the money of an order', () => {
   it.each([
-    ['another currency', { amount: 100, currency: 'USD' }, 'currency'],
-    ['less than the price', { amount: 100, currency: 'UAH' }, 'underpaid'],
+    ['another currency', { amount: 100, currency: 'EUR' }, 'currency'],
+    ['less than the price', { amount: 100, currency: 'USD' }, 'underpaid'],
     [
       'a discount',
-      { amount: 99900, currency: 'UAH', amount_paid: 99900, discount_amount: 5000 },
+      { amount: 3900, currency: 'USD', amount_paid: 3900, discount_amount: 500 },
       'underpaid',
     ],
     ['nothing to check', {}, 'unverified'],
@@ -248,17 +253,17 @@ describe('the money of an order', () => {
     const f = await buyer();
     const { requestId } = await start(f);
     await paid(requestId, {
-      amount: 99900,
-      currency: 'uah',
-      sub_total: 99900,
-      tax_amount: 22977,
-      amount_due: 122877,
-      amount_paid: 122876,
+      amount: 3900,
+      currency: 'usd',
+      sub_total: 3900,
+      tax_amount: 897,
+      amount_due: 4797,
+      amount_paid: 4796,
     });
     const { plan, payments } = await billingOf(f);
     expect(plan.key).toBe('couple_full');
     expect(payments).toMatchObject([
-      { amountMinor: 99900, paid: { amountMinor: 122876, currency: 'UAH' }, refundDue: null },
+      { amountMinor: 3900, paid: { amountMinor: 4796, currency: 'USD' }, refundDue: null },
     ]);
     expect(raised()).toEqual([]);
   });
@@ -285,6 +290,38 @@ describe('the money of an order', () => {
     onTestFinished(() => cancel.mockRestore());
     await ok(s.client.post(`${s.base}/billing/cancel`), 202);
     expect(cancel).toHaveBeenCalledWith(subscription.id);
+  });
+});
+
+describe('a subscription moved to a product we do not know', () => {
+  it('keeps the plan and alerts', async () => {
+    const s = await studio(t, null);
+    await complete(s.client, await ok(studioCheckout(s, { planKey: 'studio_pro' }), 201));
+    const before = await t.db.studioSubscription.findFirstOrThrow({
+      where: { studioId: s.studioId },
+    });
+    alerts.mockClear();
+    const moved = {
+      id: before.providerSubscriptionId,
+      product: 'prod_example_unknown',
+      status: 'active',
+      current_period_end_date: new Date(Date.now() + 30 * DAY).toISOString(),
+    };
+    const later = new Date(Date.now() + 60_000);
+    await ok(deliver('subscription.update', moved, later) as Promise<Reply>);
+    expect(raised()).toEqual([
+      `Subscription ${before.providerSubscriptionId} moved to an unknown product`,
+    ]);
+    const after = await t.db.studioSubscription.findUniqueOrThrow({ where: { id: before.id } });
+    expect(after).toMatchObject({
+      planKey: 'studio_pro',
+      interval: before.interval,
+      currency: before.currency,
+      status: 'active',
+    });
+    expect((await studioBilling(s)).subscriptions).toMatchObject([
+      { planKey: 'studio_pro', status: 'active', active: true },
+    ]);
   });
 });
 

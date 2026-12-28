@@ -17,6 +17,17 @@ const requestKey = (requestId: string) => `fake-request:${requestId}`;
 const SUBSCRIPTIONS = 'fake-subscriptions';
 const TRANSACTIONS = 'fake-transactions';
 
+interface FakeTransaction {
+  id: string;
+  order: string;
+  status: string;
+  amount: number;
+  amount_paid: number;
+  /** Everything refunded so far, never more than was paid. */
+  refunded_amount: number;
+  currency: string;
+}
+
 export interface SignedWebhook {
   rawBody: Buffer;
   headers: Record<string, string>;
@@ -89,6 +100,7 @@ const addInterval = (from: Date, interval: BillingInterval) => {
  */
 export class FakePayments implements PaymentProvider {
   readonly name = 'fake';
+  readonly mode = 'test';
   private listener: ((webhook: SignedWebhook) => Promise<unknown>) | undefined;
 
   constructor(
@@ -122,6 +134,7 @@ export class FakePayments implements PaymentProvider {
     return this.findCheckout(checkoutId);
   }
 
+  /** Signs an event; its object says it is a test one unless it names a `mode` itself. */
   sign(
     eventType: string,
     object: object,
@@ -133,7 +146,7 @@ export class FakePayments implements PaymentProvider {
         id: eventId ?? `evt_fake_${randomUUID()}`,
         eventType,
         created_at: occurredAt.getTime(),
-        object,
+        object: 'mode' in object ? object : { ...object, mode: 'test' },
       }),
     );
     return { rawBody, headers: { [SIGNATURE_HEADER]: signBody(rawBody, this.webhookSecret) } };
@@ -201,22 +214,27 @@ export class FakePayments implements PaymentProvider {
     );
   }
 
-  private async saveTransaction(request: CheckoutRequest, status: string, refunded: number) {
-    const id = `tran_fake_${request.requestId}`;
-    const order = `ord_fake_${request.requestId}`;
-    await this.redis.hset(
-      TRANSACTIONS,
-      order,
-      JSON.stringify({
-        id,
-        order,
-        status,
-        amount: request.amountMinor,
-        amount_paid: request.amountMinor,
-        refunded_amount: refunded,
-        currency: request.currency,
-      }),
-    );
+  private async transaction(request: CheckoutRequest): Promise<FakeTransaction | null> {
+    const stored = await this.redis.hget(TRANSACTIONS, `ord_fake_${request.requestId}`);
+    return stored ? (JSON.parse(stored) as FakeTransaction) : null;
+  }
+
+  private async saveTransaction(
+    request: CheckoutRequest,
+    status: string,
+    refunded: number,
+  ): Promise<FakeTransaction> {
+    const transaction: FakeTransaction = {
+      id: `tran_fake_${request.requestId}`,
+      order: `ord_fake_${request.requestId}`,
+      status,
+      amount: request.amountMinor,
+      amount_paid: request.amountMinor,
+      refunded_amount: refunded,
+      currency: request.currency,
+    };
+    await this.redis.hset(TRANSACTIONS, transaction.order, JSON.stringify(transaction));
+    return transaction;
   }
 
   private async subscription(id: string): Promise<FakeSubscription | null> {
@@ -240,21 +258,20 @@ export class FakePayments implements PaymentProvider {
     }
     if (input.type === 'refund.created' || input.type === 'dispute.created') {
       const amount = input.refundAmountMinor ?? request.amountMinor;
-      const full = amount >= request.amountMinor;
+      // Like the provider, the transaction keeps a running total of what went back.
+      const before = (await this.transaction(request))?.refunded_amount ?? 0;
+      const refunded =
+        input.type === 'refund.created' ? Math.min(request.amountMinor, before + amount) : before;
       const status =
-        input.type === 'dispute.created' ? 'chargedBack' : full ? 'refunded' : 'partialRefund';
-      await this.saveTransaction(request, status, amount);
-      const order = `ord_fake_${request.requestId}`;
+        input.type === 'dispute.created'
+          ? 'chargedBack'
+          : refunded >= request.amountMinor
+            ? 'refunded'
+            : 'partialRefund';
+      const transaction = await this.saveTransaction(request, status, refunded);
       const nested = {
-        transaction: {
-          id: `tran_fake_${request.requestId}`,
-          order,
-          status,
-          amount: request.amountMinor,
-          amount_paid: request.amountMinor,
-          refunded_amount: input.type === 'refund.created' ? amount : 0,
-        },
-        order: { id: order },
+        transaction,
+        order: { id: transaction.order },
         checkout: { id: request.checkoutId, request_id: request.requestId },
         metadata: request.metadata,
       };
