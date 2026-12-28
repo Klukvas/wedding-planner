@@ -14,6 +14,7 @@ import type { z } from 'zod';
 import type { Logger } from '../../common/logger.js';
 import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
+import { heavyWork } from '../../infra/heavy-work.js';
 import { Plans } from '../../infra/plans.js';
 import {
   abandonUpload,
@@ -120,7 +121,7 @@ export class BrandService {
 
   async setLogo(studioId: string, user: User, bytes: Buffer): Promise<StudioBrandDto> {
     await this.plans.assertStudioFeature(studioId, 'studioBranding');
-    const logo = await encodeLogo(bytes);
+    const logo = await heavyWork(() => encodeLogo(bytes));
     const storageKey = `studios/${studioId}/logo/${randomUUID()}.png`;
     const file = await this.db.storedFile.create({
       data: {

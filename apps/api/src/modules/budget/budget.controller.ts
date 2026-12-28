@@ -10,7 +10,6 @@ import {
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import {
   budgetParamsSchema,
   categoryParamsSchema,
@@ -34,13 +33,14 @@ import { AppError } from '@wp/core/errors';
 import type { z } from 'zod';
 import { CurrentSession, CurrentWedding, Feature, WeddingAccess } from '../../access/decorators.js';
 import type { SessionContext, WeddingContext } from '../../access/types.js';
+import { boundedUpload } from '../../common/bounded-upload.js';
 import { ZodBody, ZodParams } from '../../common/zod.js';
 import { RateLimiter } from '../../infra/rate-limiter.js';
 import { BudgetService } from './budget.service.js';
 import { ContractsService } from './contracts.service.js';
 
 // One byte over the limit, so that a file of exactly the limit is accepted.
-const upload = FileInterceptor('file', {
+const upload = boundedUpload('file', {
   limits: { fileSize: CONTRACT_MAX_BYTES + 1, files: 1, fields: 0 },
   defParamCharset: 'utf8',
 });

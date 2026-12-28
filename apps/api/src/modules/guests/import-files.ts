@@ -4,6 +4,7 @@ import { cleanText } from '@wp/core/contracts/common';
 import { AppError } from '@wp/core/errors';
 import { decodeText, detectDelimiter } from '@wp/core/guests/decode';
 import { parse } from 'csv-parse/sync';
+import { heavyWork } from '../../infra/heavy-work.js';
 import type { XlsxJob, XlsxResult } from './xlsx.worker.js';
 
 export interface UploadedTable {
@@ -77,7 +78,8 @@ function parseXlsx(buffer: Buffer, limits: XlsxLimits): Promise<XlsxResult> {
 }
 
 async function readXlsx(buffer: Buffer, limits: XlsxLimits): Promise<UploadedTable> {
-  const result = await parseXlsx(buffer, limits);
+  // The reader's heap may grow to heapMb, so it waits its turn with the pictures.
+  const result = await heavyWork(() => parseXlsx(buffer, limits));
   if ('error' in result) {
     throw result.error === 'payload_too_large' ? tooLarge() : new AppError(result.error);
   }

@@ -1,9 +1,11 @@
 // From the repository root, after building the four images (see launch-memory.md):
 //   WP_SKIP_DOTENV=1 pnpm exec tsx scripts/measure/container-memory.mjs
+// --scenario=uploads runs the parallel upload and large body checks in a stack of its own.
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -11,13 +13,23 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
-const project = 'wp-launch-5-mem';
-const origin = 'https://localhost:18445';
+const option = (name, fallback) =>
+  process.argv.find((arg) => arg.startsWith('--' + name + '='))?.slice(name.length + 3) ?? fallback;
+const uploadScenario = option('scenario', 'launch') === 'uploads';
+const project = uploadScenario ? 'wp-hard-qa' : 'wp-launch-5-mem';
+const [httpPort, httpsPort] = uploadScenario ? [18086, 18446] : [18085, 18445];
+const origin = 'https://localhost:' + httpsPort;
+// A client inside the stack's network reaches the API and the mailbox without Caddy and web.
+const apiBase = process.env.MEASURE_API ?? origin;
+const mailBase = process.env.MEASURE_MAIL ?? origin;
+// Images of another build, such as the code before a change, under a tag of their own.
+const tag = option('tag', 'measure');
+const source = option('source', null);
 const projectLabel = 'com.docker.compose.project=' + project;
 const run = promisify(execFile);
 const docker = async (...args) => (await run('docker', args)).stdout.trim();
 const baseline = process.argv.includes('--baseline');
-const root = () => (baseline ? dirname(process.env.ENV_FILE) : process.cwd());
+const root = () => source ?? (baseline ? dirname(process.env.ENV_FILE) : process.cwd());
 const compose = (...args) =>
   docker(
     'compose',
@@ -32,6 +44,7 @@ const compose = (...args) =>
     ...args,
   );
 const secret = () => randomBytes(32).toString('hex');
+const apiRequire = createRequire(new URL('../../apps/api/package.json', import.meta.url));
 
 async function settings(dir) {
   const password = secret();
@@ -41,11 +54,11 @@ async function settings(dir) {
     `COMPOSE_PROJECT_NAME=${project}
 COMPOSE_EXTRA_FILE=docker-compose.test.yml
 IMAGE_PREFIX=${project}
-IMAGE_TAG=measure
+IMAGE_TAG=${tag}
 SITE_ADDRESS=localhost
 WEB_ORIGIN=${origin}
-HTTP_PORT=18085
-HTTPS_PORT=18445
+HTTP_PORT=${httpPort}
+HTTPS_PORT=${httpsPort}
 CADDY_TLS="tls internal"
 CADDY_ISSUER=internal
 POSTGRES_PASSWORD=${secret()}
@@ -102,7 +115,7 @@ async function withoutLimits(dir) {
 }
 
 async function preflight() {
-  for (const port of [18085, 18445]) {
+  for (const port of [httpPort, httpsPort]) {
     const server = createServer();
     await new Promise((resolve, reject) => server.once('error', reject).listen(port, resolve));
     server.close();
@@ -204,7 +217,7 @@ function monitor() {
       '--label',
       'com.docker.compose.project=' + project + '-observer',
       '--cgroupns=host',
-      project + '-api:measure',
+      project + '-api:' + tag,
       'node',
       '-e',
       '(' + observer.toString() + ')()',
@@ -319,19 +332,7 @@ async function measure(dir) {
     await delay(300000);
     meter.mark('idle');
     await delay(3000);
-    const child = spawn(
-      process.execPath,
-      ['--import', 'tsx', process.argv[1], 'workload', ...(baseline ? ['--baseline'] : [])],
-      {
-        env: { ...process.env, NODE_EXTRA_CA_CERTS: ca, PATH: dir + ':' + process.env.PATH },
-        stdio: ['ignore', 'pipe', 'inherit'],
-      },
-    );
-    createInterface({ input: child.stdout }).on('line', (line) => {
-      if (line.startsWith('phase ')) meter.mark(line.slice(6));
-      else console.log(line);
-    });
-    assert.equal(await new Promise((resolve) => child.on('close', resolve)), 0);
+    await runWorkload(meter, process.execPath, workloadArgs(), workloadEnv(dir, ca));
     meter.mark('update');
     await compose('run', '--rm', '-T', '--no-deps', 'migrate');
     meter.mark('smoke');
@@ -359,6 +360,86 @@ async function measure(dir) {
   }
 }
 
+const workloadArgs = () => [
+  '--import',
+  'tsx',
+  process.argv[1],
+  'workload',
+  ...process.argv.slice(2),
+];
+const workloadEnv = (dir, ca) => ({
+  ...process.env,
+  NODE_EXTRA_CA_CERTS: ca,
+  PATH: dir + ':' + process.env.PATH,
+});
+
+async function runWorkload(meter, command, args, env) {
+  const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'inherit'] });
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    if (line.startsWith('phase ')) meter.mark(line.slice(6));
+    else console.log(line);
+  });
+  assert.equal(await new Promise((resolve) => child.on('close', resolve)), 0);
+}
+
+async function containers() {
+  const ids = (await compose('ps', '-aq')).split('\n');
+  return docker(
+    'inspect',
+    '--format',
+    '{{index .Config.Labels "com.docker.compose.service"}} restarts={{.RestartCount}} oomKilled={{.State.OOMKilled}} status={{.State.Status}}',
+    ...ids,
+  );
+}
+
+/** The API image has Node, Sharp and ExcelJS; the client is not part of the measured project. */
+function directClient() {
+  return [
+    'run',
+    '--rm',
+    '--network',
+    project + '_default',
+    '--label',
+    'com.docker.compose.project=' + project + '-client',
+    '-e',
+    'MEASURE_API=http://api:4000',
+    '-e',
+    'MEASURE_MAIL=http://mailpit:8025',
+    '-e',
+    'ENV_FILE=/run/settings',
+    '-v',
+    process.env.ENV_FILE + ':/run/settings:ro',
+    '-v',
+    join(process.cwd(), 'scripts/measure') + ':/app/scripts/measure:ro',
+    project + '-api:' + tag,
+    'node',
+    'scripts/measure/container-memory.mjs',
+    'workload',
+    ...process.argv.slice(2),
+  ];
+}
+
+/** One run: no settle period and no budget check, only what the uploads do to api and web. */
+async function measureUploads(dir) {
+  const meter = monitor();
+  try {
+    await delay(500);
+    meter.mark('cold');
+    await compose('up', '-d', '--no-build', '--wait', '--wait-timeout', '180');
+    const ca = join(dir, 'ca.crt');
+    await docker('cp', project + '-caddy-1:/data/caddy/pki/authorities/local/root.crt', ca);
+    meter.mark('idle');
+    await delay(20000);
+    // First straight to the API, which shows its own bound, then the way browsers come.
+    await runWorkload(meter, 'docker', directClient(), process.env);
+    console.log(await containers());
+    await runWorkload(meter, process.execPath, workloadArgs(), workloadEnv(dir, ca));
+    console.log(await containers());
+  } finally {
+    meter.stop(false);
+  }
+}
+
 async function main() {
   // Keep the host's provider, backup and project settings out of all subprocesses.
   for (const key of Object.keys(process.env)) {
@@ -367,7 +448,7 @@ async function main() {
   process.env.WP_SKIP_DOTENV = '1';
   const build = process.argv.includes('--build');
   assert.ok(!(build && baseline));
-  const runs = Number(process.env.RUNS ?? 3);
+  const runs = Number(process.env.RUNS ?? (uploadScenario ? 1 : 3));
   assert.ok(Number.isInteger(runs) && runs > 0);
   for (let i = 1; i <= runs; i++) {
     await preflight();
@@ -381,12 +462,12 @@ async function main() {
           'Need 15 GiB free',
         );
         process.env.BUILDX_CONFIG = join(dir, 'buildx');
-        await compose('build');
+        await compose('build', ...option('services', '').split(',').filter(Boolean));
         return;
       }
       if (baseline) await withoutLimits(dir);
       try {
-        await measure(dir);
+        await (uploadScenario ? measureUploads(dir) : measure(dir));
       } finally {
         await compose('down', '-v', '--timeout', '10');
       }
@@ -396,12 +477,9 @@ async function main() {
   }
 }
 
-if (process.argv[2] === 'workload') await workload();
-else await main();
-
 function client() {
   const cookies = new Map();
-  async function request(method, path, data) {
+  async function request(method, path, data, { raw = false } = {}) {
     const headers = { origin, cookie: [...cookies].map(([k, v]) => k + '=' + v).join('; ') };
     for (const [key, value] of cookies) {
       if (key.endsWith('wp_csrf') || key.includes('wp_gc_')) headers['x-csrf-token'] = value;
@@ -411,7 +489,9 @@ function client() {
       headers['content-type'] = 'application/json';
       body = JSON.stringify(data);
     }
-    const response = await fetch(origin + path, { method, headers, body, redirect: 'error' });
+    const base = path.startsWith('/api/') ? apiBase : origin;
+    const response = await fetch(base + path, { method, headers, body, redirect: 'error' });
+    if (raw) return response;
     if (!response.ok) {
       const error = await response.json().catch(() => null);
       throw new Error([method, path.split('?')[0], response.status, error?.error?.code].join(' '));
@@ -430,13 +510,19 @@ function client() {
     const result = await request(method, '/api/v1' + path);
     return { body: () => result.bytes() };
   }
-  return { api, send, request };
+  /** The status and error code, whatever they are. */
+  async function attempt(method, path, data) {
+    const response = await request(method, '/api/v1' + path, data, { raw: true });
+    const reply = await response.json().catch(() => null);
+    return reply?.error?.code ? response.status + ' ' + reply.error.code : String(response.status);
+  }
+  return { api, send, request, attempt };
 }
 
 async function verify(email, api) {
   const basic = (await readFile(process.env.ENV_FILE, 'utf8')).match(/^GATE_BASIC=(.+)$/m)[1];
   async function mail(path) {
-    const response = await fetch(origin + '/mail/api/v1/' + path, {
+    const response = await fetch(mailBase + '/mail/api/v1/' + path, {
       headers: { authorization: 'Basic ' + basic },
     });
     assert.equal(response.status, 200, 'Mailpit');
@@ -508,11 +594,9 @@ async function readAndReply({ visitor, publicId, account, wedding }) {
   }
 }
 
-async function pictures(sharp) {
-  const width = 4000,
-    height = 3000;
+// Correlated grain gives the encoders detail while keeping lossless PNG below 10 MiB.
+function grainPixels(width, height) {
   const pixels = Buffer.alloc(width * height * 3);
-  // Correlated grain gives the encoders detail while keeping lossless PNG below 10 MiB.
   let seed = 5;
   for (let i = 0; i < pixels.length; i += 3) {
     const x = (i / 3) % width,
@@ -523,6 +607,13 @@ async function pictures(sharp) {
     pixels[i + 1] = (y >> 3) + (x >> 2) + grain;
     pixels[i + 2] = ((x ^ y) + grain) & 255;
   }
+  return pixels;
+}
+
+async function pictures(sharp) {
+  const width = 4000,
+    height = 3000;
+  const pixels = grainPixels(width, height);
   const image = () => sharp(pixels, { raw: { width, height, channels: 3 } });
   const inputs = [];
   for (const format of ['jpeg', 'png', 'webp']) {
@@ -631,3 +722,217 @@ async function workload() {
   mark('recovery');
   await delay(15000);
 }
+
+const UPLOADERS = 20;
+const PARALLEL = 100;
+const MAX_UPLOAD = 10 * 1024 * 1024;
+
+/** Sizes a zip says its entries unpack to, read from its central directory. */
+function unpackedSize(zip) {
+  const end = zip.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  let at = zip.readUInt32LE(end + 16);
+  let total = 0;
+  for (let i = zip.readUInt16LE(end + 10); i > 0; i--) {
+    total += zip.readUInt32LE(at + 24);
+    at += 46 + zip.readUInt16LE(at + 28) + zip.readUInt16LE(at + 30) + zip.readUInt16LE(at + 32);
+  }
+  return total;
+}
+
+/**
+ * 2,000 rows of 60 cells, near the reader's 4,000,000 characters of text. Markup it must scan
+ * but keeps nothing of brings the workbook to 39 MiB, just under the 40 MiB it may unpack.
+ */
+async function worstSheet(ExcelJS) {
+  const JSZip = createRequire(apiRequire.resolve('exceljs'))('jszip');
+  const book = new ExcelJS.Workbook();
+  const rows = book.addWorksheet('Гості');
+  for (let r = 1; r <= 2001; r++) {
+    rows.addRow(
+      Array.from({ length: 60 }, (_, c) => (r + ':' + c + ' Олена Тарас Шевченко').slice(0, 32)),
+    );
+  }
+  const zip = await JSZip.loadAsync(await book.xlsx.writeBuffer());
+  const name = 'xl/worksheets/sheet1.xml';
+  const xml = await zip.file(name).async('string');
+  const cells = xml.split('<c ').length - 1;
+  const room = 39 * 1024 * 1024 - unpackedSize(Buffer.from(await book.xlsx.writeBuffer()));
+  const pad = ' data-pad="' + 'x'.repeat(Math.floor(room / cells) - 13) + '" ';
+  zip.file(name, xml.replaceAll('<c ', '<c' + pad));
+  return zip.generateAsync({
+    type: 'nodebuffer',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 9 },
+  });
+}
+
+/** The largest input of each kind that the API still takes. */
+async function worstInputs(sharp, ExcelJS) {
+  const { edge: photo } = await pictures(sharp);
+  // A 50 MP picture, the contract limit, with enough detail to come close to 10 MiB.
+  const [width, height] = [3480, 2610];
+  const detail = await sharp(grainPixels(width, height), { raw: { width, height, channels: 3 } })
+    .png()
+    .toBuffer();
+  const png = await sharp(detail)
+    .resize(8000, 6250, { fit: 'fill', kernel: 'nearest' })
+    .png({ compressionLevel: 9, adaptiveFiltering: true })
+    .toBuffer();
+  assert.ok(png.length <= MAX_UPLOAD, 'contract too large: ' + png.length);
+  const sheet = await worstSheet(ExcelJS);
+  assert.ok(sheet.length <= MAX_UPLOAD, 'sheet too large: ' + sheet.length);
+  console.log(
+    'inputs: photo',
+    photo.size,
+    'contract',
+    png.length,
+    (await sharp(png).metadata()).width + 'x' + (await sharp(png).metadata()).height,
+    'sheet',
+    sheet.length,
+    'unpacked',
+    unpackedSize(sheet),
+  );
+  return {
+    photo,
+    contract: new Blob([png], { type: 'image/png' }),
+    sheet: new Blob([sheet], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    }),
+  };
+}
+
+async function uploader() {
+  const account = client();
+  const { api } = account;
+  const email = 'upload-' + secret().slice(0, 12) + '@example.test';
+  await api('POST', '/auth/register', { email, password: secret(), name: 'Олена', locale: 'uk' });
+  await verify(email, api);
+  const wedding = await api('POST', '/weddings', {
+    partner1Name: 'Олена',
+    partner2Name: 'Тарас',
+    date: new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 10),
+    city: 'Львів',
+    locales: ['uk'],
+    defaultLocale: 'uk',
+    events: [{ kind: 'ceremony', startTime: '14:00' }],
+  });
+  const base = '/weddings/' + wedding.id;
+  const { url } = await api('POST', base + '/billing/checkout', {});
+  await api('POST', '/billing/fake/checkouts/' + url.split('/').pop() + '/complete');
+  const vendor = await api('POST', base + '/budget/vendors', { name: 'Флорист' });
+  return { account, base, vendorId: vendor.id };
+}
+
+function form(file, name, fields = {}) {
+  const data = new FormData();
+  for (const [key, value] of Object.entries(fields)) data.set(key, value);
+  data.set('file', file, name);
+  return data;
+}
+
+const UPLOAD_KINDS = {
+  photo: (u, file) =>
+    u.account.attempt(
+      'POST',
+      u.base + '/site/media',
+      form(file, 'photo.jpg', { target: 'gallery' }),
+    ),
+  contract: (u, file) =>
+    u.account.attempt(
+      'PUT',
+      u.base + '/budget/vendors/' + u.vendorId + '/contract',
+      form(file, 'contract.png'),
+    ),
+  sheet: (u, file) =>
+    u.account.attempt('POST', u.base + '/guests/import/preview', form(file, 'guests.xlsx')),
+};
+
+async function together(count, request) {
+  const codes = {};
+  const started = Date.now();
+  await Promise.all(
+    Array.from({ length: count }, async (_, i) => {
+      let code;
+      try {
+        code = await request(i);
+      } catch (error) {
+        code = error.cause?.code ?? error.name;
+      }
+      codes[code] = (codes[code] ?? 0) + 1;
+    }),
+  );
+  return { codes, ms: Date.now() - started };
+}
+
+/** Bodies of 11 MB from nobody, more at a time until the web server gives way. */
+async function flood() {
+  const body = new Blob([Buffer.alloc(11 * 1000 * 1000, 0x61)]);
+  const web = () =>
+    docker(
+      'inspect',
+      '--format',
+      'restarts={{.RestartCount}} oomKilled={{.State.OOMKilled}} status={{.State.Status}}',
+      project + '-web-1',
+    );
+  // The uploads before may have restarted it; start from a healthy one.
+  for (let i = 0; i < 120; i++) {
+    const health = await docker(
+      'inspect',
+      '--format',
+      '{{.State.Health.Status}}',
+      project + '-web-1',
+    );
+    if (health === 'healthy') break;
+    await delay(1000);
+  }
+  for (const count of [2, 4, 8, 12, 16, 24, 32, 48, 64]) {
+    const before = await web();
+    console.log('phase flood' + count);
+    const { codes, ms } = await together(count, async () => {
+      const response = await fetch(origin + '/api/v1/auth/login', {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body,
+      });
+      await response.arrayBuffer();
+      return response.status;
+    });
+    await delay(2000);
+    const after = await web();
+    console.log('flood', count, JSON.stringify(codes), ms + ' ms', 'web', before, '->', after);
+    if (after !== before || Object.keys(codes).some((c) => c !== '413')) {
+      console.log('flood gave way at', count, 'parallel bodies');
+      return;
+    }
+  }
+}
+
+async function uploadWorkload() {
+  const direct = process.env.MEASURE_API !== undefined;
+  const mark = (name) => console.log('phase ' + (direct ? 'direct-' : '') + name);
+  mark('fixtures');
+  const inputs = await worstInputs(apiRequire('sharp'), apiRequire('exceljs'));
+  const users = [];
+  while (users.length < UPLOADERS) users.push(...(await Promise.all([1, 2, 3, 4].map(uploader))));
+  for (const [kind, send] of Object.entries(UPLOAD_KINDS)) {
+    for (const [label, from] of [
+      ['one', () => users[0]],
+      ['many', (i) => users[i % users.length]],
+    ]) {
+      mark(kind + '-' + label);
+      const { codes, ms } = await together(PARALLEL, (i) => send(from(i), inputs[kind]));
+      console.log(direct ? 'direct' : 'caddy', kind, label, JSON.stringify(codes), ms + ' ms');
+      await delay(5000);
+    }
+  }
+  if (!direct) {
+    mark('flood');
+    await flood();
+  }
+  mark('recovery');
+  await delay(10000);
+}
+
+// Last, so that every constant above is defined when a workload starts.
+if (process.argv[2] === 'workload') await (uploadScenario ? uploadWorkload() : workload());
+else await main();

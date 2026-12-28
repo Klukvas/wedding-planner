@@ -9,7 +9,6 @@ import {
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { LIMITS } from '@wp/config/limits';
 import {
   siteMediaParamsSchema,
@@ -29,11 +28,12 @@ import {
   WeddingAccess,
 } from '../../access/decorators.js';
 import type { GuestContext, SessionContext, WeddingContext } from '../../access/types.js';
+import { boundedUpload } from '../../common/bounded-upload.js';
 import { ZodBody, ZodParams } from '../../common/zod.js';
 import { RateLimiter } from '../../infra/rate-limiter.js';
 import { SiteService } from './site.service.js';
 
-const upload = FileInterceptor('file', {
+const upload = boundedUpload('file', {
   limits: { fileSize: LIMITS.uploadMaxBytes, files: 1, fields: 3 },
 });
 

@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { addDays, addMonths, toDbDate, todayIn } from '@wp/core/time';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { uploads } from '../../src/common/bounded-upload.js';
 import { ContractsService } from '../../src/modules/budget/contracts.service.js';
 import { ExportWorker } from '../../src/modules/print/export.worker.js';
 import { DeletionService } from '../../src/modules/privacy/deletion.service.js';
@@ -15,9 +16,9 @@ import { Retention } from '../../src/modules/privacy/retention.js';
 import { SiteMedia } from '../../src/modules/site/media.service.js';
 import { BrandService } from '../../src/modules/studios/brand.service.js';
 import { STORAGE, type StorageProvider } from '../../src/providers/storage/storage.js';
-import { addHousehold, couple, ok, type Fixture } from './fixtures.js';
+import { addHousehold, couple, ok, upload, type Fixture } from './fixtures.js';
 import { buyFull } from './floor-fixtures.js';
-import { startTestApp, type TestApp } from './harness.js';
+import { Client, startTestApp, type TestApp } from './harness.js';
 import { objectKeys, orphans } from './storage-fixtures.js';
 import { studio } from './studio-fixtures.js';
 
@@ -469,6 +470,36 @@ describe('every other upload', () => {
     },
     60_000,
   );
+
+  it('holds two photos of one user in flight and refuses a third before reading it', async () => {
+    const w = await paidWedding();
+    const path = `${w.f.base}/site/media`;
+    const data = await picture();
+    const put = storage.put.bind(storage);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(storage, 'put').mockImplementation(async (...args) => {
+      await held;
+      await put(...args);
+    });
+    const send = (client = w.f.client) =>
+      upload<{ error?: { code: string } }>(t, client, path, data, { target: 'gallery' });
+    const first = [send(), send()];
+    try {
+      await vi.waitFor(() => expect(uploads.heldBy(w.f.userId)).toBe(2));
+      const refused = await send();
+      expect(refused.status).toBe(429);
+      expect(refused.headers.get('retry-after')).toBe('10');
+      expect(refused.body.error?.code).toBe('rate_limited');
+      // A stranger is stopped by the access guard and never counted.
+      expect((await send(new Client(t.url, t.config))).status).toBe(401);
+      expect(uploads.size).toBe(2);
+    } finally {
+      release();
+    }
+    expect((await Promise.all(first)).map((reply) => reply.status)).toEqual([200, 200]);
+    await vi.waitFor(() => expect(uploads.size).toBe(0));
+  });
 
   it('a studio logo goes with the scan when the process dies', async () => {
     const s = await studio(t);

@@ -2,12 +2,17 @@ import { once } from 'node:events';
 import { Controller, Module, Post, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { FileInterceptor } from '@nestjs/platform-express';
+import ExcelJS from 'exceljs';
 import type { Response } from 'express';
+import sharp from 'sharp';
 import { describe, expect, it, vi } from 'vitest';
 import { CronRegistry } from '../../src/infra/cron-registry.js';
+import { heavyWork, WorkQueue } from '../../src/infra/heavy-work.js';
 import { DB, LOGGER } from '../../src/infra/tokens.js';
+import { ContractsService } from '../../src/modules/budget/contracts.service.js';
+import { readUpload } from '../../src/modules/guests/import-files.js';
 import { encodePicture, SiteMedia } from '../../src/modules/site/media.service.js';
-import { PhotoQueue } from '../../src/modules/site/photo-queue.js';
+import { BrandService } from '../../src/modules/studios/brand.service.js';
 import { STORAGE } from '../../src/providers/storage/storage.js';
 
 function gate() {
@@ -20,7 +25,7 @@ function gate() {
 
 describe('photo processing', () => {
   it('starts two and hands each free slot to the oldest waiter', async () => {
-    const queue = new PhotoQueue();
+    const queue = new WorkQueue();
     const gates = [gate(), gate(), gate(), gate()];
     const started: number[] = [];
     const jobs = gates.map(({ wait }, i) =>
@@ -43,7 +48,7 @@ describe('photo processing', () => {
   });
 
   it('rejects excess work before decoding and immediately reuses a cancelled waiting place', async () => {
-    const queue = new PhotoQueue();
+    const queue = new WorkQueue();
     const pause = gate();
     const work = vi.fn(() => pause.wait);
     const jobs = [queue.run(work), queue.run(work)];
@@ -65,7 +70,7 @@ describe('photo processing', () => {
   });
 
   it('releases slots after a throw or rejection, including an active cancellation', async () => {
-    const queue = new PhotoQueue();
+    const queue = new WorkQueue();
     const pause = gate();
     const controller = new AbortController();
     const active = queue.run(async () => {
@@ -90,7 +95,7 @@ describe('photo processing', () => {
   });
 
   it('skips an already aborted photo and an abort during handoff', async () => {
-    const queue = new PhotoQueue();
+    const queue = new WorkQueue();
     const controller = new AbortController();
     const work = vi.fn(async () => {});
     const hold = gate();
@@ -157,4 +162,58 @@ it('cancels a disconnected multipart upload after Multer has read the body', asy
   } finally {
     await app.close();
   }
+});
+
+describe('the heavy work of every upload waits in one queue', () => {
+  const picture = () =>
+    sharp({ create: { width: 64, height: 64, channels: 3, background: '#556677' } })
+      .png()
+      .toBuffer();
+  const stopped = () => Promise.reject(new Error('stopped after the heavy work'));
+  const never = { $transaction: stopped, storedFile: { create: stopped } };
+
+  /** Fills both slots, lets `start` queue, then shows it took one of the sixteen waiting places. */
+  async function takesAPlace(start: () => Promise<unknown>): Promise<void> {
+    const hold = gate();
+    const busy = [heavyWork(() => hold.wait), heavyWork(() => hold.wait)];
+    const tested = start().catch(() => undefined);
+    for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+    const waiting = Array.from({ length: 15 }, () => heavyWork(() => hold.wait));
+    await expect(heavyWork(() => hold.wait)).rejects.toMatchObject({ code: 'rate_limited' });
+    hold.open();
+    await Promise.all([...busy, ...waiting, tested]);
+  }
+
+  it('for a contract picture', async () => {
+    const data = await picture();
+    const contracts = new ContractsService(
+      { ...never, vendor: { findFirst: async () => ({}) } } as never,
+      {} as never,
+      { assertFeature: async () => {} } as never,
+      {} as never,
+      {} as never,
+    );
+    const caller = { context: { wedding: { id: 'w' } }, session: {} } as never;
+    await takesAPlace(() => contracts.replace(caller, 'v', { data, name: 'a.png' }));
+  });
+
+  it('for a spreadsheet', async () => {
+    const book = new ExcelJS.Workbook();
+    book.addWorksheet('a').getCell('A1').value = 'name';
+    const data = Buffer.from(await book.xlsx.writeBuffer());
+    await takesAPlace(() => readUpload(data));
+  });
+
+  it('for a studio logo', async () => {
+    const data = await picture();
+    const brand = new BrandService(
+      never as never,
+      {} as never,
+      {} as never,
+      { assertStudioFeature: async () => {} } as never,
+      {} as never,
+      {} as never,
+    );
+    await takesAPlace(() => brand.setLogo('s', {} as never, data));
+  });
 });
