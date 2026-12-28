@@ -12,6 +12,8 @@ import { eventName } from '@/components/events/event-text';
 import { LanguageLinks } from '@/components/finder/language-links';
 import { brandedTitle, PublicBrand } from '@/components/site/public-brand';
 import { PublicPlan } from '@/components/timeline/public-plan';
+import { PublicTimeline } from '@/components/timeline/public-timeline';
+import { timelineMessages } from '@/i18n/timeline-messages';
 import { longDate } from '@/lib/format';
 import { ApiError, apiGet } from '@/lib/server/api';
 
@@ -21,17 +23,21 @@ type Props = {
 };
 
 /** Read once per request: the endpoint is rate limited. */
-const load = cache(async (token: string): Promise<PublicTimelineDto | 'revoked' | 'busy'> => {
-  try {
-    return await apiGet<PublicTimelineDto>(`/public/timeline-shares/${encodeURIComponent(token)}`);
-  } catch (error) {
-    if (!(error instanceof ApiError)) throw error;
-    if (error.status === 404 || error.status === 400) notFound();
-    if (error.status === 410) return 'revoked';
-    if (error.status === 429) return 'busy';
-    throw error;
-  }
-});
+const load = cache(
+  async (token: string): Promise<PublicTimelineDto | 'revoked' | 'closed' | 'busy'> => {
+    try {
+      return await apiGet<PublicTimelineDto>(
+        `/public/timeline-shares/${encodeURIComponent(token)}`,
+      );
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw error;
+      if (error.status === 404 || error.status === 400) notFound();
+      if (error.status === 410) return error.code === 'link_revoked' ? 'revoked' : 'closed';
+      if (error.status === 429) return 'busy';
+      throw error;
+    }
+  },
+);
 
 /** The language asked for if the wedding has it, else the wedding's own. */
 async function planLocale(
@@ -57,7 +63,7 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 
 export default async function SharedTimelinePage({ params, searchParams }: Props) {
   const plan = await load((await params).token);
-  if (plan === 'revoked' || plan === 'busy') {
+  if (typeof plan === 'string') {
     const t = await getTranslations('timeline.public');
     return (
       <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center px-4 py-12 text-center">
@@ -67,6 +73,15 @@ export default async function SharedTimelinePage({ params, searchParams }: Props
     );
   }
   const locale = await planLocale(plan, searchParams);
+  if ('role' in plan) {
+    return (
+      <BrandTheme accent={plan.brand.accentColor}>
+        <NextIntlClientProvider locale={locale} messages={await timelineMessages(locale)}>
+          <PublicTimeline view={plan} brandName={plan.brand.poweredBy ? getBrand().name : ''} />
+        </NextIntlClientProvider>
+      </BrandTheme>
+    );
+  }
   const [t, kinds, messages] = await Promise.all([
     getTranslations({ locale, namespace: 'timeline.public' }),
     getTranslations({ locale, namespace: 'events.kind' }),

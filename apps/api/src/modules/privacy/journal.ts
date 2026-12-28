@@ -5,23 +5,56 @@
  */
 import { Inject, Injectable } from '@nestjs/common';
 import { AppError } from '@wp/core/errors';
-import type { Db, DeletionKind, DeletionRequest } from '@wp/db';
+import { DeletionKind, Prisma, type Db, type DeletionRequest } from '@wp/db';
+import { z } from 'zod';
 import { DB } from '../../infra/tokens.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
 
 export const JOURNAL_KEY = 'journal/deletions.jsonl';
+const contactId = z.uuid().lowercase();
 const DATES = ['requestedAt', 'executeAt', 'cancelledAt', 'executedAt'] as const;
 
 export type JournalEntry = Omit<DeletionRequest, 'kind'> & { kind: DeletionKind };
+
+function validate(entry: JournalEntry, index: number): void {
+  const time = (value: Date | null) => value instanceof Date && Number.isFinite(value.getTime());
+  const id = (value: string | null) => typeof value === 'string' && value.trim().length > 0;
+  if (
+    !id(entry.id) ||
+    !Object.hasOwn(DeletionKind, entry.kind) ||
+    !time(entry.requestedAt) ||
+    !time(entry.executeAt) ||
+    ![entry.cancelledAt, entry.executedAt].every((at) => at === null || time(at)) ||
+    (entry.kind === 'day_contact' &&
+      (Object.keys(entry).some(
+        (key) => !Object.hasOwn(Prisma.DeletionRequestScalarFieldEnum, key),
+      ) ||
+        !id(entry.weddingId) ||
+        !contactId.safeParse(entry.dayContactId).success ||
+        !time(entry.executedAt) ||
+        entry.cancelledAt !== null))
+  ) {
+    throw new Error(`Entry ${index + 1} of the journal is damaged`);
+  }
+}
 
 export function parseJournal(text: string): JournalEntry[] {
   return text
     .split('\n')
     .filter(Boolean)
-    .map((line) => {
+    .map((line, index) => {
       const entry = JSON.parse(line) as Record<string, unknown>;
-      for (const key of DATES) entry[key] = entry[key] ? new Date(entry[key] as string) : null;
-      return entry as unknown as JournalEntry;
+      for (const key of DATES) {
+        const value = entry[key];
+        if (value != null && typeof value !== 'string') {
+          throw new Error(`Entry ${index + 1} of the journal is damaged`);
+        }
+        entry[key] = value == null ? null : new Date(value);
+      }
+      entry.dayContactId ??= null;
+      const parsed = entry as unknown as JournalEntry;
+      validate(parsed, index);
+      return parsed;
     });
 }
 
@@ -30,6 +63,8 @@ export function mergeJournal(
   older: readonly JournalEntry[],
   newer: readonly JournalEntry[],
 ): JournalEntry[] {
+  older.forEach(validate);
+  newer.forEach(validate);
   const all = new Map(older.map((entry) => [entry.id, entry]));
   for (const entry of newer) {
     const known = all.get(entry.id);

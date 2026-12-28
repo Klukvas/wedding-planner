@@ -3,10 +3,13 @@ import { Inject, Injectable } from '@nestjs/common';
 import { LIMITS } from '@wp/config/limits';
 import type {
   bulkGuestsSchema,
+  AddedGuestDto,
   BulkResultDto,
   createGuestSchema,
   createHouseholdSchema,
   GuestListDto,
+  GuestRemovalConfirmation,
+  GuestRemovalImpact,
   guestListQuerySchema,
   HouseholdDto,
   updateGuestSchema,
@@ -22,6 +25,7 @@ import { randomPublicId } from '@wp/core/tokens';
 import type { Db, Prisma } from '@wp/db';
 import type { z } from 'zod';
 import type { SessionContext, WeddingContext } from '../../access/types.js';
+import { WeddingAccessService } from '../../access/wedding-access.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { DB } from '../../infra/tokens.js';
 import {
@@ -32,10 +36,13 @@ import {
   type Tx,
 } from '../../infra/transaction.js';
 import { releaseGuestSeats } from '../seating/release.js';
+import { fullName } from '../rsvp/answers.js';
 import { userActor } from './actor.js';
 import { guestStatistics, loadHouseholds } from './household-view.js';
 import { withdrawDietary } from './dietary.js';
+import { eraseCopiedDayContacts } from '../privacy/day-contacts.js';
 import { DietExports } from '../privacy/diet-exports.js';
+import { lockGuestAccess, needsRemovalConfirmation } from './removal.js';
 import { countSeated, freeSeats } from './seats.js';
 
 type GuestInput = z.output<typeof createGuestSchema>;
@@ -109,6 +116,7 @@ export class GuestsService {
     @Inject(DB) private readonly db: Db,
     private readonly activity: ActivityLog,
     private readonly dietExports: DietExports,
+    private readonly access: WeddingAccessService,
   ) {}
 
   async list(caller: Caller, query: z.output<typeof guestListQuerySchema>): Promise<GuestListDto> {
@@ -257,15 +265,25 @@ export class GuestsService {
     return this.household(caller, householdId);
   }
 
-  async deleteHousehold(caller: Caller, householdId: string, confirm: boolean): Promise<void> {
+  async deleteHousehold(
+    caller: Caller,
+    householdId: string,
+    confirmation: GuestRemovalConfirmation,
+  ): Promise<void> {
     const weddingId = caller.context.wedding.id;
     await transact(this.db, async (tx) => {
-      await lockWedding(tx, weddingId);
+      const current = await lockGuestAccess(
+        tx,
+        this.access,
+        caller.context,
+        caller.session.user.id,
+        'delete',
+      );
       const household = await this.lockOwn(tx, weddingId, householdId);
-      await this.softDelete(tx, caller, weddingId, {
+      await this.softDelete(tx, { ...caller, context: current }, weddingId, {
         guestIds: household.guests.map((g) => g.id),
         householdIds: [householdId],
-        confirm,
+        confirmation,
       });
     });
     await this.dietExports.removeDropped(weddingId);
@@ -276,21 +294,42 @@ export class GuestsService {
     tx: Tx,
     caller: Caller,
     weddingId: string,
-    selection: { guestIds: string[]; householdIds: string[]; confirm: boolean },
+    selection: {
+      guestIds: string[];
+      householdIds: string[];
+      singleGuest?: boolean;
+      confirmation: GuestRemovalConfirmation;
+    },
   ): Promise<{ guests: number; households: number }> {
-    const { guestIds, householdIds, confirm } = selection;
+    const { guestIds, householdIds, confirmation } = selection;
     await lockPlans(tx, weddingId);
     const seats = await countSeated(tx, guestIds);
     const notes = await tx.dietaryNote.findMany({
       where: { guestId: { in: guestIds }, text: { not: null } },
       select: { guestId: true },
     });
-    // Whoever may delete guests (couple, studio) may also know about dietary notes.
-    if (!confirm && (seats > 0 || notes.length > 0)) {
-      throw new AppError('confirmation_required', 'Data would be lost', {
-        seats,
-        dietaryNotes: notes.length,
-      });
+    const dayContacts = await tx.dayContact.count({
+      where: { weddingId, guestId: { in: guestIds } },
+    });
+    const actual = {
+      seats,
+      dietaryNotes: notes.length,
+      dayContacts,
+      guestIds: selection.singleGuest ? undefined : guestIds,
+    };
+    if (needsRemovalConfirmation(confirmation, actual)) {
+      const impact: GuestRemovalImpact = { seats, dietaryNotes: notes.length };
+      if (can(caller.context.facts, 'timeline', 'read')) impact.dayContacts = dayContacts;
+      if (actual.guestIds) {
+        const people = await tx.guest.findMany({
+          where: { weddingId, id: { in: guestIds } },
+          select: { id: true, firstName: true, lastName: true },
+          orderBy: [{ householdId: 'asc' }, { position: 'asc' }],
+        });
+        impact.guestIds = people.map((g) => g.id);
+        impact.guestNames = people.map(fullName);
+      }
+      throw new AppError('confirmation_required', 'Data would be lost', impact);
     }
     await releaseGuestSeats(tx, weddingId, guestIds);
     for (const { guestId } of notes) {
@@ -298,6 +337,7 @@ export class GuestsService {
     }
     // One timestamp for both, so restoring a household brings back what left with it.
     const deletedAt = new Date();
+    await eraseCopiedDayContacts(tx, weddingId, guestIds, deletedAt, caller.session.user.id);
     const touched = await tx.guest.findMany({
       where: { id: { in: guestIds } },
       select: { householdId: true },
@@ -327,18 +367,18 @@ export class GuestsService {
   async restoreHousehold(caller: Caller, householdId: string): Promise<HouseholdDto> {
     const weddingId = caller.context.wedding.id;
     await transact(this.db, async (tx) => {
-      await lockWedding(tx, weddingId);
+      await lockGuestAccess(tx, this.access, caller.context, caller.session.user.id, 'write');
       await lockHouseholds(tx, [householdId]);
       const household = await tx.household.findFirst({
         where: { id: householdId, weddingId, mergedIntoId: null, deletedAt: { not: null } },
       });
       if (!household) throw new AppError('not_found');
-      const where = { householdId, deletedAt: household.deletedAt };
-      const count = await tx.guest.count({ where });
-      await assertRoomForGuests(tx, weddingId, count);
+      const where = { weddingId, householdId, deletedAt: household.deletedAt };
+      const returning = await tx.guest.findMany({ where, select: { id: true } });
+      await assertRoomForGuests(tx, weddingId, returning.length);
       const present = await tx.guest.count({ where: { householdId, deletedAt: null } });
-      assertHouseholdSize(present + count);
-      await tx.guest.updateMany({ where, data: { deletedAt: null } });
+      assertHouseholdSize(present + returning.length);
+      await this.restorePeople(tx, caller, returning);
       await tx.household.update({
         where: { id: householdId },
         data: { deletedAt: null, version: { increment: 1 } },
@@ -348,9 +388,9 @@ export class GuestsService {
     return this.household(caller, householdId);
   }
 
-  async addGuest(caller: Caller, householdId: string, input: GuestInput): Promise<HouseholdDto> {
+  async addGuest(caller: Caller, householdId: string, input: GuestInput): Promise<AddedGuestDto> {
     const weddingId = caller.context.wedding.id;
-    await transact(this.db, async (tx) => {
+    const createdGuestId = await transact(this.db, async (tx) => {
       await lockWedding(tx, weddingId);
       const household = await this.lockOwn(tx, weddingId, householdId);
       await assertRoomForGuests(tx, weddingId, 1);
@@ -361,8 +401,9 @@ export class GuestsService {
       });
       await this.bump(tx, householdId);
       await this.record(tx, caller, 'guest.created', 'guest', guest.id);
+      return guest.id;
     });
-    return this.household(caller, householdId);
+    return { ...(await this.household(caller, householdId)), createdGuestId };
   }
 
   private async findGuest(tx: Tx, weddingId: string, guestId: string, deleted = false) {
@@ -401,20 +442,42 @@ export class GuestsService {
     return this.household(caller, householdId);
   }
 
-  async deleteGuest(caller: Caller, guestId: string, confirm: boolean): Promise<void> {
+  async deleteGuest(
+    caller: Caller,
+    guestId: string,
+    confirmation: GuestRemovalConfirmation,
+  ): Promise<void> {
     const weddingId = caller.context.wedding.id;
     await transact(this.db, async (tx) => {
-      await lockWedding(tx, weddingId);
+      const current = await lockGuestAccess(
+        tx,
+        this.access,
+        caller.context,
+        caller.session.user.id,
+        'delete',
+      );
       const { householdId } = await this.findGuest(tx, weddingId, guestId);
       await lockHouseholds(tx, [householdId]);
       await this.findGuest(tx, weddingId, guestId);
-      await this.softDelete(tx, caller, weddingId, {
+      await this.softDelete(tx, { ...caller, context: current }, weddingId, {
         guestIds: [guestId],
         householdIds: [],
-        confirm,
+        singleGuest: true,
+        confirmation,
       });
     });
     await this.dietExports.removeDropped(weddingId);
+  }
+
+  private async restorePeople(tx: Tx, caller: Caller, guests: { id: string }[]) {
+    const weddingId = caller.context.wedding.id;
+    const ids = guests.map((guest) => guest.id);
+    // An older release may have left published copies behind when it removed the guests.
+    await eraseCopiedDayContacts(tx, weddingId, ids, new Date(), caller.session.user.id);
+    await tx.guest.updateMany({
+      where: { weddingId, id: { in: ids } },
+      data: { deletedAt: null },
+    });
   }
 
   private async restoreGuests(
@@ -436,10 +499,7 @@ export class GuestsService {
       const returning = guests.filter((g) => g.householdId === household.id).length;
       assertHouseholdSize(household.guests.length + returning);
     }
-    await tx.guest.updateMany({
-      where: { id: { in: guests.map((g) => g.id) } },
-      data: { deletedAt: null },
-    });
+    await this.restorePeople(tx, caller, guests);
     await tx.household.updateMany({
       where: { id: { in: householdIds } },
       data: { deletedAt: null, version: { increment: 1 } },
@@ -451,7 +511,7 @@ export class GuestsService {
   async restoreGuest(caller: Caller, guestId: string): Promise<HouseholdDto> {
     const weddingId = caller.context.wedding.id;
     const householdId = await transact(this.db, async (tx) => {
-      await lockWedding(tx, weddingId);
+      await lockGuestAccess(tx, this.access, caller.context, caller.session.user.id, 'write');
       const guest = await this.findGuest(tx, weddingId, guestId, true);
       await this.restoreGuests(tx, caller, weddingId, [guest]);
       return guest.householdId;
@@ -460,14 +520,17 @@ export class GuestsService {
   }
 
   async bulk(caller: Caller, input: z.output<typeof bulkGuestsSchema>): Promise<BulkResultDto> {
-    const { wedding, facts } = caller.context;
-    if (input.action === 'delete' && !can(facts, 'guests', 'delete')) {
-      throw new AppError('forbidden');
-    }
+    const { wedding } = caller.context;
     const result = await transact(
       this.db,
       async (tx) => {
-        await lockWedding(tx, wedding.id);
+        const current = await lockGuestAccess(
+          tx,
+          this.access,
+          caller.context,
+          caller.session.user.id,
+          input.action === 'delete' ? 'delete' : 'write',
+        );
         // Households are locked before anything is decided from their members: a companion
         // being added by the guest right now must be seen.
         const households = await tx.household.findMany({
@@ -491,10 +554,10 @@ export class GuestsService {
           return this.restoreGuests(tx, caller, wedding.id, guests);
         }
         if (input.action === 'delete') {
-          return this.softDelete(tx, caller, wedding.id, {
+          return this.softDelete(tx, { ...caller, context: current }, wedding.id, {
             guestIds,
             householdIds: input.householdIds,
-            confirm: input.confirm,
+            confirmation: input,
           });
         }
         if (input.action === 'tags') {

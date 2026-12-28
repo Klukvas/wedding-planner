@@ -66,7 +66,16 @@ export class Plans implements OnModuleInit {
   }
 
   /** Numbers come from the database so the owner can change them without a release. */
-  async get(key: PlanKey): Promise<PlanData> {
+  async get(key: PlanKey, client: DbClient = this.db): Promise<PlanData> {
+    // A cached feature or limit may predate the transaction authorizing this operation.
+    if (client !== this.db) {
+      const row = await client.plan.findUniqueOrThrow({ where: { key } });
+      return {
+        key,
+        limits: row.limits as unknown as PlanLimits,
+        features: row.features as unknown as PlanFeatures,
+      };
+    }
     const fresh = this.cache && Date.now() - this.cache.at < LIMITS.planCacheSeconds * 1000;
     if (!fresh) {
       const rows = await this.db.plan.findMany();
@@ -132,7 +141,7 @@ export class Plans implements OnModuleInit {
         l.fullAccessAtUnlink && l.dateAtUnlink ? [fromDbDate(l.dateAtUnlink)] : [],
       ),
     });
-    const data = await this.get(effective.key);
+    const data = await this.get(effective.key, client);
     return { ...data, ...effective };
   }
 
@@ -140,7 +149,7 @@ export class Plans implements OnModuleInit {
   async forStudio(studioId: string, client: DbClient = this.db): Promise<PlanData | null> {
     const subscriptions = await client.studioSubscription.findMany({ where: { studioId } });
     const active = activeSubscription(facts(subscriptions), new Date());
-    return active ? this.get(active.planKey) : null;
+    return active ? this.get(active.planKey, client) : null;
   }
 
   /**

@@ -32,6 +32,7 @@ export function RemoveCompanion({
   return (
     <div role="group" aria-label={t('question', { name })} className="grid gap-2">
       <p className="text-small text-text-secondary">{t('question', { name })}</p>
+      <p className="text-small text-text-secondary">{t('linked')}</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="destructive" loading={busy} onClick={onRemove}>
           {t('confirm')}

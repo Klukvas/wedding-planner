@@ -15,6 +15,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { IconButton } from '@/components/ui/icon-button';
 import { Notice } from '@/components/ui/inline-error';
 import { api } from '@/lib/api/client';
+import { refreshEvents } from '@/lib/query/day-plan';
 import { localized } from './event-text';
 import { EventPanel } from './event-panel';
 
@@ -149,7 +150,7 @@ export function EventsSettings({
           title={current ? label(current) : t('newTitle')}
           onClose={() => setOpen(null)}
           onSaved={(event) => setOpen(event.id)}
-          onChanged={refresh}
+          onChanged={() => refreshEvents(client, weddingId)}
         />
       ) : null}
     </div>

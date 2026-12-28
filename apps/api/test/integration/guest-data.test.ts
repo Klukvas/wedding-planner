@@ -116,7 +116,22 @@ describe('a companion taken back', () => {
 
     const named = view.guests.find((g) => !g.isPlusOne)!;
     expect(errorCode(await remove(guest, view, named.id))).toBe('forbidden');
+    const contact = await ok(
+      f.client.post<{ id: string }>(`${f.base}/timeline/contacts`, {
+        requestId: crypto.randomUUID(),
+        source: 'guest',
+        name: 'Супутник',
+        phoneE164: null,
+        role: 'other',
+        guestId: plus.id,
+      }),
+      201,
+    );
     const after = guestViewSchema.parse(await ok(remove(guest, view, plus.id)));
+    expect(await t.db.dayContact.count({ where: { id: contact.id } })).toBe(0);
+    expect(
+      await t.db.deletionRequest.count({ where: { dayContactId: contact.id, guestId: plus.id } }),
+    ).toBe(1);
     expect(after.guests.map((g) => g.id)).toEqual([named.id]);
     expect(after.plusOnes.remaining).toBe(1);
     const stored = await t.db.guest.findUniqueOrThrow({

@@ -169,6 +169,7 @@ export function CabinetShell(props: CabinetShellProps) {
 
       <nav
         aria-label={t('main')}
+        data-cabinet-tabbar=""
         className="fixed inset-x-0 bottom-0 z-30 border-t border-line-strong bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         <ul className="mx-auto flex h-(--tabbar-height) max-w-140 justify-around">

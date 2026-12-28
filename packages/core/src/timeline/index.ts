@@ -119,3 +119,6 @@ const NIGHT_ENDS = '06:00';
 export function defaultDayOffset(startTime: string, eventStart: string): number {
   return startTime && startTime < NIGHT_ENDS && startTime < eventStart ? 1 : 0;
 }
+
+export { contactPhone, sameResponsible } from './contacts.js';
+export * from './share.js';

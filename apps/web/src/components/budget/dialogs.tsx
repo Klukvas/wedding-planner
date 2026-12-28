@@ -42,7 +42,10 @@ function useSave(weddingId: string, onClose: () => void) {
         body: request.body,
       }),
     meta: { silent: true },
-    onSuccess: async () => {
+    onSuccess: async (_, request) => {
+      if (request.path.startsWith('vendors')) {
+        await client.invalidateQueries({ queryKey: ['day-contacts', weddingId] });
+      }
       await client.invalidateQueries({ queryKey: ['budget', weddingId] });
       onClose();
     },

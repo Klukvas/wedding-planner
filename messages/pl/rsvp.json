@@ -31,7 +31,8 @@
     "question": "Usunąć osobę towarzyszącą „{name}”?",
     "confirm": "Tak, usuń",
     "keep": "Zostaw",
-    "removed": "Osoba towarzysząca została usunięta z zaproszenia."
+    "removed": "Osoba towarzysząca została usunięta z zaproszenia.",
+    "linked": "Powiązane dane mogą zostać bezpowrotnie usunięte."
   },
   "extras": {
     "title": "Jeszcze kilka rzeczy",

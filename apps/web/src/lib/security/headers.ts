@@ -41,6 +41,7 @@ export function pageHeaders(pathname: string, https: boolean): Record<string, st
     'X-Frame-Options': 'DENY',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
     'Referrer-Policy': secret ? 'no-referrer' : 'strict-origin-when-cross-origin',
+    ...(pathname.startsWith('/t/') ? { 'Cache-Control': 'private, no-store' } : {}),
     ...(secret ? { 'X-Robots-Tag': 'noindex, nofollow' } : {}),
     ...(https ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {}),
   };

@@ -2,6 +2,7 @@ import { OperatorAlert, scrubEvent } from '../../src/providers/sentry.js';
 import { Writable } from 'node:stream';
 import type { ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { contactPhone } from '@wp/core/timeline';
 import type { Request } from 'express';
 import { describe, expect, it } from 'vitest';
 import { AccessGuard } from '../../src/access/access.guard.js';
@@ -50,6 +51,171 @@ describe('logging', () => {
     expect(read()).toContain('/i/[redacted]');
   });
 
+  it('redacts private phone fields, request bodies, queries and database failures', () => {
+    const { stream, read } = capture();
+    const logger = createLogger('info', stream);
+    const phone = '+380670013945';
+    const fields = { phone, phoneE164: phone, vendorPhone: phone, sourcePhone: phone };
+    logger.info({ ...fields, contact: fields, data: { vendorPhoneChange: fields } });
+    logger.info({ data: { contacts: [fields, { vendorPhoneChange: fields }] } });
+    logger.info({ data: { view: { contacts: [fields] } } });
+    logger.info({
+      req: {
+        method: 'POST',
+        url: `/timeline/contacts?phone=${phone}`,
+        headers: { referer: `https://test/contacts?phone=${phone}` },
+        body: fields,
+      },
+    });
+    logger.error({
+      err: Object.assign(new Error(`Invalid value ${phone}`), { severity: 'ERROR', code: '23514' }),
+    });
+    expect(read()).toContain('Database error');
+    expect(read()).not.toContain('380670013945');
+  });
+
+  it('masks ambiguous numeric segments and international numbers in request and referer paths', () => {
+    expect(
+      serializeRequest({
+        url: '/guests/123456789012/+380670013945',
+        headers: { referer: 'https://test/contacts/%2B380670013945' },
+      }),
+    ).toMatchObject({
+      url: '/guests/[redacted]/[redacted]',
+      headers: { referer: 'https://test/contacts/[redacted]' },
+    });
+  });
+
+  it('masks every accepted generated phone format in raw and encoded log fields', () => {
+    const { stream, read } = capture();
+    const logger = createLogger('info', stream);
+    const candidates = new Set([
+      '67.123.45.67',
+      '50.123.45.67',
+      '22.123.45.67',
+      '+ 683 4000',
+      '+ 290 21234',
+    ]);
+    for (const number of [
+      '+6834000',
+      '+29021234',
+      '+380671234567',
+      '501234567',
+      '0671234567',
+      '200111',
+      '1234567',
+      '60011111',
+      '00491234567890123',
+    ]) {
+      for (const separator of [
+        '',
+        ' ',
+        '.',
+        '-',
+        '(',
+        ')',
+        ' (',
+        ') ',
+        ' - ',
+        '\u00a0',
+        '\u2003',
+        '\u202f',
+        '‑',
+        '–',
+        '—',
+        '−',
+        '\u{10ead}',
+      ]) {
+        candidates.add(number.split('').join(separator));
+        for (let i = 1; i < number.length; i++) {
+          candidates.add(number.slice(0, i) + separator + number.slice(i));
+          candidates.add(
+            number.slice(0, i) + separator + number.slice(i, i + 2) + ')' + number.slice(i + 2),
+          );
+        }
+      }
+    }
+    const inputs: string[] = [];
+    for (const phone of candidates) {
+      if (!contactPhone(phone, 'Europe/Kyiv')) continue;
+      const encoded = Array.from(Buffer.from(phone), (byte) => '%' + byte.toString(16)).join('');
+      for (const value of new Set([phone, encodeURIComponent(phone), encoded])) {
+        inputs.push(value);
+        logger.info(
+          {
+            req: {
+              url: '/contacts/' + value,
+              headers: { referer: 'https://test/contacts/' + value },
+            },
+            err: new Error('call ' + value),
+          },
+          'call ' + value,
+        );
+      }
+    }
+    expect(inputs.length).toBeGreaterThan(300);
+    const lines = read().trim().split('\n');
+    expect(lines).toHaveLength(inputs.length);
+    for (const [index, line] of lines.entries()) {
+      const { req, msg, err } = JSON.parse(line);
+      for (const value of [req.url, req.headers.referer, msg, err.message]) {
+        expect(decodeURIComponent(value), inputs[index]).toContain('[redacted]');
+        expect(decodeURIComponent(value), inputs[index]).not.toMatch(/\d/);
+      }
+    }
+  });
+
+  it('keeps an address readable only in its structured field', () => {
+    const { stream, read } = capture();
+    const ip = '67.123.45.67';
+    createLogger('info', stream).info({ ip, msg: ip });
+    expect(JSON.parse(read())).toMatchObject({ ip, msg: '[redacted]' });
+  });
+
+  it('masks phone segments on contact routes without masking UUIDs', () => {
+    const { stream, read } = capture();
+    const id = '12345678-9abc-4def-8123-123456789012';
+    createLogger('info', stream).info({
+      req: {
+        url: '/weddings/' + id + '/timeline/contacts/380670013945/refresh-vendor-phone',
+        headers: {
+          referer: 'https://test/contacts/0670013945',
+          'user-agent': 'Client/380670013946 (+38 067 001-39-47)',
+        },
+      },
+    });
+    expect(read()).toContain(id);
+    expect(read()).not.toMatch(/67001394|001-39-47/);
+    expect(read()).toContain('/contacts/[redacted]/refresh-vendor-phone');
+    expect(read()).toContain('https://test/contacts/[redacted]');
+  });
+
+  it('drops the user agent and masks a phone before a dash in both copies of an error', () => {
+    const { stream, read } = capture();
+    const logger = createLogger('info', stream);
+    logger.info({ req: { headers: { 'user-agent': 'Verify (067-001-39-45 - mobile)' } } });
+    logger.error(new Error('Invalid phone: 067-001-39-45 - validation failed'));
+
+    expect(read()).not.toMatch(/user-agent|Verify|067-001-39-45/);
+    const message = 'Invalid phone: [redacted] - validation failed';
+    expect(JSON.parse(read().split('\n')[1]!)).toMatchObject({ msg: message, err: { message } });
+  });
+
+  it('masks mixed-case tokens and formatted paths in the whole log', () => {
+    const { stream, read } = capture();
+    const logger = createLogger('info', stream);
+    logger.info({
+      req: { url: '/PUBLIC/Timeline-Shares/SECRET', headers: { referer: '/T/SECRET' } },
+    });
+    logger.error(new Error('failed /FiNd/SECRET'));
+    logger.info('/I/SECRET');
+    logger.error('SECRET message %s %s', 'SECRET stack', 'SECRET context');
+    new NestPinoLogger(logger).warn('/JoIn/SECRET', '/t/SECRET');
+    logger.info({ req: { url: '/guests/123456789012/%2B380%20(67)%20001-39-45' } });
+    expect(read()).not.toMatch(/SECRET|%2B380|001-39/);
+    expect(read()).toContain('/guests/[redacted]/[redacted]');
+  });
+
   it('keeps only method, URL and harmless headers of a request', () => {
     const out = serializeRequest({ method: 'GET', url: '/a', headers: { cookie: 'x' } });
     expect(JSON.stringify(out)).not.toContain('cookie');
@@ -77,10 +243,10 @@ describe('database errors', () => {
     const logger = createLogger('info', stream);
     logger.error({ err: error }, 'x');
     const nest = new NestPinoLogger(logger);
-    nest.error(error.message, error.stack, 'Context');
+    nest.error(error.message, error.stack, 'PRIVATE_CONTEXT');
     nest.error(error);
-    expect(read().split('\n')[0]).not.toContain('ROWSECRET');
-    expect(read().split('\n')[2]).not.toContain('ROWSECRET');
+    expect(read().trim().split('\n')).toHaveLength(3);
+    expect(read()).not.toMatch(/ROWSECRET|PRIVATE_CONTEXT/);
     expect(JSON.parse(read().split('\n')[0]!).err).toMatchObject({
       type: 'PrismaClientKnownRequestError',
       message: 'Database error',

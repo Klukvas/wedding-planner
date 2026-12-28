@@ -355,8 +355,16 @@ describe('dietary data of deleted guests', () => {
 
     const refused = (await remove(path(h))) as Reply<{ error: { details: object } }>;
     expect(errorCode(refused)).toBe('confirmation_required');
-    expect(refused.body.error.details).toEqual({ seats: 0, dietaryNotes: 1 });
-    await ok(remove(`${path(h)}?confirm=true`), 204);
+    expect(refused.body.error.details).toEqual({
+      seats: 0,
+      dietaryNotes: 1,
+      dayContacts: 0,
+      ...(path(h).startsWith('/households/')
+        ? { guestIds: h.guests.map((g) => g.id), guestNames: ['Ада', 'Богдан'] }
+        : {}),
+    });
+    const ids = h.guests.map((g) => g.id).join(',');
+    await ok(remove(`${path(h)}?confirm=true&confirmedGuestIds=${ids}`), 204);
 
     const note = await t.db.dietaryNote.findUniqueOrThrow({ where: { guestId } });
     expect(note.text).toBeNull();
@@ -375,7 +383,7 @@ describe('dietary data of deleted guests', () => {
     await ok(putDietary(h.guests[0]!.id), 204);
     const body = { action: 'delete', householdIds: [h.id] };
     expect(errorCode(await bulk(body))).toBe('confirmation_required');
-    await ok(bulk({ ...body, confirm: true }));
+    await ok(bulk({ ...body, confirm: true, confirmedGuestIds: [h.guests[0]!.id] }));
     expect(await notesLeft()).toBe(0);
   });
 

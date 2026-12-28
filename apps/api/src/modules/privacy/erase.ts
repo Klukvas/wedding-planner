@@ -3,11 +3,13 @@
  * because a restored backup gets the deletion journal replayed over it. Storage objects are
  * the caller's job after commit: the functions return what to remove.
  */
+import { AppError } from '@wp/core/errors';
 import type { Plans } from '../../infra/plans.js';
 import { orphanFiles } from '../../infra/stored-files.js';
 import { lockHouseholds, lockWedding, type Tx } from '../../infra/transaction.js';
 import { lockStudioRow } from '../billing/effects.js';
 import { releaseGuestSeats } from '../seating/release.js';
+import { eraseDayContacts } from './day-contacts.js';
 import { DATA_REMOVED, dropDietExports } from './diet-exports.js';
 
 export interface StorageCleanup {
@@ -22,8 +24,13 @@ const forgetEvents = (tx: Tx, id: string) => tx.$executeRaw`
   UPDATE "WebhookEvent" SET "payload" = '{}'::jsonb
   WHERE position(${id} in "payload"::text) > 0`;
 
-export async function eraseWedding(tx: Tx, weddingId: string): Promise<StorageCleanup> {
+export async function eraseWedding(
+  tx: Tx,
+  weddingId: string,
+  removal: { at: Date; requestedByUserId?: string } | 'replay',
+): Promise<StorageCleanup> {
   await lockWedding(tx, weddingId);
+  if (removal !== 'replay') await eraseDayContacts(tx, weddingId, {}, removal);
   const files = await tx.storedFile.findMany({
     where: { weddingId },
     select: { storageKey: true },
@@ -89,8 +96,17 @@ export async function eraseGuest(
   tx: Tx,
   weddingId: string,
   guestId: string,
+  removal: { at: Date; requestedByUserId: string; confirmedDayContacts: number } | 'replay',
 ): Promise<StorageCleanup | null> {
-  await lockWedding(tx, weddingId);
+  // A live request already locked the wedding to recheck the caller's right to erase.
+  if (removal === 'replay') await lockWedding(tx, weddingId);
+  else {
+    const dayContacts = await tx.dayContact.count({ where: { weddingId, guestId } });
+    if (dayContacts > removal.confirmedDayContacts) {
+      throw new AppError('confirmation_required', 'Data would be lost', { dayContacts });
+    }
+  }
+  await eraseDayContacts(tx, weddingId, { guestId }, removal);
   const found = await tx.guest.findFirst({ where: { id: guestId, weddingId } });
   if (!found) return null;
   await dropDietExports(tx, weddingId);
@@ -146,9 +162,16 @@ export async function purgeWedding(
   tx: Tx,
   weddingId: string,
   before: Date,
+  mode: 'live' | 'replay',
 ): Promise<StorageCleanup> {
   await lockWedding(tx, weddingId);
   const old = { weddingId, createdAt: { lte: before } };
+  await eraseDayContacts(
+    tx,
+    weddingId,
+    { createdAt: old.createdAt, guestId: { not: null } },
+    mode === 'live' ? { at: before } : 'replay',
+  );
   await tx.dietaryNote.deleteMany({ where: old });
   await tx.household.updateMany({
     where: old,

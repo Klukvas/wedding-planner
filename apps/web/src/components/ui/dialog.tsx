@@ -13,8 +13,8 @@ export const scrimClass = 'anim-fade fixed inset-0 z-40 bg-scrim';
 const content =
   'anim-dialog fixed inset-0 z-50 m-auto flex h-fit max-h-[calc(100dvh-32px)] w-[calc(100vw-32px)] flex-col overflow-y-auto rounded-l bg-surface p-6 shadow-lift';
 const narrow = 'max-w-110';
-const title = 'font-display text-display-s';
-const description = 'mt-2 text-body text-text-secondary';
+const title = 'min-w-0 font-display text-display-s wrap-anywhere';
+const description = 'mt-2 text-body wrap-anywhere text-text-secondary';
 // Stacked on phones with the primary action on top.
 const footer = 'mt-6 flex flex-col-reverse gap-2 md:flex-row md:justify-end';
 

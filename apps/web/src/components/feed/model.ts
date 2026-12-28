@@ -51,3 +51,12 @@ export function freshEntries(
   const before = entries.filter((e) => e.seq <= opened.head).slice(0, opened.unread);
   return new Set([...since, ...before].map((e) => e.seq));
 }
+
+/** After a guest erasure the cached first page is dropped, so nothing is known until it loads. */
+export function feedState(feed: {
+  data?: { pages: { entries: unknown[] }[] };
+  isError: boolean;
+}): 'loading' | 'error' | 'empty' | 'list' {
+  if (!feed.data) return feed.isError ? 'error' : 'loading';
+  return feed.data.pages.some((page) => page.entries.length) ? 'list' : 'empty';
+}

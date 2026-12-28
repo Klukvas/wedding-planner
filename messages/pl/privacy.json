@@ -22,7 +22,8 @@
     "exportFor": "Pobierz dane: {name}",
     "eraseFor": "Usuń dane: {name}",
     "eraseTitle": "Usunąć dane: {name}?",
-    "eraseBody": "Imię i nazwisko, odpowiedzi, notatka o diecie i miejsce przy stole znikną na zawsze, podobnie jak pliki PDF zrobione dla tego wesela. Jeśli gość prosił o kopię, najpierw ją pobierzcie.",
+    "eraseBody": "Imię i nazwisko, odpowiedzi, notatka o diecie, miejsce przy stole i pliki PDF tego wesela znikną na zawsze. Kontakty skopiowane z danych gościa do planu dnia też znikną od razu i bezpowrotnie. Jeśli gość prosił o kopię, najpierw ją pobierzcie.",
+    "eraseContacts": "Liczba kontaktów w planie dnia, które zostaną trwale usunięte: {count}.",
     "eraseConfirm": "Usuń dane gościa",
     "erased": "Dane gościa usunięto."
   },

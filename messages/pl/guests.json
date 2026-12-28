@@ -6,7 +6,7 @@
   "add": "Dodaj rodzinę",
   "undo": "Cofnij",
   "retry": "Spróbuj ponownie",
-  "seatedHeld": "Nie usunięto: {name}. Goście mają już miejsca.",
+  "seatedHeld": "Potwierdźcie usunięcie „{name}”.",
   "restored": "Przywrócono: {name}",
   "deletedToast": "Usunięto: {name}",
   "restore": "Przywróć",
@@ -114,7 +114,7 @@
     "email": "E-mail"
   },
   "bulk": {
-    "held": "Nie usunięto: goście mają już miejsca.",
+    "held": "Usunięcie gości wymaga potwierdzenia.",
     "reselect": "Zaznacz ponownie",
     "label": "Działania na zaznaczonych",
     "clear": "Odznacz",
@@ -443,5 +443,13 @@
     "dietaryHint": "Bez zaznaczenia nie trafią do pliku.",
     "dietaryWarning": "To dane wrażliwe. Przekażcie plik tylko tym, którym są naprawdę potrzebne, i usuńcie go po weselu.",
     "download": "Pobierz"
+  },
+  "removal": {
+    "title": "Usunąć z listy gości?",
+    "confirm": "Zapisz i usuń",
+    "seats": "Zwolnimy {count, plural, one {# miejsce} few {# miejsca} many {# miejsc} other {# miejsca}} przy stołach.",
+    "notes": "Usuniemy na stałe {count, plural, one {# notatkę} few {# notatki} many {# notatek} other {# notatki}} o diecie.",
+    "contacts": "Od razu usuniemy z planu dnia {count, plural, one {# kontakt} few {# kontakty} many {# kontaktów} other {# kontaktu}}. Cofnięcie usunięcia nie przywróci kontaktów.",
+    "linked": "Powiązane dane mogą zniknąć na stałe, nawet po przywróceniu gości."
   }
 }

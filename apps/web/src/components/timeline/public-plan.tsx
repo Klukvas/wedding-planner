@@ -1,6 +1,6 @@
 'use client';
 
-import type { TimelineEntryDto } from '@wp/core/contracts/timeline';
+import type { TimelineEntryDto, PublicRoleEntryDto } from '@wp/core/contracts/timeline';
 import { Printer } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
@@ -15,13 +15,13 @@ export interface PublicEvent {
   /** "Kyiv, GMT+3" */
   zone: string;
   offsetMinutes: number;
-  items: TimelineEntryDto[];
+  items: (TimelineEntryDto | PublicRoleEntryDto)[];
 }
 
 const HOUR = 3_600_000;
 
 /** When an item is over: after its duration, else when the next one starts. */
-function endOf(items: TimelineEntryDto[], i: number): number {
+function endOf(items: PublicEvent['items'], i: number): number {
   const item = items[i]!;
   const start = Date.parse(item.startsAt);
   if (item.durationMin) return start + item.durationMin * 60_000;
@@ -62,7 +62,7 @@ function useNow(): number | null {
   return now;
 }
 
-export function PublicPlan({ events }: { events: PublicEvent[] }) {
+export function PublicPlan({ events, print = true }: { events: PublicEvent[]; print?: boolean }) {
   const t = useTranslations('timeline');
   const now = useNow();
   const { current, next } =
@@ -168,14 +168,21 @@ export function PublicPlan({ events }: { events: PublicEvent[] }) {
         </section>
       ))}
 
-      <Button
-        icon={Printer}
-        size="lg"
-        className="justify-self-start print:hidden"
-        onClick={() => window.print()}
-      >
-        {t('public.print')}
-      </Button>
+      {print ? <PrintPlan /> : null}
     </div>
+  );
+}
+
+export function PrintPlan() {
+  const t = useTranslations('timeline');
+  return (
+    <Button
+      icon={Printer}
+      size="lg"
+      className="justify-self-start print:hidden"
+      onClick={() => window.print()}
+    >
+      {t('public.print')}
+    </Button>
   );
 }

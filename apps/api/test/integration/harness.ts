@@ -33,6 +33,7 @@ export interface TestApp {
 export interface TestAppOptions {
   env?: Record<string, string>;
   controllers?: Type[];
+  log?: (line: string) => void;
 }
 
 export async function startTestApp(options: TestAppOptions = {}): Promise<TestApp> {
@@ -49,7 +50,7 @@ export async function startTestApp(options: TestAppOptions = {}): Promise<TestAp
     STORAGE_DIR: join(root, 'storage'),
     ...options.env,
   });
-  const logger = createLogger(config.logLevel);
+  const logger = createLogger(config.logLevel, options.log ? { write: options.log } : undefined);
   const module = await Test.createTestingModule({
     imports: [AppModule.forRoot(config, logger)],
     controllers: options.controllers ?? [],

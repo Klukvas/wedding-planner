@@ -37,5 +37,6 @@
   "plan_too_large": "Plan sali jest zbyt duży do druku. Zmniejsz salę, przysuń oddalone elementy lub usuń część stołów albo miejsc.",
   "currency_locked": "Nie można zmienić waluty, gdy w budżecie są już kwoty. Najpierw je usuń.",
   "consent_required": "Zaznacz zgodę, aby zapisać informacje o diecie.",
-  "unlink_on_hold": "Para dołączyła z zaproszenia od członka zespołu studia, dlatego organizatora można odłączyć dopiero po 72 godzinach od dołączenia."
+  "unlink_on_hold": "Para dołączyła z zaproszenia od członka zespołu studia, dlatego organizatora można odłączyć dopiero po 72 godzinach od dołączenia.",
+  "active_share_confirmation_required": "Ten kontakt jest w linku, który działa teraz lub może znów działać po zmianie daty. Potwierdźcie zmianę udostępnionych danych."
 }

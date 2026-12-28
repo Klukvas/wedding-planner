@@ -112,6 +112,102 @@ const keepWedding = (f: Fixture) => f.client.request('DELETE', `${f.base}/privac
 const privacyOf = (f: Fixture) => ok(f.client.get<WeddingPrivacyDto>(`${f.base}/privacy`));
 
 describe('exports', () => {
+  it('scopes contact details to the guest and omits the vendor baseline from both archives', async () => {
+    const f = await newCouple();
+    const { guestId, otherId } = await populate(f);
+    const { weddingId } = f;
+    const vendor = await t.db.vendor.create({ data: { weddingId, name: 'Vendor' } });
+    const first = await t.db.dayContact.create({
+      data: {
+        weddingId,
+        guestId,
+        name: '=Formula',
+        role: 'parent',
+        phoneE164: '+380670017653',
+        email: 'copy@example.test',
+        privateNote: 'Private contact note',
+      },
+    });
+    await t.db.dayContact.createMany({
+      data: [
+        { weddingId, guestId: otherId, name: 'Other guest', role: 'witness' },
+        {
+          weddingId,
+          vendorId: vendor.id,
+          sourcePhone: '+380670017654',
+          name: 'Vendor',
+          role: 'music',
+        },
+      ],
+    });
+    await t.db.timelineItem.create({
+      data: {
+        weddingId,
+        eventId: f.events.ceremony,
+        title: 'Welcome',
+        startTime: '15:00',
+        responsibleContactId: first.id,
+      },
+    });
+    const guest = `${f.base}/privacy/guests/${guestId}`;
+    const report = await ok(f.client.get<{ dayContacts: unknown[] }>(`${guest}/export`));
+    expect(report.dayContacts).toEqual([
+      {
+        name: first.name,
+        role: first.role,
+        phoneE164: first.phoneE164,
+        email: first.email,
+        arrivalTime: null,
+        company: null,
+        callFor: null,
+      },
+    ]);
+    const helper = await person(t, 'diet-only');
+    await t.db.weddingMember.create({
+      data: { userId: helper.userId, weddingId, role: 'helper', sections: ['dietary'] },
+    });
+    const reportForHelper = () => ok(helper.client.get(`${guest}/export`));
+    expect(await reportForHelper()).not.toHaveProperty('dayContacts');
+    const grant = (sections: string[]) =>
+      t.db.weddingMember.updateMany({
+        where: { userId: helper.userId, weddingId },
+        data: { sections },
+      });
+    await grant(['dietary', 'timeline']);
+    expect(await reportForHelper()).not.toHaveProperty('dayContacts');
+    await grant(['dietary', 'timeline', 'guests']);
+    expect(await reportForHelper()).toMatchObject({ dayContacts: report.dayContacts });
+
+    const archives = [
+      [`${f.base}/privacy/export`, ''],
+      ['/privacy/account/export', `weddings/${weddingId}/`],
+    ] as const;
+    for (const [path, prefix] of archives) {
+      const files = unzip(Buffer.from((await download(f.client, path)).body));
+      const data = files.get(`${prefix}data.json`)!.toString();
+      const csv = files.get(`${prefix}csv/dayContacts.csv`)!.toString();
+      expect(JSON.parse(data)).toMatchObject({
+        dayContacts: expect.arrayContaining([
+          expect.objectContaining({ id: first.id, guestId, privateNote: first.privateNote }),
+        ]),
+        timeline: [{ responsibleContactId: first.id }],
+      });
+      expect(csv).toContain("'=Formula");
+      expect(csv).toContain("'+380670017653");
+      expect(csv).toContain('Private contact note');
+      expect(data + csv).not.toMatch(/sourcePhone|380670017654|tokenHash/);
+    }
+    await ok(f.client.post(`${guest}/erase`, { confirm: true, confirmedDayContacts: 1 }), 204);
+    for (const [path, prefix] of archives) {
+      const files = unzip(Buffer.from((await download(f.client, path)).body));
+      const data = files.get(`${prefix}data.json`)!.toString();
+      const csv = files.get(`${prefix}csv/dayContacts.csv`)!.toString();
+      expect(data + csv).not.toMatch(/Formula|380670017653|Private contact note|copy@example.test/);
+      expect(csv).toContain('Other guest');
+      expect(JSON.parse(data)).toMatchObject({ timeline: [{ responsibleContactId: null }] });
+    }
+  });
+
   it('pack the wedding as JSON, CSV and files', async () => {
     const f = await newCouple();
     const { key } = await populate(f);
@@ -169,6 +265,9 @@ describe('deleting a wedding', () => {
   it('asks for the password, waits thirty days and can be called off', async () => {
     const f = await newCouple();
     const { key, guest } = await populate(f);
+    const contact = await t.db.dayContact.create({
+      data: { weddingId: f.weddingId, role: 'host', name: 'Host' },
+    });
     expect(errorCode(await deleteWedding(f, 'wrong-password'))).toBe('validation_failed');
 
     const state = await ok(deleteWedding(f), 201);
@@ -188,6 +287,8 @@ describe('deleting a wedding', () => {
     expect(await t.db.wedding.count({ where: { id: f.weddingId } })).toBe(0);
     expect(await t.db.guest.count({ where: { weddingId: f.weddingId } })).toBe(0);
     expect(await t.db.guestSession.count({ where: { weddingId: f.weddingId } })).toBe(0);
+    expect(await t.db.dayContact.count({ where: { weddingId: f.weddingId } })).toBe(0);
+    expect(await t.db.deletionRequest.count({ where: { dayContactId: contact.id } })).toBe(1);
     expect(await storage.exists(key)).toBe(false);
     expect((await guest.client.get(`/guest/${guest.publicId}`)).status).toBe(401);
   });
@@ -294,6 +395,16 @@ describe('retention', () => {
   it('writes to the couple with an export offer, two weeks later removes the data', async () => {
     const f = await newCouple();
     const { household, guestId, key } = await populate(f);
+    const { weddingId } = f;
+    const vendor = await t.db.vendor.create({ data: { weddingId, name: 'Vendor' } });
+    await t.db.dayContact.createMany({
+      data: [
+        { weddingId, name: 'Manual', role: 'other' },
+        { weddingId, vendorId: vendor.id, name: 'Vendor', role: 'venue' },
+        { weddingId, guestId, name: 'Guest', role: 'parent' },
+        { weddingId, guestId, name: 'Later', role: 'parent', createdAt: later(16) },
+      ],
+    });
     const email = await emailOf(f.userId);
     // Sets the wedding so that the data is due to go in exactly two weeks.
     const date = addMonths(addDays(todayIn('UTC', new Date()), 14), -6);
@@ -310,6 +421,9 @@ describe('retention', () => {
     expect(await t.db.dietaryNote.count({ where: { guestId } })).toBe(1);
 
     await retention.run(later(15));
+    const remaining = await t.db.dayContact.findMany({ where: { weddingId } });
+    expect(remaining.map((c) => c.name).sort()).toEqual(['Later', 'Manual', 'Vendor']);
+    expect(await t.db.deletionRequest.count({ where: { weddingId, kind: 'day_contact' } })).toBe(1);
     expect(await t.db.dietaryNote.count({ where: { weddingId: f.weddingId } })).toBe(0);
     expect(await t.db.householdMessage.count({ where: { weddingId: f.weddingId } })).toBe(0);
     expect(await t.db.household.findUniqueOrThrow({ where: { id: household.id } })).toMatchObject({
@@ -334,6 +448,14 @@ describe('after a restore', () => {
     const kept = await newCouple();
     const erased = await populate(kept);
     const withdrawn = await populate(kept);
+    const unaffected = await t.db.dayContact.create({
+      data: {
+        weddingId: kept.weddingId,
+        guestId: withdrawn.guestId,
+        name: 'Guest',
+        role: 'parent',
+      },
+    });
     await ok(deleteWedding(gone), 201);
     await run(later(31));
     await ok(
@@ -348,6 +470,7 @@ describe('after a restore', () => {
         guestId: withdrawn.guestId,
       }),
     );
+    expect(await t.db.dayContact.count({ where: { id: unaffected.id } })).toBe(1);
     await ok(deleteWedding(kept), 201);
     await t.app.get(CronRegistry).runAll();
     expect((await journal().read()).map((e) => e.kind)).toEqual(
@@ -395,6 +518,7 @@ describe('after a restore', () => {
     expect(
       await t.db.dietaryNote.findUniqueOrThrow({ where: { guestId: withdrawn.guestId } }),
     ).toMatchObject({ text: null });
+    expect(await t.db.dayContact.count({ where: { id: unaffected.id } })).toBe(1);
     expect((await privacyOf(kept)).deletion).not.toBeNull();
     // A second run finds nothing left to do.
     await t.app.get(Replay).run();

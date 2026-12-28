@@ -2,7 +2,16 @@
 import type { BrandDto } from './studio.js';
 import { z } from 'zod';
 import type { Locale } from '@wp/config/locales';
-import { MAX_DAY_OFFSET } from '../timeline/index.js';
+import { LIMITS } from '@wp/config/limits';
+import type { DayContactRole } from './day-contacts.js';
+import {
+  MAX_DAY_OFFSET,
+  TIMELINE_SHARE_ROLES,
+  TIMELINE_SHARE_BLOCKS,
+  validShareSelection,
+  type TimelineShareBlock,
+  type TimelineShareRole,
+} from '../timeline/index.js';
 import { idSchema, localTimeSchema, textSchema } from './common.js';
 
 const item = {
@@ -12,6 +21,7 @@ const item = {
   durationMin: z.number().int().min(1).max(1440).nullable(),
   title: textSchema(160, 1),
   description: textSchema(2000).nullable(),
+  responsibleContactId: idSchema.nullable(),
   responsible: textSchema(120).nullable(),
   location: textSchema(160).nullable(),
 };
@@ -23,6 +33,7 @@ export const createTimelineItemSchema = z.strictObject({
   durationMin: item.durationMin.optional(),
   title: item.title,
   description: item.description.optional(),
+  responsibleContactId: item.responsibleContactId.optional(),
   responsible: item.responsible.optional(),
   location: item.location.optional(),
 });
@@ -53,12 +64,30 @@ export const reorderTimelineSchema = z.strictObject({
   itemIds: z.array(idSchema).min(1).max(200),
 });
 
-export const createShareSchema = z.strictObject({
+export type { TimelineShareBlock, TimelineShareRole };
+const shareFields = {
+  role: z.enum(TIMELINE_SHARE_ROLES),
+  blocks: z.array(z.enum(TIMELINE_SHARE_BLOCKS)).min(1).max(TIMELINE_SHARE_BLOCKS.length),
   /** Who the link is for, e.g. "Photographer". */
   label: textSchema(80, 1),
   /** Omitted or null shares every event. */
   eventId: idSchema.nullable().optional(),
+};
+
+export const previewShareSchema = z
+  .strictObject({
+    ...shareFields,
+    contactIds: z.array(idSchema).max(LIMITS.maxDayContactsPerWedding),
+  })
+  .refine(({ blocks, contactIds }) => validShareSelection(blocks, contactIds), 'invalid_selection');
+
+export const createShareSchema = previewShareSchema.safeExtend({
+  requestId: z.uuid(),
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
 });
+
+export type RoleShareDraft = z.infer<typeof previewShareSchema>;
+export type CreateShareInput = z.infer<typeof createShareSchema>;
 
 export const timelineParamsSchema = z.object({ weddingId: idSchema });
 export const timelineItemParamsSchema = timelineParamsSchema.extend({ itemId: idSchema });
@@ -89,6 +118,7 @@ export interface TimelineItemDto extends TimelineEntryDto {
   id: string;
   eventId: string;
   sortOrder: number;
+  responsibleContact: { id: string; name: string } | null;
 }
 
 export interface TimelineEventDto {
@@ -111,16 +141,24 @@ export interface TimelineDto {
 
 export interface TimelineShareDto {
   id: string;
+  /** Cabinet permissions independent of the paid creation feature. */
+  access: 'write' | 'revoke' | 'read';
   eventId: string | null;
   label: string;
-  /** null once revoked, and for callers who may only look. */
+  role: TimelineShareRole | null;
+  blocks: TimelineShareBlock[] | null;
+  timezone: string;
+  expiresAt: string | null;
+  status: 'active' | 'expired' | 'revoked' | 'unavailable';
+  contactCount: number;
+  /** Only active links and only for writers. */
   url: string | null;
   createdAt: string;
   revokedAt: string | null;
 }
 
 /** What someone with the link sees: the plan of the day and nothing else of the wedding. */
-export interface PublicTimelineDto {
+export interface LegacyPublicTimelineDto {
   /** Who runs the wedding: the studio's mark while its plan includes branding. */
   brand: BrandDto;
   partner1Name: string;
@@ -128,4 +166,50 @@ export interface PublicTimelineDto {
   locales: Locale[];
   defaultLocale: Locale;
   events: (Omit<TimelineEventDto, 'id'> & { items: TimelineEntryDto[] })[];
+}
+
+type PublicEventSummary = Pick<TimelineEventDto, 'kind' | 'title' | 'date'>;
+
+export interface PublicAddressDto extends PublicEventSummary {
+  venueName: string | null;
+  address: string | null;
+  mapUrl: string | null;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+export interface PublicDayContactDto {
+  name: string;
+  role: DayContactRole;
+  company: string | null;
+  phoneE164: string | null;
+  callFor: string | null;
+  event?: PublicEventSummary;
+  arrivalTime?: string | null;
+}
+
+export interface PublicRoleEntryDto extends Omit<TimelineEntryDto, 'responsible' | 'location'> {
+  responsible?: string;
+  location?: string | null;
+}
+
+export interface PublicRoleEventDto extends PublicEventSummary {
+  zone: ZoneDto;
+  items: PublicRoleEntryDto[];
+}
+
+export interface PublicRoleTimelineDto extends Omit<LegacyPublicTimelineDto, 'events'> {
+  role: TimelineShareRole;
+  events?: PublicRoleEventDto[];
+  addresses?: PublicAddressDto[];
+  contacts?: PublicDayContactDto[];
+}
+
+export type PublicTimelineDto = LegacyPublicTimelineDto | PublicRoleTimelineDto;
+
+export interface SharePreviewDto {
+  view: PublicRoleTimelineDto;
+  timezone: string;
+  expiresAt: string;
+  fingerprint: string;
 }

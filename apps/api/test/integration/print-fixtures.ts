@@ -1,6 +1,7 @@
 /** A seated wedding and helpers for following an export to its file. */
 import type { ExportDto } from '@wp/core/contracts/print';
 import { expect } from 'vitest';
+import { ExportWorker } from '../../src/modules/print/export.worker.js';
 import { createScene, type Scene, type SceneOptions } from './floor-fixtures.js';
 import type { Client, TestApp } from './harness.js';
 
@@ -64,8 +65,28 @@ export async function seatedScene(
   return { ...scene, tables, guests: ids };
 }
 
+export async function unavailableBrowser(t: TestApp): Promise<string | undefined> {
+  const worker = t.app.get(ExportWorker);
+  try {
+    await worker.browser.instance();
+  } catch (error) {
+    const message = String(error);
+    if (
+      process.env.CI !== undefined ||
+      !message.includes('browserType.launch:') ||
+      !message.includes('kill EPERM') ||
+      !message.includes('signal=SIGABRT')
+    )
+      throw error;
+    return 'Chromium launch blocked by the sandbox (kill EPERM, SIGABRT)';
+  }
+}
+
+export const EXPORT_POLL_MS = 90_000;
+
 export async function finished(client: Client, weddingId: string, id: string): Promise<ExportDto> {
-  for (let tries = 0; tries < 900; tries += 1) {
+  const deadline = performance.now() + EXPORT_POLL_MS;
+  while (performance.now() < deadline) {
     const reply = await client.get<ExportDto>(`/weddings/${weddingId}/exports/${id}`);
     expect(reply.status).toBe(200);
     if (reply.body.status === 'done' || reply.body.status === 'failed') return reply.body;

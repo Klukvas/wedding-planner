@@ -3,12 +3,13 @@
 import { useQueryClient } from '@tanstack/react-query';
 import type { Locale } from '@wp/config/locales';
 import type { EventListDto } from '@wp/core/contracts/events';
-import type { GuestListDto, HouseholdDto } from '@wp/core/contracts/guests';
+import type { GuestListDto, GuestRemovalImpact, HouseholdDto } from '@wp/core/contracts/guests';
 import { Download, Plus, Upload } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Sprig } from '@/components/botanical/sprig';
+import { LoadingRows, QueryError } from '@/components/timeline/query-state';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -23,11 +24,12 @@ import { BulkBar } from './bulk-bar';
 import { EventSummary } from './event-summary';
 import { ExportDialog } from './export-dialog';
 import { focusWhenClear, isTyping, nearest, rowTarget } from './focus';
-import { seatedEventIds } from './model';
+import { guestName, seatedEventIds } from './model';
 import { applyFilters, guestCount, NO_FILTERS, QUICK, type Filters, type Quick } from './filtering';
 import { HouseholdList, type RowAction } from './household-list';
 import { HouseholdPanel, type PanelAccess, type PanelMode } from './household-panel';
-import { deleteOnce, once, restoreMissing } from './removal';
+import { RemovalImpact } from './removal-impact';
+import { confirmRemoval, deleteOnce, once, restoreMissing } from './removal';
 import {
   guestKeys,
   useDeletedGuests,
@@ -60,7 +62,13 @@ interface Panel {
 }
 
 export function GuestsScreen(props: GuestsScreenProps) {
-  const { weddingId, access } = props;
+  const query = useGuestList(props.weddingId, props.initialList);
+  if (!query.data) return query.isError ? <QueryError query={query} /> : <LoadingRows />;
+  return <GuestList {...props} list={query.data} />;
+}
+
+function GuestList(props: GuestsScreenProps & { list: GuestListDto }) {
+  const { weddingId, access, list } = props;
   const t = useTranslations('guests');
   const errorText = useErrorText();
   const toast = useToast();
@@ -68,7 +76,6 @@ export function GuestsScreen(props: GuestsScreenProps) {
   const params = useSearchParams();
   const label = useEventLabel();
 
-  const list = useGuestList(weddingId, props.initialList).data;
   const events = useEvents(weddingId, props.initialEvents).data.events;
   const store = useStoreHousehold(weddingId);
   const refresh = useRefreshGuests(weddingId);
@@ -92,7 +99,10 @@ export function GuestsScreen(props: GuestsScreenProps) {
     if (id) return { id, mode: 'view' };
     return params.has('new') && access.write ? { id: null, mode: 'edit' } : null;
   });
-  const [seated, setSeated] = useState<{ household: HouseholdDto; seats: number } | null>(null);
+  const [removal, setRemoval] = useState<{
+    household: HouseholdDto;
+    impact: GuestRemovalImpact;
+  } | null>(null);
   const [regroup, setRegroup] = useState<
     | { kind: 'split'; household: HouseholdDto }
     | { kind: 'merge'; household: HouseholdDto; other?: HouseholdDto }
@@ -263,7 +273,7 @@ export function GuestsScreen(props: GuestsScreenProps) {
     panelId.current = panel?.id;
   }, [panel]);
   const remove = useCallback(
-    async (household: HouseholdDto, confirm: boolean) => {
+    async (household: HouseholdDto, approved?: GuestRemovalImpact) => {
       if (removing.current.has(household.id)) return;
       removing.current.add(household.id);
       setPending(new Set(removing.current));
@@ -274,24 +284,30 @@ export function GuestsScreen(props: GuestsScreenProps) {
       // and whatever had focus must still be there when that is answered with "cancel".
       try {
         await deleteOnce(
+          { client, weddingId },
           [household.id],
           () =>
-            api(`${weddingPath(weddingId)}/households/${household.id}?confirm=${String(confirm)}`, {
-              method: 'DELETE',
+            api(`${weddingPath(weddingId)}/guests/bulk`, {
+              method: 'POST',
+              body: {
+                action: 'delete',
+                householdIds: [household.id],
+                ...(approved ? confirmRemoval(approved) : { confirm: false }),
+              },
             }),
           readList,
         );
       } catch (error) {
         if (error instanceof ApiError && error.code === 'confirmation_required') {
-          const seats = (error.details as { seats?: number } | undefined)?.seats ?? 0;
-          const ask = () => setSeated({ household, seats });
+          const impact = error.details as GuestRemovalImpact;
+          const ask = () => setRemoval({ household, impact });
           // A late question must not break in on whatever the person went on to.
           const busyElsewhere =
             panelId.current !== from ||
             isTyping(document.activeElement) ||
             document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"]')
               .length > (from === undefined ? 0 : 1);
-          if (!busyElsewhere) return ask();
+          if (approved || !busyElsewhere) return ask();
           toast({
             id,
             tone: 'error',
@@ -346,7 +362,7 @@ export function GuestsScreen(props: GuestsScreenProps) {
     );
   const act = useCallback(
     (action: RowAction, household: HouseholdDto) => {
-      if (action === 'delete') void remove(household, false);
+      if (action === 'delete') void remove(household);
       else open({ id: household.id, mode: action === 'edit' ? 'edit' : 'view' });
     },
     [remove, open],
@@ -565,7 +581,7 @@ export function GuestsScreen(props: GuestsScreenProps) {
           access={access}
           onClose={close}
           onCreated={(created) => open({ id: created.id, mode: 'view' })}
-          onDelete={(household) => void remove(household, false)}
+          onDelete={(household) => void remove(household)}
           onSplit={(household) => setRegroup({ kind: 'split', household })}
           onMerge={(household) => setRegroup({ kind: 'merge', household })}
         />
@@ -618,12 +634,21 @@ export function GuestsScreen(props: GuestsScreenProps) {
       ) : null}
 
       <ConfirmDialog
-        open={seated !== null}
-        onOpenChange={(next) => !next && setSeated(null)}
-        title={t('seatedTitle')}
-        description={t('seatedBody', { seats: seated?.seats ?? 0 })}
+        open={removal !== null}
+        onOpenChange={(next) =>
+          !next && setRemoval((current) => (current === removal ? null : current))
+        }
+        title={t('removal.title')}
+        description={
+          removal && (
+            <RemovalImpact
+              impact={removal.impact}
+              names={removal.household.guests.map(guestName)}
+            />
+          )
+        }
         confirmLabel={t('actions.delete')}
-        onConfirm={() => remove(seated!.household, true)}
+        onConfirm={() => remove(removal!.household, removal!.impact)}
       />
     </div>
   );

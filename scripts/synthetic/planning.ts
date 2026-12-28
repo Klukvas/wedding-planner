@@ -1,5 +1,6 @@
 /** Budget, vendors, payments and the day plan of the demo wedding. */
 import { DEFAULT_CATEGORIES } from '@wp/core/budget';
+import { contactPhone } from '@wp/core/timeline';
 import { toDbDate } from '@wp/core/time';
 import type { Prisma } from '@wp/db';
 
@@ -152,6 +153,52 @@ export async function writePlanning(
       sortOrder,
     })),
   });
+  const coordinator = await db.dayContact.create({
+    data: {
+      weddingId,
+      role: 'coordinator',
+      name: 'Марта',
+      phoneE164: '+380000000101',
+      arrivalTime: '12:00',
+      callFor: 'Зміни у розкладі',
+    },
+  });
+  const photo = VENDORS.find((v) => v.key === 'photo')!;
+  const photoPhone = contactPhone(photo.phone, 'Europe/Kyiv');
+  const photographer = await db.dayContact.create({
+    data: {
+      weddingId,
+      role: 'photographer',
+      vendorId: vendor(photo.key),
+      name: photo.contactName,
+      eventId: `${weddingId}-ceremony`,
+      arrivalTime: '12:15',
+      sortOrder: 1,
+      sourcePhone: photoPhone,
+      phoneE164: photoPhone,
+    },
+  });
+  const guest = await db.guest.findFirst({
+    where: { weddingId, ageGroup: 'adult', household: { phoneE164: { not: null } } },
+    orderBy: { id: 'asc' },
+    include: { household: { select: { phoneE164: true } } },
+  });
+  if (guest) {
+    await db.dayContact.create({
+      data: {
+        weddingId,
+        guestId: guest.id,
+        name: `${guest.firstName} ${guest.lastName}`.trim(),
+        phoneE164: guest.household.phoneE164,
+        role: 'witness',
+        sortOrder: 2,
+      },
+    });
+  }
+  const responsibleIds = new Map([
+    ['12:30', photographer.id],
+    ['14:00', coordinator.id],
+  ]);
   await db.timelineItem.createMany({
     data: DAY.map(
       ([event, startTime, dayOffset, durationMin, title, location, responsible], sortOrder) => ({
@@ -163,6 +210,7 @@ export async function writePlanning(
         title,
         location: location ?? null,
         responsible: responsible ?? null,
+        responsibleContactId: responsibleIds.get(startTime),
         sortOrder,
       }),
     ),

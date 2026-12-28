@@ -1,9 +1,14 @@
 'use client';
 
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { BulkMarkResultDto } from '@wp/core/contracts/delivery';
 import type { EventDto } from '@wp/core/contracts/events';
-import type { BulkGuestsInput, BulkResultDto, HouseholdDto } from '@wp/core/contracts/guests';
+import type {
+  BulkGuestsInput,
+  BulkResultDto,
+  GuestRemovalImpact,
+  HouseholdDto,
+} from '@wp/core/contracts/guests';
 import { CalendarPlus, Check, Combine, Split, Tags, Trash2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
@@ -20,7 +25,8 @@ import { ApiError } from '@/lib/api/error';
 import { isTyping } from './focus';
 import { CHANNELS, type Channel } from './model';
 import { useReadGuests, useRefreshGuests, weddingPath } from './queries';
-import { deleteOnce, once, restoreMissing } from './removal';
+import { RemovalImpact } from './removal-impact';
+import { confirmRemoval, deleteOnce, once, restoreMissing } from './removal';
 import { parseTags } from './tags';
 import { useEventLabel } from './toolbar';
 
@@ -56,6 +62,7 @@ export function BulkBar({
   const common = useTranslations('common');
   const label = useEventLabel();
   const toast = useToast();
+  const client = useQueryClient();
   const refresh = useRefreshGuests(weddingId);
   const readList = useReadGuests(weddingId);
   const householdIds = households.map((h) => h.id);
@@ -67,7 +74,7 @@ export function BulkBar({
   const [remove, setRemove] = useState<string[]>([]);
   const [confirm, setConfirm] = useState<{
     kind: 'delete' | 'uninvite';
-    seats: number;
+    impact: GuestRemovalImpact;
     /** Those the question was asked about, whatever is ticked by then. */
     ids: string[];
   } | null>(null);
@@ -116,7 +123,7 @@ export function BulkBar({
   const bulk = useMutation({
     mutationFn: async (body: BulkGuestsInput) => {
       if (body.action !== 'delete') return void (await send(body));
-      await deleteOnce(body.householdIds ?? [], () => send(body), readList);
+      await deleteOnce({ client, weddingId }, body.householdIds ?? [], () => send(body), readList);
     },
     meta: { silent: true },
     onSettled: () => {
@@ -140,11 +147,12 @@ export function BulkBar({
     onError: (error, body) => {
       const ids = body.householdIds ?? [];
       if (error instanceof ApiError && error.code === 'confirmation_required') {
-        const seats = (error.details as { seats?: number } | undefined)?.seats ?? 0;
+        const impact = error.details as GuestRemovalImpact;
         const kind = body.action === 'delete' ? 'delete' : 'uninvite';
         // A late question must not break in on whatever the person went on to.
         const movedOn =
-          kind === 'delete' &&
+          body.action === 'delete' &&
+          !body.confirm &&
           (ticked.current !== ids.join() ||
             isTyping(document.activeElement) ||
             document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]') !==
@@ -159,7 +167,7 @@ export function BulkBar({
           return;
         }
         setDialog(null);
-        setConfirm({ kind, seats, ids });
+        setConfirm({ kind, impact, ids });
         return;
       }
       toast({ id: `bulk-${ids.join()}`, tone: 'error', message: t('bulk.failed') });
@@ -372,15 +380,27 @@ export function BulkBar({
       <ConfirmDialog
         open={confirm !== null}
         onOpenChange={(open) => !open && setConfirm(null)}
-        title={t('seatedTitle')}
-        description={t('seatedBody', { seats: confirm?.seats ?? 0 })}
+        title={t(confirm?.kind === 'delete' ? 'removal.title' : 'seatedTitle')}
+        description={
+          confirm?.kind === 'delete' ? (
+            <RemovalImpact impact={confirm.impact} />
+          ) : (
+            t('seatedBody', { seats: confirm?.impact.seats ?? 0 })
+          )
+        }
         confirmLabel={t(confirm?.kind === 'uninvite' ? 'bulk.uninvite' : 'bulk.delete')}
         onConfirm={() =>
-          bulk.mutateAsync(
-            confirm?.kind === 'uninvite'
-              ? { action: 'uninvite', householdIds: confirm.ids, eventIds, confirm: true }
-              : { action: 'delete', householdIds: confirm!.ids, confirm: true },
-          )
+          confirm
+            ? bulk.mutateAsync(
+                confirm.kind === 'uninvite'
+                  ? { action: 'uninvite', householdIds: confirm.ids, eventIds, confirm: true }
+                  : {
+                      action: 'delete',
+                      householdIds: confirm.ids,
+                      ...confirmRemoval(confirm.impact),
+                    },
+              )
+            : undefined
         }
       />
     </>

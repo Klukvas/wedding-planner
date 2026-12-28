@@ -59,6 +59,7 @@ model Wedding {
   budgetItems    BudgetItem[]
   vendors        Vendor[]
   vendorPayments VendorPayment[]
+  dayContacts    DayContact[]
   timelineItems  TimelineItem[]
   timelineShares TimelineShare[]
   payments       Payment[]
@@ -152,6 +153,7 @@ model Event {
   floorPlan        FloorPlan?
   assignments      SeatAssignment[]
   seatingRules     SeatingRule[]
+  dayContacts      DayContact[]
   timelineItems    TimelineItem[]
   timelineShares   TimelineShare[]
   exportJobs       ExportJob[]

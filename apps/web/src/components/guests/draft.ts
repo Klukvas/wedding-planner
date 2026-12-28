@@ -35,6 +35,28 @@ export interface HouseholdDraft {
   guests: GuestDraft[];
 }
 
+export interface SavedDraft {
+  initial: HouseholdDraft;
+  draft: HouseholdDraft;
+  submitted?: HouseholdDraft;
+  stored?: HouseholdDto;
+}
+
+// The latest server response may include people added elsewhere. Only compare with
+// people this form actually submitted, keeping diet and consent out of tab storage.
+export function saveDraftFields(
+  initial: HouseholdDraft,
+  draft: HouseholdDraft,
+  submitted: HouseholdDraft,
+  stored?: HouseholdDto,
+): SavedDraft {
+  const clean = (value: HouseholdDraft) => ({
+    ...value,
+    guests: value.guests.map((g) => ({ ...g, dietary: '', consent: false })),
+  });
+  return { initial: clean(initial), draft: clean(draft), submitted: clean(submitted), stored };
+}
+
 export const blankGuest = (key: string, from?: GuestDraft): GuestDraft => ({
   key,
   firstName: '',

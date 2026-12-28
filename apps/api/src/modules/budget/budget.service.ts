@@ -327,6 +327,10 @@ export class BudgetService {
         include: { contractFile: true },
       });
       if (!vendor) throw new AppError('not_found');
+      await tx.dayContact.updateMany({
+        where: { weddingId, vendorId: id },
+        data: { sourcePhone: null, version: { increment: 1 } },
+      });
       await tx.vendor.delete({ where: { id } });
       if (vendor.contractFile) {
         await tx.storedFile.update({

@@ -13,8 +13,9 @@ import type { Logger } from '../../common/logger.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
 import { NotificationLease } from '../../infra/notification-lease.js';
 import { DB, LOGGER, REPORTER } from '../../infra/tokens.js';
-import { transact } from '../../infra/transaction.js';
+import { lockWedding, transact } from '../../infra/transaction.js';
 import { OperatorAlert, type ErrorReporter } from '../../providers/sentry.js';
+import { eraseDayContacts } from './day-contacts.js';
 import { DeletionService } from './deletion.service.js';
 import { dropDietExports, DietExports } from './diet-exports.js';
 import { purgeWedding } from './erase.js';
@@ -108,6 +109,19 @@ export class Retention implements OnModuleInit {
     const gone = {
       deletedAt: { lte: new Date(now.getTime() - LIMITS.deletionGraceDays * DAY_MS) },
     };
+    // Also cover removals made while an older release was running.
+    const filter = { guest: { OR: [gone, { household: gone }] } };
+    const affected = await this.db.dayContact.findMany({
+      where: filter,
+      select: { weddingId: true },
+      distinct: ['weddingId'],
+    });
+    for (const { weddingId } of affected) {
+      await transact(this.db, async (tx) => {
+        await lockWedding(tx, weddingId);
+        await eraseDayContacts(tx, weddingId, filter, { at: now });
+      });
+    }
     await this.db.household.updateMany({
       where: {
         ...gone,
@@ -193,7 +207,7 @@ export class Retention implements OnModuleInit {
   private async purge(wedding: Candidate, now: Date): Promise<void> {
     const weddingId = wedding.id;
     const cleanup = await transact(this.db, async (tx) => {
-      const files = await purgeWedding(tx, weddingId, now);
+      const files = await purgeWedding(tx, weddingId, now, 'live');
       await tx.deletionRequest.create({
         data: { kind: 'retention', weddingId, executeAt: now, executedAt: now },
       });

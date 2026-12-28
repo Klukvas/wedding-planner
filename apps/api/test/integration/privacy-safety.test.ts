@@ -2,6 +2,7 @@
 import { inflateRawSync } from 'node:zlib';
 import { addDays, addMonths, toDbDate, todayIn } from '@wp/core/time';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { WeddingAccessService } from '../../src/access/wedding-access.js';
 import { REPORTER } from '../../src/infra/tokens.js';
 import { Mailer } from '../../src/mail/mailer.js';
 import { DeletionService } from '../../src/modules/privacy/deletion.service.js';
@@ -79,6 +80,68 @@ async function printed(weddingId: string, name: string) {
   });
   return storageKey;
 }
+
+it('rechecks export permissions when the guard saw an earlier membership', async () => {
+  const f = await newCouple();
+  const { weddingId, userId, client } = f;
+  const guestId = (await household(f)).guests[0]!.id;
+  await t.db.dayContact.create({ data: { weddingId, guestId, name: 'Restricted', role: 'host' } });
+  const access = t.app.get(WeddingAccessService);
+  const old = await access.load(weddingId, userId);
+  await t.db.weddingMember.update({
+    where: { weddingId_userId: { weddingId, userId } },
+    data: { role: 'helper', sections: ['dietary'] },
+  });
+  const load = vi.spyOn(access, 'load');
+  onTestFinished(() => load.mockRestore());
+  load.mockResolvedValueOnce(old);
+  const report = await ok(client.get(f.base + '/privacy/guests/' + guestId + '/export'));
+  expect(report).not.toHaveProperty('dayContacts');
+  load.mockResolvedValueOnce(old);
+  expect((await client.get(f.base + '/privacy/export')).status).toBe(403);
+  const account = await exportOf(client, '/privacy/account/export');
+  expect(account.has('weddings/' + weddingId + '/data.json')).toBe(false);
+});
+
+it.each(['guest', 'wedding', 'account'])(
+  'keeps %s export data in the access snapshot',
+  async (kind) => {
+    const f = await newCouple();
+    const { weddingId, client } = f;
+    const guestId = (await household(f)).guests[0]!.id;
+    const { id } = await t.db.dayContact.create({
+      data: { weddingId, guestId, name: 'Before', role: 'host' },
+    });
+    const access = t.app.get(WeddingAccessService);
+    const original = access.load.bind(access);
+    const load = vi.spyOn(access, 'load').mockImplementation(async (wedding, user, tx) => {
+      const current = await original(wedding, user, tx);
+      if (tx && wedding === weddingId) {
+        await t.db.dayContact.update({ where: { id }, data: { name: 'After' } });
+      }
+      return current;
+    });
+    onTestFinished(() => load.mockRestore());
+    if (kind === 'guest') {
+      expect(await ok(client.get(f.base + '/privacy/guests/' + guestId + '/export'))).toMatchObject(
+        {
+          dayContacts: [{ name: 'Before' }],
+        },
+      );
+    } else {
+      const account = kind === 'account';
+      const files = await exportOf(
+        client,
+        account ? '/privacy/account/export' : f.base + '/privacy/export',
+      );
+      const data = files.get(account ? 'weddings/' + weddingId + '/data.json' : 'data.json')!;
+      expect(JSON.parse(data.toString())).toMatchObject({ dayContacts: [{ name: 'Before' }] });
+    }
+    expect(await t.db.dayContact.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      name: 'After',
+    });
+  },
+);
 
 describe('a lapsed studio', () => {
   it('can still delete its couple-less weddings and then the account', async () => {
@@ -176,8 +239,19 @@ describe('a wedding export', () => {
     await t.db.timelineItem.create({
       data: { weddingId, eventId: event.id, startTime: '16:00', title: 'First dance' },
     });
-    await t.db.timelineShare.create({
-      data: { weddingId, label: 'For the band', tokenHash: 'secret-hash', keyVersion: 1 },
+    const contact = await t.db.dayContact.create({
+      data: { weddingId, role: 'music', name: 'Band' },
+    });
+    const share = await t.db.timelineShare.create({
+      data: {
+        weddingId,
+        label: 'For the band',
+        tokenHash: 'secret-hash',
+        keyVersion: 1,
+        role: 'other',
+        blocks: ['contacts'],
+        contacts: { create: { contactId: contact.id } },
+      },
     });
     await t.db.teamInvite.create({
       data: {
@@ -206,6 +280,18 @@ describe('a wedding export', () => {
       expect(text).toContain(part);
     }
     expect(text).not.toContain('secret-hash');
+    expect(JSON.parse(text)).toMatchObject({
+      timelineShareContacts: [{ shareId: share.id, contactId: contact.id }],
+    });
+    const csv = files.get('csv/timelineShareContacts.csv')!.toString();
+    expect(csv).toContain(share.id);
+    expect(csv).toContain(contact.id);
+    await t.db.dayContact.delete({ where: { id: contact.id } });
+    const erased = await exportOf(s.client, `/weddings/${weddingId}/privacy/export`);
+    expect(JSON.parse(erased.get('data.json')!.toString())).toMatchObject({
+      timelineShareContacts: [],
+    });
+    expect(erased.has('csv/timelineShareContacts.csv')).toBe(false);
     expect([...files.keys()].filter((name) => name.startsWith('files/'))).toEqual([]);
   });
 });

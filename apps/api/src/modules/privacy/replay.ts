@@ -3,7 +3,7 @@
  * requests made after the backup come back.
  */
 import { Inject, Injectable } from '@nestjs/common';
-import { DeletionKind, type Db } from '@wp/db';
+import type { Db } from '@wp/db';
 import { Plans } from '../../infra/plans.js';
 import { DB } from '../../infra/tokens.js';
 import { transact, type Tx } from '../../infra/transaction.js';
@@ -35,18 +35,7 @@ export class StorageUnconfirmed extends Error {
 
 /** Throws on a journal that a replay could not follow to the letter; returns its length. */
 export function checkJournal(text: string): number {
-  const time = (value: Date | null) => value !== null && !Number.isNaN(value.getTime());
-  const entries = parseJournal(text);
-  for (const [index, entry] of entries.entries()) {
-    const sound =
-      typeof entry.id === 'string' &&
-      Object.hasOwn(DeletionKind, entry.kind) &&
-      time(entry.requestedAt) &&
-      time(entry.executeAt) &&
-      [entry.cancelledAt, entry.executedAt].every((at) => at === null || time(at));
-    if (!sound) throw new Error(`Entry ${index + 1} of the journal is damaged`);
-  }
-  return entries.length;
+  return parseJournal(text).length;
 }
 
 @Injectable()
@@ -97,15 +86,18 @@ export class Replay {
   private async apply(tx: Tx, entry: JournalEntry): Promise<StorageCleanup> {
     const { kind, weddingId, userId, studioId, guestId } = entry;
     const at = entry.executedAt!;
-    if (kind === 'wedding' && weddingId) return eraseWedding(tx, weddingId);
+    if (kind === 'wedding' && weddingId) return eraseWedding(tx, weddingId, 'replay');
     if (kind === 'studio' && studioId) return eraseStudio(tx, this.plans, studioId, at);
     if (kind === 'retention' && weddingId) {
       const exists = await tx.wedding.count({ where: { id: weddingId } });
-      return exists ? purgeWedding(tx, weddingId, at) : nothing();
+      return exists ? purgeWedding(tx, weddingId, at, 'replay') : nothing();
     }
     if (kind === 'account' && userId) await eraseUser(tx, userId);
+    if (kind === 'day_contact' && weddingId && entry.dayContactId) {
+      await tx.dayContact.deleteMany({ where: { id: entry.dayContactId, weddingId } });
+    }
     if (kind === 'guest' && weddingId && guestId) {
-      return (await eraseGuest(tx, weddingId, guestId)) ?? nothing();
+      return (await eraseGuest(tx, weddingId, guestId, 'replay')) ?? nothing();
     }
     if (kind === 'dietary_withdrawal' && weddingId && guestId) {
       return withdrawNote(tx, weddingId, guestId, at);

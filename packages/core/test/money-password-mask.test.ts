@@ -31,6 +31,23 @@ describe('passwords', () => {
 
 describe('log masking', () => {
   it.each([
+    ['/12345678-9abc-4def-8123-123456789012', '/12345678-9abc-4def-8123-123456789012'],
+    ['/T/SECRET', '/T/[redacted]'],
+    ['/Public/TIMELINE-SHARES/SECRET', '/Public/TIMELINE-SHARES/[redacted]'],
+    ['/Find/SECRET?Search=Olena Smith&x=1', '/Find/[redacted]?Search=[redacted]&x=1'],
+    ['/contacts/+38 (067) 001-39-45', '/contacts/[redacted]'],
+    ['/contacts/+38[067]001-39-45', '/contacts/[redacted]'],
+    ['/contacts/%2b38%5B067%5D001-39-45', '/contacts/[redacted]'],
+    ['/contacts?phone=%2B380+67+001+39+45', '/contacts?phone=[redacted]'],
+    ['/contacts/067-0013945', '/contacts/[redacted]'],
+    ['/contacts/%30%36%37%30%30%31%33%39%34%35', '/contacts/[redacted]'],
+    ['/contacts/067-001-39-45', '/contacts/[redacted]'],
+    ['/contacts/(067) 001 39 45', '/contacts/[redacted]'],
+    ['/contacts/%2B%33%38%30%20%2867%29%20001%2D39%2D45', '/contacts/[redacted]'],
+    [
+      '/2026-12-28/12345678-1234-4123-a123-123456789012',
+      '/2026-12-28/12345678-1234-4123-a123-123456789012',
+    ],
     ['/i/Ab12Cd34?x=1', '/i/[redacted]?x=1'],
     ['https://host/t/SECRET', 'https://host/t/[redacted]'],
     ['/find/slug123/search?q=Olena', '/find/[redacted]/search?q=[redacted]'],
@@ -38,6 +55,9 @@ describe('log masking', () => {
     ['/api/v1/finder/slug123', '/api/v1/finder/[redacted]'],
     ['/unsubscribe/1.h1.mac', '/unsubscribe/[redacted]'],
     ['/api/v1/weddings/w1/guests', '/api/v1/weddings/w1/guests'],
+    ['/contacts/+1234567/%2B123456789012345', '/contacts/[redacted]/[redacted]'],
+    ['/contacts/%2b380670013945', '/contacts/[redacted]'],
+    ['/123456789012/+123456/+1234567890123456', '/[redacted]/+123456/[redacted]'],
   ])('%s', (input, expected) => {
     expect(maskUrl(input)).toBe(expected);
   });

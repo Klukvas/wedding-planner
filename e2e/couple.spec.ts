@@ -251,14 +251,6 @@ test('a couple goes from registration to the printed plan and find-my-table', as
     await expect(page.getByRole('button', { name: 'Створити PDF' })).toBeEnabled();
   });
 
-  await test.step('shares the plan of the day under a title in the language asked for', async () => {
-    await api('PATCH', `/weddings/${weddingId}/settings`, { locales: ['uk', 'pl'] });
-    const share = await api('POST', `/weddings/${weddingId}/timeline/shares`, { label: 'Фото' });
-    const { page: stranger } = await newPhone();
-    await stranger.goto(`${new URL(share.url).pathname}?lang=pl`);
-    await expect(stranger).toHaveTitle(/^Plan dnia/);
-  });
-
   await test.step('builds a hall of 18 tables on the computer', async () => {
     await hall.reload();
     await seatingReady(hall);

@@ -6,12 +6,14 @@ import {
   dietaryInputSchema,
   guestListQuerySchema,
   guestParamsSchema,
+  guestRemovalQuerySchema,
   householdParamsSchema,
   mergeHouseholdsSchema,
   mergePreviewSchema,
   splitHouseholdSchema,
   updateGuestSchema,
   updateHouseholdSchema,
+  type AddedGuestDto,
   type BulkResultDto,
   type DietaryListDto,
   type GuestListDto,
@@ -19,7 +21,6 @@ import {
   type MergePreviewDto,
   type SplitResultDto,
 } from '@wp/core/contracts/guests';
-import { confirmQuerySchema } from '@wp/core/contracts/events';
 import { householdHistoryQuerySchema, type HouseholdHistoryDto } from '@wp/core/contracts/history';
 import { weddingParamsSchema } from '@wp/core/contracts/wedding';
 import type { z } from 'zod';
@@ -33,7 +34,7 @@ import { HouseholdsService } from './households.service.js';
 
 type HouseholdParams = z.output<typeof householdParamsSchema>;
 type GuestParams = z.output<typeof guestParamsSchema>;
-type Confirm = z.output<typeof confirmQuerySchema>;
+type Confirm = z.output<typeof guestRemovalQuerySchema>;
 
 @Controller('weddings/:weddingId')
 export class GuestsController {
@@ -153,9 +154,9 @@ export class GuestsController {
     @ZodParams(householdParamsSchema) params: HouseholdParams,
     @CurrentWedding() context: WeddingContext,
     @CurrentSession() session: SessionContext,
-    @ZodQuery(confirmQuerySchema) query: Confirm,
+    @ZodQuery(guestRemovalQuerySchema) query: Confirm,
   ): Promise<void> {
-    return this.guests.deleteHousehold({ context, session }, params.householdId, query.confirm);
+    return this.guests.deleteHousehold({ context, session }, params.householdId, query);
   }
 
   @WeddingAccess('guests', 'write')
@@ -176,7 +177,7 @@ export class GuestsController {
     @CurrentWedding() context: WeddingContext,
     @CurrentSession() session: SessionContext,
     @ZodBody(createGuestSchema) body: z.output<typeof createGuestSchema>,
-  ): Promise<HouseholdDto> {
+  ): Promise<AddedGuestDto> {
     return this.guests.addGuest({ context, session }, params.householdId, body);
   }
 
@@ -198,9 +199,9 @@ export class GuestsController {
     @ZodParams(guestParamsSchema) params: GuestParams,
     @CurrentWedding() context: WeddingContext,
     @CurrentSession() session: SessionContext,
-    @ZodQuery(confirmQuerySchema) query: Confirm,
+    @ZodQuery(guestRemovalQuerySchema) query: Confirm,
   ): Promise<void> {
-    return this.guests.deleteGuest({ context, session }, params.guestId, query.confirm);
+    return this.guests.deleteGuest({ context, session }, params.guestId, query);
   }
 
   @WeddingAccess('guests', 'write')

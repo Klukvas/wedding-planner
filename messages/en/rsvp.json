@@ -31,7 +31,8 @@
     "question": "Remove your companion “{name}”?",
     "confirm": "Yes, remove",
     "keep": "Keep",
-    "removed": "Your companion was removed from the invitation."
+    "removed": "Your companion was removed from the invitation.",
+    "linked": "Linked data may be permanently deleted."
   },
   "extras": {
     "title": "A few more things",

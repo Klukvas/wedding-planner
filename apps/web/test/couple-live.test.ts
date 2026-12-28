@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { freshEntries } from '../src/components/feed/model';
+import { feedState, freshEntries } from '../src/components/feed/model';
 import { languageChoices } from '../src/components/guests/model';
 import { awaitsLetter, type ReminderRow } from '../src/components/send/model';
 import { ApiError } from '../src/lib/api/error';
@@ -17,6 +17,14 @@ describe('following the change feed', () => {
     expect(keepAsking(null)).toBe(true);
     expect(keepAsking(new ApiError('network', 0))).toBe(true);
     expect(keepAsking(new ApiError('forbidden', 403))).toBe(false);
+  });
+
+  it('waits for the first page or offers a retry before calling the feed empty', () => {
+    const page = (entries: unknown[]) => ({ pages: [{ entries }] });
+    expect(feedState({ isError: false })).toBe('loading');
+    expect(feedState({ isError: true })).toBe('error');
+    expect(feedState({ data: page([]), isError: false })).toBe('empty');
+    expect(feedState({ data: page([{}]), isError: true })).toBe('list');
   });
 
   it('marks what arrived while the page was open as new', () => {
