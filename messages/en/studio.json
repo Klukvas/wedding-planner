@@ -15,11 +15,13 @@
   },
   "noPlan": {
     "title": "No active subscription",
-    "body": "Creating and running weddings needs a subscription. A couple can already invite your studio."
+    "body": "Creating and running weddings needs a subscription. A couple can already invite your studio.",
+    "closed": "You can view existing weddings. Creating or editing weddings requires an active subscription."
   },
   "seatLocked": {
     "title": "Your access is view only",
-    "body": "The team is larger than the plan allows. The studio owner can change the plan or the team."
+    "body": "The team is larger than the plan allows. The studio owner can change the plan or the team.",
+    "closed": "The team has more people than the plan allows. Ask the studio owner about your place."
   },
   "lapsed": {
     "title": "The subscription is not active",
@@ -99,7 +101,9 @@
     "removedTitle": "You are no longer in this studio",
     "removedBody": "The owner removed you from the team, or your access changed. Your other spaces are still there.",
     "removedAction": "Continue",
-    "emptyHeld": "New weddings can be created once the payment has been checked. A couple can also invite you to theirs."
+    "emptyHeld": "New weddings can be created once the payment has been checked. A couple can also invite you to theirs.",
+    "emptyClosed": "You need an active subscription to create a wedding.",
+    "overLimitClosed": "The studio can only view {count, plural, one {# wedding} other {# weddings}} over the plan limit. Couples can still edit."
   },
   "stage": {
     "overLimit": "Over the limit",
@@ -165,7 +169,8 @@
     "back": "Back to weddings",
     "later": "Invite later",
     "datePast": "This date is more than 30 days ago. Check the year.",
-    "held": "Your payment is being checked. You can create weddings once that is done."
+    "held": "Your payment is being checked. You can create weddings once that is done.",
+    "limitClosed": "You’ve reached the limit for active weddings. You can create another when a place opens up."
   },
   "attention": {
     "title": "Needs attention",
@@ -332,7 +337,8 @@
     "revokeHelpers": "Take their access away too",
     "helpersRevoked": "Helper access removed: {count}",
     "retry": "Try again",
-    "inviteHeld": "Your payment is being checked. You can invite people once that is done."
+    "inviteHeld": "Your payment is being checked. You can invite people once that is done.",
+    "fullClosed": "All team places are taken. Free up a place to invite someone else."
   },
   "start": {
     "title": "Your studio",
@@ -342,7 +348,8 @@
     "nameMissing": "Enter the studio’s name.",
     "venue": "We host weddings at our own venue",
     "venueHint": "Couples will see you as a venue. You can change this later.",
-    "submit": "Create studio"
+    "submit": "Create studio",
+    "closed": "You can’t create a studio yet."
   },
   "noAccess": {
     "title": "You cannot open this page",

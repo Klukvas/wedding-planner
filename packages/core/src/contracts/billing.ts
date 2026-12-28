@@ -129,6 +129,7 @@ export interface PlanOfferDto {
 }
 
 export interface PricingDto {
+  salesEnabled: boolean;
   /** The currency to show first. */
   currency: Currency;
   currencies: Currency[];
@@ -160,12 +161,13 @@ export interface PaymentDto {
 }
 
 export interface WeddingBillingDto {
+  salesEnabled: boolean;
   plan: { key: 'couple_free' | 'couple_full'; source: PlanSource };
   /** Currency to offer first, and the price of the Full plan in every sold currency. */
   currency: Currency;
   prices: PriceDto[];
   purchasable: boolean;
-  unavailableReason: 'already_purchased' | 'covered_by_studio' | null;
+  unavailableReason: 'already_purchased' | 'covered_by_studio' | 'sales_disabled' | null;
   payments: PaymentDto[];
   /**
    * Money already taken that grants nothing yet: say so before offering to pay again. Null for
@@ -186,6 +188,7 @@ export interface SubscriptionDto {
 }
 
 export interface StudioBillingDto {
+  salesEnabled: boolean;
   /** The one that counts now. */
   subscription: SubscriptionDto | null;
   /** Every subscription still charged or still running; `cancel` ends all of them. */

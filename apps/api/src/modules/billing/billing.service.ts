@@ -29,7 +29,7 @@ import { RateLimiter } from '../../infra/rate-limiter.js';
 import { CONFIG, DB, LOGGER, REDIS, REPORTER } from '../../infra/tokens.js';
 import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
 import { fakeProductId } from '../../providers/payments/fake.js';
-import { PAYMENTS, type PaymentProvider } from '../../providers/payments/payments.js';
+import { PAYMENTS, requireSales, type PaymentProvider } from '../../providers/payments/payments.js';
 import type { ErrorReporter } from '../../providers/sentry.js';
 import { CANCELLABLE, isBilled, lockStudioRow, subscriptionIsActive } from './effects.js';
 
@@ -119,6 +119,10 @@ export class BillingService {
     }
   }
 
+  private get salesEnabled(): boolean {
+    return this.provider.name !== 'off';
+  }
+
   private productOf(price: PlanPrice): string | null {
     if (price.providerProductId) return price.providerProductId;
     return this.provider.name === 'fake'
@@ -128,6 +132,7 @@ export class BillingService {
 
   /** What can be bought now: products the provider knows; yearly only with the flag. */
   private async soldPrices(): Promise<PlanPrice[]> {
+    if (!this.salesEnabled) return [];
     const prices = await this.db.planPrice.findMany({
       where: { plan: { isActive: true } },
       orderBy: [{ planKey: 'asc' }, { currency: 'asc' }, { interval: 'asc' }],
@@ -164,7 +169,8 @@ export class BillingService {
     return {
       currency: defaultPriceCurrency(currencies, prefer),
       currencies,
-      annualBilling: this.config.features.annualBilling,
+      salesEnabled: this.salesEnabled,
+      annualBilling: this.salesEnabled && this.config.features.annualBilling,
       plans: await this.offers(PLAN_KEYS, prices),
     };
   }
@@ -196,13 +202,13 @@ export class BillingService {
       couple ? this.heldPayment({ weddingId: wedding.id }) : null,
     ]);
     const full = prices.filter((p) => p.planKey === 'couple_full');
-    const unavailableReason =
-      plan.source === 'purchase'
-        ? ('already_purchased' as const)
-        : plan.source === 'studio'
-          ? ('covered_by_studio' as const)
-          : null;
+    let unavailableReason: WeddingBillingDto['unavailableReason'] = this.salesEnabled
+      ? null
+      : 'sales_disabled';
+    if (plan.source === 'purchase') unavailableReason = 'already_purchased';
+    if (plan.source === 'studio') unavailableReason = 'covered_by_studio';
     return {
+      salesEnabled: this.salesEnabled,
       plan: { key: plan.key, source: plan.source },
       currency: defaultPriceCurrency(
         full.map((p) => p.currency),
@@ -216,7 +222,8 @@ export class BillingService {
     };
   }
 
-  private async limitCheckouts(userId: string): Promise<void> {
+  private async checkSales(userId: string): Promise<void> {
+    requireSales(this.provider.name);
     await this.limiter.attempt([
       { key: `billing:${userId}`, windowSeconds: 3600, maxAttempts: 30 },
     ]);
@@ -227,7 +234,7 @@ export class BillingService {
     user: User,
     { currency: wanted, replace = false }: { currency?: PriceCurrency; replace?: boolean },
   ): Promise<CheckoutDto> {
-    await this.limitCheckouts(user.id);
+    await this.checkSales(user.id);
     const { wedding } = context;
     const prices = (await this.soldPrices()).filter(
       (p) => p.planKey === 'couple_full' && p.interval === 'once',
@@ -440,9 +447,11 @@ export class BillingService {
       subscriptions: running.map((s) => this.subscriptionDto(s, now)),
       plans: await this.offers(STUDIO_PLAN_KEYS, studioPrices),
       currency: defaultPriceCurrency([...new Set(studioPrices.map((p) => p.currency))], { locale }),
-      annualBilling: this.config.features.annualBilling,
+      salesEnabled: this.salesEnabled,
+      annualBilling: this.salesEnabled && this.config.features.annualBilling,
       usage: { activeWeddings: usage.total, members },
-      portalAvailable: role === 'owner' && subscriptions.some((s) => s.providerCustomerId),
+      portalAvailable:
+        this.salesEnabled && role === 'owner' && subscriptions.some((s) => s.providerCustomerId),
       payments: payments.map(paymentDto),
       heldPayment: role === 'owner' ? await this.heldPayment({ studioId }) : null,
     };
@@ -487,7 +496,7 @@ export class BillingService {
       replace?: boolean;
     },
   ): Promise<CheckoutDto> {
-    await this.limitCheckouts(user.id);
+    await this.checkSales(user.id);
     if (input.interval === 'year' && !this.config.features.annualBilling) {
       throw new AppError('feature_unavailable', 'Yearly billing is not offered', {
         feature: 'annualBilling',
@@ -527,7 +536,7 @@ export class BillingService {
     user: User,
     input: { planKey: string; interval: 'month' | 'year' },
   ): Promise<void> {
-    await this.limitCheckouts(user.id);
+    await this.checkSales(user.id);
     const running = await this.running(studioId);
     const [sub] = running.filter((s) => s.status === 'active' || s.status === 'trialing');
     if (!sub) throw new AppError('not_found', 'No running subscription');
@@ -554,7 +563,7 @@ export class BillingService {
 
   /** Ends every subscription that is charged, not only the one the cabinet leads with. */
   async cancel({ studioId }: StudioContext, user: User): Promise<void> {
-    await this.limitCheckouts(user.id);
+    await this.checkSales(user.id);
     const running = await this.running(studioId);
     if (running.length === 0) throw new AppError('not_found', 'No running subscription');
     const results = await Promise.allSettled(
@@ -569,7 +578,7 @@ export class BillingService {
   }
 
   async portal({ studioId }: StudioContext, user: User): Promise<{ url: string }> {
-    await this.limitCheckouts(user.id);
+    await this.checkSales(user.id);
     const sub = (await this.subscriptions(studioId)).find(
       (s) => s.provider === this.provider.name && s.providerCustomerId,
     );

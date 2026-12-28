@@ -4,8 +4,8 @@ import type { PlanKey, PlanSeed } from '@wp/config/plans';
 import { Check, Minus } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 import { cx } from '@/components/ui/cx';
+import { sales } from '@/lib/server/sales';
 import { features as releases, freeLabel, plan, priceLabel } from './site';
-import { soldPlans } from './sold';
 
 type Value = boolean | number | null;
 
@@ -71,18 +71,24 @@ export async function PlanTable({
 }) {
   const t = await getTranslations({ locale, namespace: 'landing.pricing' });
   const columns = COLUMNS[audience];
-  const sold = await soldPlans();
+  const { plans: sold, state } = await sales();
   const rows = audience === 'couple' ? coupleRows(sold) : studioRows(sold);
   const annual = releases().annualBilling;
 
   const price = (key: PlanKey) => {
-    if (key === 'couple_free') return { amount: freeLabel(locale), note: t('free0') };
+    if (key === 'couple_free')
+      return { amount: state === 'down' ? null : freeLabel(locale), note: t('free0') };
     const interval = audience === 'couple' ? 'once' : 'month';
     const yearly = annual && audience === 'studio' ? priceLabel(locale, key, 'year', sold) : null;
+    const amount = priceLabel(locale, key, interval, sold);
     return {
-      amount: priceLabel(locale, key, interval, sold),
-      note: audience === 'couple' ? t('once') : t('monthly'),
-      yearly: yearly ? t('yearly', { price: yearly }) : null,
+      amount,
+      note: amount
+        ? t(audience === 'couple' ? 'once' : 'monthly')
+        : yearly
+          ? null
+          : t(state === 'off' ? 'notForSale' : 'noPrice'),
+      yearly: yearly ? t(amount ? 'yearly' : 'annualOnly', { price: yearly }) : null,
     };
   };
 
@@ -136,10 +142,16 @@ export async function PlanTable({
                 <span className="block text-small text-text-secondary max-[22rem]:text-caption">
                   {t(column.name)}
                 </span>
-                <span className="block font-display text-display-s whitespace-nowrap lining-nums md:text-display-l">
-                  {amount}
-                </span>
-                <span className="block text-micro text-text-muted md:text-caption">{note}</span>
+                {amount ? (
+                  <span className="block font-display text-display-s whitespace-nowrap lining-nums md:text-display-l">
+                    {amount}
+                  </span>
+                ) : null}
+                {note ? (
+                  <span className="block text-micro wrap-anywhere text-text-muted md:text-caption">
+                    {note}
+                  </span>
+                ) : null}
                 {yearly ? (
                   <span className="block text-micro text-text-muted md:text-caption">{yearly}</span>
                 ) : null}

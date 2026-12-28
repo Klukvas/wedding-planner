@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Sent over SSH, including on an empty stand. Keep the directory locked through smoke and backup.
+set +x
+set -euo pipefail
+umask 077
+IFS= read -r target
+IFS= read -r operation
+IFS= read -r tag
+IFS= read -r address
+IFS= read -r prefix
+IFS= read -r user
+if [ "$target" = production ]; then
+  IFS= read -r repo
+  IFS= read -r repo_id
+fi
+IFS= read -r release_data
+IFS= read -r token
+directory=/opt/wedding-planner
+if [ "$target" = test ] && [ "$operation" = deploy ]; then mkdir -p "$directory"; fi
+cd "$directory"
+export ENV_FILE=$PWD/.env.production CI=1
+exec 8<.
+flock 8
+
+stand_settings() {
+  # Without settings there is no way to locate custom release or backup directories.
+  local first
+  if [ "$operation" = deploy ] && first=$(find . -mindepth 1 -maxdepth 1 -print -quit) &&
+    [ -z "$first" ]; then return; fi
+  [ -f "$ENV_FILE" ] && [ ! -L "$ENV_FILE" ] &&
+    uses_test_stack "$ENV_FILE" &&
+    [ "$(grep '^SITE_ADDRESS=' "$ENV_FILE")" = "SITE_ADDRESS=$address" ] &&
+    [ "$(grep '^WEB_ORIGIN=' "$ENV_FILE")" = "WEB_ORIGIN=https://$address" ] &&
+    [ "$(grep '^COMPOSE_PROJECT_NAME=' "$ENV_FILE")" = COMPOSE_PROJECT_NAME=wedding-test ] &&
+    ! grep -q '^DEPLOY_TARGET=production' "$ENV_FILE" ||
+    { echo 'error: expected the settings and domain of this test stand' >&2; exit 1; }
+}
+
+case $target in
+  test) stand_settings ;;
+  production)
+    if uses_test_stack "$ENV_FILE"; then echo 'error: expected production settings' >&2; exit 1; fi
+    scripts/deploy/production-check.sh
+    [ "$(grep '^SITE_ADDRESS=' "$ENV_FILE")" = "SITE_ADDRESS=$address" ] ||
+      { echo 'error: wrong production domain' >&2; exit 1; } ;;
+  *) exit 1 ;;
+esac
+# Use the runner's checks even when the stand still has the old plain-file scripts.
+state=
+if [ -f "$ENV_FILE" ]; then
+  state=$(sed -n 's/^RELEASE_DIR=//p' "$ENV_FILE" | tail -n 1)
+  state=${state%\"}
+  state=${state#\"}
+fi
+state=${state:-$PWD/var/releases}
+current=$(current_release "$state" "$target" allow-first)
+if [ "$target" = production ] && [ -n "$current" ]; then
+  validate_manifest "$repo" "$repo_id" "$current" <"$state/$current.json" >/dev/null ||
+    { echo "error: check the manifest for $state/current" >&2; exit 1; }
+fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export DOCKER_CONFIG=$work/docker
+mkdir "$DOCKER_CONFIG"
+[ ! -d ~/.docker/cli-plugins ] || ln -s ~/.docker/cli-plugins "$DOCKER_CONFIG/cli-plugins"
+printf '%s' "$token" | docker login "${prefix%%/*}" -u "$user" --password-stdin >/dev/null 2>&1 ||
+  { echo 'error: the registry refused the sign-in' >&2; exit 1; }
+unset token
+
+install_archive() {
+  local stage=$work/tree path
+  mkdir "$stage"
+  tar --no-same-owner -xf - -C "$stage"
+  [ -z "$(find "$stage" ! -type d ! -type f -print -quit)" ] || exit 1
+  # Only publish regular files at these paths. Never replace settings or follow old links.
+  while IFS= read -r -d '' path; do
+    path=${path#"$stage/"}
+    [[ $path =~ ^(docker-compose\.(prod|test)\.yml|deploy/Caddyfile(\.test)?|scripts/(deploy/(deploy|lib|manifest|production|production-check|production-env|production-setup|rollback|setup-lib|test-stand)|backup/(backup|restore)|smoke/smoke)\.sh)$ ]] ||
+      { echo 'error: unexpected release file' >&2; exit 1; }
+  done < <(find "$stage" -type f -print0)
+  [ -x "$stage/scripts/deploy/deploy.sh" ] && [ -f "$stage/docker-compose.prod.yml" ] || exit 1
+  if [ "$target" = production ]; then
+    [ -x "$stage/scripts/deploy/production.sh" ] && [ -x "$stage/scripts/deploy/production-check.sh" ] || exit 1
+  fi
+  for path in deploy scripts scripts/deploy scripts/smoke scripts/backup; do
+    [ ! -L "$path" ] || exit 1
+    mkdir -p "$path"
+  done
+  while IFS= read -r -d '' path; do
+    mv -T "$path" "${path#"$stage/"}"
+  done < <(find "$stage" -type f -print0)
+}
+
+if [ "$operation" = deploy ]; then install_archive; fi
+if [ "$target" = production ]; then
+  MANIFEST=$release_data scripts/deploy/production.sh "$operation" "$tag" "$address" "$repo" "$repo_id" </dev/null
+elif [ "$operation" = rollback ]; then
+  scripts/deploy/rollback.sh "$tag" </dev/null
+else
+  IMAGE_PREFIX=$prefix RELEASE_DIGESTS=$release_data scripts/deploy/test-stand.sh "$address" "$tag" </dev/null
+fi

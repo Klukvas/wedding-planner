@@ -2,17 +2,35 @@ import { getFeatures } from '@wp/config/features';
 import { LOCALES } from '@wp/config/locales';
 import { PLAN_SEED } from '@wp/config/plans';
 import type {
+  CheckoutOpenDetails,
+  PaymentDto,
   PlanOfferDto,
-  PricingDto,
   StudioBillingDto,
   SubscriptionDto,
 } from '@wp/core/contracts/billing';
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { createElement, type ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../src/lib/api/error.js';
+import { awaitingPayment, salesDisabled } from '../src/components/billing/checkout.js';
+import { CheckoutOpenDialog } from '../src/components/billing/checkout-open-dialog.js';
 import { lockedSection } from '../src/components/billing/origin.js';
 import { planRows } from '../src/components/billing/plan-rows.js';
 import { billed, consequences, inEffect } from '../src/components/billing/studio-rules.js';
 import { fileNameFrom } from '../src/components/privacy/download.js';
+
+const buttons = vi.hoisted(() => new Map<string, () => void>());
+vi.mock('next-intl', () => ({ useTranslations: () => (key: string) => key }));
+vi.mock('@/components/ui/dialog', () => ({
+  Dialog: ({ footer }: { footer: ReactNode }) => footer,
+}));
+vi.mock('@/components/ui/button', () => ({
+  Button: ({ children, onClick }: { children: string; onClick: () => void }) => {
+    buttons.set(children, onClick);
+    return null;
+  },
+}));
 
 const offer = (key: string): PlanOfferDto => {
   const seed = PLAN_SEED.find((p) => p.key === key)!;
@@ -63,7 +81,7 @@ describe('studio subscriptions', () => {
 });
 
 describe('what the full plan gives', () => {
-  const pricing = { plans: [offer('couple_free'), offer('couple_full')] } as PricingDto;
+  const pricing = { plans: PLAN_SEED };
 
   it('leaves out rows of switched-off features', () => {
     const keys = (on: Parameters<typeof planRows>[1]) => planRows(pricing, on).map((r) => r.key);
@@ -112,5 +130,62 @@ describe('a refunded sum in the payment history', () => {
     const url = new URL(`../../../messages/${locale}/billing.json`, import.meta.url);
     const words = JSON.parse(readFileSync(url, 'utf8')) as { history: Record<string, string> };
     expect(words.history.returned).toContain('{amount}');
+  });
+});
+
+describe('a payment page left open', () => {
+  const open: CheckoutOpenDetails = {
+    reason: 'checkout_open',
+    planKey: 'couple_full',
+    interval: 'once',
+    currency: 'PLN',
+    requestId: 'old',
+    expiresAt: '2027-01-01T10:00:00Z',
+    url: 'https://example.com/old',
+  };
+
+  it('continues at the open URL only once it is ready, without replacing the checkout', () => {
+    const assign = vi.fn();
+    const onReplace = vi.fn();
+    const show = (url: string | null) => {
+      buttons.clear();
+      renderToStaticMarkup(
+        createElement(CheckoutOpenDialog, {
+          open: { ...open, url },
+          openPlan: 'Full',
+          openPrice: '100 PLN',
+          nextPrice: '25 USD',
+          onReplace,
+          onClose: vi.fn(),
+        }),
+      );
+    };
+    show(null);
+    expect(buttons.has('continue')).toBe(false);
+    show(open.url);
+    vi.stubGlobal('window', { location: { assign } });
+    try {
+      buttons.get('continue')!();
+      expect(assign).toHaveBeenCalledExactlyOnceWith(open.url);
+      expect(onReplace).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('stops polling pending payments when sales close', () => {
+    const payments = [{ requestId: 'old', status: 'pending' }] as PaymentDto[];
+    expect(awaitingPayment({ salesEnabled: true, payments }, 'old')).toBe(true);
+    expect(awaitingPayment({ salesEnabled: false, payments }, 'old')).toBe(false);
+    expect(awaitingPayment({ salesEnabled: true, payments }, 'another')).toBe(false);
+  });
+
+  it('distinguishes a sales shutdown from another unavailable feature', () => {
+    expect(
+      salesDisabled(new ApiError('feature_unavailable', 403, { reason: 'sales_disabled' })),
+    ).toBe(true);
+    expect(
+      salesDisabled(new ApiError('feature_unavailable', 403, { feature: 'annualBilling' })),
+    ).toBe(false);
   });
 });

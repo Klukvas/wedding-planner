@@ -3,14 +3,23 @@
 # usage: scripts/deploy/deploy.sh [tag]     (tag: the commit being deployed by default)
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
+require_release_entry
 
 tag=${1:-$(git -C "$ROOT" rev-parse --short HEAD)}
 state=$(state_dir)
+current=$(current_release "$state" "$stack_target" allow-first)
 mkdir -p "$state"
-current=$(cat "$state/current" 2>/dev/null || true)
 
 export IMAGE_TAG=$tag
-if from_registry; then
+pull=
+if [ "$stack_target" = production ]; then
+  require_images "$tag" api web worker migrate
+  pull=never
+elif [ -n "${RELEASE_DIGESTS:-}" ]; then
+  local_images "$tag" "$RELEASE_DIGESTS" pull
+  compose pull --quiet postgres redis caddy mailpit
+  pull=never
+elif from_registry; then
   echo "Downloading $tag"
   compose pull --quiet
 else
@@ -21,26 +30,47 @@ fi
 # A copy of the data as it was, while the old release still runs.
 if [ -n "$current" ]; then "$ROOT/scripts/backup/backup.sh"; fi
 
+verify() {
+  [ -n "${RELEASE_DIGESTS:-}" ] || return 0
+  local digests
+  read -ra digests <<<"$RELEASE_DIGESTS"
+  check_containers "${digests[@]}"
+}
+
+publishing=no
+failed() {
+  begin_recovery "$state" "$tag"
+  if [ -z "$current" ]; then
+    compose stop caddy web api worker || recovery_failed "$state" "$tag"
+    if [ "$publishing" = yes ]; then
+      discard_first_release "$state" "$tag" || recovery_failed "$state" "$tag"
+    fi
+  elif [ "$stack_target" = production ]; then
+    "$ROOT/scripts/deploy/rollback.sh" "$current" recover || recovery_failed "$state" "$tag"
+  elif [ "$current" != "$tag" ]; then
+    "$ROOT/scripts/deploy/rollback.sh" "$current"
+  fi
+  exit 1
+}
+
+if [ -z "$current" ] || [ "$stack_target" = production ]; then
+  trap failed EXIT
+  trap 'exit 1' HUP INT TERM PIPE
+fi
 echo "Starting $tag"
 # The proxy reads its settings only when it starts.
-if compose up -d --wait --no-build --remove-orphans &&
-  compose up -d --wait --no-build --no-deps --force-recreate caddy && "$ROOT/scripts/smoke/smoke.sh"; then
-  if [ "$current" != "$tag" ]; then echo "$current" >"$state/previous"; fi
-  echo "$tag" >"$state/current"
+if compose up -d --wait --no-build ${pull:+--pull "$pull"} --remove-orphans &&
+  compose up -d --wait --no-build ${pull:+--pull "$pull"} --no-deps --force-recreate caddy &&
+  verify && "$ROOT/scripts/smoke/smoke.sh"; then
+  publishing=yes
+  # A saved manifest is evidence of a past release, even if current is lost.
+  if [ "$stack_target" = production ]; then
+    mv "$state/$tag.json.new" "$state/$tag.json" || failed
+  fi
+  record_release "$state" "$current" "$tag" || failed
+  trap - EXIT HUP INT TERM PIPE
   echo "Deployed $tag"
   remove_old_images
   exit 0
 fi
-
-echo "Release $tag failed" >&2
-if [ -n "${CI:-}" ]; then
-  # The log of a CI run may be public.
-  compose logs --tail 200 migrate api web worker >"$state/failed-$tag.log" 2>&1 || true
-  echo "Logs are on the server: $state/failed-$tag.log" >&2
-else
-  compose logs --tail 50 migrate api web worker >&2 || true
-fi
-if [ -n "$current" ] && [ "$current" != "$tag" ]; then
-  "$ROOT/scripts/deploy/rollback.sh" "$current"
-fi
-exit 1
+failed

@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { AppError } from '@wp/core/errors';
 import type { Prisma } from '@wp/db';
 import {
   PAYMENTS,
@@ -52,6 +53,7 @@ export class PaymentWebhooks {
     rawBody: Buffer,
     headers: Record<string, unknown>,
   ): Promise<'processed' | 'stored' | 'duplicate'> {
+    if (this.provider.name === 'off') throw new AppError('not_found');
     const event = this.provider.parseWebhook(rawBody, headers);
     return this.alerts.transaction(async (tx, alert, defer) => {
       const inserted = await tx.webhookEvent.createMany({

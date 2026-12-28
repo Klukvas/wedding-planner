@@ -1,7 +1,16 @@
 # On top of docker-compose.prod.yml for a test stand: a mailbox in the browser, behind a password,
 # instead of real mail. scripts/deploy/test-stand.sh sets it up.
 services:
+  api:
+    environment:
+      DEPLOY_TARGET: test
+
+  worker:
+    environment:
+      DEPLOY_TARGET: test
+
   mailpit:
+    mem_limit: 96m
     image: axllent/mailpit:v1.35.1
     restart: unless-stopped
     environment:

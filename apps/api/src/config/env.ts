@@ -14,6 +14,7 @@ const flag = z.preprocess(blank, z.enum(['true', 'false', '1', '0']).optional())
 
 const schema = z.object({
   NODE_ENV: choice(['development', 'test', 'production'], 'development'),
+  DEPLOY_TARGET: z.preprocess(blank, z.enum(['production', 'test']).optional()),
   LOG_LEVEL: choice(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'], 'info'),
   APP_SECRET: optional,
   INVITE_TOKEN_SECRET: optional,
@@ -26,6 +27,7 @@ const schema = z.object({
   REDIS_URL: optional,
 
   STORAGE_DRIVER: choice(['fs', 's3'], 'fs'),
+  ALLOW_LOCAL_STORAGE: flag,
   STORAGE_DIR: withDefault('var/storage'),
   S3_ENDPOINT: optional,
   S3_REGION: withDefault('us-east-1'),
@@ -52,7 +54,7 @@ const schema = z.object({
   FAL_KEY: optional,
   FAL_MODEL: withDefault('fal-ai/flux/schnell'),
 
-  PAYMENTS_DRIVER: choice(['fake', 'creem'], 'fake'),
+  PAYMENTS_DRIVER: choice(['fake', 'creem', 'off'], 'fake'),
   FAKE_PAYMENTS_SECRET: optional,
   CREEM_API_KEY: optional,
   CREEM_WEBHOOK_SECRET: optional,
@@ -108,6 +110,7 @@ export interface AppConfig {
       };
   image: { driver: 'fake' } | { driver: 'fal'; apiKey: string; model: string };
   payments:
+    | { driver: 'off' }
     | { driver: 'fake'; webhookSecret: string }
     | { driver: 'creem'; apiKey: string; webhookSecret: string; apiBase: string };
   sentryDsn?: string;
@@ -137,30 +140,75 @@ export class ConfigError extends Error {
   }
 }
 
+// A production build also runs on the stand. Only the live deployment needs these
+// settings explicitly, before provider and brand defaults can fill in missing values.
+function checkDeployment(source: NodeJS.ProcessEnv, features: Features, problems: string[]) {
+  if (source.NODE_ENV !== 'production') problems.push('NODE_ENV');
+  if (source.ALLOW_FAKE_PROVIDERS !== undefined) problems.push('ALLOW_FAKE_PROVIDERS');
+  if (source.PAYMENTS_DRIVER !== 'off' && source.PAYMENTS_DRIVER !== 'creem') {
+    problems.push('PAYMENTS_DRIVER');
+  }
+  if (source.MAIL_DRIVER !== 'resend') problems.push('MAIL_DRIVER');
+  if (!z.email().safeParse(source.SUPPORT_EMAIL).success) problems.push('SUPPORT_EMAIL');
+  const sender = source.MAIL_FROM?.replace(/^[^<>\r\n]+<([^<>]+)>$/, '$1');
+  if (!z.email().safeParse(sender).success) problems.push('MAIL_FROM');
+  if (!source.STORAGE_DRIVER) problems.push('STORAGE_DRIVER');
+  if (source.STORAGE_DRIVER === 'fs' && source.ALLOW_LOCAL_STORAGE !== 'true') {
+    problems.push('ALLOW_LOCAL_STORAGE');
+  }
+  if (source.STORAGE_DRIVER === 's3' && !source.S3_BUCKET?.trim()) problems.push('S3_BUCKET');
+  if (source.COOKIE_SECURE === 'false' || source.COOKIE_SECURE === '0') {
+    problems.push('COOKIE_SECURE');
+  }
+  try {
+    runtime.slot(source);
+  } catch {
+    problems.push('WP_SLOT');
+  }
+  if (features.aiAssistant) {
+    if (source.LLM_DRIVER !== 'http') problems.push('LLM_DRIVER');
+    if (source.IMAGE_DRIVER !== 'fal') problems.push('IMAGE_DRIVER');
+  }
+}
+
+function webOrigin(source: NodeJS.ProcessEnv, strict: boolean): string {
+  const raw = runtime.webOrigin(source);
+  // The URL constructor's error would include the entire input.
+  const url = URL.parse(raw);
+  if (!url || (strict && !/^https:\/\/[^\s/?#@\\]+\/?$/i.test(raw))) {
+    throw new ConfigError(['WEB_ORIGIN']);
+  }
+  return url.origin;
+}
+
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = schema.safeParse(source);
   if (!parsed.success) {
-    throw new ConfigError(parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`));
+    throw new ConfigError(parsed.error.issues.map((i) => i.path.join('.')));
   }
   const env = parsed.data;
+  const strict = env.DEPLOY_TARGET === 'production';
   const production = env.NODE_ENV === 'production';
   const problems: string[] = [];
+  const report = (name: keyof RawEnv, reason: string) => {
+    problems.push(strict ? name : `${name} ${reason}`);
+  };
   const need = (name: keyof RawEnv, reason: string): string => {
     const value = env[name];
-    if (typeof value === 'string' && value) return value;
-    problems.push(`${name} is required ${reason}`);
+    if (typeof value === 'string' && value && (!strict || value.trim())) return value;
+    report(name, `is required ${reason}`);
     return '';
   };
   const secret = (name: keyof typeof DEV_SECRETS): string => {
     const value = env[name];
     if (!production) return value ?? DEV_SECRETS[name];
     if (!value) {
-      problems.push(`${name} is required in production`);
+      report(name, 'is required in production');
       return '';
     }
     // The invite secret is a keyring; its entries are checked one by one after parsing.
     const problem = name === 'INVITE_TOKEN_SECRET' ? null : secretProblem(value);
-    if (problem) problems.push(`${name} ${problem}`);
+    if (problem) report(name, problem);
     return value;
   };
   const json = (name: 'LLM_EXTRA_HEADERS' | 'LLM_EXTRA_BODY'): Record<string, never> => {
@@ -168,7 +216,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     try {
       return JSON.parse(env[name]) as Record<string, never>;
     } catch {
-      problems.push(`${name} must be a JSON object`);
+      report(name, 'must be a JSON object');
       return {};
     }
   };
@@ -181,14 +229,14 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
       need(name, 'in production');
     }
     const fakesAllowed = env.ALLOW_FAKE_PROVIDERS === 'true' || env.ALLOW_FAKE_PROVIDERS === '1';
-    if (!fakesAllowed) {
+    if (!strict && !fakesAllowed) {
       // The local implementations would hand out paid plans and silently swallow mail.
       if (env.PAYMENTS_DRIVER === 'fake') problems.push('PAYMENTS_DRIVER=fake in production');
       if (env.MAIL_DRIVER === 'file') problems.push('MAIL_DRIVER=file in production');
     }
     // Anyone who knows the signing secret can grant themselves a paid plan.
     const fakeSecretProblem = secretProblem(env.FAKE_PAYMENTS_SECRET ?? '');
-    if (env.PAYMENTS_DRIVER === 'fake' && fakeSecretProblem) {
+    if (!strict && env.PAYMENTS_DRIVER === 'fake' && fakeSecretProblem) {
       problems.push(`FAKE_PAYMENTS_SECRET ${fakeSecretProblem} in production`);
     }
   }
@@ -197,12 +245,14 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   try {
     if (inviteSecret) inviteKeyring = parseKeyring(inviteSecret);
   } catch (error) {
-    problems.push(`INVITE_TOKEN_SECRET: ${(error as Error).message}`);
+    problems.push(
+      strict ? 'INVITE_TOKEN_SECRET' : `INVITE_TOKEN_SECRET: ${(error as Error).message}`,
+    );
   }
   if (production) {
     for (const [version, key] of inviteKeyring.keys) {
       const problem = secretProblem(key);
-      if (problem) problems.push(`INVITE_TOKEN_SECRET key ${version} ${problem}`);
+      if (problem) report('INVITE_TOKEN_SECRET', `key ${version} ${problem}`);
     }
   }
 
@@ -256,18 +306,23 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
             ? need('CREEM_API_BASE', 'with PAYMENTS_DRIVER=creem')
             : (env.CREEM_API_BASE ?? 'https://test-api.creem.io/v1'),
         }
-      : {
-          driver: 'fake',
-          webhookSecret: env.FAKE_PAYMENTS_SECRET ?? 'dev-only-fake-payments-secret',
-        };
+      : env.PAYMENTS_DRIVER === 'fake'
+        ? {
+            driver: 'fake',
+            webhookSecret: env.FAKE_PAYMENTS_SECRET ?? 'dev-only-fake-payments-secret',
+          }
+        : { driver: 'off' };
 
   let features = {} as Features;
   try {
     features = getFeatures(source);
   } catch (error) {
-    problems.push((error as Error).message);
+    const message = (error as Error).message;
+    if (strict) problems.push(...(message.match(/FEATURE_[A-Z_]+/g) ?? ['FEATURE_*']));
+    else problems.push(message);
   }
 
+  if (strict) checkDeployment(source, features, problems);
   if (problems.length > 0) throw new ConfigError(problems);
 
   return {
@@ -276,7 +331,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     logLevel: env.LOG_LEVEL,
     brand: getBrand(source),
     features,
-    webOrigin: new URL(runtime.webOrigin(source)).origin,
+    webOrigin: webOrigin(source, strict),
     extraOrigins: (env.EXTRA_ORIGINS ?? '')
       .split(',')
       .map((o) => o.trim())

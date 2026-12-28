@@ -5,19 +5,21 @@ import { LIMITS } from '@wp/config/limits';
 import type { Locale } from '@wp/config/locales';
 import type { WeddingBillingDto } from '@wp/core/contracts/billing';
 import { Check, Minus } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useState, useSyncExternalStore } from 'react';
 import { Button, TextLink } from '@/components/ui/button';
 import { InlineError, Notice } from '@/components/ui/inline-error';
 import { SectionHeading } from '@/components/ui/page-header';
 import { Segmented } from '@/components/ui/segmented';
 import { api } from '@/lib/api/client';
 import { formatAmount } from '@/lib/format';
+import { awaitingPayment } from './checkout';
 import { CheckoutOpenDialog } from './checkout-open-dialog';
 import { lockedSection, recallOrigin, rememberOrigin, type LockedSection } from './origin';
 import { PaymentHistory, PaymentNotices } from './payments';
 import { POLL_MS, ReturnStatus, usePatience } from './return-status';
+import { useSalesNoticeFocus } from './sales-notice';
+import { useBillingLayout } from './use-billing-layout';
 import { useCheckout } from './use-checkout';
 
 export interface PlanRow {
@@ -58,33 +60,32 @@ export function CoupleBilling({
   const t = useTranslations('billing');
   const nav = useTranslations('nav');
   const locale = useLocale() as Locale;
-  const router = useRouter();
   const client = useQueryClient();
-  const queryKey = ['billing', 'wedding', weddingId];
+  const queryKey = ['billing', 'wedding', weddingId, initial.salesEnabled];
   const [openedAt] = useState(() => Date.now());
 
-  const waitingFor = (data: WeddingBillingDto | undefined) =>
-    checkoutId !== null &&
-    data?.payments.some((p) => p.requestId === checkoutId && p.status === 'pending') === true;
+  const waitingFor = (data: WeddingBillingDto | undefined) => awaitingPayment(data, checkoutId);
   const [waiting, setWaiting] = useState(() => waitingFor(initial));
   const { patient, again } = usePatience(waiting);
   const query = useQuery({
     queryKey,
     queryFn: ({ signal }) => api<WeddingBillingDto>(`/weddings/${weddingId}/billing`, { signal }),
     initialData: initial,
+    enabled: initial.salesEnabled,
     staleTime: 0,
     refetchInterval: ({ state }) => (patient && waitingFor(state.data) ? POLL_MS : false),
   });
-  const billing = query.data;
+  const billing = initial.salesEnabled ? query.data : initial;
   const nowWaiting = waitingFor(billing);
   if (nowWaiting !== waiting) setWaiting(nowWaiting);
 
   const full = billing.plan.key === 'couple_full';
-  // The sidebar, the locked buttons and the other pages were drawn for the old plan.
-  const initialPlan = initial.plan.key;
-  useEffect(() => {
-    if (billing.plan.key !== initialPlan) router.refresh();
-  }, [billing.plan.key, initialPlan, router]);
+  useBillingLayout(
+    initial.plan.key,
+    billing.plan.key,
+    billing.salesEnabled !== initial.salesEnabled,
+    query,
+  );
 
   const stored = useSyncExternalStore(
     noSubscription,
@@ -101,13 +102,21 @@ export function CoupleBilling({
   const refresh = useCallback(() => {
     void client.invalidateQueries({ queryKey: ['billing', 'wedding', weddingId] });
   }, [client, weddingId]);
-  const checkout = useCheckout(`/weddings/${weddingId}/billing/checkout`, refresh);
+  const checkout = useCheckout(
+    `/weddings/${weddingId}/billing/checkout`,
+    refresh,
+    billing.salesEnabled,
+  );
+  const selling = billing.salesEnabled && !checkout.closed;
+  const notice = useSalesNoticeFocus<HTMLDivElement>(
+    checkout.closed || (!selling && checkout.busy),
+  );
   const buy = (currency: string, replace?: boolean) => {
     rememberOrigin(weddingId, back);
     checkout.start({ currency, ...(replace ? { replace } : {}) });
   };
 
-  const returned = billing.payments.find((p) => p.requestId === checkoutId);
+  const returned = selling ? billing.payments.find((p) => p.requestId === checkoutId) : undefined;
   // While the answer to a payment is on its way, offering to pay again would invite a second one.
   const confirming = returned?.status === 'pending' && patient;
   const unfinished = billing.payments.find(
@@ -203,7 +212,11 @@ export function CoupleBilling({
           </table>
         </section>
 
-        {full ? null : (
+        {full ? null : !selling ? (
+          <Notice ref={notice} role="status" tabIndex={-1} className="order-1 lg:order-2">
+            {t('sales.full')}
+          </Notice>
+        ) : (
           <section aria-labelledby="price-title" className="order-1 lg:order-2">
             <SectionHeading id="price-title" title={t('price.title')} />
             {!canPay ? (
@@ -270,20 +283,20 @@ export function CoupleBilling({
         <PaymentHistory payments={billing.payments} timeZone={timeZone} />
       ) : null}
 
-      <CheckoutOpenDialog
-        open={openPage}
-        openPlan={openPage ? t(`plans.${openPage.planKey}`) : ''}
-        openPrice={
-          openPage
-            ? openOffer
+      {selling && openPage ? (
+        <CheckoutOpenDialog
+          open={openPage}
+          openPlan={t(`plans.${openPage.planKey}`)}
+          openPrice={
+            openOffer
               ? formatAmount(openOffer.amountMinor, openOffer.currency, locale)
               : openPage.currency
-            : ''
-        }
-        nextPrice={priceText}
-        onReplace={() => buy(checkout.conflict!.wanted.currency, true)}
-        onClose={checkout.dismiss}
-      />
+          }
+          nextPrice={priceText}
+          onReplace={() => buy(checkout.conflict!.wanted.currency, true)}
+          onClose={checkout.dismiss}
+        />
+      ) : null}
     </>
   );
 }

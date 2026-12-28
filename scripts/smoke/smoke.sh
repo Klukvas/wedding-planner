@@ -10,6 +10,7 @@ base=${base%/}
 [ -n "$base" ] || die "no address: pass it or set WEB_ORIGIN"
 cacert=$(env_value SMOKE_CACERT)
 resolve=$(env_value SMOKE_RESOLVE)
+driver=$(env_value PAYMENTS_DRIVER)
 failed=0
 
 request() {
@@ -35,19 +36,39 @@ check 'database and queue are reachable' yes "$(contains "$health" '"status":"ok
 for locale in uk pl en; do
   check "landing page /$locale" 200 "$(status "$base/$locale")"
 done
-prices=$(request "$base/api/v1/billing/prices" || true)
-check 'the price list is seeded' yes "$(contains "$prices" couple_full)"
+prices=$(request -w '\n%{http_code}' "$base/api/v1/billing/prices" || true)
+check 'the price list is available' 200 "${prices##*$'\n'}"
+prices=${prices%$'\n'*}
+if [ "$driver" = off ]; then
+  if jq -es 'length == 1 and (.[0] | .salesEnabled == false and .currencies == [] and
+    (.plans | type == "array" and length > 0 and all(.[]; .prices == [])))' \
+    <<<"$prices" >/dev/null 2>&1; then
+    echo 'ok   sales are off and no prices are offered'
+  else
+    echo 'FAIL sales must be off and all price lists empty (requires jq)'
+    failed=1
+  fi
+else
+  check 'the price list is seeded' yes "$(contains "$prices" couple_full)"
+fi
 headers=$(request -D - -o /dev/null "$base/en" || true)
-check 'content security policy' yes "$(contains "${headers,,}" content-security-policy)"
+headers=$(tr '[:upper:]' '[:lower:]' <<<"$headers")
+check 'content security policy' yes "$(contains "$headers" content-security-policy)"
 if [[ $base == https:* ]]; then
-  check 'strict transport security' yes "$(contains "${headers,,}" strict-transport-security)"
+  check 'strict transport security' yes "$(contains "$headers" strict-transport-security)"
 fi
 check 'the cabinet asks to sign in' 307 "$(status "$base/app")"
 check 'the API refuses strangers' 401 "$(status "$base/api/v1/auth/me")"
-driver=$(env_value PAYMENTS_DRIVER)
-forged=$(request -X POST -H 'content-type: application/json' -H 'creem-signature: 0' \
-  --data '{}' "$base/api/v1/billing/webhooks/${driver:-fake}" || true)
-check 'an unsigned webhook is refused' yes "$(contains "$forged" unauthenticated)"
+webhook=(-X POST -H 'content-type: application/json' -H 'creem-signature: 0' --data '{}')
+if [ "$driver" = off ]; then
+  for provider in fake creem; do
+    check "the $provider webhook is closed" 404 \
+      "$(status "${webhook[@]}" "$base/api/v1/billing/webhooks/$provider")"
+  done
+else
+  forged=$(request "${webhook[@]}" "$base/api/v1/billing/webhooks/${driver:-fake}" || true)
+  check 'an unsigned webhook is refused' yes "$(contains "$forged" unauthenticated)"
+fi
 if [ -n "$(env_value GATE_PASSWORD)" ]; then
   check 'the mailbox of the test stand asks for its password' 401 "$(status "$base/mail/")"
 fi

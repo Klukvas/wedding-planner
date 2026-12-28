@@ -87,7 +87,9 @@
     "email": "E-mail studia",
     "emailHint": "Studio zobaczy gości, odpowiedzi i salę. Można je odłączyć w każdej chwili.",
     "invite": "Zaproś organizatora",
-    "held": "Para dołączyła z zaproszenia od członka studia, więc organizatora można odłączyć od {date}."
+    "held": "Para dołączyła z zaproszenia od członka studia, więc organizatora można odłączyć od {date}.",
+    "closed": "Na razie nie można zaprosić organizatora.",
+    "unknown": "Nie udało się sprawdzić, czy można zaprosić organizatora. Spróbuj ponownie później."
   },
   "unlink": {
     "button": "Odłącz organizatora",
@@ -130,7 +132,8 @@
     "lapsed": "Studio widzi to wesele tylko do podglądu: subskrypcja studia jest nieaktywna. Para edytuje jak zwykle.",
     "seat": "Widzisz to wesele tylko do podglądu: w zespole studia jest więcej osób, niż pozwala plan. Właściciel może zmienić plan lub zespół.",
     "limit": "Studio widzi to wesele tylko do podglądu: przekracza ono limit aktywnych wesel w planie. Para edytuje jak zwykle.",
-    "other": "Dla studia to wesele jest teraz tylko do podglądu. Para edytuje jak zwykle, a powód widać w panelu studia."
+    "other": "Dla studia to wesele jest teraz tylko do podglądu. Para edytuje jak zwykle, a powód widać w panelu studia.",
+    "seatClosed": "Masz tylko podgląd tego wesela. W zespole studia jest więcej osób, niż pozwala plan."
   },
   "brand": {
     "poweredBy": "Obsługiwane przez {product}"
@@ -164,7 +167,8 @@
       "halls": "Osiągnięto limit szablonów. Usuń zbędne."
     },
     "feature_unavailable": {
-      "other": "Tej funkcji nie ma w tym planie."
+      "other": "Tej funkcji nie ma w tym planie.",
+      "sales_disabled": "Płatne plany i łączenie wesel ze studiami są na razie niedostępne."
     },
     "forbidden": {
       "couple_invited": "Para zaprosiła już tę osobę z innym dostępem. Zmienić go może tylko para.",
@@ -174,7 +178,8 @@
       "own_email": "To twój własny adres. Podaj inny.",
       "low_contrast": "Kolor ma za mały kontrast. Wybierz ciemniejszy.",
       "date_archived": "Ta data już minęła. Wybierz późniejszą."
-    }
+    },
+    "limitClosed": "Limit tego planu został osiągnięty."
   },
   "join": {
     "pageTitle": "Zaproszenie",
@@ -192,7 +197,9 @@
     },
     "studio_link": {
       "title": "Para zaprasza Twoje studio",
-      "lead": "{inviter} zaprasza do prowadzenia wesela {couple}."
+      "lead": "{inviter} zaprasza do prowadzenia wesela {couple}.",
+      "closed": "Studia nie mogą jeszcze dołączać do nowych wesel. Zaproszenie nie zostało wykorzystane.",
+      "unknown": "Nie udało się sprawdzić, czy studio może dołączyć. Otwórz ten link ponownie później."
     },
     "youGet": "Będziesz widzieć",
     "sentTo": "Zaproszenie dla {email}, ważne do {date}.",

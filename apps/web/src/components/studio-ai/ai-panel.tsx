@@ -11,6 +11,7 @@ import {
 import type { TemplateKey } from '@wp/core/contracts/site';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { useSalesNotice } from '@/components/billing/sales-notice';
 import { UpgradeLink } from '@/components/billing/plan-link';
 import type { Patch } from '@/components/site/editor/merge';
 import { previewCard } from '@/components/site/editor/preview-model';
@@ -58,6 +59,7 @@ export function AiPanel({
   onUndo: (() => void) | null;
 }) {
   const words = useTranslations('ai');
+  const notice = useSalesNotice();
   const toast = useToast();
   const errorText = useErrorText();
   const client = useQueryClient();
@@ -117,7 +119,9 @@ export function AiPanel({
   const failure = start.error
     ? linksRefused(start.error)
       ? words('links')
-      : errorText(start.error)
+      : notice && start.error instanceof ApiError && start.error.code === 'plan_limit_reached'
+        ? words('exhausted')
+        : errorText(start.error)
     : null;
 
   const proposalId = (generation: AiGenerationDto, i: number) => `${generation.id}:${i}`;

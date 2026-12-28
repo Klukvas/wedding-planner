@@ -172,7 +172,9 @@
     "heldNoSum": "Twoja płatność dotarła. Jest sprawdzana ręcznie, więc plan nie jest jeszcze włączony. Pieniądze nie przepadły. Nie płać drugi raz, tylko napisz na {email}.",
     "after": "Plan {plan} jest już opłacany. Jego limity zaczną obowiązywać po {date}.",
     "nextBadge": "Następny",
-    "current": "Twój plan"
+    "current": "Twój plan",
+    "graceClosed": "Ostatnia płatność się nie powiodła. Plan pozostaje aktywny do {date}.",
+    "multipleClosed": "Opłaty są pobierane za kilka subskrypcji."
   },
   "test": {
     "pageTitle": "Płatność testowa",
@@ -194,5 +196,13 @@
     "declined": "Karta została odrzucona. Do serwisu nic nie wysłano, zakup pozostaje otwarty.",
     "duplicateDone": "Powtórzone potwierdzenie pominięto.",
     "toBilling": "Wróć do planu"
+  },
+  "sales": {
+    "full": "Pełnego planu nie można jeszcze kupić.",
+    "manual": "Gości możecie usadzić ręcznie.",
+    "unknown": "Ceny są teraz niedostępne. Spróbuj ponownie później.",
+    "billingDown": "Nie udało się wczytać planu i historii płatności. Odśwież stronę za chwilę.",
+    "studio": "Nowe subskrypcje i zmiany w płatnościach są na razie niedostępne.",
+    "noPrice": "Brak ceny"
   }
 }

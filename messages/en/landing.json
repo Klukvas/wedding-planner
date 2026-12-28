@@ -79,7 +79,8 @@
         "answers": "Replies, meals and deadlines",
         "seat": "Seating and printing"
       },
-      "alt": "The couple’s home screen: days to the wedding and a checklist of what is left"
+      "alt": "The couple’s home screen: days to the wedding and a checklist of what is left",
+      "manual": "Seat guests by hand"
     },
     "studio": {
       "title": "You run weddings",
@@ -115,7 +116,8 @@
         "text": "Who and when, with a link you can send to your suppliers."
       }
     },
-    "full": "Full plan"
+    "full": "Full plan",
+    "unavailable": "Full plan only · currently unavailable"
   },
   "pricing": {
     "title": "Pricing",
@@ -140,6 +142,7 @@
     "planBrand": "Brand",
     "once": "once",
     "monthly": "a month",
+    "annualOnly": "{price} a year",
     "yearly": "or {price} a year",
     "free0": "no charge",
     "yes": "Yes",
@@ -163,7 +166,12 @@
       "poweredBy": "No “powered by” line"
     },
     "currencyNote": "All prices are in US dollars.",
-    "activeNote": "An active wedding is one that is still ahead or at most {days, plural, one {# day} other {# days}} past. Older weddings are read-only."
+    "activeNote": "An active wedding is one that is still ahead or at most {days, plural, one {# day} other {# days}} past. Older weddings are read-only.",
+    "notForSale": "Not on sale yet",
+    "noPrice": "Price unavailable",
+    "closed": "Couples can plan their wedding for free. The full plan and studio subscriptions aren’t on sale yet.",
+    "overview": "Couples can start for free. Compare what each plan includes.",
+    "unavailable": "The free plan is available. We can’t show a price for the full plan right now."
   },
   "faq": {
     "title": "Questions",
@@ -204,7 +212,9 @@
         "q": "Who keeps the wedding if we part ways?",
         "a": "The couple, if they have joined it. A full plan they had through the studio stays theirs until the wedding date and {days, plural, one {# day} other {# days}} beyond it."
       }
-    }
+    },
+    "plannerClosed": "You can’t invite a planner yet. You can still invite your partner and helpers.",
+    "payOnce": "No. Couples pay once for their wedding."
   },
   "end": {
     "title": "Start with the date",
@@ -243,6 +253,8 @@
         "term": "Your brand",
         "text": "Your logo, colour and subdomain in the couple’s workspace and on the wedding site. On Brand."
       }
-    }
+    },
+    "closed": "Studio registration is closed for now. Managing weddings requires a subscription, and subscriptions aren’t on sale yet.",
+    "unknown": "We can’t show studio prices right now. Please check again later."
   }
 }

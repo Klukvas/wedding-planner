@@ -249,6 +249,7 @@ async function main() {
   const env = {
     ...process.env,
     NODE_ENV: 'production',
+    DEPLOY_TARGET: 'test',
     WP_SKIP_DOTENV: '1',
     WP_SLOT: String(slot),
     WEB_PORT: String(webPort),

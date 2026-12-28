@@ -4,12 +4,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eye, Trash2 } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { useSalesNotice } from '@/components/billing/sales-notice';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { IconButton } from '@/components/ui/icon-button';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { useToast } from '@/components/ui/toast';
+import { ApiError } from '@/lib/api/error';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { useEditor, useEngine } from './context';
 
@@ -23,6 +25,8 @@ export function VersionsDialog({
   queryKey: readonly string[];
 }) {
   const t = useTranslations('seating.versions');
+  const errors = useTranslations('errors');
+  const salesNotice = useSalesNotice();
   const locale = useLocale();
   const { engine, ui } = useEditor();
   const canWrite = useEngine((s) => s.canWrite);
@@ -53,7 +57,11 @@ export function VersionsDialog({
       await engine.settled();
       await action();
     } catch (error) {
-      toast({ tone: 'error', message: errorText(error) });
+      const message =
+        salesNotice && error instanceof ApiError && error.code === 'plan_limit_reached'
+          ? errors('version_limit')
+          : errorText(error);
+      toast({ tone: 'error', message });
     } finally {
       setBusy(null);
     }

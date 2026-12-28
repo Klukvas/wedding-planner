@@ -10,7 +10,7 @@ import type { Logger } from '../../common/logger.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
 import { NotificationLease } from '../../infra/notification-lease.js';
 import { DB, LOGGER } from '../../infra/tokens.js';
-import { PAYMENTS, type PaymentProvider } from '../../providers/payments/payments.js';
+import { PAYMENTS, requireSales, type PaymentProvider } from '../../providers/payments/payments.js';
 import { BillingAlerts } from './alerts.js';
 import { PaymentEffects } from './effects.js';
 import {
@@ -54,6 +54,7 @@ export class Reconciliation implements OnModuleInit {
 
   async run(now: Date): Promise<void> {
     await this.forgetPayloads(now);
+    if (this.provider.name === 'off') return;
     await this.checkouts(now);
     await this.subscriptions();
     await this.reversals();
@@ -64,6 +65,7 @@ export class Reconciliation implements OnModuleInit {
    * with the next daily run if the provider does not answer now.
    */
   async accept(reference: string): Promise<{ payment: Payment; started: boolean }> {
+    requireSales(this.provider.name);
     const payment = await this.alerts.transaction((tx) => this.effects.accept(reference, tx));
     if (!payment.studioId) return { payment, started: true };
     try {

@@ -4,16 +4,24 @@
 # usage: scripts/deploy/rollback.sh [tag]   (tag: the previous release by default)
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
+require_release_entry
 
 state=$(state_dir)
-tag=${1:-$(cat "$state/previous" 2>/dev/null || true)}
-[ -n "$tag" ] || die "no previous release is recorded; pass its tag"
-if from_registry; then IMAGE_TAG=$tag compose pull --quiet migrate api worker web; fi
+current=$(current_release "$state" "$stack_target")
+tag=${1:-}
+if [ -z "$tag" ]; then
+  tag=$(read_pointer "$state/previous" "$stack_target") || die "check $state/previous or pass a release tag"
+fi
+pull=
+if [ "$stack_target" = production ]; then
+  pull=never
+elif from_registry; then
+  IMAGE_TAG=$tag compose pull --quiet migrate api worker web
+fi
 require_images "$tag" api worker web
 
 # Releases without this migration fail on every read of a held payment.
-prefix=$(env_value IMAGE_PREFIX)
-if ! docker run --rm --entrypoint test "${prefix:-wedding-planner}-migrate:$tag" \
+if ! docker run --rm ${pull:+--pull "$pull"} --entrypoint test "$image_prefix-migrate:$tag" \
   -d /app/packages/db/prisma/migrations/20261224000000_billing_safety >/dev/null 2>&1; then
   held=$(compose exec -T postgres psql -U wedding -d wedding -qtAc \
     'SELECT count(*) FROM "Payment" WHERE "status"::text = $$held$$') ||
@@ -22,11 +30,33 @@ if ! docker run --rm --entrypoint test "${prefix:-wedding-planner}-migrate:$tag"
 Accept each (accept.cli) or refund it at the provider first: see README. Nothing was changed."
 fi
 
-current=$(cat "$state/current" 2>/dev/null || true)
 export IMAGE_TAG=$tag
-compose up -d --wait --no-build --no-deps api worker web
-"$ROOT/scripts/smoke/smoke.sh"
+start() {
+  compose up -d --wait --no-build ${pull:+--pull "$pull"} --no-deps api worker web || return 1
+  if [ "$stack_target" = production ]; then
+    compose up -d --wait --no-build --pull never --no-deps --force-recreate caddy || return 1
+  fi
+  "$ROOT/scripts/smoke/smoke.sh"
+}
+
+failed() {
+  begin_recovery "$state" "$tag"
+  echo "Rollback failed. Restoring $current"
+  "$ROOT/scripts/deploy/rollback.sh" "$current" recover || recovery_failed "$state" "$tag"
+  exit 1
+}
+
+if [ "${2:-}" = recover ]; then
+  # The failed switch never published its state.
+  start
+  exit 0
+fi
+if [ "$stack_target" = production ]; then
+  trap failed EXIT
+  trap 'exit 1' HUP INT TERM PIPE
+fi
+start
 mkdir -p "$state"
-if [ -n "$current" ] && [ "$current" != "$tag" ]; then echo "$current" >"$state/previous"; fi
-echo "$tag" >"$state/current"
+record_release "$state" "$current" "$tag"
+trap - EXIT HUP INT TERM PIPE
 echo "Rolled back to $tag"
