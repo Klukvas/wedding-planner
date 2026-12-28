@@ -122,7 +122,7 @@ export async function PlanTable({
         {t(audience === 'couple' ? 'couplesCaption' : 'studiosCaption')}
       </caption>
       <thead role="rowgroup" className={block}>
-        <tr role="row" className={cx('border-b border-line-strong align-bottom', line)}>
+        <tr role="row" className={cx('border-b border-line-strong align-top', line)}>
           <th
             role="columnheader"
             scope="col"

@@ -107,13 +107,10 @@ export default async function StudiosPage({ params }: Props) {
       </Section>
 
       <Faq id="faq-title" title={t('faq.title')} items={faq} />
+      {/* Without sales the hero already says why there is no button. */}
       {studios ? (
         <Closing title={t('studios.end')} href={signUp} action={t('studios.cta')} />
-      ) : (
-        <Section>
-          <Lead className="mx-auto max-w-xl text-center">{studioNote}</Lead>
-        </Section>
-      )}
+      ) : null}
     </PageShell>
   );
 }

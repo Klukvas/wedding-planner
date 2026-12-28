@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import StudiosPage from '../src/app/[locale]/studios/page.js';
 import BillingPage from '../src/app/app/w/[id]/billing/page.js';
 import WeddingLayout from '../src/app/app/w/[id]/layout.js';
 import { JoinScreen } from '../src/components/access/join/join-screen.js';
@@ -87,6 +88,15 @@ vi.mock('@/i18n/client-messages', () => ({
 vi.mock('../src/components/landing/sample-card.js', () => ({}));
 vi.mock('../src/components/landing/screen.js', () => ({}));
 vi.mock('../src/components/landing/shots.js', () => ({}));
+// The studio page is only called, not rendered: its own text is what the tests read.
+vi.mock('@/components/landing/metadata', () => import('../src/components/landing/metadata.js'));
+vi.mock('@/components/landing/page-shell', () => ({ PageShell: () => null }));
+vi.mock('@/components/landing/parts', () => import('../src/components/landing/parts.js'));
+vi.mock('@/components/landing/plan-table', () => ({ PlanTable: () => null }));
+vi.mock('@/components/landing/questions', () => import('../src/components/landing/questions.js'));
+vi.mock('@/components/landing/screen', () => ({ Screen: () => null }));
+vi.mock('@/components/landing/shots', () => ({ SHOTS: { uk: {}, pl: {}, en: {} } }));
+vi.mock('@/components/landing/site', () => import('../src/components/landing/site.js'));
 vi.mock('@/components/botanical/olive-branch', () => ({}));
 vi.mock('@/components/botanical/sprig', () => ({ Sprig: () => null }));
 vi.mock('@/components/shell/use-sign-out', () => ({ useSignOut: () => vi.fn() }));
@@ -247,6 +257,32 @@ describe.each(LOCALES)('public pages in %s', (locale) => {
     const html = (await table('couple')) + (await table('studio'));
     expect(html).toContain(words.pricing.noPrice);
     expect(html).not.toMatch(/[$₴]|zł/);
+  });
+
+  it('lines up the plan names whatever stands under each of them', async () => {
+    for (const salesEnabled of [true, false]) {
+      reply = { ...pricing(), salesEnabled };
+      for (const html of [await table('couple'), await table('studio')]) {
+        expect(html).toMatch(/<thead[^>]*><tr[^>]*\balign-top\b/);
+        expect(html).not.toContain('align-bottom');
+      }
+    }
+  });
+
+  it('says once on the studio page why studios cannot sign up yet', async () => {
+    const studios = async () => {
+      const tree = await StudiosPage({ params: Promise.resolve({ locale }) });
+      return textOf(tree).join('\n');
+    };
+    reply = { ...pricing(), salesEnabled: false };
+    const closed = await studios();
+    expect(closed.split(words.studios.closed)).toHaveLength(2);
+    expect(closed).not.toContain(words.studios.end);
+    reply = pricing();
+    const open = await studios();
+    expect(open).toContain(words.studios.end);
+    expect(open).not.toContain(words.studios.closed);
+    expect(open).not.toContain(words.studios.unknown);
   });
 
   it('keeps the existing answers and descriptions when sales are on', async () => {
@@ -421,6 +457,14 @@ describe.each(LOCALES)('sales-off screens in %s', (locale) => {
     }
   });
 });
+
+/** Every string in a tree a page returned, children and props alike, without rendering it. */
+function textOf(node: unknown): string[] {
+  if (typeof node === 'string') return [node];
+  if (Array.isArray(node)) return node.flatMap(textOf);
+  if (!isValidElement(node)) return [];
+  return Object.values(node.props as Record<string, unknown>).flatMap(textOf);
+}
 
 /** The element of the given component in a tree the layout returned, not rendered. */
 function findElement(node: ReactNode, type: unknown): ReactElement | null {
