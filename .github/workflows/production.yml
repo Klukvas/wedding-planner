@@ -72,9 +72,10 @@ jobs:
     environment: production
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # The server gets this token to download the images. The approval is readable without
+    # `actions: read` while the repository is public; a private one needs it back.
     permissions:
       contents: read
-      actions: read
       packages: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
