@@ -1,5 +1,6 @@
 /** The backup, restore and rollback scripts against a stand-in for Docker that records what it was asked. */
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -12,6 +13,18 @@ import { afterEach, describe, expect, it } from 'vitest';
 const DOCKER = `#!/usr/bin/env bash
 echo "tag=\${IMAGE_TAG:-unset} $*" >>"$DOCKER_LOG"
 state=$(dirname "$DOCKER_LOG")
+if [[ "$*" == *" -e DATABASE_URL "* ]]; then
+  [[ $DATABASE_URL == postgresql://wedding:*@postgres:5432/wedding_restore_* ||
+    $DATABASE_URL == postgresql://wedding:*@postgres:5432/drill ]] || exit 90
+fi
+if [ -n "\${SCAN_ARGS:-}" ]; then
+  cat /proc/$$/cmdline >>"$DOCKER_LOG.args"
+  if [[ "$*" == *" -e DATABASE_URL "* ]]; then echo "$DATABASE_URL" >&2; fi
+  if [[ "$*" == *"amazon/aws-cli"* ]]; then
+    [ -n "$AWS_SECRET_ACCESS_KEY" ] && [ -n "$AWS_ACCESS_KEY_ID" ] || exit 91
+    echo "$AWS_SECRET_ACCESS_KEY $AWS_ACCESS_KEY_ID" >&2
+  fi
+fi
 # The named step fails, once, without having done anything.
 if [ -n "\${FAIL_AT:-}" ] && [[ "$*" == *$FAIL_AT* ]] && [ ! -e "$state/failed" ]; then
   touch "$state/failed"
@@ -71,7 +84,13 @@ async function sandbox(settings: string[] = [], release: string | null = 'r2') {
   const envFile = join(root, 'env');
   await writeFile(
     envFile,
-    [`RELEASE_DIR=${state}`, `BACKUP_DIR=${backups}`, 'POSTGRES_PASSWORD=pw', ...settings]
+    [
+      'COMPOSE_EXTRA_FILE=docker-compose.test.yml',
+      `RELEASE_DIR=${state}`,
+      `BACKUP_DIR=${backups}`,
+      'POSTGRES_PASSWORD=pw',
+      ...settings,
+    ]
       .join('\n')
       .replaceAll('$ROOT', root),
   );
@@ -84,7 +103,7 @@ async function sandbox(settings: string[] = [], release: string | null = 'r2') {
         '-w',
         'bash',
         '-c',
-        'echo $$ >"$0"; exec bash "$@" </dev/null',
+        'echo $$ >"$0"; exec bash -x "$@" </dev/null',
         join(root, 'pid'),
       ];
       const { stdout, stderr } = await promisify(execFile)(
@@ -102,7 +121,8 @@ async function sandbox(settings: string[] = [], release: string | null = 'r2') {
       );
       return { ok: true, output: stdout + stderr };
     } catch (error) {
-      return { ok: false, output: (error as { stderr: string }).stderr };
+      const { stdout, stderr } = error as { stdout: string; stderr: string };
+      return { ok: false, output: stdout + stderr };
     }
   };
   const calls = async () => (await readFile(log, 'utf8')).split('\n').filter(Boolean);
@@ -124,6 +144,61 @@ const ROLLBACK = 'scripts/deploy/rollback.sh';
 const composeCalls = (calls: string[]) => calls.filter((line) => line.includes(' compose '));
 const BACKUP = 'scripts/backup/backup.sh';
 const RESTORE = 'scripts/backup/restore.sh';
+
+describe('payment smoke checks', () => {
+  async function smoke(driver: string, salesEnabled: boolean, prices: number[], webhook: number) {
+    const box = await sandbox([`PAYMENTS_DRIVER=${driver}`]);
+    const seen: string[] = [];
+    const server = createServer((request, response) => {
+      const path = request.url!;
+      response.setHeader('Content-Security-Policy', "default-src 'self'");
+      if (path === '/api/v1/billing/prices') {
+        response.end(
+          JSON.stringify({
+            salesEnabled,
+            currencies: [],
+            plans: [
+              { key: 'couple_full', prices: [] },
+              { key: 'studio_start', prices },
+            ],
+          }),
+        );
+        return;
+      }
+      if (path.startsWith('/api/v1/billing/webhooks/')) {
+        seen.push(`${request.method} ${path.split('/').pop()}`);
+        response.statusCode = webhook;
+        response.end('{"error":{"code":"unauthenticated"}}');
+        return;
+      }
+      if (path === '/app') response.statusCode = 307;
+      if (path === '/api/v1/auth/me') response.statusCode = 401;
+      response.end('{"status":"ok"}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const result = await box.run('scripts/smoke/smoke.sh', [`http://127.0.0.1:${port}`]);
+      return { ok: result.ok, seen };
+    } finally {
+      server.close();
+    }
+  }
+
+  it.each(['fake', 'creem'])('still sends an unsigned webhook to %s', async (driver) => {
+    expect(await smoke(driver, true, [1], 401)).toEqual({ ok: true, seen: [`POST ${driver}`] });
+  });
+
+  it('requires sales off, no prices on any plan and two closed webhooks', async () => {
+    expect(await smoke('off', false, [], 404)).toEqual({
+      ok: true,
+      seen: ['POST fake', 'POST creem'],
+    });
+    expect((await smoke('off', true, [], 404)).ok).toBe(false);
+    expect((await smoke('off', false, [1], 404)).ok).toBe(false);
+    expect((await smoke('off', false, [], 401)).ok).toBe(false);
+  });
+});
 
 describe('backup and restore', () => {
   it('run the deployed release, whatever tag the caller carries', async () => {
@@ -160,6 +235,7 @@ describe('backup and restore', () => {
     expect(result).toMatchObject({ ok: true });
     const calls = composeCalls(await box.calls());
     expect(calls.filter((line) => !line.startsWith('tag=r2 '))).toEqual([]);
+    expect(calls.join('\n')).not.toContain('ALLOW_LOCAL_STORAGE');
     expect(calls.find((line) => line.includes(' up '))).toContain('--no-build');
     const saved = (await box.list()).filter((name) => name.startsWith('before-restore-'));
     expect(saved).toEqual([expect.stringMatching(/\.dump\.enc$/)]);
@@ -213,6 +289,53 @@ describe('backup and restore', () => {
     expect((await box.calls()).some((line) => line.includes('aws-cli'))).toBe(false);
   });
 
+  it('keeps backup and restore secrets out of traces, output and process arguments', async () => {
+    const [password, ping, id, key] = Array.from({ length: 4 }, () =>
+      randomBytes(24).toString('hex'),
+    );
+    const box = await sandbox([
+      'BACKUP_KEY_FILE=$ROOT/key',
+      `POSTGRES_PASSWORD=${password}`,
+      `BACKUP_PING_URL=https://monitor.example/${ping}`,
+      'BACKUP_S3_BUCKET=copies',
+      `BACKUP_S3_ACCESS_KEY_ID=${id}`,
+      `BACKUP_S3_SECRET_ACCESS_KEY=${key}`,
+    ]);
+    await writeFile(
+      join(box.root, 'bin/curl'),
+      `#!/bin/bash
+cat /proc/$$/cmdline >>"$DOCKER_LOG.args"
+grep -qF -f "$(dirname "$DOCKER_LOG")/ping" && echo pinged >>"$DOCKER_LOG"
+`,
+      { mode: 0o755 },
+    );
+    await writeFile(join(box.root, 'ping'), ping!);
+    const backup = await box.run(BACKUP, [], { SCAN_ARGS: '1' });
+    expect(backup.ok).toBe(true);
+    const dump = (await box.list()).find((name) => name.endsWith('.dump.enc'))!;
+    const restore = await box.run(RESTORE, [join(box.backups, dump), '--yes'], { SCAN_ARGS: '1' });
+    expect(restore.ok).toBe(true);
+    const calls = await box.calls();
+    expect(calls).toContain('pinged');
+    expect(calls.filter((call) => call.includes(' s3 cp '))).toHaveLength(2);
+    expect(calls.filter((call) => call.includes(' -e DATABASE_URL '))).toHaveLength(3);
+    const args = await readFile(join(box.root, 'docker.log.args'), 'utf8');
+    for (const marker of [password, ping, id, key]) {
+      expect((args + calls.join(' ') + backup.output + restore.output).includes(marker!)).toBe(
+        false,
+      );
+    }
+  });
+
+  it('rejects a stale journal even when the exporter exits successfully', async () => {
+    const box = await sandbox(['BACKUP_KEY_FILE=$ROOT/key', 'BACKUP_S3_BUCKET=copies']);
+    const result = await box.run(BACKUP, [], { NOT_SYNCED: '1' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('journal');
+    expect((await box.calls()).join(' ')).not.toContain('aws-cli');
+    expect((await box.list()).filter((name) => name.startsWith('journal-'))).toEqual([]);
+  });
+
   it('tells the monitoring address about success and failure, leaving no plain dump', async () => {
     const seen: string[] = [];
     const server = createServer((request, response) => {
@@ -224,9 +347,11 @@ describe('backup and restore', () => {
     const box = await sandbox([`BACKUP_PING_URL=http://127.0.0.1:${port}/ping`]);
     await box.run(BACKUP);
     const failed = await box.run(BACKUP, [], { DUMP_FAILS: '1' });
+    const stale = await box.run(BACKUP, [], { NOT_SYNCED: '1' });
     server.close();
     expect(failed.ok).toBe(false);
-    expect(seen).toEqual(['/ping', '/ping/fail']);
+    expect(stale.ok).toBe(false);
+    expect(seen).toEqual(['/ping', '/ping/fail', '/ping/fail']);
     expect((await box.list()).filter((name) => name.endsWith('.partial'))).toEqual([]);
   });
 });
@@ -240,7 +365,7 @@ const STEPS = [
   ['creating the temporary database', 'CREATE DATABASE'],
   ['restoring the dump', 'pg_restore -U wedding -d'],
   ['looking at what was restored', '_prisma_migrations'],
-  ['migrating the copy', '/wedding_restore_* migrate'],
+  ['migrating the copy', '-e DATABASE_URL migrate'],
   ['stopping the application', 'stop web api worker'],
   ['reading the current journal', 'journal.cli.js export'],
   ['taking the safety copy', 'pg_dump'],
@@ -410,6 +535,11 @@ describe('a rehearsal asked for in the settings file', () => {
     const box = await prepared('RESTORE_DB=drill');
     expect(await box.restore()).toMatchObject({ ok: true });
     expect((await box.calls()).some((line) => line.includes('CREATE DATABASE "drill"'))).toBe(true);
+    const local = (await box.calls()).filter((line) => line.includes('ALLOW_LOCAL_STORAGE'));
+    expect(local).toHaveLength(1);
+    expect(local[0]).toContain('-e ALLOW_LOCAL_STORAGE=true');
+    expect(local[0]).toContain('-e STORAGE_DRIVER=fs -e STORAGE_DIR=/tmp/replay');
+    expect(local[0]).toContain('journal.cli.js import');
     expect(await sql(box)).toEqual([]);
   });
 

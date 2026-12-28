@@ -1,0 +1,95 @@
+# Puts a release that already ran on the test stand into production, or returns production to its
+# previous release. Started by hand only; the "production" environment asks for an approval.
+# Create that environment, with required reviewers, before the first run: see README, "Production".
+name: Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Operation
+        type: choice
+        options: [deploy, rollback]
+        required: true
+      release:
+        description: Full lowercase commit SHA (previous release for rollback)
+        type: string
+        required: true
+
+permissions: {}
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  OPERATION: ${{ inputs.operation }}
+  RELEASE: ${{ inputs.release }}
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      manifest: ${{ steps.verify.outputs.manifest }}
+      environment_id: ${{ steps.verify.outputs.environment_id }}
+    steps:
+      - run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/deploy/preflight.sh
+
+  promote:
+    needs: preflight
+    if: inputs.operation == 'deploy'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - env:
+          MANIFEST: ${{ needs.preflight.outputs.manifest }}
+        run: scripts/deploy/promote-images.sh
+
+  production:
+    needs: [preflight, promote]
+    if: >-
+      ${{ !cancelled() && needs.preflight.result == 'success' &&
+      (needs.promote.result == 'success' || inputs.operation == 'rollback') }}
+    environment: production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ENVIRONMENT_ID: ${{ needs.preflight.outputs.environment_id }}
+        run: scripts/deploy/preflight.sh approved
+      - env:
+          TARGET: production
+          SERVER: ${{ vars.PROD_SERVER_USER }}@${{ vars.PROD_SERVER_HOST }}
+          SITE_ADDRESS: ${{ vars.PROD_SITE_ADDRESS }}
+          SSH_KNOWN_HOSTS: ${{ vars.PROD_SSH_KNOWN_HOSTS }}
+          SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ github.token }}
+          MANIFEST: ${{ needs.preflight.outputs.manifest }}
+        run: scripts/deploy/remote.sh
