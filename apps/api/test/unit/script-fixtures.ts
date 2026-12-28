@@ -39,8 +39,28 @@ while True:
 sys.exit(0 if os.waitpid(pid, 0)[1] == 0 else 1)
 `;
 
+/** The lifecycle the README asks for: copies expire after 28 days, old versions a day later. */
+export const RULES = JSON.stringify({
+  Rules: [
+    {
+      ID: 'backups',
+      Status: 'Enabled',
+      Filter: { Prefix: '' },
+      Expiration: { Days: 28 },
+      NoncurrentVersionExpiration: { NoncurrentDays: 1 },
+    },
+    {
+      ID: 'markers',
+      Status: 'Enabled',
+      Filter: {},
+      Expiration: { ExpiredObjectDeleteMarker: true },
+    },
+  ],
+});
+
 const FAKE = String.raw`#!/bin/bash
 set -e
+RULES='${RULES}'
 root=$(dirname "$(dirname "$0")")
 tool=$(basename "$0")
 source "$root/controls"
@@ -68,8 +88,31 @@ case $tool in
         echo "$AWS_ACCESS_KEY_ID $AWS_SECRET_ACCESS_KEY" >&2
         if [ "$DENIED" = "$pair" ]; then echo "403 AccessDenied" >&2; exit 1; fi
         if [ "$S3_FAIL" ] && [[ "$*" == *"$S3_FAIL"* ]]; then exit 124; fi
+        # Like the real client: the message names the bucket, the code does not.
+        refuse() {
+          echo "An error occurred ($1) when calling the operation: refused for $pair-bucket" >&2
+          exit 254
+        }
         case "$*" in
           *list-objects-v2*) if [ "$OLD" ]; then echo db-old.dump.enc; fi ;;
+          *get-bucket-versioning*) if [ "$VERSIONING" != off ]; then echo '{"Status":"Enabled"}'; fi ;;
+          *get-object-lock-configuration*)
+            if [ "$LOCK" = none ]; then refuse ObjectLockConfigurationNotFoundError; fi
+            # MODE:DAYS, compliance for 27 days unless the test says otherwise.
+            IFS=: read -r mode days <<<"$LOCK"
+            printf '{"ObjectLockConfiguration":{"ObjectLockEnabled":"Enabled","Rule":{"DefaultRetention":{"Mode":"%s","Days":%s}}}}' \
+              "$(printf '%s' "$mode" | grep . || echo COMPLIANCE)" "$(printf '%s' "$days" | grep . || echo 27)" ;;
+          *get-bucket-lifecycle-configuration*)
+            if [ "$LIFECYCLE" = none ]; then refuse NoSuchLifecycleConfiguration; fi
+            if [ "$LIFECYCLE" ]; then echo "$LIFECYCLE"; else echo "$RULES"; fi ;;
+          *head-object*) echo v1 ;;
+          *delete-object*)
+            case $DESTROY in
+              '') refuse AccessDenied ;;
+              any) ;;
+              bypass) [[ "$*" == *--bypass-governance-retention* ]] || refuse AccessDenied ;;
+              *) refuse "$DESTROY" ;;
+            esac ;;
           *'s3 cp --only-show-errors - '*) cat >"$root/object" ;;
           *'s3 cp '*)
             if [ "$CORRUPT" ]; then echo bad; else cat "$root/object"; fi ;;
@@ -96,6 +139,10 @@ case $tool in
     exec "/usr/bin/$tool" "$@" ;;
 esac
 `;
+
+/** Redirects even absolute system paths into a disposable copy. No test hooks in the installer. */
+export const redirect = (source: string, root: string) =>
+  source.replace(/\/(etc\/|run\/systemd|proc\/|swapfile)/g, root + '/$1');
 
 export async function server(dirs: string[]) {
   const root = await mkdtemp(join(tmpdir(), 'wp-production-'));
@@ -125,7 +172,6 @@ export async function server(dirs: string[]) {
   ]) {
     await write('bin/' + tool, FAKE, 0o755);
   }
-  // Redirect even absolute system paths in disposable copies. No test hooks in the installer.
   for (const script of [
     'lib',
     'setup-lib',
@@ -136,11 +182,7 @@ export async function server(dirs: string[]) {
   ]) {
     const file = 'scripts/deploy/' + script + '.sh';
     const source = await readFile(fromRoot(file), 'utf8');
-    await write(
-      file,
-      source.replace(/\/(etc\/|run\/systemd|proc\/|swapfile)/g, root + '/$1'),
-      0o755,
-    );
+    await write(file, redirect(source, root), 0o755);
   }
   await write('scripts/deploy/deploy.sh', '#!/bin/bash\necho "deploy $*"\n', 0o755);
   const marker = () => randomBytes(22).toString('hex');
@@ -173,7 +215,7 @@ export async function server(dirs: string[]) {
       'controls',
       Object.entries(env)
         .filter(([name]) =>
-          /^(BUSY|VOLUMES|STOP|SIGNAL|AT|DENIED|S3_FAIL|OLD|CORRUPT|TIMEOUT|REPLY|FAIL_UP|FAIL_SMOKE|NOT_SYNCED|WRONG|HELD|BAD_TAG|MISSING)$/.test(
+          /^(BUSY|VOLUMES|STOP|SIGNAL|AT|DENIED|S3_FAIL|OLD|CORRUPT|TIMEOUT|REPLY|FAIL_UP|FAIL_SMOKE|NOT_SYNCED|WRONG|HELD|BAD_TAG|MISSING|VERSIONING|LOCK|LIFECYCLE|DESTROY|LISTED|BLOCK_UP)$/.test(
             name,
           ),
         )
@@ -281,5 +323,5 @@ export async function runner(dirs: string[]) {
       proc.on('close', (code) => resolve({ ok: code === 0, output }));
       proc.stdin.end();
     });
-  return { ...box, exec };
+  return { ...box, env, exec };
 }

@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { cp, mkdir, readdir, rm, stat, symlink } from 'node:fs/promises';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
-import { proof, release, repository, runner, services } from './script-fixtures.js';
+import { proof, redirect, release, repository, runner, services } from './script-fixtures.js';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -47,6 +48,10 @@ case "$*" in
     [ "$IMAGE_PREFIX" = ghcr.io/klukvas/wedding-planner-production ] || exit 46
     [[ "$*" == *"--no-build --pull never"* ]] || exit 42
     echo "$IMAGE_TAG" >"$BOX/running"
+    if [[ "$BLOCK_UP" && "$IMAGE_TAG" = "$BLOCK_UP" ]]; then
+      touch "$BOX/blocked"
+      sleep 20
+    fi
     if [[ "$FAIL_UP" && "$IMAGE_TAG" = "$FAIL_UP" ]]; then exit 1; fi ;;
   *' stop caddy web api worker') echo stopped >"$BOX/running" ;;
   *' logs '*)
@@ -68,6 +73,10 @@ case "$*" in
     echo "end $IMAGE_TAG" >>"$BOX/order"
     if [ "$NOT_SYNCED" ]; then echo 'Not synced: error' >&2; fi
     echo '{}' ;;
+  *amazon/aws-cli:*list-object-versions*)
+    if [ "$LISTED" = fail ]; then exit 254; fi
+    for date in $LISTED; do echo "$date"; done ;;
+  *amazon/aws-cli:*' s3 ls '*) echo '2000-01-01 00:00:00 5 db-20000101T000000Z.0.dump.enc' ;;
   *amazon/aws-cli:*) ;;
   *) echo "unexpected Docker call: $*" >&2; exit 43 ;;
 esac
@@ -215,7 +224,8 @@ SMOKE_CACERT="$PWD/var/local-root.crt" scripts/deploy/deploy.sh`,
       `printf '%s\\n' test deploy ${release} site.example registry owner '' token | bash receive`,
     ]);
     expect(result.ok).toBe(false);
-    expect(result.output).toContain('custom/current');
+    expect(result.output).toContain('check current and its active link in the release directory');
+    expect(result.output).not.toContain(box.root);
     expect(await box.read('docker.log')).toBe('');
   });
 
@@ -324,7 +334,7 @@ async function installed() {
   };
   const pointers = async () =>
     Promise.all(['current', 'previous'].map(async (name) => (await box.read(state + name)).trim()));
-  return { ...box, run, pointers };
+  return { ...box, setup: box.run, run, pointers };
 }
 
 describe('production releases', { timeout: 30_000 }, () => {
@@ -449,6 +459,118 @@ exec /usr/bin/mv "$@"
       expect(retry.ok, retry.output).toBe(true);
     },
   );
+
+  it.each(['APP_SECRET', 'INVITE_TOKEN_SECRET'])(
+    'setup after the first release never replaces a lost %s, even through a broken current link',
+    async (name) => {
+      const box = await installed();
+      expect((await box.run(release)).ok).toBe(true);
+      // The installer's own stand-ins and paths, so that only the guard can stop it.
+      for (const tool of ['docker', 'curl'])
+        await cp(box.path('bin/systemctl'), box.path('bin/' + tool));
+      for (const script of ['production-setup', 'setup-lib']) {
+        const file = 'scripts/deploy/' + script + '.sh';
+        await box.write(file, redirect(await box.read(file), box.root), 0o755);
+      }
+      const settings = await box.read('.env.production');
+      const lost = settings.replace(new RegExp(`^${name}=.*\n`, 'm'), '');
+      expect(lost).not.toBe(settings);
+      await box.write('.env.production', lost);
+      for (const broken of [false, true]) {
+        if (broken) await rm(box.path(state + 'active'));
+        const result = await box.setup();
+        expect(result.ok, result.output).toBe(false);
+        expect(result.output).toContain(`restore the missing ${name}`);
+        expect(await box.read('.env.production')).toBe(lost);
+      }
+    },
+  );
+
+  it.each(['TERM', 'HUP', 'PIPE'] as const)(
+    'runs the previous release again when %s reaches the whole group during up',
+    async (signal) => {
+      const box = await installed();
+      expect((await box.run(release)).ok).toBe(true);
+      const interrupt = async (tag: string, operation: string) => {
+        await rm(box.path('blocked'), { force: true });
+        await box.controls({ BLOCK_UP: tag });
+        const proc = spawn(
+          'bash',
+          ['scripts/deploy/production.sh', operation, tag, 'site.example', repository, '13'],
+          {
+            cwd: box.root,
+            detached: true,
+            env: { ...box.env, MANIFEST: JSON.stringify(proof(tag)) },
+            stdio: ['ignore', 'pipe', 'pipe'],
+          },
+        );
+        let output = '';
+        for (const stream of [proc.stdout, proc.stderr])
+          stream.on('data', (data) => (output += data));
+        const closed = new Promise<number | null>((resolve) => proc.on('close', resolve));
+        for (let tries = 0; !existsSync(box.path('blocked')); tries++) {
+          expect(tries, output).toBeLessThan(500);
+          await new Promise((wait) => setTimeout(wait, 20));
+        }
+        process.kill(-proc.pid!, `SIG${signal}`);
+        expect(await closed, output).not.toBe(0);
+        await box.controls({});
+        return output;
+      };
+      // A second release, then a separate rollback after a good one.
+      await interrupt(second, 'deploy');
+      expect(await box.read('running')).toBe(release + '\n');
+      expect(await box.pointers()).toEqual([release, '']);
+      expect((await box.run(second)).ok).toBe(true);
+      await interrupt(release, 'rollback');
+      expect(await box.read('running')).toBe(second + '\n');
+      expect(await box.pointers()).toEqual([second, release]);
+      expect(existsSync(box.path(state + 'recovery-failed'))).toBe(false);
+    },
+  );
+
+  it('keeps bucket, endpoint and server paths out of what a release and its backup print', async () => {
+    const box = await installed();
+    const outputs = [
+      await box.run(release),
+      await box.run(second),
+      await box.run(third, 'deploy', { FAIL_SMOKE: third }),
+    ].map((result) => result.output);
+    await box.controls({ LISTED: 'fail' });
+    outputs.push((await box.exec('scripts/backup/backup.sh')).output);
+    await box.write('var/backups/db-x.dump.partial', 'cut short');
+    outputs.push((await box.exec('scripts/backup/backup.sh')).output);
+    const all = outputs.join('\n');
+    expect(all).toContain('Uploaded the dump and the journal off-site');
+    expect(all).toContain('failed-' + third + '.log');
+    expect(all).toContain('db-x.dump.partial');
+    for (const value of ['backup-bucket', 'backup.example', box.root, 'var/'])
+      expect(all.includes(value), value).toBe(false);
+  });
+
+  it('never deletes in the bucket and tells the monitoring address about overdue copies', async () => {
+    const box = await installed();
+    expect((await box.run(release)).ok).toBe(true);
+    await box.write('bin/curl', '#!/bin/bash\ncat >>pings\n', 0o755);
+    const day = 86_400_000;
+    const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
+    for (const [listed, late] of [
+      ['', false],
+      ['None', false],
+      [`${ago(1)} ${ago(30)}`, false],
+      [`${ago(1)} ${ago(32)}`, true],
+      ['unreadable', true],
+      ['fail', true],
+    ] as const) {
+      await box.write('pings', '');
+      await box.controls({ LISTED: listed });
+      const result = await box.exec('scripts/backup/backup.sh');
+      expect(result.ok, result.output).toBe(true);
+      expect(result.output.includes('warning: '), listed).toBe(late);
+      expect((await box.read('pings')).trim().endsWith('/fail"'), listed).toBe(late);
+    }
+    expect(await box.read('docker.log')).not.toMatch(/ s3 rm |delete-object|delete-objects/);
+  });
 
   it('reports the first backup failure separately, leaving the confirmed site live', async () => {
     const box = await installed();

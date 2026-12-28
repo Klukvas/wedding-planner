@@ -41,22 +41,22 @@ current_release() {
   local state=$1 target=$2 path
   if [ -e "$state/current" ] || [ -L "$state/current" ]; then
     read_pointer "$state/current" "$target" ||
-      { echo "error: check $state/current and its active link. Cannot read a valid release." >&2; return 1; }
+      { echo "error: check current and its active link in the release directory. Cannot read a valid release." >&2; return 1; }
     return
   fi
   if [ "${3:-}" != allow-first ]; then
-    echo "error: no release is recorded in $state/current. Check the release directory." >&2
+    echo "error: no release is recorded in current. Check the release directory." >&2
     return 1
   fi
   path=$state
   while [ ! -e "$path" ] && [ ! -L "$path" ]; do path=$(dirname "$path") || return 1; done
   if [ ! -d "$path" ] || [ ! -x "$path" ] || [ ! -r "$path" ]; then
-    echo "error: cannot check $state/current. Check directory permissions." >&2
+    echo "error: cannot check current in the release directory. Check directory permissions." >&2
     return 1
   fi
   for path in "$state"/{previous,active,.pair-a,.pair-b,first-backup.log} "$state"/*.json; do
     if [ -e "$path" ] || [ -L "$path" ]; then
-      echo "error: missing $state/current. Check $path and restore the release record." >&2
+      echo "error: missing current. Check ${path##*/} in the release directory and restore the release record." >&2
       return 1
     fi
   done
@@ -76,7 +76,7 @@ die() {
   exit 1
 }
 
-[ -f "$ENV_FILE" ] || die "no settings file at $ENV_FILE (see README, or set ENV_FILE)"
+[ -f "$ENV_FILE" ] || die "no settings file at ENV_FILE (see README)"
 
 # Setup locks the settings directory. Children inherit the same open description, so a backup
 # inside deploy can take this lock again without waiting for its parent.
@@ -137,7 +137,7 @@ remove_old_images() {
   running=$(current_release "$state" "$stack_target") || return 0
   if [ ! -f "$state/previous" ] ||
     { ! previous=$(read_pointer "$state/previous" "$stack_target") && ! cmp -s "$state/previous" - <<<''; }; then
-    echo "warning: check $state/previous before pruning images" >&2
+    echo "warning: check previous in the release directory before pruning images" >&2
     return 0
   fi
   keep=" $running $previous "
@@ -208,9 +208,9 @@ remove_unfinished_dumps() (
   for file in "$directory"/*.dump.partial "$directory"/*.dump.enc.partial; do
     [ -e "$file" ] || continue
     if rm -f "$file"; then
-      echo "warning: removed the unfinished dump of an interrupted run: $file" >&2
+      echo "warning: removed the unfinished dump of an interrupted run: ${file##*/}" >&2
     else
-      printf 'warning: an interrupted run left an unfinished dump, remove it: rm -f %q\n' "$file" >&2
+      echo "warning: an interrupted run left an unfinished dump, remove ${file##*/} from the backup directory" >&2
     fi
   done
 )
@@ -333,7 +333,7 @@ begin_recovery() {
   if log=$(mktemp "$state/failed-$tag.XXXXXXXX"); then
     exec >"$log" 2>&1 || exec >/dev/null 2>&1
     if mv -f "$log" "$state/failed-$tag.log"; then log=$state/failed-$tag.log; fi
-    echo "Release $tag failed. Logs are on the server: $log" >&3
+    echo "Release $tag failed. Logs are on the server: ${log##*/} in the release directory" >&3
   else
     exec >/dev/null 2>&1
     echo "Release $tag failed. Could not save the log." >&3

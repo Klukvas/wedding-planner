@@ -52,6 +52,12 @@ if [ "$check_only" = no ]; then
   [ "$(df -Pk "$folder" | awk 'END {print $4}')" -gt 1024 ] || fail 'free space for the settings file'
 fi
 
+# A broken link still means a release happened, as lib.sh reads it.
+released() {
+  local current=${settings[RELEASE_DIR]:-$PWD/var/releases}/current
+  [ -e "$current" ] || [ -L "$current" ]
+}
+
 pending=()
 supply() {
   [ -z "${settings[$1]:-}" ] || return 0
@@ -112,8 +118,7 @@ collect_settings() {
   supply BACKUP_KEY_FILE "$PWD/var/secrets/backup.key"
   for name in POSTGRES_PASSWORD APP_SECRET INVITE_TOKEN_SECRET INTERNAL_API_SECRET; do
     [ -z "${settings[$name]:-}" ] || continue
-    [ ! -e "${settings[RELEASE_DIR]:-$PWD/var/releases}/current" ] ||
-      fail "restore the missing $name from your saved settings"
+    ! released || fail "restore the missing $name from your saved settings"
     value=$(secret)
     supply "$name" "$value"
   done
@@ -158,17 +163,76 @@ check_resend() {
   esac
 }
 
+# A fixed name shaped like a backup: reruns add versions of one object, which the lifecycle rule removes.
+probe=db-00000000T000000Z.setup-check
+
 check_storage() (
-  local prefix=$1 bucket object sample old
+  local prefix=$1 bucket sample errors
   bucket=${settings[${prefix}BUCKET]}
+  errors=$(mktemp)
+  trap 'rm -f "$errors"' EXIT
   aws() {
     AWS_ACCESS_KEY_ID=${settings[${prefix}ACCESS_KEY_ID]} \
     AWS_SECRET_ACCESS_KEY=${settings[${prefix}SECRET_ACCESS_KEY]} \
     AWS_DEFAULT_REGION=${settings[${prefix}REGION]} \
       timeout -k 5 60 docker run -i --rm -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY \
-      -e AWS_DEFAULT_REGION amazon/aws-cli:2.31.11 --endpoint-url "${settings[${prefix}ENDPOINT]}" "$@" 2>/dev/null
+      -e AWS_DEFAULT_REGION amazon/aws-cli:2.31.11 --endpoint-url "${settings[${prefix}ENDPOINT]}" "$@" 2>"$errors"
+  }
+  # Only the error code of the client is read: its message can name the bucket.
+  code() {
+    sed -n 's/.*An error occurred (\([A-Za-z0-9.]\{1,64\}\)).*/\1/p' "$errors" | head -n 1
   }
   problem() { fail "${prefix}BUCKET: $1 failed or timed out. Check network, endpoint, keys and permissions, then retry."; }
+
+  write_probe() {
+    printf '%s' "$sample" | aws s3 cp --only-show-errors - "$1" >/dev/null || problem write
+    aws s3 cp --only-show-errors "$1" - </dev/null | cmp -s - <(printf '%s' "$sample") || problem 'read or comparison'
+  }
+
+  # No key on this server may destroy a stored copy, and none may outlive the promise of 30 days.
+  check_retention() {
+    local answer lock total
+    answer=$(aws s3api get-bucket-versioning --bucket "$bucket" --output json </dev/null) || problem 'versioning check'
+    # A bucket never versioned answers with nothing at all.
+    [ "$(jq -r '.Status' <<<"$answer" 2>/dev/null)" = Enabled ] ||
+      fail "${prefix}BUCKET: turn on versioning (see README, Hetzner)"
+    if ! answer=$(aws s3api get-object-lock-configuration --bucket "$bucket" --output json </dev/null); then
+      [ "$(code)" = ObjectLockConfigurationNotFoundError ] || problem 'lock check'
+      answer={}
+    fi
+    lock=$(jq -er '.ObjectLockConfiguration | select(.ObjectLockEnabled == "Enabled")
+      | .Rule.DefaultRetention | select(.Mode == "COMPLIANCE") | .Days | numbers | select(. >= 1)' \
+      <<<"$answer" 2>/dev/null) ||
+      fail "${prefix}BUCKET: needs Object Lock in compliance mode with a default retention in days. It is chosen when the bucket is created (see README, Hetzner)"
+    if ! answer=$(aws s3api get-bucket-lifecycle-configuration --bucket "$bucket" --output json </dev/null); then
+      [ "$(code)" = NoSuchLifecycleConfiguration ] || problem 'lifecycle check'
+      answer={}
+    fi
+    # Rules for the whole bucket only: one limited by a prefix or tag may miss the backups.
+    total=$(jq -er --argjson lock "$lock" '[.Rules[]? | select(.Status == "Enabled"
+        and ((.Filter // {}) | . == {} or . == {Prefix: ""}) and (.Prefix // "") == "")] as $rules
+      | ([$rules[].Expiration.Days | numbers | select(. >= 1)] | min) as $current
+      | ([$rules[].NoncurrentVersionExpiration.NoncurrentDays | numbers | select(. >= 1)] | min) as $old
+      | select($current != null and $old != null) | [$current + $old, $lock] | max' <<<"$answer" 2>/dev/null) &&
+      [ "$total" -le 29 ] ||
+      fail "${prefix}BUCKET: needs a lifecycle rule that removes copies and their old versions within 29 days (see README, Hetzner)"
+  }
+
+  # Tried as an attacker would, with and without the governance bypass. Only a refusal passes.
+  check_locked() {
+    local version bypass
+    version=$(aws s3api head-object --bucket "$bucket" --key "$probe" --query VersionId --output text </dev/null) &&
+      [[ $version =~ ^[A-Za-z0-9._~+=-]{1,1024}$ && $version != None && $version != null ]] || problem 'version check'
+    for bypass in '' --bypass-governance-retention; do
+      if aws s3api delete-object --bucket "$bucket" --key "$probe" --version-id "$version" $bypass \
+        </dev/null >/dev/null; then
+        fail "${prefix}BUCKET: a key on this server can destroy a stored copy. Use a bucket with a compliance lock (see README, Hetzner)"
+      fi
+      [ "$(code)" = AccessDenied ] ||
+        fail "${prefix}BUCKET: could not check that stored copies are protected. Check network, endpoint and keys, then retry."
+    done
+  }
+
   if [ "$prefix" = BACKUP_S3_ ] && [ ! -e "$key" ]; then
     old=$(aws s3api list-objects-v2 --bucket "$bucket" --output text \
       --query "Contents[?ends_with(Key, '.enc')].Key" </dev/null) || problem list
@@ -177,12 +241,18 @@ check_storage() (
     aws s3api list-objects-v2 --bucket "$bucket" --max-keys 1 --no-paginate </dev/null >/dev/null || problem list
   fi
   sample=$(openssl rand -hex 16)
+  if [ "$prefix" = BACKUP_S3_ ]; then
+    check_retention
+    write_probe "s3://$bucket/$probe"
+    check_locked
+    return
+  fi
   object=s3://$bucket/setup-check-$sample
   remove_probe() { aws s3 rm --only-show-errors "$object" </dev/null >/dev/null || problem delete; }
-  trap remove_probe EXIT
-  printf '%s' "$sample" | aws s3 cp --only-show-errors - "$object" >/dev/null || problem write
-  aws s3 cp --only-show-errors "$object" - </dev/null | cmp -s - <(printf '%s' "$sample") || problem 'read or comparison'
-  trap - EXIT
+  # In a subshell of its own, so that a failed removal still lets the error file go.
+  trap '(remove_probe); rm -f "$errors"' EXIT
+  write_probe "$object"
+  trap 'rm -f "$errors"' EXIT
   remove_probe
 )
 
@@ -204,7 +274,7 @@ backups=${settings[BACKUP_DIR]:-$PWD/var/backups}
 releases=${settings[RELEASE_DIR]:-$PWD/var/releases}
 if [ -e "$key" ] || [ -L "$key" ] || [ "$check_only" = yes ]; then
   check_key
-elif [ -e "$releases/current" ] || compgen -G "$backups/*.enc" >/dev/null; then
+elif released || compgen -G "$backups/*.enc" >/dev/null; then
   fail 'Restore BACKUP_KEY_FILE before continuing. A new key cannot read existing backups.'
 fi
 if [ "${#pending[@]}" -gt 0 ]; then

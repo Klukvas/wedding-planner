@@ -282,6 +282,20 @@ describe('backup and restore', () => {
     expect((await box.list()).filter((name) => name.startsWith('before-restore-'))).toEqual([]);
   });
 
+  it('prunes local copies by the date in their names, whatever their file times', async () => {
+    const box = await sandbox();
+    const stamp = (days: number) =>
+      new Date(Date.now() - days * 86_400_000).toISOString().replace(/[-:]|\.\d+/g, '');
+    const old = [`db-${stamp(31)}.1.dump.enc`, `journal-${stamp(31)}.1.jsonl`];
+    const recent = [`db-${stamp(29)}.1.dump.enc`, `before-restore-${stamp(29)}.1.dump`];
+    old.push(`before-restore-${stamp(40)}.1.dump`);
+    for (const name of [...old, ...recent]) await writeFile(join(box.backups, name), 'copy');
+    expect((await box.run(BACKUP)).ok).toBe(true);
+    const left = await box.list();
+    for (const name of old) expect(left, name).not.toContain(name);
+    for (const name of recent) expect(left, name).toContain(name);
+  });
+
   it('refuses to upload a plain dump', async () => {
     const box = await sandbox(['BACKUP_S3_BUCKET=copies']);
     const result = await box.run(BACKUP);

@@ -10,7 +10,7 @@ state=$(state_dir)
 current=$(current_release "$state" "$stack_target")
 tag=${1:-}
 if [ -z "$tag" ]; then
-  tag=$(read_pointer "$state/previous" "$stack_target") || die "check $state/previous or pass a release tag"
+  tag=$(read_pointer "$state/previous" "$stack_target") || die "check previous in the release directory or pass a release tag"
 fi
 pull=
 if [ "$stack_target" = production ]; then

@@ -15,6 +15,18 @@ const key = 'var/secrets/backup.key';
 const unit = 'etc/systemd/system/wedding-prod-backup';
 const exists = (box: Awaited<ReturnType<typeof server>>, name: string) =>
   existsSync(box.path(name));
+const lifecycle = (rule: object) =>
+  JSON.stringify({
+    Rules: [
+      {
+        Status: 'Enabled',
+        Filter: {},
+        Expiration: { Days: 28 },
+        NoncurrentVersionExpiration: { NoncurrentDays: 1 },
+        ...rule,
+      },
+    ],
+  });
 const deployed = async () => {
   const box = await server(dirs);
   const setup = await box.run(box.answers);
@@ -53,13 +65,23 @@ describe('production setup', { timeout: 15_000 }, () => {
     const before = await box.read('calls');
     expect(before).not.toMatch(/ up | build |systemctl start .*service|POST/);
     expect(before).toContain('https://api.resend.com/domains');
-    for (const bucket of ['files-bucket', 'backup-bucket']) {
+    const calls = (text: string) => before.split('\n').filter((call) => call.includes(text));
+    for (const bucket of ['files-bucket', 'backup-bucket'])
       expect(before).toContain('list-objects-v2 --bucket ' + bucket);
-      const object = before.split('\n').filter((call) => call.includes('s3://' + bucket));
-      expect(object).toHaveLength(3);
-      expect(object[2]).toContain('s3 rm');
-      expect(new Set(object.map((line) => line.match(/setup-check-\w+/)?.[0])).size).toBe(1);
-    }
+    const files = calls('s3://files-bucket');
+    expect(files).toHaveLength(3);
+    expect(files[2]).toContain('s3 rm');
+    expect(new Set(files.map((line) => line.match(/setup-check-\w+/)?.[0])).size).toBe(1);
+    // The backup probe stays: its lifecycle rule removes it, the key cannot.
+    const probe = 's3://backup-bucket/db-00000000T000000Z.setup-check';
+    expect(calls('s3://backup-bucket')).toEqual([
+      expect.stringContaining('s3 cp --only-show-errors - ' + probe),
+      expect.stringContaining('s3 cp --only-show-errors ' + probe + ' -'),
+    ]);
+    expect(calls('delete-object')).toEqual([
+      expect.stringMatching(/--key db-00000000T000000Z\.setup-check --version-id v1$/),
+      expect.stringMatching(/--version-id v1 --bypass-governance-retention$/),
+    ]);
     expect(await box.read(unit + '.service')).toContain(
       'ConditionPathExists=' + box.root + '/var/releases/current\n',
     );
@@ -79,9 +101,9 @@ describe('production setup', { timeout: 15_000 }, () => {
     });
     expect(check.ok, check.output).toBe(true);
     expect(check.output).toContain('send-only');
-    const calls = await box.read('calls');
-    expect(calls.slice(before.length)).not.toMatch(/systemctl|install |mv |swapon/);
-    const output = box.setup.output + check.output + calls + (await box.read('argv'));
+    const after = await box.read('calls');
+    expect(after.slice(before.length)).not.toMatch(/systemctl|install |mv |swapon/);
+    const output = box.setup.output + check.output + after + (await box.read('argv'));
     for (const marker of [...generated, ...box.markers])
       expect(output.includes(marker)).toBe(false);
   });
@@ -309,15 +331,61 @@ describe('production setup', { timeout: 15_000 }, () => {
     [{ CORRUPT: '1' }, 'comparison'],
     [{ S3_FAIL: 's3 rm' }, 'delete'],
     [{ BUSY: '1' }, 'port 80'],
+    [{ VERSIONING: 'off' }, 'BACKUP_S3_BUCKET: turn on versioning'],
+    [{ S3_FAIL: 'get-bucket-versioning' }, 'versioning check'],
+    [{ LOCK: 'none' }, 'compliance mode'],
+    [{ LOCK: 'GOVERNANCE:27' }, 'compliance mode'],
+    [{ LOCK: 'COMPLIANCE:30' }, 'within 29 days'],
+    [{ S3_FAIL: 'get-object-lock' }, 'lock check'],
+    [{ LIFECYCLE: 'none' }, 'within 29 days'],
+    [{ LIFECYCLE: lifecycle({ Expiration: { Days: 29 } }) }, 'within 29 days'],
+    [{ LIFECYCLE: lifecycle({ NoncurrentVersionExpiration: undefined }) }, 'within 29 days'],
+    [{ LIFECYCLE: lifecycle({ Filter: { Prefix: 'db-' } }) }, 'within 29 days'],
+    [{ LIFECYCLE: lifecycle({ Status: 'Disabled' }) }, 'within 29 days'],
+    [{ S3_FAIL: 'get-bucket-lifecycle' }, 'lifecycle check'],
+    [{ S3_FAIL: 'head-object' }, 'version check'],
+    [{ DESTROY: 'any' }, 'can destroy a stored copy'],
+    [{ DESTROY: 'bypass' }, 'can destroy a stored copy'],
+    [{ DESTROY: 'InternalError' }, 'could not check that stored copies are protected'],
   ] as const)('does not publish when a check fails (%j)', async (env, message) => {
     const box = await server(dirs);
     const result = await box.run(box.answers, env);
     expect(result.ok).toBe(false);
     expect(result.output).toContain(message);
+    // The terminal echoes what was typed: only the script's own messages count here.
+    const messages = result.output.split('\n').filter((line) => line.startsWith('error: '));
+    expect(messages.join('\n')).not.toMatch(/(files|backup)-bucket|backup\.example/);
     expect(exists(box, file)).toBe(false);
     expect(exists(box, key)).toBe(false);
     for (const marker of box.markers) expect(result.output.includes(marker)).toBe(false);
     if (message === 'comparison') expect(exists(box, 'object')).toBe(false);
+  });
+
+  it('checks the backup bucket the same way with --check, keeping its probe', async () => {
+    const box = await deployed();
+    for (const env of [
+      { VERSIONING: 'off' },
+      { LOCK: 'none' },
+      { LIFECYCLE: 'none' },
+      { DESTROY: 'bypass' },
+      { DESTROY: 'NoSuchVersion' },
+    ]) {
+      const result = await box.check(env);
+      expect(result.ok, JSON.stringify(env)).toBe(false);
+      expect(result.output).toContain('BACKUP_S3_BUCKET');
+      expect(result.output).not.toContain('backup-bucket');
+    }
+    // The longest that still keeps no copy past 29 days, and a rule written in the older form.
+    for (const env of [
+      { LOCK: 'COMPLIANCE:29' },
+      { LIFECYCLE: lifecycle({ Filter: undefined, Prefix: '' }) },
+    ]) {
+      const result = await box.check(env);
+      expect(result.ok, result.output).toBe(true);
+    }
+    expect(await box.read('calls')).not.toMatch(
+      /(s3 rm|rm --only-show-errors) s3:\/\/backup-bucket/,
+    );
   });
 
   it('rejects unsafe settings without execution, repair or disclosure', async () => {
