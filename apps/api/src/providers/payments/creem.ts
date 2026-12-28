@@ -1,3 +1,4 @@
+import { modeOfBase, type PaymentMode } from './mode.js';
 import { parseSignedEvent } from './signature.js';
 import type {
   CheckoutRequest,
@@ -22,16 +23,20 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 200;
 
 /**
- * Client per the reference at docs.creem.io. Not yet run against a test account: the owner has
- * no keys (see docs/plan/OWNER-QUEUE.md).
+ * Client per the reference at docs.creem.io (docs/plan/evidence/creem-api.md). The shapes are
+ * the documented ones: no purchase, renewal or refund has been run in test mode yet. The mode
+ * follows the base URL, so a test key and a live key never share one configuration.
  */
 export class CreemPayments implements PaymentProvider {
   readonly name = 'creem';
+  readonly mode: PaymentMode;
 
   constructor(
     private readonly options: CreemOptions,
     private readonly fetcher: typeof fetch = fetch,
-  ) {}
+  ) {
+    this.mode = modeOfBase(options.apiBase);
+  }
 
   private request(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Response> {
     return this.fetcher(`${this.options.apiBase.replace(/\/$/, '')}${path}`, {
@@ -96,6 +101,20 @@ export class CreemPayments implements PaymentProvider {
     if (response.status === 404) return null;
     if (!response.ok) {
       throw new Error(`Payment provider answered ${response.status} on /checkouts`);
+    }
+    return (await response.json()) as Record<string, unknown>;
+  }
+
+  /**
+   * A product as the provider sells it, or null when the id is unknown. Only the setup check
+   * reads it. The error carries the status, so a refused key can be told apart from the rest.
+   */
+  async getProduct(productId: string): Promise<Record<string, unknown> | null> {
+    const response = await this.request('GET', `/products/${encodeURIComponent(productId)}`);
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      const error = new Error(`Payment provider answered ${response.status} on /products`);
+      throw Object.assign(error, { status: response.status });
     }
     return (await response.json()) as Record<string, unknown>;
   }

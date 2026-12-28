@@ -29,9 +29,9 @@ const price = { planKey: 'couple_full', interval: 'once', currency: 'USD' } as c
 
 afterEach(() => vi.restoreAllMocks());
 
-async function setProduct(t: TestApp, currency: 'USD' | 'UAH', providerProductId: string | null) {
+async function setProduct(t: TestApp, providerProductId: string | null) {
   const { id, ...original } = await t.db.planPrice.findFirstOrThrow({
-    where: { ...price, currency },
+    where: price,
     select: { id: true, providerProductId: true, updatedAt: true },
   });
   onTestFinished(async () => {
@@ -62,7 +62,7 @@ it('starts the production API and worker without payment keys and keeps daily cl
     },
   });
   onTestFinished(() => t.close());
-  await setProduct(t, 'USD', product);
+  await setProduct(t, product);
   expect(t.app.get(PAYMENTS)).toBeInstanceOf(DisabledPayments);
   const prices = await ok(t.client().get<PricingDto>('/billing/prices'));
   expect(prices).toMatchObject({ salesEnabled: false, annualBilling: false, currencies: [] });
@@ -107,20 +107,22 @@ it.each(['creem', 'fake'])(
   'keeps %s sales enabled with partial product settings',
   async (driver) => {
     const t = await startTestApp({
-      env: { PAYMENTS_DRIVER: driver, CREEM_API_KEY: 'test', CREEM_WEBHOOK_SECRET: 'test' },
+      env: {
+        PAYMENTS_DRIVER: driver,
+        CREEM_API_KEY: 'test',
+        CREEM_WEBHOOK_SECRET: 'test',
+        // Nothing here may reach the real provider.
+        CREEM_API_BASE: 'http://127.0.0.1:9/v1',
+      },
     });
     onTestFinished(() => t.close());
-    const usd = await setProduct(t, 'USD', product);
-    await setProduct(t, 'UAH', null);
+    const usd = await setProduct(t, product);
     const prices = await ok(t.client().get<PricingDto>('/billing/prices'));
     expect(prices.salesEnabled).toBe(true);
     const full = prices.plans.find((p) => p.key === 'couple_full')!;
-    expect(full.prices).toContainEqual({
-      currency: 'USD',
-      interval: 'once',
-      amountMinor: usd.amountMinor,
-    });
-    expect(full.prices.some((p) => p.currency === 'UAH')).toBe(driver === 'fake');
+    expect(full.prices).toEqual([
+      { currency: 'USD', interval: 'once', amountMinor: usd.amountMinor },
+    ]);
     const f = await couple(t, 'enabled@example.test');
     expect(await ok(f.client.get(`${f.base}/billing`))).toMatchObject({
       salesEnabled: true,
@@ -160,7 +162,7 @@ describe('sales off with previous provider settings and purchases', () => {
     });
 
   it('refuses reuse and replacement before the checkout counter or a saved URL is read', async () => {
-    await setProduct(t, 'USD', product);
+    await setProduct(t, product);
     const f = await couple(t, 'pending@example.test');
     const pending = await purchase(f, 'pending');
     const key = `billing:url:${pending.requestId}`;

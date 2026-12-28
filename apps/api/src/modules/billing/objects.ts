@@ -14,6 +14,9 @@ const reference = z
   .optional()
   .catch(undefined);
 
+const label = text.optional().catch(undefined);
+/** Whether the provider handled this in test or live mode; only the value it reports. */
+const mode = label;
 const amount = z.number().int().nonnegative().optional().catch(undefined);
 const instant = z
   .string()
@@ -51,6 +54,7 @@ export const subscriptionObject = z.looseObject({
   current_period_end_date: instant,
   canceled_at: instant,
   metadata,
+  mode,
 });
 export type SubscriptionObject = z.output<typeof subscriptionObject>;
 
@@ -80,15 +84,30 @@ const order = z
   .catch(undefined);
 export type OrderObject = NonNullable<z.output<typeof order>>;
 
-export const checkoutObject = z.looseObject({
-  id: text,
-  request_id: text.optional().catch(undefined),
-  status: text.optional().catch(undefined),
-  product: reference,
-  order,
-  subscription: subscriptionObject.optional().catch(undefined),
-  metadata,
-});
+/**
+ * A related object that is acted on only when it comes expanded. Its id alone is kept apart
+ * (`subscriptionId`, `checkoutId`), so an unexpanded one is never taken for a whole one.
+ */
+const related = <T extends z.ZodType<{ id: string }>>(object: T) =>
+  z.union([text, object]).optional().catch(undefined);
+const split = <T extends { id: string }>(value: string | T | undefined) =>
+  typeof value === 'string' ? { object: undefined, id: value } : { object: value, id: value?.id };
+
+export const checkoutObject = z
+  .looseObject({
+    id: text,
+    request_id: text.optional().catch(undefined),
+    status: text.optional().catch(undefined),
+    product: reference,
+    order,
+    subscription: related(subscriptionObject),
+    metadata,
+    mode,
+  })
+  .transform(({ subscription, ...checkout }) => {
+    const { object, id } = split(subscription);
+    return { ...checkout, subscription: object, subscriptionId: id };
+  });
 export type CheckoutObject = z.output<typeof checkoutObject>;
 
 const transaction = z.looseObject({
@@ -98,19 +117,62 @@ const transaction = z.looseObject({
   amount,
   amount_paid: amount,
   refunded_amount: amount,
+  currency: label,
+  mode,
 });
 export type TransactionObject = z.output<typeof transaction>;
 export const transactionObject = transaction;
 
-/** Refunds and disputes point back at the money in several ways; any of them will do. */
-export const reversalObject = z.looseObject({
-  refund_amount: amount,
-  transaction: transaction.optional().catch(undefined),
-  order: reference,
-  checkout: z
-    .looseObject({ id: text, request_id: text.optional().catch(undefined), metadata })
-    .optional()
-    .catch(undefined),
-  metadata,
-});
+/** A transaction that arrives as its id alone tells its id and nothing about the money. */
+const reversedTransaction = z
+  .union([
+    text.transform((id) => ({
+      id,
+      order: undefined,
+      status: undefined,
+      amount: undefined,
+      amount_paid: undefined,
+      refunded_amount: undefined,
+      currency: undefined,
+      mode: undefined,
+    })),
+    transaction,
+  ])
+  .optional()
+  .catch(undefined);
+
+/**
+ * Refunds and disputes point back at the money in several ways; any of them will do. `id` is
+ * the refund's or dispute's own; `refund_amount` is in `refund_currency`, the buyer's currency.
+ */
+export const reversalObject = z
+  .looseObject({
+    id: label,
+    refund_amount: amount,
+    refund_currency: label,
+    transaction: reversedTransaction,
+    order: reference,
+    checkout: related(
+      z.looseObject({ id: text, request_id: text.optional().catch(undefined), metadata }),
+    ),
+    subscription: reference,
+    metadata,
+    mode,
+  })
+  .transform(({ checkout, ...reversal }) => {
+    const { object, id } = split(checkout);
+    return { ...reversal, checkout: object, checkoutId: id };
+  });
 export type ReversalObject = z.output<typeof reversalObject>;
+
+/** A product as the provider sells it; `price` is in minor units of `currency`. */
+export const productObject = z.looseObject({
+  id: text,
+  price: amount,
+  currency: label,
+  billing_type: label,
+  billing_period: label,
+  status: label,
+  mode,
+});
+export type ProductObject = z.output<typeof productObject>;

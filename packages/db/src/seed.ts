@@ -1,12 +1,17 @@
 import { PLAN_SEED, type PlanSeed } from '@wp/config/plans';
 import type { PrismaClient, Prisma } from './generated/client.js';
 
-const productEnvName = (plan: PlanSeed, price: PlanSeed['prices'][number]) =>
+/** The setting that holds a price's product id at Creem, e.g. CREEM_PRODUCT_COUPLE_FULL_USD_ONCE. */
+export const productEnvName = (plan: PlanSeed, price: PlanSeed['prices'][number]) =>
   `CREEM_PRODUCT_${plan.key}_${price.currency}_${price.interval}`.toUpperCase();
 
 /**
  * Inserts missing plans and prices and never touches existing numbers. Provider product ids
- * come from the environment when set, because they differ between test and live accounts.
+ * come from the environment, because they differ between test and live accounts. Under
+ * PAYMENTS_DRIVER=creem every seeded price takes its setting, and an unset one clears the id:
+ * a test product left over after the switch to live must not stay on sale. Under the other
+ * drivers only set values are written. Rows dropped from the seed keep their ids; they are
+ * never offered anyway.
  */
 export async function seedPlans(
   db: PrismaClient,
@@ -28,10 +33,11 @@ export async function seedPlans(
     ),
     skipDuplicates: true,
   });
+  const creem = env.PAYMENTS_DRIVER === 'creem';
   for (const plan of PLAN_SEED) {
     for (const price of plan.prices) {
-      const providerProductId = env[productEnvName(plan, price)];
-      if (!providerProductId) continue;
+      const providerProductId = env[productEnvName(plan, price)]?.trim() || null;
+      if (!providerProductId && !creem) continue;
       await db.planPrice.update({
         where: {
           planKey_currency_interval: {

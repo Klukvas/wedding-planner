@@ -179,6 +179,26 @@ describe('the production deployment', () => {
         CREEM_WEBHOOK_SECRET: 'signature',
       }).payments.driver,
     ).toBe('creem');
+    const keys = { CREEM_WEBHOOK_SECRET: 'signature', CREEM_API_KEY: 'creem_test_private-marker' };
+    refused({ ...enabled, ...keys, CREEM_API_BASE: 'https://api.creem.io/v1' }, 'CREEM_API_KEY');
+    refused({ ...enabled, ...keys, CREEM_API_BASE: 'https://pay.example/v1' }, 'CREEM_API_BASE');
+    // The live server never takes test money, so test cards cannot buy real plans.
+    refused(
+      { ...enabled, ...keys, CREEM_API_BASE: 'https://test-api.creem.io/v1' },
+      'CREEM_API_BASE',
+    );
+    refused(
+      { ...enabled, ...keys, CREEM_API_BASE: 'https://test-api.creem.io/v1/' },
+      'CREEM_API_BASE',
+    );
+    expect(
+      loadConfig({
+        ...enabled,
+        ...keys,
+        DEPLOY_TARGET: 'test',
+        CREEM_API_BASE: 'https://test-api.creem.io/v1',
+      }).payments.driver,
+    ).toBe('creem');
   });
 
   it('keeps fake payments and Mailpit available to the test stand', () => {

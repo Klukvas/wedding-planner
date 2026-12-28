@@ -54,7 +54,7 @@ const at = (offset: number) => new Date(Date.now() + offset).toISOString();
 describe('the price list', () => {
   const prices = (query = '') => ok(t.client().get<PricingDto>(`/billing/prices${query}`));
 
-  it('opens in the currency of the wedding or the language, EUR falling back', async () => {
+  it('opens in dollars whatever the wedding currency or the language', async () => {
     const currencies = await Promise.all(
       [
         '',
@@ -62,20 +62,17 @@ describe('the price list', () => {
         '?locale=pl',
         '?weddingCurrency=PLN&locale=uk',
         '?weddingCurrency=EUR&locale=en',
-        '?currency=USD&weddingCurrency=UAH',
+        '?currency=UAH&weddingCurrency=UAH',
       ].map(async (query) => (await prices(query)).currency),
     );
-    expect(currencies).toEqual(['USD', 'UAH', 'PLN', 'PLN', 'USD', 'USD']);
+    expect(currencies).toEqual(['USD', 'USD', 'USD', 'USD', 'USD', 'USD']);
   });
 
-  it('sells the full plan per region and studio plans monthly only', async () => {
-    const { plans, annualBilling } = await prices();
+  it('sells the full plan for $39 everywhere and studio plans monthly only', async () => {
+    const { plans, annualBilling, currencies } = await prices();
+    expect(currencies).toEqual(['USD']);
     const full = plans.find((p) => p.key === 'couple_full')!;
-    expect(full.prices.map((p) => [p.currency, p.amountMinor]).sort()).toEqual([
-      ['PLN', 14900],
-      ['UAH', 99900],
-      ['USD', 3900],
-    ]);
+    expect(full.prices.map((p) => [p.currency, p.amountMinor])).toEqual([['USD', 3900]]);
     expect(annualBilling).toBe(false);
     expect(plans.flatMap((p) => p.prices).some((p) => p.interval === 'year')).toBe(false);
     expect(plans.find((p) => p.key === 'couple_free')!.prices).toEqual([]);
@@ -88,8 +85,8 @@ describe('the couple buying the full plan', () => {
     const dto = await start(f);
     expect(await paymentOf(dto.requestId)).toMatchObject({
       status: 'pending',
-      currency: 'UAH',
-      amountMinor: 99900,
+      currency: 'USD',
+      amountMinor: 3900,
     });
     // The buyer is back from the payment page before the provider has said anything.
     expect(await planOf(f)).toBe('couple_free');

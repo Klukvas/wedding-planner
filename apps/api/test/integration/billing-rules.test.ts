@@ -33,8 +33,8 @@ afterAll(() => t.close());
 afterEach(() => alerts.mockClear());
 
 const DAY = 86_400_000;
-/** The seeded price of the Full plan in UAH. */
-const PRICE = 99900;
+/** The seeded price of the Full plan in USD. */
+const PRICE = 3900;
 let serial = 0;
 const buyer = () => {
   serial += 1;
@@ -56,7 +56,7 @@ const pageOf = async (requestId: string) => (await paymentOf(requestId)).provide
 
 const priceOf = (amountMinor: number) =>
   t.db.planPrice.updateMany({
-    where: { planKey: 'couple_full', currency: 'UAH' },
+    where: { planKey: 'couple_full', currency: 'USD' },
     data: { amountMinor },
   });
 const changePrice = async (amountMinor: number) => {
@@ -92,29 +92,30 @@ const refund = (requestId: string) =>
   deliver('refund.created', {
     id: `ref_${requestId}`,
     refund_amount: 10_000_000,
+    refund_currency: 'USD',
     order: `ord_${requestId}`,
   });
 
 describe('the money rule', () => {
-  const full = { amount: PRICE, currency: 'UAH' };
+  const full = { amount: PRICE, currency: 'USD' };
 
   it.each<[string, number, object]>([
-    ['the price was lowered while the page was open', 79900, { amount: 79900, currency: 'UAH' }],
-    ['the price was raised after the order', 129900, full],
+    ['the price was lowered while the page was open', 3100, { amount: 3100, currency: 'USD' }],
+    ['the price was raised after the order', 4900, full],
     [
       'tax is included in the price',
       PRICE,
-      { amount: 81220, currency: 'UAH', tax_amount: 18680, amount_paid: PRICE },
+      { amount: 3171, currency: 'USD', tax_amount: 729, amount_paid: PRICE },
     ],
     [
       'tax is added on top',
       PRICE,
-      { amount: PRICE, currency: 'UAH', tax_amount: 22977, amount_paid: 122877 },
+      { amount: PRICE, currency: 'USD', tax_amount: 897, amount_paid: 4797 },
     ],
     [
       'the buyer is exempt from the included tax',
       PRICE,
-      { amount: 81220, currency: 'UAH', tax_amount: 0, amount_paid: 81220 },
+      { amount: 3171, currency: 'USD', tax_amount: 0, amount_paid: 3171 },
     ],
   ])('grants when %s', async (_case, current, order) => {
     const f = await buyer();
@@ -130,12 +131,12 @@ describe('the money rule', () => {
   });
 
   it.each<[string, object, object, string]>([
-    ['a discount we did not issue', { ...full, discount_amount: 5000 }, {}, 'underpaid'],
-    ['another currency', { amount: PRICE, currency: 'USD' }, {}, 'currency'],
-    ['another product', full, { product: 'prod_fake.couple_full.PLN.once' }, 'product'],
+    ['a discount we did not issue', { ...full, discount_amount: 500 }, {}, 'underpaid'],
+    ['another currency', { amount: PRICE, currency: 'EUR' }, {}, 'currency'],
+    ['another product', full, { product: 'prod_fake.couple_full.EUR.once' }, 'product'],
     ['no amounts', {}, {}, 'unverified'],
-    ['a small sum without tax', { amount: 100, currency: 'UAH', tax_amount: 0 }, {}, 'underpaid'],
-    ['a net sum and no word about tax', { amount: 81220, currency: 'UAH' }, {}, 'underpaid'],
+    ['a small sum without tax', { amount: 100, currency: 'USD', tax_amount: 0 }, {}, 'underpaid'],
+    ['a net sum and no word about tax', { amount: 3171, currency: 'USD' }, {}, 'underpaid'],
   ])('holds and reports %s', async (_case, order, extra, why) => {
     const f = await buyer();
     const { requestId } = await start(f);
@@ -151,10 +152,10 @@ describe('the money rule', () => {
   it('reopens the page when its price changed', async () => {
     const f = await buyer();
     const first = await start(f);
-    await changePrice(79900);
+    await changePrice(3100);
     const second = await start(f);
     expect(second.requestId).not.toBe(first.requestId);
-    expect((await paymentOf(second.requestId)).amountMinor).toBe(79900);
+    expect((await paymentOf(second.requestId)).amountMinor).toBe(3100);
   });
 
   it('judges a purchase rebuilt after a restore by what was ordered', async () => {
@@ -165,7 +166,7 @@ describe('the money rule', () => {
     const { metadata, productId } = spy.mock.calls[0]![0];
     const { providerCheckoutId } = await paymentOf(requestId);
     await t.db.payment.delete({ where: { requestId } });
-    await changePrice(129900);
+    await changePrice(4900);
     await deliver('checkout.completed', {
       id: providerCheckoutId,
       request_id: requestId,
@@ -380,12 +381,12 @@ describe('reconciliation', () => {
 
 describe('the operator accepting a held payment', () => {
   const accept = (reference: string) => t.app.get(Reconciliation).accept(reference);
-  const full = { amount: PRICE, currency: 'UAH' };
+  const full = { amount: PRICE, currency: 'USD' };
 
   it('grants what was bought, once', async () => {
     const f = await buyer();
     const { requestId } = await start(f);
-    await paid(requestId, { ...full, discount_amount: 5000 });
+    await paid(requestId, { ...full, discount_amount: 500 });
     expect(await accept(requestId)).toMatchObject({ started: true });
     const { plan, payments, heldPayment } = await billingOf(f);
     expect([plan.key, payments[0]!.status, heldPayment]).toEqual(['couple_full', 'paid', null]);

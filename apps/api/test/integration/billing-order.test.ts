@@ -50,7 +50,13 @@ async function eventsOf(requestId: string, studioId?: string) {
     : undefined;
   const event = (type: string, object: object, second: number, tag = type) =>
     fake.sign(type, object, `evt_${tag}_${requestId}`, at(second));
-  const completed = (money: object, second = 0, tag = 'completed') =>
+  /** `sub` replaces the expanded subscription, for one sent as its id alone. */
+  const completed = (
+    money: object,
+    second = 0,
+    tag = 'completed',
+    sub: object | string | undefined = subscription,
+  ) =>
     event(
       'checkout.completed',
       {
@@ -59,7 +65,7 @@ async function eventsOf(requestId: string, studioId?: string) {
         status: 'completed',
         product: { id: payment.providerProductId },
         order: { ...order, ...money },
-        subscription,
+        subscription: sub,
         metadata: { requestId },
       },
       second,
@@ -81,6 +87,7 @@ async function eventsOf(requestId: string, studioId?: string) {
         {
           id: `ref_${requestId}`,
           refund_amount: payment.amountMinor,
+          refund_currency: payment.currency,
           order: order.id,
           checkout: { id: payment.providerCheckoutId, request_id: requestId },
         },
@@ -154,6 +161,34 @@ describe('events out of order', () => {
       refundDue: 'underpaid',
     });
     expect(cancel).toHaveBeenCalledWith(events.subscription!.id);
+  });
+
+  it('holds a subscription that came first when the checkout names it by its id alone', async () => {
+    const { s, requestId, events } = await studioPurchase();
+    const { id } = events.subscription!;
+    await send(events.ofSubscription('active', 1));
+    expect(await active(s)).toBe(true);
+    await send(events.completed(events.discounted, 2, 'completed', id));
+    expect(await active(s)).toBe(false);
+    expect(
+      await t.db.studioSubscription.findFirstOrThrow({ where: { providerSubscriptionId: id } }),
+    ).toMatchObject({ status: 'incomplete', paymentHeld: true, purchaseRequestId: requestId });
+  });
+
+  it('finds a second subscription named by its id alone surplus', async () => {
+    const { s, events } = await studioPurchase();
+    const { requestId } = await ok(
+      s.client.post<CheckoutDto>(`${s.base}/billing/checkout`, {
+        planKey: 'studio_pro',
+        replace: true,
+      }),
+      201,
+    );
+    const second = await eventsOf(requestId, s.studioId);
+    await send(events.completed(events.full));
+    await send(second.ofSubscription('active', 1));
+    await send(second.completed(second.full, 2, 'completed', second.subscription!.id));
+    expect(await paymentOf(requestId)).toMatchObject({ status: 'paid', refundDue: 'duplicate' });
   });
 
   it('starts the plan when a hold is lifted by an older event', async () => {

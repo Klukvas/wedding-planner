@@ -171,6 +171,44 @@ function checkDeployment(source: NodeJS.ProcessEnv, features: Features, problems
   }
 }
 
+const CREEM_BASE = /^https:\/\/(test-)?api\.creem\.io\/v1\/?$/;
+
+/**
+ * In production the address decides between test and live money, and the key has to be of the
+ * same kind. The test stand takes test money only and the live server live money only, so test
+ * cards never buy real plans. Messages name the variables only, never the key.
+ */
+function checkCreemMode(
+  apiBase: string,
+  apiKey: string,
+  target: RawEnv['DEPLOY_TARGET'],
+  report: (name: keyof RawEnv, reason: string) => void,
+) {
+  const base = CREEM_BASE.exec(apiBase);
+  if (!base) {
+    report('CREEM_API_BASE', 'must be https://api.creem.io/v1 or https://test-api.creem.io/v1');
+    return;
+  }
+  const testBase = base[1] !== undefined;
+  if (target === 'test' && !testBase) {
+    report('CREEM_API_BASE', 'must be https://test-api.creem.io/v1 on the test stand');
+    return;
+  }
+  if (target === 'production' && testBase) {
+    report('CREEM_API_BASE', 'must be https://api.creem.io/v1 with DEPLOY_TARGET=production');
+    return;
+  }
+  if (!apiKey) return;
+  if (apiKey.startsWith('creem_test_') !== testBase) {
+    report(
+      'CREEM_API_KEY',
+      testBase
+        ? 'must be a creem_test_ key with the test CREEM_API_BASE'
+        : 'must be a live key, not creem_test_, with the live CREEM_API_BASE',
+    );
+  }
+}
+
 function webOrigin(source: NodeJS.ProcessEnv, strict: boolean): string {
   const raw = runtime.webOrigin(source);
   // The URL constructor's error would include the entire input.
@@ -312,6 +350,9 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
             webhookSecret: env.FAKE_PAYMENTS_SECRET ?? 'dev-only-fake-payments-secret',
           }
         : { driver: 'off' };
+  if (production && payments.driver === 'creem' && payments.apiBase) {
+    checkCreemMode(payments.apiBase, payments.apiKey, env.DEPLOY_TARGET, report);
+  }
 
   let features = {} as Features;
   try {
