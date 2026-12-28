@@ -5,19 +5,15 @@
 	on_demand_tls {
 		ask http://api:4000/api/v1/billing/tls-check
 	}
-	# Applies to access and error logs alike: link tokens must not be written anywhere.
+	# Access and error logs keep only plain paths, up to the first token-bearing route.
+	# Drop ambiguous paths entirely: decoding or normalising them can reveal another route.
 	log default {
 		format filter {
 			wrap json
 			fields {
-				request>uri regexp `(/(?:i|t|find|unsubscribe|consent|verify|reset|join|invite-links|timeline-shares|finder)/)[^/?#&]+|([?&](?:token|code|key|signature|q|next)=)[^&#]+` `${1}${2}[redacted]`
-				request>headers>Referer delete
-				request>headers>Cookie delete
-				request>headers>Authorization delete
-				request>headers>Creem-Signature delete
-				request>headers>X-Csrf-Token delete
-				resp_headers>Location delete
-				resp_headers>Set-Cookie delete
+				request>uri regexp `(?i)^[^?]*(?:[^a-z0-9._~/?-]|//|/\.\.?/).*|(/(?:i|t|g|find|unsubscribe|consent|verify|reset|join|invite-links|timeline-shares|finder|guest|public/(?:weddings|brand|brand-logos)|checkouts?)/).*|\?.*` `${1}`
+				request>headers delete
+				resp_headers delete
 			}
 		}
 	}
