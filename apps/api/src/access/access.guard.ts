@@ -1,7 +1,7 @@
 import { Inject, Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AppError } from '@wp/core/errors';
-import { SERVER_RENDER_HEADER } from '@wp/core/http';
+import { EXPECTED_USER_HEADER, SERVER_RENDER_HEADER } from '@wp/core/http';
 import { decide, decideStudio, type Decision } from '@wp/core/policy';
 import type { FeatureKey } from '@wp/config/features';
 import type { Request, Response } from 'express';
@@ -109,7 +109,8 @@ export class AccessGuard implements CanActivate {
   ): Promise<SessionContext> {
     const token = this.cookies.read(request, SESSION_COOKIE);
     const slide = !request.headers[SERVER_RENDER_HEADER];
-    const session = token ? await this.sessions.resolve(token, { slide }) : null;
+    const expectedUserId = request.get(EXPECTED_USER_HEADER);
+    const session = token ? await this.sessions.resolve(token, { slide, expectedUserId }) : null;
     if (!token || !session) throw new AppError('unauthenticated');
     if (mutating && !this.csrf.matches(request, 'user', session.sessionId)) {
       throw new AppError('csrf_failed');

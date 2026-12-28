@@ -68,6 +68,7 @@ const LINK_STATE = {
   server: 'waiting',
   busy: 'waiting',
   signed_out: 'signedOut',
+  wrong_account: 'wrongAccount',
   no_access: 'failed',
 } as const;
 
@@ -179,17 +180,30 @@ export function TopBar(props: TopBarProps) {
       />
     );
 
+  const backLabel =
+    props.backHref === '/studio/halls' ? t('toolbar.backToHalls') : t('toolbar.back');
+  const backLink = (
+    <Tooltip content={backLabel}>
+      <Link
+        href={props.backHref}
+        onNavigate={onNavigate}
+        aria-label={backLabel}
+        className={cx(
+          'flex shrink-0 items-center justify-center rounded-m',
+          phone
+            ? 'size-11'
+            : 'size-9 hover:bg-surface-sunken max-md:size-11 pointer-coarse:size-11',
+        )}
+      >
+        <ArrowLeft size={phone ? 20 : 18} aria-hidden="true" />
+      </Link>
+    </Tooltip>
+  );
+
   if (phone) {
     return (
       <header className="flex h-14 shrink-0 items-center gap-1 border-b border-line bg-surface px-1">
-        <Link
-          href={props.backHref}
-          onNavigate={onNavigate}
-          aria-label={t('toolbar.back')}
-          className="flex size-11 shrink-0 items-center justify-center rounded-m"
-        >
-          <ArrowLeft size={20} aria-hidden="true" />
-        </Link>
+        {backLink}
         <div className="relative flex h-full min-w-0 flex-1 flex-col justify-center rounded-m has-focus-visible:outline-2 has-focus-visible:outline-focus">
           <h1 className={props.events.length ? 'sr-only' : 'truncate text-body-touch font-medium'}>
             {props.title}
@@ -241,16 +255,7 @@ export function TopBar(props: TopBarProps) {
     <header className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-b border-line bg-surface px-2 lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
       {/* Narrower than a wide screen, the drawing tools take a row of their own. */}
       <div className="flex h-14 min-w-0 items-center gap-2">
-        <Tooltip content={t('toolbar.back')}>
-          <Link
-            href={props.backHref}
-            onNavigate={onNavigate}
-            aria-label={t('toolbar.back')}
-            className="flex size-9 shrink-0 items-center justify-center rounded-m hover:bg-surface-sunken max-md:size-11 pointer-coarse:size-11"
-          >
-            <ArrowLeft size={18} aria-hidden="true" />
-          </Link>
-        </Tooltip>
+        {backLink}
         <h1
           className={cx(
             'truncate font-display text-display-s',

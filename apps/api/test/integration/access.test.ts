@@ -1,4 +1,6 @@
+import { EXPECTED_USER_HEADER } from '@wp/core/http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createScene, payload, signUp } from './floor-fixtures.js';
 import { errorCode, startTestApp, weddingInput, type Client, type TestApp } from './harness.js';
 
 let t: TestApp;
@@ -48,6 +50,39 @@ const subscribe = (studioId: string) =>
   });
 
 const open = (client: Client, id: string) => client.get<WeddingBody>(`/weddings/${id}`);
+
+describe('floor editor account', () => {
+  it('refuses another editor’s cookie on reads and writes, even with access and valid CSRF', async () => {
+    const scene = await createScene(t, { hall: { widthCm: 2000 } });
+    const other = await signUp(t);
+    await t.db.weddingMember.create({
+      data: {
+        weddingId: scene.weddingId,
+        userId: other.userId,
+        role: 'helper',
+        sections: ['seating'],
+      },
+    });
+    const floor = `${scene.base}/floor`;
+    const { plan } = await payload(scene);
+    const headers = {
+      [EXPECTED_USER_HEADER]: scene.userId,
+      'if-match': `"${plan.settingsRevision}"`,
+    };
+    const change = { widthCm: 2400 };
+    for (const reply of [
+      await other.client.request('GET', floor, undefined, headers),
+      await other.client.request('PATCH', floor, change, headers),
+    ]) {
+      expect([reply.status, errorCode(reply)]).toEqual([401, 'unauthenticated']);
+      expect(reply.headers.getSetCookie()).toEqual([]);
+    }
+    expect((await payload(scene)).plan).toEqual(plan);
+    expect((await scene.client.request('GET', floor, undefined, headers)).status).toBe(200);
+    expect((await scene.client.request('PATCH', floor, change, headers)).status).toBe(200);
+    expect((await payload(scene)).plan.widthCm).toBe(2400);
+  });
+});
 
 describe('couple', () => {
   it('owns the wedding and starts on the free plan', async () => {

@@ -8,6 +8,8 @@ const BASE = process.env.BASE_URL ?? 'http://localhost:3030';
 const SHOTS = process.env.SHOTS_DIR;
 /** Distance from the centre of a 180 cm round table to its first chair. */
 const CHAIR_RADIUS = 118;
+/** How far a dragged table may land from the pointer: one 20 cm grid step. */
+const DROP_TOLERANCE_CM = 20;
 const password = 'correct-horse-battery';
 const email = `smoke-${Date.now()}@example.test`;
 
@@ -83,6 +85,14 @@ async function screenPoint(page, x, y) {
   const [scale, ox, oy] = (await canvas.getAttribute('data-view')).split(',').map(Number);
   const box = await canvas.boundingBox();
   return { x: box.x + ox + x * scale, y: box.y + oy + y * scale };
+}
+
+function assertNear(actual, expected, label) {
+  const off = Math.max(Math.abs(actual.x - expected.x), Math.abs(actual.y - expected.y));
+  assert.ok(
+    off <= DROP_TOLERANCE_CM,
+    `${label}: at ${actual.x},${actual.y}, expected ${expected.x},${expected.y}`,
+  );
 }
 
 async function drag(page, from, to) {
@@ -346,6 +356,62 @@ try {
     // The browser's own report of the answers this step made up.
     problems.splice(0, problems.length, ...problems.filter((text) => !text.includes('503')));
   });
+
+  const freshTab = async () => {
+    const tab = await first.context.newPage();
+    watch(tab);
+    await openPlan(tab, url);
+    return tab;
+  };
+
+  await step('closing a tab while its hall width request is in flight', async () => {
+    const tab = await freshTab();
+    const before = (await floor()).plan.widthCm;
+    await tab.keyboard.press('Escape');
+    const field = tab.getByRole('textbox', { name: /Ширина/ }).first();
+    await field.fill(String(before / 100 + 1));
+    const sent = tab.waitForRequest(
+      (request) => request.method() === 'PATCH' && request.url().endsWith(base),
+    );
+    await field.press('Enter');
+    await sent;
+    await tab.close();
+    // Read through the API so no other editor can finish the job for this tab.
+    const until = Date.now() + 5000;
+    while ((await floor()).plan.widthCm === before && Date.now() < until) {
+      await page.waitForTimeout(100);
+    }
+    assert.equal((await floor()).plan.widthCm, before + 100);
+  });
+
+  await step(
+    'a session that ends with an edit unsent: the page stays and saves later',
+    async () => {
+      // The other tab would be sent to sign in by the same ended session.
+      await page.goto('about:blank');
+      const tab = await freshTab();
+      const start = await tableAt('2');
+      const cookies = await first.context.cookies();
+      const sessionCookie = cookies.find((c) => c.name.endsWith('wp_session'));
+      await first.context.clearCookies({ name: sessionCookie.name });
+      await drag(
+        tab,
+        await screenPoint(tab, start.x, start.y),
+        await screenPoint(tab, start.x, start.y + 100),
+      );
+      await tab.evaluate(() => globalThis.document.dispatchEvent(new Event('visibilitychange')));
+      await tab.getByTestId('link-banner').getByText('Ви вийшли з облікового запису').waitFor();
+      await tab.waitForTimeout(3000);
+      assert.ok(new URL(tab.url()).pathname.endsWith('/seating'), tab.url());
+      await first.context.addCookies([sessionCookie]);
+      await tab.getByTestId('link-banner').waitFor({ state: 'detached', timeout: 30_000 });
+      await saved(tab);
+      assertNear(await tableAt('2'), { x: start.x, y: start.y + 100 }, 'the edit');
+      await tab.close();
+      // The browser's own report of the refusals this step caused.
+      problems.splice(0, problems.length, ...problems.filter((text) => !text.includes('401')));
+    },
+  );
 
   await step('tablet: what can be done with a table is on screen', async () => {
     const tablet = await session(

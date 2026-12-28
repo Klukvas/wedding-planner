@@ -5,7 +5,8 @@
 import { ApiError } from '../api/error';
 
 /** Why the plan is not reaching the server; `ok` when it is. */
-export type Link = 'ok' | 'offline' | 'server' | 'busy' | 'signed_out' | 'no_access';
+type RetryLink = 'offline' | 'server' | 'busy' | 'signed_out' | 'wrong_account';
+export type Link = 'ok' | RetryLink | 'no_access';
 
 export type Failure =
   /**
@@ -14,7 +15,7 @@ export type Failure =
    */
   | {
       kind: 'retry';
-      link: 'offline' | 'server' | 'busy' | 'signed_out';
+      link: RetryLink;
       maybeApplied: boolean;
       afterMs?: number;
     }
@@ -29,11 +30,12 @@ export const REQUEST_TIMEOUT_MS = 20_000;
 
 export const deadline = (): AbortSignal => AbortSignal.timeout(REQUEST_TIMEOUT_MS);
 
-const retry = (
-  link: 'offline' | 'server' | 'busy' | 'signed_out',
-  maybeApplied: boolean,
-  afterMs?: number,
-): Failure => ({ kind: 'retry', link, maybeApplied, ...(afterMs ? { afterMs } : null) });
+const retry = (link: RetryLink, maybeApplied: boolean, afterMs?: number): Failure => ({
+  kind: 'retry',
+  link,
+  maybeApplied,
+  ...(afterMs ? { afterMs } : null),
+});
 
 export function classify(error: unknown): Failure {
   if (!(error instanceof ApiError)) {
@@ -51,7 +53,11 @@ export function classify(error: unknown): Failure {
   // A success nobody could read is a lost reply.
   if (status >= 500 || status === 408 || status < 400) return retry('server', true);
   if (code === 'stale_version' || code === 'seat_taken' || status === 412) return { kind: 'stale' };
-  if (code === 'unauthenticated' || code === 'csrf_failed') return retry('signed_out', false);
+  if (code === 'unauthenticated') {
+    const details = error.details as { reason?: unknown } | null;
+    return retry(details?.reason === 'wrong_account' ? 'wrong_account' : 'signed_out', false);
+  }
+  if (code === 'csrf_failed') return retry('signed_out', false);
   // Without the API's own error body it was something in between that answered.
   if (code === 'internal_error' && [401, 403, 404].includes(status)) return retry('server', false);
   if (code === 'forbidden' || code === 'email_not_verified' || code === 'not_found') {

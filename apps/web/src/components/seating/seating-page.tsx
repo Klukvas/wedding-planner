@@ -8,12 +8,13 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Spinner } from '@/components/ui/spinner';
 import { FloorEngine } from '@/lib/floor/engine';
 import { weddingFloorAdapter } from '@/lib/floor/http-adapter';
-import { useLiveFeed } from '@/lib/query/live';
+import { holdSignInWhileUnsaved, useLiveFeed } from '@/lib/query/live';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { Editor } from './editor';
 import type { EventChoice } from './top-bar';
 
 export function SeatingPage({
+  userId,
   weddingId,
   eventId,
   events,
@@ -22,6 +23,7 @@ export function SeatingPage({
   versions,
   live,
 }: {
+  userId: string;
   weddingId: string;
   eventId: string;
   events: readonly EventChoice[];
@@ -35,8 +37,8 @@ export function SeatingPage({
   const router = useRouter();
   const errorText = useErrorText();
   const adapter = useMemo(
-    () => weddingFloorAdapter(weddingId, eventId, { versions }),
-    [weddingId, eventId, versions],
+    () => weddingFloorAdapter(weddingId, eventId, { versions, userId }),
+    [weddingId, eventId, versions, userId],
   );
   const [payload, setPayload] = useState(initial);
   const [failure, setFailure] = useState<unknown>(null);
@@ -66,6 +68,8 @@ export function SeatingPage({
     void engine.poll();
     return disconnect;
   }, [engine]);
+
+  useEffect(() => (engine ? holdSignInWhileUnsaved(engine) : undefined), [engine]);
 
   useEffect(() => engine?.store.subscribe((s) => setCutOff(s.link !== 'ok')), [engine]);
 

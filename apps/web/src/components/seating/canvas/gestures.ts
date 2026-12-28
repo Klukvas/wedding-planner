@@ -308,8 +308,11 @@ export class Gestures {
   private readonly flush = () => {
     const event = this.latest;
     this.forget();
-    const at = event && this.pointers.get(event.pointerId);
-    if (event && at) this.apply(at, event);
+    if (!event || !this.pointers.has(event.pointerId)) return;
+    // A banner can move the canvas between the event and this frame.
+    const at = this.local(event);
+    this.pointers.set(event.pointerId, at);
+    this.apply(at, event);
   };
 
   private apply(at: Pointer, event: PointerEvent): void {
@@ -484,6 +487,8 @@ export class Gestures {
   }
 
   private readonly up = (event: PointerEvent) => {
+    // A layout change after the last frame need not produce another pointermove.
+    if (this.mode.kind === 'move' && this.pointers.has(event.pointerId)) this.latest = event;
     this.flush();
     if (!this.pointers.delete(event.pointerId)) return;
     const mode = this.mode;
