@@ -1,4 +1,5 @@
 import type { SessionDto } from '@wp/core/contracts/auth';
+import { EXPECTED_USER_HEADER } from '@wp/core/http';
 import { hashToken } from '@wp/core/tokens';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { errorCode, startTestApp, type TestApp } from './harness.js';
@@ -71,6 +72,32 @@ describe('register and sessions', () => {
     expect([unknown.status, errorCode(unknown)]).toEqual([401, 'invalid_credentials']);
     const right = await t.client().post('/auth/login', { email: 'bob@example.test', password });
     expect(right.status).toBe(200);
+  });
+
+  it('does not renew a different account’s session before refusing the request', async () => {
+    const client = t.client();
+    const userId = await client.register('refresh@example.test');
+    const where = { userId };
+    await t.db.session.updateMany({ where, data: { lastSeenAt: new Date(0) } });
+    const before = await t.db.session.findFirstOrThrow({ where });
+    for (const expected of ['another-user', '']) {
+      const reply = await client.request('GET', '/auth/me', undefined, {
+        [EXPECTED_USER_HEADER]: expected,
+      });
+      expect(reply.status).toBe(401);
+      expect(reply.body).toEqual({
+        error: {
+          code: 'unauthenticated',
+          message: 'unauthenticated',
+          details: { reason: 'wrong_account' },
+        },
+      });
+      expect(reply.headers.getSetCookie()).toEqual([]);
+      expect(await t.db.session.findFirstOrThrow({ where })).toEqual(before);
+    }
+    const renewed = await client.get('/auth/me');
+    expect(renewed.status).toBe(200);
+    expect(renewed.headers.getSetCookie()).toHaveLength(2);
   });
 
   it('rejects an expired session', async () => {

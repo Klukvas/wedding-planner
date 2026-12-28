@@ -9,6 +9,7 @@ const ICONS = {
   server: CloudOff,
   busy: CloudOff,
   signed_out: LogIn,
+  wrong_account: LogIn,
   no_access: ShieldOff,
 };
 
@@ -16,6 +17,7 @@ const ICONS = {
 export function LinkBanner({ link }: { link: Link }) {
   const t = useTranslations('seating.link');
   if (link === 'ok') return null;
+  const otherAccount = link === 'wrong_account';
   const Icon = ICONS[link];
   return (
     <p
@@ -24,16 +26,16 @@ export function LinkBanner({ link }: { link: Link }) {
       className="flex flex-wrap items-center gap-x-2 bg-warn-soft px-4 py-2 text-small text-warn"
     >
       <Icon size={16} aria-hidden="true" className="shrink-0" />
-      <span className="min-w-0 flex-1">{t(link)}</span>
-      {link === 'signed_out' ? (
+      <span className="min-w-0 flex-[1_1_16rem]">{t(link)}</span>
+      {link === 'signed_out' || otherAccount ? (
         // A new tab keeps this one, and the edits waiting in it.
         <a
-          href="/login"
+          href={otherAccount ? '/app' : '/login'}
           target="_blank"
           rel="noopener"
-          className="inline-flex min-h-8 items-center font-medium underline underline-offset-3 max-md:min-h-11 pointer-coarse:min-h-11"
+          className="inline-flex min-h-11 min-w-11 max-w-full items-center justify-center font-medium underline underline-offset-3"
         >
-          {t('signIn')}
+          {t(otherAccount ? 'openAccount' : 'signIn')}
         </a>
       ) : null}
     </p>

@@ -10,8 +10,6 @@ const SHOTS = process.env.SHOTS_DIR;
 const CHAIR_RADIUS = 118;
 /** How far a dragged table may land from the pointer: one 20 cm grid step. */
 const DROP_TOLERANCE_CM = 20;
-/** One drag in the steps that make two in a row. */
-const DRAG_STEP_CM = 200;
 const password = 'correct-horse-battery';
 const email = `smoke-${Date.now()}@example.test`;
 
@@ -359,92 +357,30 @@ try {
     problems.splice(0, problems.length, ...problems.filter((text) => !text.includes('503')));
   });
 
-  /** Writes of the plan that never get through, as on a line that drops them. */
-  const dropWrites = (target) =>
-    target.route(/\/api\/v1\/.*\/(floor|seating)/, (route) =>
-      route.request().method() === 'GET' ? route.fallback() : route.abort(),
-    );
-  const keptInBrowser = (target) =>
-    target.waitForFunction(() =>
-      Object.keys(globalThis.localStorage).some((key) => key.startsWith('wp-floor:')),
-    );
-  /** Waits until the page holds the element near a point, by its last unsent move. */
-  const keptAt = (target, id, point) =>
-    target.waitForFunction(
-      ({ id, point, tolerance }) => {
-        const storage = globalThis.localStorage;
-        const moves = Object.keys(storage)
-          .filter((key) => key.startsWith('wp-floor:'))
-          .flatMap((key) => JSON.parse(storage.getItem(key)).actions ?? [])
-          .flatMap((action) => action.writes)
-          .filter((write) => write.kind === 'element' && write.prop === 'position');
-        const last = moves.findLast((write) => write.id === id)?.after;
-        return (
-          last !== undefined &&
-          Math.max(Math.abs(last.x - point.x), Math.abs(last.y - point.y)) <= tolerance
-        );
-      },
-      { id, point, tolerance: DROP_TOLERANCE_CM },
-    );
   const freshTab = async () => {
     const tab = await first.context.newPage();
     watch(tab);
     await openPlan(tab, url);
     return tab;
   };
-  /** Opens the plan again after a closed tab: what it left unsent is made again. */
-  const reopen = async () => {
-    const tab = await freshTab();
-    await tab.getByText('Відновлено незбережені зміни').first().waitFor({ timeout: 15_000 });
-    await saved(tab);
-    await tab.close();
-  };
 
-  await step('a tab closed with two drags unsent: both are saved on the next open', async () => {
-    const tab = await freshTab();
-    const start = await tableAt('1');
-    await dropWrites(tab);
-    // Each drag is ten times the tolerance, so one drag cannot pass for both.
-    const firstOnly = { x: start.x, y: start.y - DRAG_STEP_CM };
-    const moved = { x: start.x + DRAG_STEP_CM, y: start.y - DRAG_STEP_CM };
-    await drag(
-      tab,
-      await screenPoint(tab, start.x, start.y),
-      await screenPoint(tab, firstOnly.x, firstOnly.y),
-    );
-    // The second drag starts where the first one put the table, so it must have landed.
-    await keptAt(tab, start.id, firstOnly);
-    await tab.keyboard.press('Escape');
-    await drag(
-      tab,
-      await screenPoint(tab, firstOnly.x, firstOnly.y),
-      await screenPoint(tab, moved.x, moved.y),
-    );
-    await keptInBrowser(tab);
-    await tab.close();
-    const meanwhile = await tableAt('1');
-    assert.deepEqual([meanwhile.x, meanwhile.y], [start.x, start.y]);
-    await reopen();
-    const after = await tableAt('1');
-    assertNear(after, moved, 'both drags');
-    assert.ok(
-      Math.abs(after.x - firstOnly.x) > DRAG_STEP_CM / 2,
-      `only the first drag: ${after.x}`,
-    );
-  });
-
-  await step('a tab closed with the hall width unsent: it is saved on the next open', async () => {
+  await step('closing a tab while its hall width request is in flight', async () => {
     const tab = await freshTab();
     const before = (await floor()).plan.widthCm;
-    await dropWrites(tab);
     await tab.keyboard.press('Escape');
     const field = tab.getByRole('textbox', { name: /Ширина/ }).first();
     await field.fill(String(before / 100 + 1));
+    const sent = tab.waitForRequest(
+      (request) => request.method() === 'PATCH' && request.url().endsWith(base),
+    );
     await field.press('Enter');
-    await keptInBrowser(tab);
+    await sent;
     await tab.close();
-    assert.equal((await floor()).plan.widthCm, before);
-    await reopen();
+    // Read through the API so no other editor can finish the job for this tab.
+    const until = Date.now() + 5000;
+    while ((await floor()).plan.widthCm === before && Date.now() < until) {
+      await page.waitForTimeout(100);
+    }
     assert.equal((await floor()).plan.widthCm, before + 100);
   });
 

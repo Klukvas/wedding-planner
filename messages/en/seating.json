@@ -12,6 +12,8 @@
     "busy": "Too many requests at once. Your changes stay on this page and are saved shortly.",
     "signed_out": "You have been signed out. Your changes stay on this page: sign in in a new tab to save them.",
     "no_access": "You no longer have access to this plan. Changes are not saved.",
+    "wrong_account": "Another account is signed in. To keep working here, sign out of that account and sign in to your own. Any unsaved changes stay in this tab and will be saved automatically when you sign back in.",
+    "openAccount": "Open the other account",
     "signIn": "Sign in"
   },
   "readOnly": "View only: the plan cannot be changed right now.",
@@ -44,10 +46,12 @@
     "offline": "Offline",
     "failed": "Not saved",
     "waiting": "Waiting for the server",
+    "wrongAccount": "Other account",
     "signedOut": "Signed out"
   },
   "toolbar": {
     "back": "Back to the wedding",
+    "backToHalls": "Back to hall templates",
     "label": "Plan tools",
     "select": "Select",
     "hand": "Pan",
@@ -346,8 +350,7 @@
     "dropped": "Your change was not saved. {reason}",
     "noAccess": "Your change was not saved: it is gone, or your access has changed.",
     "replayPartial": "Done only in part: your partner has since changed the rest.",
-    "rejected": "The server did not accept this change, and it was not saved.",
-    "restored": "Restored {count, plural, one {# unsaved change} other {# unsaved changes}}"
+    "rejected": "The server did not accept this change, and it was not saved."
   },
   "shortcuts": {
     "title": "Keyboard shortcuts",

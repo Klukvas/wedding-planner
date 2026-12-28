@@ -5,6 +5,8 @@ import type { FeedDto } from '@wp/core/contracts/rsvp';
 import { useEffect, useRef } from 'react';
 import { api } from '../api/client';
 import { ApiError } from '../api/error';
+import type { FloorEngine } from '../floor/engine';
+import { classify } from '../floor/failure';
 
 /** The pace PLAN.md sets for following other people's changes on a visible page. */
 export const LIVE_INTERVAL_MS = 3000;
@@ -13,21 +15,20 @@ export const LIVE_INTERVAL_MS = 3000;
 export const feedHead = (feed: Pick<FeedDto, 'entries'> | undefined): number | undefined =>
   feed && (feed.entries[0]?.seq ?? 0);
 
-/** Holders that must not be sent away to sign in: their edits live only in this page. */
-let signInHolds = 0;
+const held = new Set<FloorEngine>();
 
-/**
- * Keeps the page where it is when the session ends, until the returned function runs. Only the
- * floor plan uses it: it keeps its edits and offers sign-in in a new tab. Forms elsewhere rely
- * on the reload to sign in and get their drafts back.
- */
-export function holdSignIn(): () => void {
-  signInHolds += 1;
-  let released = false;
+/** Keep an open plan with edits to save or a sign-in banner on the page. */
+export function holdSignInWhileUnsaved(engine: FloorEngine): () => void {
+  const update = () => {
+    const { pending, link } = engine.state;
+    if (pending > 0 || link === 'signed_out' || link === 'wrong_account') held.add(engine);
+    else held.delete(engine);
+  };
+  const stop = engine.store.subscribe(update);
+  update();
   return () => {
-    if (released) return;
-    released = true;
-    signInHolds -= 1;
+    stop();
+    held.delete(engine);
   };
 }
 
@@ -39,7 +40,10 @@ type Here = Pick<Location, 'pathname' | 'search' | 'assign'>;
  */
 export function signInAgain(error: unknown, here: Here = window.location): boolean {
   if (!(error instanceof ApiError) || error.code !== 'unauthenticated') return false;
-  if (signInHolds > 0) return true;
+  if (held.size > 0) return true;
+  // A query can notice the account switch before the editor's next poll shows the banner.
+  const failure = classify(error);
+  if (failure.kind === 'retry' && failure.link === 'wrong_account') return true;
   const next = encodeURIComponent(here.pathname + here.search);
   here.assign(`/login?next=${next}`);
   return true;

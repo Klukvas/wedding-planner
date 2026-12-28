@@ -12,6 +12,8 @@
     "busy": "Zbyt wiele żądań naraz. Zmiany zostają na tej stronie i zaraz się zapiszą.",
     "signed_out": "Wylogowano Was. Zmiany zostają na tej stronie: zalogujcie się w nowej karcie, aby je zapisać.",
     "no_access": "Nie macie już dostępu do tego planu. Zmiany się nie zapisują.",
+    "wrong_account": "Zalogowano się na inne konto. Aby dalej tu pracować, wylogujcie się z tamtego konta i zalogujcie się na swoje. Jeśli są niezapisane zmiany, pozostaną w tej karcie i zapiszą się automatycznie po zalogowaniu.",
+    "openAccount": "Otwórz tamto konto",
     "signIn": "Zaloguj się"
   },
   "readOnly": "Tylko podgląd: planu nie można teraz zmieniać.",
@@ -44,10 +46,12 @@
     "offline": "Offline",
     "failed": "Nie zapisano",
     "waiting": "Czekamy na serwer",
+    "wrongAccount": "Złe konto",
     "signedOut": "Wylogowano"
   },
   "toolbar": {
     "back": "Wróć do wesela",
+    "backToHalls": "Wróć do szablonów sal",
     "label": "Narzędzia planu",
     "select": "Zaznaczanie",
     "hand": "Przesuwanie planu",
@@ -346,8 +350,7 @@
     "dropped": "Zmiany nie zapisano. {reason}",
     "noAccess": "Zmiany nie zapisano: tego już nie ma albo zmienił się Wasz dostęp.",
     "replayPartial": "Wykonano tylko częściowo: resztę druga osoba już zmieniła.",
-    "rejected": "Serwer nie przyjął tej zmiany i jej nie zapisał.",
-    "restored": "Przywrócono niezapisane zmiany: {count, plural, one {# zmiana} few {# zmiany} many {# zmian} other {# zmiany}}"
+    "rejected": "Serwer nie przyjął tej zmiany i jej nie zapisał."
   },
   "shortcuts": {
     "title": "Skróty klawiszowe",

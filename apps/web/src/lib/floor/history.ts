@@ -130,12 +130,6 @@ function replayOf(entry: Entry, turn: (write: Change) => Change, backwards = fal
   };
 }
 
-export function bare({
-  intent: _,
-  refused: __,
-  stale: ___,
-  replay: ____,
-  ...change
-}: Write): Change {
+function bare({ intent: _, refused: __, stale: ___, replay: ____, ...change }: Write): Change {
   return change as Change;
 }

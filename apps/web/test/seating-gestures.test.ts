@@ -35,12 +35,13 @@ const runFrame = () => {
 
 function setup() {
   const listeners = new Map<string, (event: unknown) => void>();
+  const box = { left: 0, top: 0 };
   const surface = {
     style: {},
     addEventListener: (type: string, listener: (event: unknown) => void) =>
       listeners.set(type, listener),
     removeEventListener: () => undefined,
-    getBoundingClientRect: () => ({ left: 0, top: 0 }),
+    getBoundingClientRect: () => box,
     setPointerCapture: () => undefined,
     releasePointerCapture: () => undefined,
     focus: () => undefined,
@@ -88,7 +89,7 @@ function setup() {
       shiftKey: false,
       altKey: false,
     });
-  return { gestures, painter, engine, lifted, hooks, ui, send };
+  return { box, gestures, painter, engine, lifted, hooks, ui, send };
 }
 
 /** Picks the table up by its middle. */
@@ -132,6 +133,19 @@ describe('pointer movement and frames', () => {
     t.lifted.follow.mockClear();
     runFrame();
     expect(t.lifted.follow).not.toHaveBeenCalled();
+  });
+
+  it('measures the surface again when a banner moves it before the frame and before release', () => {
+    const t = setup();
+    lift(t);
+    t.send('pointermove', 300, 250);
+    t.box.top = 40;
+    runFrame();
+    expect(t.lifted.follow).toHaveBeenLastCalledWith({ x: 100, y: 10 });
+    t.box.top = 60;
+    t.painter.view.y = -30;
+    t.send('pointerup', 300, 250);
+    expect(committed(t)).toEqual([{ x: 300, y: 220 }]);
   });
 
   it('forgets a movement not yet shown when the drag is abandoned', () => {

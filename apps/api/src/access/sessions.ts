@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { LIMITS } from '@wp/config/limits';
+import { AppError } from '@wp/core/errors';
 import { hashToken, randomSecret } from '@wp/core/tokens';
 import type { Db, DbClient } from '@wp/db';
 import { DB } from '../infra/tokens.js';
@@ -34,12 +35,19 @@ export class Sessions {
   }
 
   /** `slide: false` for callers that cannot deliver the renewed cookie to the browser. */
-  async resolve(token: string, { slide = true } = {}): Promise<ResolvedSession | null> {
+  async resolve(
+    token: string,
+    { slide = true, expectedUserId }: { slide?: boolean; expectedUserId?: string } = {},
+  ): Promise<ResolvedSession | null> {
     const session = await this.db.session.findUnique({
       where: { tokenHash: hashToken(token) },
       include: { user: true },
     });
     if (!session || session.expiresAt.getTime() <= Date.now()) return null;
+    // A retry from an old tab must not extend the next account's session.
+    if (expectedUserId !== undefined && expectedUserId !== session.userId) {
+      throw new AppError('unauthenticated', undefined, { reason: 'wrong_account' });
+    }
     const resolved: ResolvedSession = { sessionId: session.id, user: session.user };
     // Writing once a day is enough for a 30 day sliding window.
     if (slide && Date.now() - session.lastSeenAt.getTime() > DAY_MS) {

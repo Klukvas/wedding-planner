@@ -1,64 +1,44 @@
-import { describe, expect, it, vi } from 'vitest';
+import { EXPECTED_USER_HEADER } from '@wp/core/http';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/lib/api/error.js';
-import type { FloorEngine } from '../src/lib/floor/engine.js';
-import type { JournalLocks, JournalStorage } from '../src/lib/floor/journal.js';
-import { holdSignInWhileUnsaved, keepUnsent } from '../src/lib/floor/keep-unsent.js';
-import { signInAgain } from '../src/lib/query/live.js';
+import { FloorEngine } from '../src/lib/floor/engine.js';
+import { weddingFloorAdapter } from '../src/lib/floor/http-adapter.js';
+import { holdSignInWhileUnsaved, signInAgain } from '../src/lib/query/live.js';
 import { server, tick } from './floor-server.js';
 
-const memoryStorage = (): JournalStorage & { items: Map<string, string> } => {
-  const items = new Map<string, string>();
-  return {
-    items,
-    get length() {
-      return items.size;
-    },
-    key: (index) => [...items.keys()][index] ?? null,
-    getItem: (key) => items.get(key) ?? null,
-    setItem: (key, value) => void items.set(key, value),
-    removeItem: (key) => void items.delete(key),
-  };
-};
+const USER = 'u1';
 
-/** Web Locks of one browser; `close` is the tab going away with every lock it held. */
-const browserTabs = () => {
-  const held = new Map<string, symbol>();
-  return (): JournalLocks & { close: () => void } => {
-    const owner = Symbol('tab');
-    return {
-      async request(name, options, callback) {
-        if (held.has(name)) {
-          if (options.ifAvailable) return callback(null);
-          throw new Error('the test never waits for a lock');
-        }
-        held.set(name, owner);
-        try {
-          return await callback({ name });
-        } finally {
-          if (held.get(name) === owner) held.delete(name);
-        }
-      },
-      close: () => {
-        for (const [name, by] of held) if (by === owner) held.delete(name);
-      },
-    };
-  };
-};
-
-const settle = async () => {
-  for (let i = 0; i < 20; i += 1) await tick();
-};
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const drag = (engine: FloorEngine, id: string, x: number) =>
   engine.change((doc) => {
     doc.elements[id]!.x = x;
   });
 
-describe('an ended session while the plan has unsent edits', () => {
+describe('signing in again while the plan is open', () => {
   const here = () => ({ pathname: '/app/w/1/seating', search: '', assign: vi.fn() });
   const signedOut = new ApiError('unauthenticated', 401);
 
-  it('keeps the page while edits wait, and signs in again once they are sent', async () => {
+  it('keeps a saved plan open only for a wrong account before the first failed poll', () => {
+    const leave = holdSignInWhileUnsaved(server().editor('a').engine);
+    const page = here();
+    try {
+      const wrongAccount = new ApiError('unauthenticated', 401, { reason: 'wrong_account' });
+      expect(signInAgain(wrongAccount, page)).toBe(true);
+      expect(page.assign).not.toHaveBeenCalled();
+
+      expect(signInAgain(signedOut, page)).toBe(true);
+      expect(page.assign).toHaveBeenCalledWith('/login?next=%2Fapp%2Fw%2F1%2Fseating');
+    } finally {
+      leave();
+    }
+  });
+
+  it('holds sign-in only while the editor is open', async () => {
+    const page = new EventTarget();
+    vi.stubGlobal('window', page);
     const srv = server();
     const ed = srv.editor('a');
     const leave = holdSignInWhileUnsaved(ed.engine);
@@ -68,11 +48,11 @@ describe('an ended session while the plan has unsent edits', () => {
     expect(signInAgain(signedOut, waiting)).toBe(true);
     expect(waiting.assign).not.toHaveBeenCalled();
 
-    // Leaving the editor does not let go while the edit is still on its way.
     leave();
     expect(signInAgain(signedOut, waiting)).toBe(true);
-    expect(waiting.assign).not.toHaveBeenCalled();
+    expect(waiting.assign).toHaveBeenCalledOnce();
 
+    expect(page.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
     ed.release();
     await ed.engine.settled();
     await tick();
@@ -97,65 +77,140 @@ describe('an ended session while the plan has unsent edits', () => {
     expect(after.assign).toHaveBeenCalled();
   });
 
-  it('lets go once the editor is left, since the browser keeps the edit for the next open', async () => {
-    const srv = server();
-    const storage = memoryStorage();
-    const tab = browserTabs();
-    const locks = tab();
-    const ed = srv.editor('a');
-    ed.engine.connect();
-    const leave = keepUnsent(ed.engine, { userId: 'u1', storage, locks, onRestored: () => {} });
-    await settle();
-    ed.down(() => signedOut);
-    drag(ed.engine, 't7', 300);
-    await settle();
-    expect(ed.engine.state.pending).toBeGreaterThan(0);
-    const open = here();
-    expect(signInAgain(signedOut, open)).toBe(true);
-    expect(open.assign).not.toHaveBeenCalled();
-
-    // The 401 is asked again for ever; other pages must still be able to sign in.
-    leave();
-    const left = here();
-    expect(signInAgain(signedOut, left)).toBe(true);
-    expect(left.assign).toHaveBeenCalledWith('/login?next=%2Fapp%2Fw%2F1%2Fseating');
-    expect(storage.items.size).toBe(1);
-
-    // The tab still sends the edit itself, so no other page takes it in meanwhile.
-    let restored = 0;
-    const other = srv.editor('b');
-    other.engine.connect();
-    keepUnsent(other.engine, {
-      userId: 'u1',
-      storage,
-      locks: tab(),
-      onRestored: (n) => (restored = n),
-    });
-    await settle();
-    expect(restored).toBe(0);
-    expect(storage.items.size).toBe(1);
-
-    // Signing in reloads the tab; the next open makes the edit again.
-    locks.close();
-    const next = srv.editor('c');
-    next.engine.connect();
-    keepUnsent(next.engine, {
-      userId: 'u1',
-      storage,
-      locks: tab(),
-      onRestored: (n) => (restored = n),
-    });
-    await settle();
-    await next.engine.settled();
-    expect(restored).toBe(1);
-    expect(srv.element('t7').x).toBe(300);
-    expect(storage.items.size).toBe(0);
-  });
-
   it('still sends a form with unsaved edits elsewhere to sign in', () => {
     const page = { pathname: '/app/w/1/guests', search: '?edit=g1', assign: vi.fn() };
     expect(signInAgain(signedOut, page)).toBe(true);
     expect(page.assign).toHaveBeenCalledWith('/login?next=%2Fapp%2Fw%2F1%2Fguests%3Fedit%3Dg1');
     expect(signInAgain(new ApiError('forbidden', 403), page)).toBe(false);
+  });
+});
+
+describe('floor requests', () => {
+  const reply = (body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  it.each(['same user', 'another user first'])(
+    'saves the pending edit only after the same account signs back in (%s)',
+    async (scenario) => {
+      const srv = server();
+      const base = srv.editor('server').engine.adapter;
+      const initial = (await base.load())!;
+      let session: string | null = null;
+      const savedBy: string[] = [];
+      vi.stubGlobal('document', { cookie: '' });
+      vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+        const expected = new Headers(init.headers).get(EXPECTED_USER_HEADER);
+        if (!session || (expected !== null && expected !== session)) {
+          const details = session ? { reason: 'wrong_account' } : undefined;
+          return new Response(JSON.stringify({ error: { code: 'unauthenticated', details } }), {
+            status: 401,
+          });
+        }
+        savedBy.push(session);
+        return reply(await base.updatePlan(1, { widthCm: 2400 }));
+      });
+      const adapter = weddingFloorAdapter('w', 'e', { userId: USER, versions: false });
+      let retry = () => {};
+      const engine = new FloorEngine(adapter, initial, {
+        wait: () => new Promise<void>((resolve) => (retry = resolve)),
+      });
+      const leave = holdSignInWhileUnsaved(engine);
+      const page = { pathname: '/app/w/1/seating', search: '', assign: vi.fn() };
+      engine.updatePlan({ widthCm: 2400 });
+      await tick();
+      expect(engine.state.link).toBe('signed_out');
+      if (scenario === 'another user first') {
+        session = 'other';
+        retry();
+        await tick();
+        expect(engine.state).toMatchObject({ link: 'wrong_account', pending: 1 });
+        session = null;
+        retry();
+        await tick();
+        expect(engine.state).toMatchObject({ link: 'signed_out', pending: 1 });
+        expect(savedBy).toEqual([]);
+        signInAgain(new ApiError('unauthenticated', 401), page);
+        expect(page.assign).not.toHaveBeenCalled();
+      }
+      session = USER;
+      retry();
+      await engine.settled();
+      expect(savedBy).toEqual([USER]);
+      expect(engine.state).toMatchObject({ link: 'ok', pending: 0, plan: { widthCm: 2400 } });
+      signInAgain(new ApiError('unauthenticated', 401), page);
+      expect(page.assign).toHaveBeenCalledOnce();
+      leave();
+    },
+  );
+
+  it('binds reads, retries, seating and version requests to the original account', async () => {
+    const fetcher = vi.fn(async (_url: string, _init: RequestInit) => reply({ versions: [] }));
+    vi.stubGlobal('fetch', fetcher);
+    const browser = { cookie: 'wp_csrf=first' };
+    vi.stubGlobal('document', browser);
+    const adapter = weddingFloorAdapter('w', 'e', { userId: USER, versions: true });
+    await adapter.load();
+    await adapter.changes(1);
+    await adapter.updatePlan(1, { widthCm: 2400 });
+    browser.cookie = 'wp_csrf=second';
+    await adapter.updatePlan(1, { widthCm: 2400 });
+    await adapter.seating!.autoseat(false);
+    await adapter.seating!.releaseDeclined();
+    const [url, init] = fetcher.mock.calls.at(-1)!;
+    expect(url).toMatch(/\/seating\/release-declined$/);
+    expect(init.body).toBe(JSON.stringify({}));
+    await adapter.versions!.list();
+    await adapter.versions!.save('one');
+    await adapter.versions!.preview('v');
+    await adapter.versions!.restore('v');
+    await adapter.versions!.remove('v');
+    for (const [, init] of fetcher.mock.calls) {
+      expect(init.headers).toMatchObject({ [EXPECTED_USER_HEADER]: USER });
+    }
+    expect(fetcher.mock.calls[3]![1].headers).toMatchObject({
+      'if-match': '"1"',
+      'x-csrf-token': 'second',
+    });
+  });
+
+  it('uses keepalive for floor writes below 60,000 bytes', async () => {
+    const fetcher = vi.fn(async (_url: string, _init: RequestInit) => reply({}));
+    vi.stubGlobal('fetch', fetcher);
+    vi.stubGlobal('document', { cookie: '' });
+    const adapter = weddingFloorAdapter('w', 'e', { userId: USER, versions: false });
+    const element = { id: 't1', type: 'round' as const, x: 0, y: 0, w: 180, h: 180 };
+    await adapter.createElement(element);
+    await adapter.restoreElement('t1', 2);
+    await adapter.moveElements([{ id: 't1', revision: 1, x: 5, y: 5 }]);
+    await adapter.updatePlan(1, { widthCm: 2400 });
+    await adapter.seating!.batch([{ guestId: 'g1', expect: null, to: null }], 3);
+    await adapter.updateElement('t1', 1, { x: 9 });
+    await adapter.removeElement('t1', 1);
+    expect(fetcher.mock.calls.map(([, init]) => init.keepalive)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+    ]);
+
+    fetcher.mockClear();
+    const text = 'я'.repeat(29_994) + 'x';
+    await adapter.updateElement('t1', 1, { text: text.slice(1) + 'x' });
+    await adapter.updateElement('t1', 1, { text });
+    expect(fetcher.mock.calls.map(([, init]) => init.keepalive)).toEqual([true, false]);
+    fetcher.mockClear();
+    const many = Array.from({ length: 2000 }, (_, i) => ({ id: `t${i}`, revision: 1, x: i, y: i }));
+    await adapter.moveElements(many);
+    await adapter.createElement({ ...element, text: 'x'.repeat(61_000) });
+    await adapter.seating!.batch(
+      Array.from({ length: 1500 }, (_, i) => ({ guestId: `guest-${i}`, expect: null, to: null })),
+    );
+    expect(fetcher.mock.calls.map(([, init]) => init.keepalive)).toEqual([false, false, false]);
   });
 });
