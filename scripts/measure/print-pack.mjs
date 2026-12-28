@@ -13,6 +13,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { buildHouseholds, inviteToAfterparty } from '../synthetic/guests.js';
 import { buildHall, HALL, seatGuests } from '../synthetic/hall.js';
@@ -27,7 +28,7 @@ const POLL_MS = 1500;
 const GIVE_UP_MS = 5 * 60_000;
 const run = promisify(execFile);
 
-async function prepare({ api, db, userId }) {
+export async function prepare({ api, db, userId, checkout }) {
   const wedding = await api('POST', '/weddings', {
     partner1Name: 'Олена',
     partner2Name: 'Тарас',
@@ -42,19 +43,21 @@ async function prepare({ api, db, userId }) {
     ],
   });
   // Eighteen tables and PDF are beyond the free plan.
-  await db.payment.create({
-    data: {
-      weddingId: wedding.id,
-      userId,
-      planKey: 'couple_full',
-      interval: 'once',
-      currency: 'UAH',
-      amountMinor: 99900,
-      status: 'paid',
-      provider: 'fake',
-      requestId: `measure-${wedding.id}`,
-    },
-  });
+  if (checkout) await checkout(wedding.id);
+  else
+    await db.payment.create({
+      data: {
+        weddingId: wedding.id,
+        userId,
+        planKey: 'couple_full',
+        interval: 'once',
+        currency: 'UAH',
+        amountMinor: 99900,
+        status: 'paid',
+        provider: 'fake',
+        requestId: `measure-${wedding.id}`,
+      },
+    });
   const base = `/weddings/${wedding.id}`;
   const { events } = await api('GET', `${base}/events`);
   const eventId = (kind) => events.find((e) => e.kind === kind).id;
@@ -136,7 +139,7 @@ async function inspect(file, guests) {
   return pages;
 }
 
-async function order({ api, send }, { base, eventId, guests }, file) {
+export async function order({ api, send }, { base, eventId, guests }, file) {
   const started = performance.now();
   const { id } = await api('POST', `${base}/exports`, {
     kind: 'print_package',
@@ -204,9 +207,11 @@ async function main() {
   process.exitCode = missed ? 1 : 0;
 }
 
-try {
-  await main();
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 2;
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    await main();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 2;
+  }
 }
