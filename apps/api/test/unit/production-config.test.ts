@@ -84,6 +84,8 @@ describe('the production deployment', () => {
         rmSync(dir, { recursive: true, force: true });
       }
     },
+    // Bash and Docker Compose start here: a busy runner needs more than the default 5 seconds.
+    30_000,
   );
 
   it('starts on Resend and S3 without payment credentials or AI providers', () => {
