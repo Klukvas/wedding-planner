@@ -135,7 +135,7 @@ test('a free couple manages contacts without events at 360px', async ({ newPhone
     }),
   );
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await closeToasts(page);
+  await closeToasts(page, 'Збережено');
   await page.getByRole('button', { name: /Редагувати контакт.*Дарина Лис/ }).click();
   await dialog.getByRole('button', { name: 'Видалити', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Видалити контакт' }).click();
@@ -195,7 +195,7 @@ test('a paid couple copies a vendor, updates the number and assigns the contact'
   const {
     contacts: [saved],
   } = await api('GET', contacts);
-  await closeToasts(page);
+  await closeToasts(page, 'Збережено');
   await page.getByRole('button', { name: /Редагувати контакт.*Марта/ }).click();
   await expect(dialog.getByLabel('Телефон', { exact: true })).toHaveValue('+380670013941');
   await expect(dialog).not.toContainText('може знову відкритися');

@@ -291,6 +291,6 @@ export async function expectCopied(page: Page, button: Locator, expected?: strin
   await button.click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   if (expected) expect(copied).toBe(expected);
-  await closeToasts(page);
+  await closeToasts(page, 'Посилання скопійовано');
   return copied;
 }

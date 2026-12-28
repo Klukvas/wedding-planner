@@ -361,7 +361,8 @@ test('a couple goes from registration to the printed plan and find-my-table', as
     const reply = page.waitForResponse((r) => !!href && r.url().endsWith(href)).catch(() => null);
     const status = async () => (await reply)?.status() ?? 'no reply';
     const refusal = page.getByRole('region', { name: 'Сповіщення' }).getByRole('alert');
-    const refused = refusal.waitFor().then(async () => {
+    // No timeout of its own: only a refusal really shown may end the race, not the wait.
+    const refused = refusal.waitFor({ timeout: 0 }).then(async () => {
       throw new Error(`The file was refused (${await status()}): ${await refusal.innerText()}`);
     });
     const saved = page.waitForEvent('download').catch(async (error: Error) => {

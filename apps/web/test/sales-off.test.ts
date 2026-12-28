@@ -328,6 +328,7 @@ describe.each(LOCALES)('sales-off screens in %s', (locale) => {
   it('replaces both kinds of upgrade link with an explanation', async () => {
     for (const children of [
       createElement(UpgradeLink, { from: 'budget' }),
+      createElement(UpgradeLink, { from: 'timeline' }),
       createElement(StudioPlanLink, { from: 'team' }),
     ]) {
       const html = await render(
