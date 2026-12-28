@@ -1,0 +1,224 @@
+import { existsSync } from 'node:fs';
+import { cp, mkdir, rm } from 'node:fs/promises';
+import { fromRoot } from '@wp/config/paths';
+import { afterEach, describe, expect, it } from 'vitest';
+import { proof, release, runner, services } from './script-fixtures.js';
+
+const dirs: string[] = [];
+afterEach(async () => {
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+const git = `#!/bin/bash
+echo "$*" >>"$BOX/git.log"
+if [ "$1" = rev-parse ]; then echo "$GITHUB_SHA"; exit; fi
+[ "$1" = archive ] || exit 1
+shift 2
+tar cf - "$@"
+`;
+const ssh = `#!/bin/bash
+set -eu
+echo "$*" >>"$BOX/ssh.log"
+[[ "$*" == *StrictHostKeyChecking=yes* && "$*" == *IdentitiesOnly=yes* ]] || exit 39
+[ -z "\${WRONG_KEY:-}" ] || exit 40
+export HOME=$BOX
+unset MANIFEST REGISTRY_TOKEN SSH_KEY IMAGE_PREFIX
+if [ "\${TARGET:-test}" = test ]; then
+  mapfile -t -n 8 header
+  [ "\${header[7]}" = test-token ] || exit 41
+  echo "\${header[6]}" >"$BOX/stand-data"
+  { printf '%s\\n' "\${header[@]}"; cat; } | sh -c "\${!#}"
+  exit
+fi
+exec sh -c "\${!#}"
+`;
+const docker = `#!/bin/bash
+echo "$*" >>"$BOX/docker.log"
+case "$*" in
+  'login '*) [ "$(cat)" = test-token ] ;;
+  *' ps --all --quiet '*) echo "\${!#}" ;;
+  'image inspect --format '*)
+    if [[ "$*" == *'{{.Os}}'* ]]; then echo 'id linux/amd64'; else echo id; fi ;;
+  'inspect --format '*) if [ "$4" = "$WRONG" ]; then echo bad; else echo id; fi ;;
+  *' logs '*) echo private ;;
+esac
+`;
+
+async function fixture() {
+  const box = await runner(dirs);
+  await mkdir(box.path('checkout/scripts'), { recursive: true });
+  for (const dir of ['deploy', 'smoke', 'backup'])
+    await cp(fromRoot('scripts/' + dir), box.path('checkout/scripts/' + dir), { recursive: true });
+  await mkdir(box.path('checkout/deploy'));
+  for (const path of [
+    'deploy/Caddyfile',
+    'deploy/Caddyfile.test',
+    'docker-compose.prod.yml',
+    'docker-compose.test.yml',
+  ])
+    await box.write('checkout/' + path, 'from archive');
+  const receiver = 'checkout/scripts/deploy/receive.sh';
+  await box.write(receiver, (await box.read(receiver)).replace('/opt/wedding-planner', box.root));
+  await box.write('bin/git', git, 0o755);
+  await box.write('bin/ssh', ssh, 0o755);
+  const remote = (env = {}) =>
+    box.exec('checkout/scripts/deploy/remote.sh', {
+      SERVER: 'deploy@server.example',
+      SITE_ADDRESS: 'site.example',
+      SSH_KEY: 'test-secret',
+      SSH_KNOWN_HOSTS: 'server.example key',
+      REGISTRY_TOKEN: 'test-token',
+      REGISTRY_USER: 'owner',
+      TARGET: 'production',
+      GITHUB_SHA: 'b'.repeat(40),
+      ...env,
+    });
+  return { ...box, remote };
+}
+
+describe('SSH handoff', { timeout: 15_000 }, () => {
+  it('refuses missing settings, SSH options and invalid targets before SSH', async () => {
+    const box = await fixture();
+    for (const SERVER of ['-i@host', 'user@-host', 'user@host -i file', '@host', 'user@'])
+      expect((await box.remote({ SERVER })).ok).toBe(false);
+    for (const name of [
+      'TARGET',
+      'SSH_KEY',
+      'SSH_KNOWN_HOSTS',
+      'SITE_ADDRESS',
+      'REGISTRY_TOKEN',
+      'MANIFEST',
+    ])
+      expect((await box.remote({ [name]: '' })).ok).toBe(false);
+    expect(existsSync(box.path('ssh.log'))).toBe(false);
+    expect((await box.remote({ WRONG_KEY: '1' })).ok).toBe(false);
+    const sshCall = await box.read('ssh.log');
+    expect(sshCall).not.toMatch(/test-secret|test-token/);
+    expect(sshCall).toContain('UserKnownHostsFile=');
+  });
+
+  it('checks both targets and domains before unpacking or rolling back', async () => {
+    const box = await fixture();
+    const setup = await box.run(box.answers);
+    expect(setup.ok, setup.output).toBe(true);
+    const settings = await box.read('.env.production');
+    const stand = {
+      TARGET: undefined,
+      GITHUB_SHA: release,
+      GITHUB_RUN_ID: '71',
+      GITHUB_RUN_ATTEMPT: '2',
+    };
+    for (const env of [{ SITE_ADDRESS: 'wrong.example' }, stand]) {
+      expect((await box.remote(env)).ok).toBe(false);
+      expect((await box.remote({ ...env, OPERATION: 'rollback', ROLLBACK_TO: release })).ok).toBe(
+        false,
+      );
+    }
+    expect(await box.read('.env.production')).toBe(settings);
+    await box.write(
+      '.env.production',
+      'COMPOSE_EXTRA_FILE=docker-compose.test.yml\nSITE_ADDRESS=site.example\n',
+    );
+    for (const OPERATION of ['deploy', 'rollback'])
+      expect((await box.remote({ OPERATION })).ok).toBe(false);
+    expect(existsSync(box.path('docker-compose.prod.yml'))).toBe(false);
+    expect(await box.read('calls')).not.toContain('docker login');
+  });
+
+  it('sends the requested release with no synthetic scripts, never HEAD, and no archive on rollback', async () => {
+    const box = await fixture();
+    expect((await box.run(box.answers)).ok).toBe(true);
+    await box.write('bin/docker', docker, 0o755);
+    await box.write('checkout/scripts/deploy/production.sh', '#!/bin/bash\necho "$*" >received\n');
+    const result = await box.remote();
+    expect(result.ok, result.output).toBe(true);
+    const archive = await box.read('git.log');
+    expect(archive.startsWith('archive ' + release + ' ')).toBe(true);
+    for (const script of ['preflight', 'promote-images', 'record-images', 'remote', 'receive'])
+      expect(existsSync(box.path('scripts/deploy/' + script + '.sh'))).toBe(false);
+    for (const file of ['caddy-logs.sh', 'caddy-log-fixture.mjs'])
+      expect(existsSync(box.path('scripts/smoke/' + file))).toBe(false);
+    expect(await box.read('received')).toContain('deploy ' + release);
+    expect(await box.read('docker-compose.prod.yml')).toBe('from archive');
+    expect((await box.remote({ OPERATION: 'rollback', MANIFEST: '' })).ok).toBe(true);
+    expect(await box.read('git.log')).toBe(archive);
+    expect(await box.read('received')).toContain('rollback ' + release);
+  });
+
+  it('initializes an empty stand and keeps manual deploys on tags', async () => {
+    const box = await fixture();
+    const receiver = 'checkout/scripts/deploy/receive.sh';
+    await box.write(receiver, (await box.read(receiver)).replace(box.root, box.path('empty')));
+    await box.write('bin/docker', docker, 0o755);
+    await box.write(
+      'checkout/scripts/deploy/test-stand.sh',
+      '#!/bin/bash\necho COMPOSE_EXTRA_FILE=docker-compose.test.yml >.env.production\nexec scripts/deploy/deploy.sh "$2"\n',
+    );
+    await box.write('checkout/scripts/smoke/smoke.sh', '#!/bin/bash\nexit 0\n');
+    const result = await box.remote({ TARGET: 'test', MANIFEST: '' });
+    expect(result.ok, result.output).toBe(true);
+    const calls = await box.read('docker.log');
+    expect(calls).toContain(' pull --quiet\n');
+    expect(calls).not.toMatch(/--pull never|@sha256:/);
+  });
+
+  it.each(['releases/current', 'backups/db-old.dump', 'secrets/backup.key'])(
+    'does not initialize a stand over an installation missing its settings (%s)',
+    async (file) => {
+      const box = await fixture();
+      const receiver = 'checkout/scripts/deploy/receive.sh';
+      await box.write(receiver, (await box.read(receiver)).replace(box.root, box.path('existing')));
+      await mkdir(box.path('existing/var/' + file.split('/')[0]), { recursive: true });
+      await box.write('existing/var/' + file, 'existing');
+      const result = await box.remote({ TARGET: 'test', MANIFEST: '' });
+      expect(result.ok).toBe(false);
+      expect(await box.read('calls')).not.toContain('docker login');
+      expect(existsSync(box.path('existing/docker-compose.prod.yml'))).toBe(false);
+    },
+  );
+
+  it('only writes stand proof after smoke and matching container IDs including migrate', async () => {
+    const box = await fixture();
+    await box.write('bin/docker', docker, 0o755);
+    const env = {
+      TARGET: undefined,
+      GITHUB_SHA: release,
+      GITHUB_RUN_ID: '71',
+      GITHUB_RUN_ATTEMPT: '2',
+    };
+    await box.write(
+      '.env.production',
+      'COMPOSE_EXTRA_FILE=docker-compose.test.yml\nCOMPOSE_PROJECT_NAME=wedding-test\nSITE_ADDRESS=site.example\nWEB_ORIGIN=https://site.example\n',
+    );
+    await box.write(
+      'checkout/scripts/deploy/test-stand.sh',
+      '#!/bin/bash\nexec scripts/deploy/deploy.sh "$2"\n',
+    );
+    await box.write('checkout/scripts/smoke/smoke.sh', '#!/bin/bash\n[ -z "$BAD_SMOKE" ]\n');
+    for (const extra of [{ WRONG: 'migrate' }, { BAD_SMOKE: '1' }]) {
+      expect((await box.remote({ ...env, ...extra })).ok).toBe(false);
+      expect(existsSync(box.path('checkout/release.json'))).toBe(false);
+    }
+    const result = await box.remote(env);
+    expect(result.ok, result.output).toBe(true);
+    expect(JSON.parse(await box.read('checkout/release.json'))).toEqual(proof());
+    expect((await box.read('stand-data')).trim()).toBe(Object.values(proof().images).join(' '));
+    const calls = await box.read('docker.log');
+    const beforeStart = calls.slice(0, calls.indexOf(' up -d'));
+    for (const service of services) {
+      const image = 'ghcr.io/klukvas/wedding-planner-' + service;
+      const ref = image + '@' + proof().images[service];
+      expect(beforeStart).toContain('pull --quiet ' + ref);
+      expect(beforeStart).toContain('tag ' + ref + ' ' + image + ':' + release);
+    }
+    expect(beforeStart).toContain('pull --quiet postgres redis caddy mailpit');
+    expect(calls).not.toMatch(/ pull --quiet\n| build /);
+    for (const line of calls.split('\n').filter((call) => call.includes(' up -d')))
+      expect(line).toContain('--no-build --pull never');
+    await rm(box.path('checkout/release.json'));
+    await box.write('scripts/deploy/rollback.sh', '#!/bin/bash\necho "$1" >rollback\n');
+    expect((await box.remote({ ...env, ROLLBACK_TO: release, MANIFEST: '' })).ok).toBe(true);
+    expect(await box.read('rollback')).toBe(release + '\n');
+    expect(existsSync(box.path('checkout/release.json'))).toBe(false);
+  });
+});

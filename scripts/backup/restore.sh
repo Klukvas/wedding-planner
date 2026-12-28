@@ -7,9 +7,14 @@
 #
 # The dump is restored and replayed in a database of its own, which takes the live name in one
 # transaction at the very end: "wedding" is at every moment a whole database, the old or the new.
+set +x
 set -euo pipefail
 umask 077
 source "$(dirname "$0")/../deploy/lib.sh"
+lock_production
+if [ "$stack_target" = production ]; then
+  "$ROOT/scripts/deploy/production-check.sh"
+fi
 
 confirmed=no
 files=()
@@ -51,13 +56,12 @@ plain() {
   fi
 }
 psql() { compose exec -T postgres psql -U wedding -d postgres -v ON_ERROR_STOP=1 -qtA "$@" </dev/null; }
-password=$(env_value POSTGRES_PASSWORD)
-url() { printf 'postgresql://wedding:%s@postgres:5432/%s' "$password" "$1"; }
 cli=apps/api/dist/modules/privacy
 
 # Commands for a person to run, as this script would run them.
 prefix=$(printf 'IMAGE_TAG=%q ENV_FILE=%q docker compose --env-file %q' \
   "$IMAGE_TAG" "$ENV_FILE" "$ENV_FILE")$(printf ' %q' "${compose_files[@]}")
+if [ "$stack_target" = production ]; then prefix="IMAGE_PREFIX=$image_prefix $prefix"; fi
 start_command="$prefix up -d --wait --no-build"
 run_command() { printf '%s run --rm --no-deps worker node %s/%s.cli.js' "$prefix" "$cli" "$1"; }
 sql_command() { printf "%s exec -T postgres psql -U wedding -d postgres -c '%s'" "$prefix" "$1"; }
@@ -84,6 +88,11 @@ swapping=no
 committed=no
 finished=no
 replay_status=0
+
+on_copy() {
+  DATABASE_URL="postgresql://wedding:$(env_value POSTGRES_PASSWORD)@postgres:5432/$target" \
+    run_once -e DATABASE_URL "$@" >/dev/null 2>&1
+}
 
 say() { printf '%s\n' "$@" >&2; }
 # A step may have these redirected when it is interrupted.
@@ -197,7 +206,7 @@ for name in $left; do
 done
 
 echo "Checking the journal and the dump; the live database is not touched."
-run_once -e DATABASE_URL="$(url "$target")" worker node $cli/replay.cli.js check <"$journal" ||
+on_copy worker node $cli/replay.cli.js check <"$journal" ||
   die "the deletion journal cannot be read: $journal (or the deployed release is older than this script)"
 created=yes
 [ -z "$scratch" ] || drop "$target"
@@ -219,15 +228,15 @@ if [ "$ours" = t ]; then
     die "$unchecked"
 fi
 [ "$ours" = t ] || die "this is not a dump of this application; nothing was touched"
-run_once -e DATABASE_URL="$(url "$target")" migrate </dev/null ||
+on_copy migrate </dev/null ||
   die "the restored copy could not be migrated"
 
 import_and_replay="node $cli/journal.cli.js import && node $cli/replay.cli.js"
 
 if [ -n "$scratch" ]; then
   # A rehearsal must not touch the live files or queues.
-  run_once -e DATABASE_URL="$(url "$target")" -e STORAGE_DRIVER=fs -e STORAGE_DIR=/tmp/replay \
-    -e REDIS_URL=redis://redis:6379/15 worker sh -c "$import_and_replay" <"$journal" ||
+  on_copy -e STORAGE_DRIVER=fs -e STORAGE_DIR=/tmp/replay \
+    -e ALLOW_LOCAL_STORAGE=true -e REDIS_URL=redis://redis:6379/15 worker sh -c "$import_and_replay" <"$journal" ||
     die "the deletion journal could not be replayed"
   echo "Restored into $scratch. The live database was not touched. Drop $scratch when done."
   finished=yes
@@ -262,7 +271,7 @@ echo "Saved $saved. Replaying the deletion journal on the restored copy."
   cat "$journal"
   echo
   cat "$current"
-} | run_once -e DATABASE_URL="$(url "$target")" worker sh -c "$import_and_replay" || replay_status=$?
+} | on_copy worker sh -c "$import_and_replay" || replay_status=$?
 # 75: the database is done, only the storage did not confirm every removal.
 [ "$replay_status" = 0 ] || [ "$replay_status" = 75 ] ||
   die "the deletion journal could not be replayed (exit $replay_status)"

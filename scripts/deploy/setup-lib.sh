@@ -1,0 +1,114 @@
+# Shared by test-stand.sh and production-setup.sh.
+fail() {
+  echo "error: $*" >&2
+  exit 1
+}
+secret() { openssl rand -hex 32; }
+
+check_tools() {
+  local tool
+  for tool in docker openssl curl; do
+    command -v "$tool" >/dev/null || fail "$tool is not installed"
+  done
+  docker compose version >/dev/null 2>&1 || fail 'the Docker Compose plugin is not installed'
+}
+
+check_ports() {
+  local project=$1 port ports='' other names
+  for port in "$(env_value HTTP_PORT)" "$(env_value HTTPS_PORT)"; do
+    [ -n "$port" ] || continue
+    ports="${ports:-} $port"
+  done
+  for port in ${ports:-80 443}; do
+    if ! names=$(docker ps --filter "publish=$port" --format '{{.Names}}'); then
+      [ "${2:-}" != production ] || fail 'check that Docker is running'
+    fi
+    other=$(grep -v "^$project-" <<<"$names" || true)
+    [ -z "$other" ] || fail "port $port is taken by $other: stop it first"
+  done
+}
+
+# Building the site, or several PDFs and photos at once, needs more than a small server has.
+setup_swap() {
+  local memory swap=${1:-}
+  memory=$(awk '/^(MemTotal|SwapTotal):/ { sum += $2 } END { print int(sum / 1024) }' /proc/meminfo)
+  if [ -n "$swap" ]; then
+    [ ! -L /swapfile ] || fail 'check /swapfile: unexpected link'
+    if [ "$memory" -lt 6000 ] && [ ! -e /swapfile ]; then
+      # An interrupted allocation must never look like usable swap on the next run.
+      echo 'Adding 4 GB of swap in /swapfile'
+      (
+        trap 'rm -f "$swap"' EXIT
+        fallocate -l 4G "$swap"
+        mkswap "$swap" >/dev/null
+        mv "$swap" /swapfile
+      )
+    fi
+  elif [ "$memory" -lt 6000 ] && [ ! -e /swapfile ]; then
+    [ "$(id -u)" = 0 ] || fail 'not enough memory: run as root once, to add a swap file'
+    echo 'Adding 4 GB of swap in /swapfile'
+    fallocate -l 4G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null
+    swapon /swapfile
+    grep -q '^/swapfile ' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+  fi
+  if [ -n "$swap" ] && [ -f /swapfile ]; then
+    if ! grep -q '^/swapfile[[:space:]]' /proc/swaps; then
+      [ "$(blkid -s TYPE -o value /swapfile)" = swap ] ||
+        fail 'check /swapfile: it is not formatted as swap'
+      chmod 600 /swapfile
+      swapon /swapfile
+    fi
+    grep -q '^/swapfile[[:space:]]' /etc/fstab || echo '/swapfile none swap sw 0 0' >>/etc/fstab
+  fi
+}
+
+# A backup every night; a run missed while the server was off happens when it is on again.
+schedule_backup() {
+  local project=$1 unit=$1-backup units=/etc/systemd/system new condition=
+  if [ -n "${2:-}" ]; then condition="ConditionPathExists=$2/current"; fi
+  local command=$PWD/scripts/backup/backup.sh
+  if [ -n "$condition" ]; then command="/usr/bin/env -i HOME=/root ENV_FILE=$ENV_FILE $command"; fi
+  new=$(mktemp -d)
+  cat >"$new/$unit.service" <<UNIT
+[Unit]
+Description=Backup of $project
+After=docker.service
+Requires=docker.service
+$condition
+[Service]
+Type=oneshot
+WorkingDirectory=$PWD
+Environment=HOME=/root ENV_FILE=$ENV_FILE
+ExecStart=$command
+UNIT
+  cat >"$new/$unit.timer" <<UNIT
+[Unit]
+Description=Nightly backup of $project
+
+[Timer]
+OnCalendar=*-*-* 02:17:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+  local changed=no
+  if ! cmp -s "$new/$unit.service" "$units/$unit.service" ||
+    ! cmp -s "$new/$unit.timer" "$units/$unit.timer"; then
+    changed=yes
+    install -m 644 "$new/$unit.service" "$new/$unit.timer" "$units/"
+  fi
+  if [ -n "$condition" ]; then
+    # A previous setup may have stopped between installing and loading the units.
+    systemctl daemon-reload
+    systemctl restart "$unit.timer"
+  elif [ "$changed" = yes ]; then
+    systemctl daemon-reload
+    # Once right away: a schedule that cannot work must not wait for the night to show it.
+    systemctl start "$unit.service" ||
+      fail "the site runs, but its backup does not: journalctl -u $unit.service"
+  fi
+  rm -rf "$new"
+  systemctl enable --quiet --now "$unit.timer"
+  echo "Backups run every night: $(systemctl show -p NextElapseUSecRealtime --value "$unit.timer")"
+}

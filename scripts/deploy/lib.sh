@@ -1,6 +1,75 @@
 # Shared by the deploy, smoke and backup scripts. Source it, do not run it.
+set +x
+source "$(dirname "${BASH_SOURCE[0]}")/production-env.sh"
+
+# Older stands have plain files. New releases switch both names through active.
+read_pointer() {
+  local file=$1 target=$2 value size pair
+  if [ -L "$file" ]; then
+    [ "$(readlink "$file")" = "active/${file##*/}" ] || return 1
+    pair=$(readlink "${file%/*}/active") || return 1
+    [[ $pair = .pair-a || $pair = .pair-b ]] || return 1
+    [ ! -L "${file%/*}/$pair" ] && [ ! -L "${file%/*}/$pair/${file##*/}" ] || return 1
+  fi
+  [ -f "$file" ] && [ -r "$file" ] || return 1
+  value=$(cat "$file") || return 1
+  [[ $value =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]] || return 1
+  [[ $target == test || $value =~ ^[a-f0-9]{40}$ ]] || return 1
+  # Command substitution strips trailing newlines and cannot represent NULs.
+  size=$(wc -c <"$file") || return 1
+  if [ "$size" -ne "${#value}" ]; then
+    printf '%s\n' "$value" | cmp -s - "$file" || return 1
+  fi
+  printf '%s' "$value"
+}
+
+check_empty_project() {
+  local project=$1 running service
+  running=$(docker ps --filter "label=com.docker.compose.project=$project" \
+    --format '{{.Label "com.docker.compose.service"}}') ||
+    { echo "error: cannot check running containers for $project. Check Docker." >&2; return 1; }
+  while IFS= read -r service; do
+    case $service in
+      caddy|web|api|worker|migrate)
+        echo "error: $project has a running $service. Check the missing current release record." >&2
+        return 1 ;;
+    esac
+  done <<<"$running"
+}
+
+current_release() {
+  local state=$1 target=$2 path
+  if [ -e "$state/current" ] || [ -L "$state/current" ]; then
+    read_pointer "$state/current" "$target" ||
+      { echo "error: check $state/current and its active link. Cannot read a valid release." >&2; return 1; }
+    return
+  fi
+  if [ "${3:-}" != allow-first ]; then
+    echo "error: no release is recorded in $state/current. Check the release directory." >&2
+    return 1
+  fi
+  path=$state
+  while [ ! -e "$path" ] && [ ! -L "$path" ]; do path=$(dirname "$path") || return 1; done
+  if [ ! -d "$path" ] || [ ! -x "$path" ] || [ ! -r "$path" ]; then
+    echo "error: cannot check $state/current. Check directory permissions." >&2
+    return 1
+  fi
+  for path in "$state"/{previous,active,.pair-a,.pair-b,first-backup.log} "$state"/*.json; do
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      echo "error: missing $state/current. Check $path and restore the release record." >&2
+      return 1
+    fi
+  done
+  if [ "$target" = production ]; then check_empty_project wedding-prod; fi
+}
+
+# The runner and an empty stand need the checks before they have a settings file.
+if [ "${1:-}" = --release-checks-only ]; then return 0; fi
+
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 export ENV_FILE=${ENV_FILE:-$ROOT/.env.production}
+# The static check changes directory. It must validate the same file Compose will read.
+[[ $ENV_FILE = /* ]] || ENV_FILE=$PWD/$ENV_FILE
 
 die() {
   echo "error: $*" >&2
@@ -9,8 +78,24 @@ die() {
 
 [ -f "$ENV_FILE" ] || die "no settings file at $ENV_FILE (see README, or set ENV_FILE)"
 
-# The value of a variable: from the environment, else from the settings file. The file is read,
-# never executed.
+# Setup locks the settings directory. Children inherit the same open description, so a backup
+# inside deploy can take this lock again without waiting for its parent.
+lock_settings() {
+  local folder
+  folder=$(dirname "$ENV_FILE")
+  if [ ! /proc/self/fd/8 -ef "$folder" ]; then exec 8<"$folder"; fi
+  flock 8
+}
+
+if uses_test_stack "$ENV_FILE"; then
+  stack_target='test'
+else
+  export -n ROOT
+  production_environment
+  stack_target=production
+fi
+
+# Stand and local runs allow overrides. Never execute the settings file.
 env_value() {
   local name=$1 line
   if [ -n "${!name:-}" ]; then
@@ -24,11 +109,13 @@ env_value() {
 }
 
 compose_files=(-f "$ROOT/docker-compose.prod.yml")
-# COMPOSE_EXTRA_FILE, relative to the repository, is laid over the production stack.
-extra_file=$(env_value COMPOSE_EXTRA_FILE)
-[ -z "$extra_file" ] || compose_files+=(-f "$ROOT/$extra_file")
+if [ "$stack_target" = test ]; then compose_files+=(-f "$ROOT/docker-compose.test.yml"); fi
 compose() {
   docker compose --env-file "$ENV_FILE" "${compose_files[@]}" "$@"
+}
+
+lock_production() {
+  if [ "$stack_target" = production ]; then lock_settings; fi
 }
 
 # Where deploy.sh records what is running.
@@ -39,16 +126,23 @@ state_dir() {
 }
 
 # An image prefix like "ghcr.io/account/name" is a repository in a registry: images come from there.
-from_registry() { [[ $(env_value IMAGE_PREFIX) == */* ]]; }
+image_prefix=$(env_value IMAGE_PREFIX)
+image_prefix=${image_prefix:-wedding-planner}
+from_registry() { [[ $image_prefix == */* ]]; }
 
 # Removes the images of this project except those of the running and the previous release.
 remove_old_images() {
-  local prefix keep service image
-  prefix=$(env_value IMAGE_PREFIX)
-  prefix=${prefix:-wedding-planner}
-  keep=" $(cat "$(state_dir)/current" "$(state_dir)/previous" 2>/dev/null | tr '\n' ' ') "
+  local keep service image state running previous
+  state=$(state_dir)
+  running=$(current_release "$state" "$stack_target") || return 0
+  if [ ! -f "$state/previous" ] ||
+    { ! previous=$(read_pointer "$state/previous" "$stack_target") && ! cmp -s "$state/previous" - <<<''; }; then
+    echo "warning: check $state/previous before pruning images" >&2
+    return 0
+  fi
+  keep=" $running $previous "
   for service in migrate api worker web; do
-    for image in $(docker images --format '{{.Repository}}:{{.Tag}}' "$prefix-$service"); do
+    for image in $(docker images --format '{{.Repository}}:{{.Tag}}' "$image_prefix-$service"); do
       [[ $keep == *" ${image##*:} "* ]] && continue
       docker rmi "$image" >/dev/null && echo "Removed $image" ||
         echo "warning: $image is in use, not removed" >&2
@@ -58,13 +152,11 @@ remove_old_images() {
 
 # require_images <tag> <service>...
 require_images() {
-  local tag=$1 prefix service
+  local tag=$1 service
   shift
-  prefix=$(env_value IMAGE_PREFIX)
-  prefix=${prefix:-wedding-planner}
   for service in "$@"; do
-    docker image inspect "$prefix-$service:$tag" >/dev/null 2>&1 ||
-      die "image $prefix-$service:$tag is not here"
+    docker image inspect "$image_prefix-$service:$tag" >/dev/null 2>&1 ||
+      die "image $image_prefix-$service:$tag is not here"
   done
 }
 
@@ -72,8 +164,7 @@ require_images() {
 # whatever happens to be checked out.
 use_release() {
   local tag
-  tag=$(cat "$(state_dir)/current" 2>/dev/null || true)
-  [ -n "$tag" ] || die "no release is recorded in $(state_dir)/current: deploy first"
+  tag=$(current_release "$(state_dir)" "$stack_target")
   require_images "$tag" "$@"
   export IMAGE_TAG=$tag
 }
@@ -141,4 +232,122 @@ require_key_file() {
   local key
   key=$(env_value BACKUP_KEY_FILE)
   [ -z "$key" ] || [ -s "$key" ] || die "BACKUP_KEY_FILE is empty or missing"
+}
+
+# Manual invocations must not bypass the production entry point.
+require_release_entry() {
+  if [ "$stack_target" = production ]; then
+    [ "${VERIFIED_RELEASE:-}" = 1 ] && [ /proc/self/fd/8 -ef "$(dirname "$ENV_FILE")" ] ||
+      die 'use the production workflow'
+  fi
+}
+
+local_images() {
+  local release=$1 mode=$3 service ref local_tag expected actual digests
+  read -ra digests <<<"$2"
+  [ "${#digests[@]}" = 4 ] || die 'expected four image digests'
+  set -- "${digests[@]}"
+  for service in api web worker migrate; do
+    [[ $1 =~ ^sha256:[0-9a-f]{64}$ ]] || die 'invalid image digest'
+    ref=$image_prefix-$service@$1
+    local_tag=$image_prefix-$service:$release
+    if [ "$mode" = pull ] || ! docker image inspect "$ref" "$local_tag" >/dev/null 2>&1; then
+      docker pull --quiet "$ref" >/dev/null
+      docker tag "$ref" "$local_tag"
+    fi
+    expected=$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$ref")
+    actual=$(docker image inspect --format '{{.Id}}' "$local_tag")
+    [ -n "$actual" ] && [ "$expected" = "$actual linux/amd64" ] ||
+      die "wrong digest or platform for $service"
+    shift
+  done
+}
+
+# Docker resolves the exact registry digest to an image ID. Compare that with the container,
+# including the stopped migration container, rather than looking at its mutable tag.
+check_containers() {
+  local service container expected actual
+  for service in api web worker migrate; do
+    container=$(compose ps --all --quiet "$service") || return 1
+    [[ -n $container && $container != *$'\n'* ]] || return 1
+    expected=$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' \
+      "$image_prefix-$service@$1") || return 1
+    actual=$(docker inspect --format '{{.Image}}' "$container") || return 1
+    [ -n "$actual" ] && [ "$expected" = "$actual linux/amd64" ] ||
+      { echo "error: $service does not match the release" >&2; return 1; }
+    shift
+  done
+}
+
+# Both public names resolve through one link. Convert old plain files without
+# changing either value, then alternate between two complete pairs.
+record_release() {
+  local state=$1 current=$2 tag=$3 name next move_flags=-Tf
+  # Replace the active link itself, even though it points to a directory.
+  [[ $OSTYPE != darwin* ]] || move_flags=-hf
+  [ "$current" != "$tag" ] || return 0
+  mkdir -p "$state/.pair-a" "$state/.pair-b" || return 1
+  if [ ! -L "$state/active" ]; then
+    for name in current previous; do
+      if [ -f "$state/$name" ]; then cp "$state/$name" "$state/.pair-a/$name" || return 1; fi
+    done
+    ln -s .pair-a "$state/active" || return 1
+  fi
+  for name in current previous; do
+    if [ "$(readlink "$state/$name")" != "active/$name" ]; then
+      ln -sfn "active/$name" "$state/$name.new" &&
+        mv "$move_flags" "$state/$name.new" "$state/$name" || return 1
+    fi
+  done
+  case $(readlink "$state/active") in
+    .pair-a) next=.pair-b ;;
+    .pair-b) next=.pair-a ;;
+    *) return 1 ;;
+  esac
+  printf '%s\n' "$current" >"$state/$next/previous" &&
+    printf '%s\n' "$tag" >"$state/$next/current" &&
+    ln -sfn "$next" "$state/active.new" || return 1
+  # A signal immediately after the rename must not roll back a committed release.
+  trap '' HUP INT TERM PIPE
+  mv "$move_flags" "$state/active.new" "$state/active"
+}
+
+# The first pair starts with an empty .pair-a. Leave no pointers to it on failure.
+discard_first_release() {
+  local state=$1 tag=$2 pair
+  rm -f "$state"/{current,previous,active,active.new,current.new,previous.new} \
+    "$state"/.pair-b/{current,previous} || return 1
+  for pair in "$state"/.pair-{a,b}; do
+    if [ -d "$pair" ]; then rmdir "$pair" || return 1; fi
+  done
+  if [ "$stack_target" = production ]; then rm -f "$state/$tag.json"; fi
+}
+
+begin_recovery() {
+  trap '' PIPE HUP INT TERM
+  trap - EXIT
+  set +e
+  local state=$1 tag=$2 log
+  # Only short status messages may go back to SSH. Its reader may already be gone.
+  exec 3>&2 || exec 3>/dev/null
+  if log=$(mktemp "$state/failed-$tag.XXXXXXXX"); then
+    exec >"$log" 2>&1 || exec >/dev/null 2>&1
+    if mv -f "$log" "$state/failed-$tag.log"; then log=$state/failed-$tag.log; fi
+    echo "Release $tag failed. Logs are on the server: $log" >&3
+  else
+    exec >/dev/null 2>&1
+    echo "Release $tag failed. Could not save the log." >&3
+  fi
+  echo "Release $tag failed"
+  compose logs --tail 200 migrate api web worker caddy
+  if [ -z "${CI:-}" ]; then cat "$log" >&3; fi
+  return 0
+}
+
+recovery_failed() {
+  local state=$1 tag=$2
+  echo "$tag" >"$state/recovery-failed"
+  echo 'ERROR: recovery failed. Check the server immediately.' >&2
+  echo 'ERROR: recovery failed. Check the server immediately.' >&3
+  exit 1
 }

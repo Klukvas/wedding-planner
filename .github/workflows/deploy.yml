@@ -30,7 +30,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: code, run: pnpm typecheck && pnpm lint && pnpm test }
+          - {
+              name: code,
+              run: pnpm typecheck && pnpm lint && pnpm test && scripts/smoke/caddy-logs.sh,
+            }
           - { name: api, run: pnpm test:api, services: postgres redis }
           - { name: e2e, run: 'pnpm e2e --trace off', services: postgres redis, browser: true }
     name: check (${{ matrix.name }})
@@ -50,6 +53,8 @@ jobs:
       - run: ${{ matrix.run }}
 
   images:
+    outputs:
+      manifest: ${{ steps.record.outputs.manifest }}
     needs: check
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
@@ -79,6 +84,8 @@ jobs:
       - run: echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}" >>"$GITHUB_ENV"
       - run: docker compose -f docker-compose.prod.yml build migrate api worker web
       - run: docker compose -f docker-compose.prod.yml push migrate api worker web
+      - id: record
+        run: scripts/deploy/record-images.sh
 
   deploy:
     needs: images
@@ -101,20 +108,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - name: Prepare SSH
+      - name: Deploy
         env:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
-        run: |
-          install -m 700 -d ~/.ssh
-          (umask 077 && printf '%s\n' "$SSH_KEY" >~/.ssh/deploy)
-          printf '%s\n' "$SSH_KNOWN_HOSTS" >~/.ssh/known_hosts
-          printf 'Host *\n  IdentityFile ~/.ssh/deploy\n  IdentitiesOnly yes\n  BatchMode yes\n  StrictHostKeyChecking yes\n  ServerAliveInterval 30\n' >~/.ssh/config
-      - name: Deploy
-        env:
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ github.token }}
-        run: IMAGE_PREFIX="ghcr.io/${GITHUB_REPOSITORY,,}" scripts/deploy/remote.sh
+          MANIFEST: ${{ needs.images.outputs.manifest }}
+        run: scripts/deploy/remote.sh
+      - if: ${{ success() && !inputs.rollback_to && needs.images.result == 'success' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release.json
+          if-no-files-found: error
 
   clean:
     name: remove old images (${{ matrix.image }})
