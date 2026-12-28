@@ -1,9 +1,14 @@
-# Creem API facts (docs.creem.io, read 2026-12-23)
+# Creem API facts (docs.creem.io, read 2026-12-23, 2026-12-25 and 2026-12-28)
 
-- Base: `https://api.creem.io/v1`, test `https://test-api.creem.io/v1`; header `x-api-key`.
-- `POST /checkouts`: `product_id`, `success_url`, `request_id`, `units`, `customer.email`, `metadata`. Answer has `checkout_url`. The exact schema of `units` and `request_id` was **not confirmed** on a reference page.
-- Webhook header `creem-signature` = hex HMAC-SHA256 of the raw body. Envelope `{id, eventType, created_at (ms), object}`.
+- Base: `https://api.creem.io/v1`, test `https://test-api.creem.io/v1`; header `x-api-key`. Test keys start with `creem_test_`. The app takes the mode from the base URL (`api.creem.io` is live, any other host test) and, in production, accepts only these two bases and a key of the same mode.
+- `POST /checkouts`: `product_id`, `success_url`, `request_id`, `units`, `customer.email`, `metadata`. Answer has `checkout_url`. The exact schema of `units` and `request_id` was **not confirmed** on a reference page. `GET /checkouts?checkout_id=` is documented and answers.
+- `GET /products/{id}`: `price` (integer, minor units), `currency`, `billing_type` (`onetime` | `recurring`), `billing_period` (`every-month`, `every-year`; for a one-time product absent or `once`), `status` (`active`), `mode` (`test` | `prod` | `sandbox`; samples also show `local`). The setup check (`creem-check.cli.ts`) compares all six with the price we sell.
+- Webhook header `creem-signature` = hex HMAC-SHA256 of the raw body. Envelope `{id, eventType, created_at (ms), object}`; the object carries `mode`. The app accepts `test`, `sandbox`, `local` with a test key and `prod`, `production`, `live` with a live key; any other value is rejected without effects, a missing one is processed with a warning.
 - Events: `checkout.completed`, `refund.created`, `dispute.created`, `subscription.active|paid|canceled|scheduled_cancel|past_due|unpaid|expired|trialing|paused|update`. 5 attempts within 24 h.
+- `refund.created`: `refund_amount` is in the buyer's currency; the docs say to compare it with `transaction.amount_paid`. `transaction.refunded_amount` is a running total; transaction status `refunded` or `partialRefund`.
+- Whether `checkout`, `transaction`, `order`, `subscription`, `customer` and `product` always come expanded is **not documented**: `objects.ts` accepts an id or an object for each.
 - `subscription.*` object: `id, product, customer, status, current_period_start_date, current_period_end_date, canceled_at, metadata, last_transaction`.
-- `POST /subscriptions/{id}/cancel`, `/upgrade`; portal `POST /customers/billing`; `GET /subscriptions/search?status=`, `GET /transactions/search?limit=` for reconciliation. Retrieve path form not confirmed.
-- One currency per product, regional prices are not documented, so one product id per plan and region. Support of UAH and PLN as product currency is **not documented**: the owner has to check in the dashboard.
+- `POST /subscriptions/{id}/cancel`, `/upgrade`; portal `POST /customers/billing`; `GET /subscriptions/search` (`status`, `page_number`, `page_size`, in the current OpenAPI spec) and `GET /transactions/search` for reconciliation.
+- One currency per product, only USD and EUR. So the couple plan has one USD product ($39) for every language; the old UAH and PLN prices stay in the database for past payments and are not offered.
+
+**Not yet seen on a real account:** every shape above comes from the docs and samples. The test-mode run (couple purchase, studio purchase and renewal, plan change, cancellation, partial and full refund) should record real payloads to replace the doc-based fixtures, in particular `GET /products/{id}` of a one-time product, live `mode`, `refund_currency`, `transaction.currency`, `refunded_amount` and the order id of a renewal refund.
