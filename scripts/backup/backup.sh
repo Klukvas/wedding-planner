@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Keep the dump and deletion journal for 30 days. Production also requires an off-site copy.
+# Output may reach a public release log: it says what happened, never where.
 set +x
 set -euo pipefail
 umask 077
@@ -8,6 +9,9 @@ lock_production
 
 directory=
 keep=30
+# The bucket's lifecycle rule removes copies after 29 days at most; later than this it is not working.
+overdue=31
+late=
 # Name the backup only after the lock, in the order journals are exported.
 stamp=$(date -u +%Y%m%dT%H%M%SZ.%N)
 
@@ -30,7 +34,7 @@ finish() {
     return 0
   fi
   # Success is only a run that got to its end.
-  [ "$status" = 0 ] && [ "$complete" = yes ] || suffix=/fail
+  [ "$status" = 0 ] && [ "$complete" = yes ] && [ -z "$late" ] || suffix=/fail
   printf 'url = "%s"\n' "$monitor$suffix" |
     curl -q --config - --fail --silent --max-time 20 --retry 3 -o /dev/null >/dev/null 2>&1 ||
     echo "warning: the monitoring address did not answer" >&2
@@ -64,7 +68,7 @@ fi
 rm -f "$notes"
 # restore.sh takes the newest journal: a half-written one must never be it.
 mv "$journal.partial" "$journal"
-echo "Written $dump and $journal"
+echo "Written ${dump##*/} and ${journal##*/}"
 
 if [ -n "$bucket" ]; then
   access_id=$(env_value BACKUP_S3_ACCESS_KEY_ID)
@@ -73,25 +77,57 @@ if [ -n "$bucket" ]; then
   endpoint=$(env_value BACKUP_S3_ENDPOINT)
   network=$(env_value BACKUP_DOCKER_NETWORK)
 
-  s3() {
+  aws() {
     AWS_ACCESS_KEY_ID=$access_id AWS_SECRET_ACCESS_KEY=$access_secret AWS_DEFAULT_REGION=${region:-us-east-1} \
       docker run --rm --network "${network:-bridge}" -v "$directory:/backup:ro" \
       -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
-      amazon/aws-cli:2.31.11 ${endpoint:+--endpoint-url "$endpoint"} s3 "$@" 2>/dev/null ||
+      amazon/aws-cli:2.31.11 ${endpoint:+--endpoint-url "$endpoint"} "$@" 2>/dev/null </dev/null
+  }
+  upload() {
+    aws s3 cp --only-show-errors "/backup/$1" "s3://$bucket/" >/dev/null ||
       die "backup upload failed. Check BACKUP_S3_BUCKET and its permissions"
   }
 
-  s3 cp --only-show-errors "/backup/$(basename "$dump")" "s3://$bucket/" >/dev/null
-  s3 cp --only-show-errors "/backup/$(basename "$journal")" "s3://$bucket/" >/dev/null
-  cutoff=$(date -u -d "$keep days ago" +%Y%m%dT%H%M%SZ)
-  s3 ls "s3://$bucket/" | awk '{print $4}' | while read -r name; do
-    if [[ $name =~ ^(db|journal)-([0-9]{8}T[0-9]{6}Z)\. ]] && [[ ${BASH_REMATCH[2]} < $cutoff ]]; then
-      s3 rm --only-show-errors "s3://$bucket/$name" </dev/null >/dev/null
+  # Nothing here deletes in the bucket. A late copy only warns: the backup itself succeeded.
+  check_offsite() {
+    local listed line cutoff
+    cutoff=$(date -u -d "$overdue days ago" +%s)
+    if ! listed=$(aws s3api list-object-versions --bucket "$bucket" --output text \
+      --query 'Versions[].[LastModified]'); then
+      late=yes
+      echo 'warning: the off-site copies could not be listed. Check BACKUP_S3_BUCKET' >&2
+      return 0
     fi
-  done
-  echo "Uploaded to s3://$bucket/"
+    while IFS= read -r line; do
+      [[ -n $line && $line != None ]] || continue
+      line=$(date -u -d "$line" +%s 2>/dev/null) || line=0
+      if [ "$line" -lt "$cutoff" ]; then
+        late=yes
+        echo "warning: off-site copies older than $overdue days remain. Check the lifecycle rule of the backup bucket" >&2
+        return 0
+      fi
+    done <<<"$listed"
+  }
+
+  upload "${dump##*/}"
+  upload "${journal##*/}"
+  echo 'Uploaded the dump and the journal off-site'
+  check_offsite
 fi
 
+# A copied file keeps its name but not its time: the name says when the data was taken.
+remove_old_copies() {
+  local cutoff file name
+  cutoff=$(date -u -d "$keep days ago" +%Y%m%dT%H%M%SZ)
+  for file in "$directory"/{db,journal,before-restore}-*; do
+    name=${file##*/}
+    [ -f "$file" ] && [[ $name =~ ^(db|journal|before-restore)-([0-9]{8}T[0-9]{6}Z) ]] || continue
+    [[ ${BASH_REMATCH[2]} < $cutoff ]] && rm -f "$file"
+  done
+  return 0
+}
+
+remove_old_copies
 find "$directory" -maxdepth 1 -type f \
   \( -name 'db-*' -o -name 'journal-*' -o -name 'before-restore-*' \) -mtime +"$keep" -delete
 # The backup is complete: a signal from here on changes nothing.

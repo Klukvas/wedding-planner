@@ -56,7 +56,7 @@ state=${state:-$PWD/var/releases}
 current=$(current_release "$state" "$target" allow-first)
 if [ "$target" = production ] && [ -n "$current" ]; then
   validate_manifest "$repo" "$repo_id" "$current" <"$state/$current.json" >/dev/null ||
-    { echo "error: check the manifest for $state/current" >&2; exit 1; }
+    { echo 'error: check the manifest of the current release' >&2; exit 1; }
 fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

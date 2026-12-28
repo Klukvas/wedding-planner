@@ -189,6 +189,24 @@ describe('production preflight', { timeout: 15_000 }, () => {
     expect(await box.read('output')).not.toContain('manifest=');
   });
 
+  it.each([
+    ['compare', [], 'contents: read'],
+    ['environment', [], 'actions: read'],
+    ['branches', [], 'actions: read'],
+    ['approvals', ['approved'], 'actions: read'],
+    ['runs', [], 'actions: read'],
+    ['jobs', [], 'actions: read'],
+    ['artifacts', [], 'actions: read'],
+    ['proof.zip', [], 'actions: read'],
+  ])('names the right the token lacks when reading %s fails', async (file, args, right) => {
+    const box = await fixture();
+    await rm(box.path(file));
+    const result = await box.check({ ENVIRONMENT_ID: '8' }, args);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('The job token needs ' + right);
+    expect(existsSync(box.path('output')) && (await box.read('output'))).not.toContain('manifest=');
+  });
+
   it('rejects an open schema, missing digest, wrong architecture, attempt or repository', async () => {
     const box = await fixture();
     const { images } = proof();
