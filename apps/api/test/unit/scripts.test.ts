@@ -52,8 +52,12 @@ case "$*" in
   *'pg_dump'*) [ -z "\${DUMP_FAILS:-}" ] && echo 'PGDMP secret-row' ;;
   *'pg_restore'* | *'journal.cli.js import'* | *'replay.cli.js check'*) cat >/dev/null ;;
   *'journal.cli.js export'*)
-    [ -z "\${NOT_SYNCED:-}" ] || echo 'Not synced: Error' >&2
-    echo '' ;;
+    # 1 for every release, or the tags of the releases that cannot sync.
+    case " \${NOT_SYNCED:-} " in
+      '  ') ;;
+      *' 1 '* | *" $IMAGE_TAG "*) echo 'Not synced: Error' >&2 ;;
+    esac
+    echo "{\\"by\\":\\"$IMAGE_TAG\\"}" ;;
   *'reconcile.cli.js'*) [ -z "\${RECONCILE_FAILS:-}" ] ;;
 esac
 status=$?
@@ -348,6 +352,33 @@ grep -qF -f "$(dirname "$DOCKER_LOG")/ping" && echo pinged >>"$DOCKER_LOG"
     expect(result.output).toContain('journal');
     expect((await box.calls()).join(' ')).not.toContain('aws-cli');
     expect((await box.list()).filter((name) => name.startsWith('journal-'))).toEqual([]);
+  });
+
+  it.each([
+    ['a plain run', [], ['r2']],
+    ['the same release', ['--installing', 'r2'], ['r2']],
+    ['a release whose image is not here', ['--installing', 'r3'], ['r2']],
+    ['an invalid tag', ['--installing', 'r3;'], []],
+    ['neither release syncing', ['--installing', 'r1'], ['r2', 'r1']],
+  ])('lets no other release export the journal for %s', async (_name, args, exporters) => {
+    const box = await sandbox();
+    const result = await box.run(BACKUP, args, { NOT_SYNCED: 'r1 r2' });
+    expect(result.ok).toBe(false);
+    const exports = (await box.calls()).filter((call) => call.includes('journal.cli.js export'));
+    expect(exports.map((call) => call.split(' ')[0])).toEqual(exporters.map((tag) => 'tag=' + tag));
+    expect((await box.list()).filter((name) => name.startsWith('journal-'))).toEqual([]);
+  });
+
+  it('exports with the release being installed when the running one cannot sync', async () => {
+    const box = await sandbox();
+    const result = await box.run(BACKUP, ['--installing', 'r1'], { NOT_SYNCED: 'r2' });
+    expect(result.ok, result.output).toBe(true);
+    expect(result.output).toContain('The release being installed exported the deletion journal');
+    const files = await box.list();
+    expect(files.filter((name) => name.endsWith('.partial'))).toEqual([]);
+    const journals = files.filter((name) => name.startsWith('journal-'));
+    expect(journals).toHaveLength(1);
+    expect(await readFile(join(box.backups, journals[0]!), 'utf8')).toBe('{"by":"r1"}\n');
   });
 
   it('tells the monitoring address about success and failure, leaving no plain dump', async () => {

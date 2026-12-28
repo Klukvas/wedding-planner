@@ -71,8 +71,11 @@ case "$*" in
   *' pg_restore '*) cat >/dev/null ;;
   *'journal.cli.js export'*)
     echo "end $IMAGE_TAG" >>"$BOX/order"
-    if [ "$NOT_SYNCED" ]; then echo 'Not synced: error' >&2; fi
-    echo '{}' ;;
+    # 1 for every release, or the tags of the releases that cannot sync.
+    if [[ $NOT_SYNCED && ( $NOT_SYNCED = 1 || " $NOT_SYNCED " == *" $IMAGE_TAG "* ) ]]; then
+      echo 'Not synced: error' >&2
+    fi
+    printf '{"by":"%s"}\\n' "$IMAGE_TAG" ;;
   *amazon/aws-cli:*list-object-versions*)
     if [ "$LISTED" = fail ]; then exit 254; fi
     for date in $LISTED; do echo "$date"; done ;;
@@ -119,6 +122,9 @@ case "$*" in
   *' cp caddy:'*) [ -f "$BOX/running" ] && echo certificate >"\${!#}" ;;
   *' pg_dump '*) echo dump ;;
   *' pg_restore '*) cat >/dev/null ;;
+  *'journal.cli.js export'*)
+    echo "export by $IMAGE_TAG" >>"$BOX/docker.log"
+    [ "$IMAGE_TAG" != "$NOT_SYNCED" ] || echo 'Not synced: Error' >&2 ;;
   *' up '*) echo "$IMAGE_TAG" >"$BOX/running" ;;
   *' stop '*) echo stopped >"$BOX/running" ;;
 esac
@@ -249,6 +255,18 @@ SMOKE_CACERT="$PWD/var/local-root.crt" scripts/deploy/deploy.sh`,
     expect(await box.read('docker.log')).toMatch(/ pg_dump [\s\S]* up /);
     expect(await box.read(state + 'current')).toBe('r3\n');
     expect(await box.read(state + 'previous')).toBe('r2\n');
+  });
+
+  it('builds the newer release and lets it export the journal the running one cannot', async () => {
+    const box = await stand();
+    await box.write(state + 'current', 'r2\n');
+    const result = await box.deploy({ NOT_SYNCED: 'r2' });
+    expect(result.ok, result.output).toBe(true);
+    expect(result.output).toContain('The release being installed exported the deletion journal');
+    expect(await box.read('docker.log')).toMatch(
+      / build\n[\s\S]*export by r2\n[\s\S]*export by r3\n/,
+    );
+    expect(await box.read(state + 'current')).toBe('r3\n');
   });
 });
 
@@ -579,6 +597,66 @@ exec /usr/bin/mv "$@"
     expect(result.output).toContain('release is live');
     expect(await box.pointers()).toEqual([release, '']);
     expect(await box.read('running')).toBe(release + '\n');
+  });
+
+  // Rolled back to a release that cannot read what the newer one wrote to the journal.
+  async function rolledBack() {
+    const box = await installed();
+    for (const [tag, operation] of [
+      [release, 'deploy'],
+      [second, 'deploy'],
+      [release, 'rollback'],
+    ] as const)
+      expect((await box.run(tag, operation)).ok).toBe(true);
+    await box.write('order', '');
+    await box.write('docker.log', '');
+    const journals = async () =>
+      (await readdir(box.path('var/backups'))).filter((name) => name.startsWith('journal-'));
+    return { ...box, journals, before: await journals() };
+  }
+
+  it('installs the newer release again when only it can export the journal', async () => {
+    const box = await rolledBack();
+    const result = await box.run(second, 'deploy', { NOT_SYNCED: release });
+    expect(result.ok, result.output).toBe(true);
+    expect(result.output).toContain('The release being installed exported the deletion journal');
+    expect(await box.read('order')).toBe(
+      `start ${release}\nend ${release}\nend ${second}\nsmoke ${second}\n`,
+    );
+    expect(await box.pointers()).toEqual([second, release]);
+    expect(await box.read('running')).toBe(second + '\n');
+    const added = (await box.journals()).filter((name) => !box.before.includes(name));
+    expect(added).toHaveLength(1);
+    expect(await box.read('var/backups/' + added[0])).toBe(`{"by":"${second}"}\n`);
+    expect((await readdir(box.path('var/backups'))).some((name) => name.endsWith('.partial'))).toBe(
+      false,
+    );
+  });
+
+  it('stops the deploy and keeps the running release when neither can export the journal', async () => {
+    const box = await rolledBack();
+    const result = await box.run(second, 'deploy', { NOT_SYNCED: `${release} ${second}` });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('neither the running release nor the one being installed');
+    for (const value of ['backup-bucket', 'backup.example', box.root])
+      expect(result.output.includes(value), value).toBe(false);
+    expect(await box.read('docker.log')).not.toMatch(/ up | stop /);
+    expect(await box.read('running')).toBe(release + '\n');
+    expect(await box.pointers()).toEqual([release, second]);
+    expect(await box.journals()).toEqual(box.before);
+    expect((await readdir(box.path('var/backups'))).some((name) => name.endsWith('.partial'))).toBe(
+      false,
+    );
+  });
+
+  it('lets a plain backup fail, not export with a newer release', async () => {
+    const box = await rolledBack();
+    await box.controls({ NOT_SYNCED: release });
+    const result = await box.exec('scripts/backup/backup.sh');
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('the deletion journal could not be synced');
+    expect((await box.read('docker.log')).match(/journal\.cli\.js export/g)).toHaveLength(1);
+    expect(await box.journals()).toEqual(box.before);
   });
 
   it('refuses missing, changed and incompatible images before switching', async () => {

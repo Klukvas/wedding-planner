@@ -44,6 +44,12 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 trap 'exit 141' PIPE
+# Only deploy.sh names the release it is installing. A plain run, by hand or by cron, has none.
+installing=
+if [ "${1:-}" = --installing ]; then
+  installing=${2:-}
+  [[ $installing =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ ]] || die "--installing needs a release tag"
+fi
 if [ "$stack_target" = production ]; then
   "$ROOT/scripts/deploy/production-check.sh"
 fi
@@ -61,9 +67,20 @@ dump=$(dump_database "$directory/db-$stamp.dump")
 
 journal="$directory/journal-$stamp.jsonl"
 notes="$directory/journal-$stamp.log.partial"
-if ! run_once worker node apps/api/dist/modules/privacy/journal.cli.js export \
-  >"$journal.partial" 2>"$notes" || grep -q '^Not synced' "$notes"; then
-  die "the deletion journal could not be synced. Check storage and retry the backup"
+# export_journal <tag>: succeeds only when the worker of that release brought the journal up to date.
+export_journal() {
+  IMAGE_TAG=$1 run_once worker node apps/api/dist/modules/privacy/journal.cli.js export \
+    >"$journal.partial" 2>"$notes" && ! grep -q '^Not synced' "$notes"
+}
+# The running release goes first: a newer worker may not fit a database it has not migrated yet.
+# After a rollback past a new kind of deletion, only the newer one can read the journal.
+if ! export_journal "$IMAGE_TAG"; then
+  [ -n "$installing" ] && [ "$installing" != "$IMAGE_TAG" ] ||
+    die "the deletion journal could not be synced. Check storage and retry the backup"
+  require_images "$installing" worker
+  export_journal "$installing" ||
+    die "neither the running release nor the one being installed could sync the deletion journal. Check storage and retry"
+  echo "The release being installed exported the deletion journal"
 fi
 rm -f "$notes"
 # restore.sh takes the newest journal: a half-written one must never be it.
