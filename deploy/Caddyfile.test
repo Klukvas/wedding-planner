@@ -6,6 +6,18 @@
 	on_demand_tls {
 		ask http://api:4000/api/v1/billing/tls-check
 	}
+	# Access and error logs keep only plain paths, up to the first token-bearing route.
+	# Drop ambiguous paths entirely: decoding or normalising them can reveal another route.
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp `(?i)^[^?]*(?:[^a-z0-9._~/?-]|//|/\.\.?/).*|(/(?:i|t|g|find|unsubscribe|consent|verify|reset|join|invite-links|timeline-shares|finder|guest|public/(?:weddings|brand|brand-logos)|checkouts?)/).*|\?.*` `${1}`
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
 }
 
 (stand) {
