@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable } from '@nestjs/common';
-import { PLAN_KEYS, type PlanKey, type PriceCurrency } from '@wp/config/plans';
+import { isOffered, PLAN_KEYS, type PlanKey, type PriceCurrency } from '@wp/config/plans';
 import {
   STUDIO_PLAN_KEYS,
   type CheckoutDto,
@@ -123,14 +123,21 @@ export class BillingService {
     return this.provider.name !== 'off';
   }
 
+  /**
+   * The product a price is sold as. The stand-in provider always uses its own id, so a stored
+   * Creem id left from an earlier setup does not follow a switch back to it.
+   */
   private productOf(price: PlanPrice): string | null {
-    if (price.providerProductId) return price.providerProductId;
-    return this.provider.name === 'fake'
-      ? fakeProductId(price.planKey, price.currency, price.interval)
-      : null;
+    if (this.provider.name === 'fake') {
+      return fakeProductId(price.planKey, price.currency, price.interval);
+    }
+    return price.providerProductId ?? null;
   }
 
-  /** What can be bought now: products the provider knows; yearly only with the flag. */
+  /**
+   * What can be bought now: seeded prices whose product the provider knows; yearly only with the
+   * flag. Rows dropped from the seed stay readable for past payments but are not sold.
+   */
   private async soldPrices(): Promise<PlanPrice[]> {
     if (!this.salesEnabled) return [];
     const prices = await this.db.planPrice.findMany({
@@ -139,6 +146,7 @@ export class BillingService {
     });
     return prices.filter(
       (price) =>
+        isOffered(price) &&
         this.productOf(price) !== null &&
         (price.interval !== 'year' || this.config.features.annualBilling),
     );
@@ -159,7 +167,11 @@ export class BillingService {
     );
   }
 
-  async pricing(prefer: {
+  /** `locale` is still accepted from older clients but no longer picks the currency. */
+  async pricing({
+    currency,
+    weddingCurrency,
+  }: {
     currency?: PriceCurrency;
     weddingCurrency?: PriceCurrency;
     locale?: Locale;
@@ -167,7 +179,7 @@ export class BillingService {
     const prices = await this.soldPrices();
     const currencies = [...new Set(prices.map((p) => p.currency))];
     return {
-      currency: defaultPriceCurrency(currencies, prefer),
+      currency: defaultPriceCurrency(currencies, { currency, weddingCurrency }),
       currencies,
       salesEnabled: this.salesEnabled,
       annualBilling: this.salesEnabled && this.config.features.annualBilling,
@@ -185,7 +197,7 @@ export class BillingService {
     return held && paymentDto(held);
   }
 
-  async weddingBilling(context: WeddingContext, locale: Locale): Promise<WeddingBillingDto> {
+  async weddingBilling(context: WeddingContext): Promise<WeddingBillingDto> {
     const { wedding, facts } = context;
     const couple = facts.membership?.role === 'couple';
     const [plan, prices, payments, heldPayment] = await Promise.all([
@@ -212,7 +224,7 @@ export class BillingService {
       plan: { key: plan.key, source: plan.source },
       currency: defaultPriceCurrency(
         full.map((p) => p.currency),
-        { weddingCurrency: wedding.currency, locale },
+        { weddingCurrency: wedding.currency },
       ),
       prices: full.map(priceDto),
       purchasable: unavailableReason === null,
@@ -243,7 +255,7 @@ export class BillingService {
       wanted ??
       defaultPriceCurrency(
         prices.map((p) => p.currency),
-        { weddingCurrency: wedding.currency, locale: user.locale },
+        { weddingCurrency: wedding.currency },
       );
     const price = prices.find((p) => p.currency === currency);
     if (!price) throw new AppError('not_configured', 'This price is not sold', { currency });
@@ -421,7 +433,7 @@ export class BillingService {
     });
   }
 
-  async studioBilling(context: StudioContext, locale: Locale): Promise<StudioBillingDto> {
+  async studioBilling(context: StudioContext): Promise<StudioBillingDto> {
     const { studioId, role } = context;
     const [subscriptions, prices, usage, members, payments] = await Promise.all([
       this.subscriptions(studioId),
@@ -446,7 +458,7 @@ export class BillingService {
       subscription: shown ? this.subscriptionDto(shown, now) : null,
       subscriptions: running.map((s) => this.subscriptionDto(s, now)),
       plans: await this.offers(STUDIO_PLAN_KEYS, studioPrices),
-      currency: defaultPriceCurrency([...new Set(studioPrices.map((p) => p.currency))], { locale }),
+      currency: defaultPriceCurrency([...new Set(studioPrices.map((p) => p.currency))], {}),
       salesEnabled: this.salesEnabled,
       annualBilling: this.salesEnabled && this.config.features.annualBilling,
       usage: { activeWeddings: usage.total, members },

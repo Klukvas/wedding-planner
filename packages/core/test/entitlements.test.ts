@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   activeSubscription,
+  defaultPriceCurrency,
   effectiveWeddingPlan,
   fitsLimit,
   unlinkGraceEnd,
@@ -102,5 +103,18 @@ describe('subscriptions and quotas', () => {
     expect(fitsLimit(5, 4)).toBe(true);
     expect(fitsLimit(5, 5)).toBe(false);
     expect(fitsLimit(5, 3, 3)).toBe(false);
+  });
+});
+
+describe('default price currency', () => {
+  it('takes the chosen currency, then the wedding one, then USD', () => {
+    expect(defaultPriceCurrency(['EUR', 'USD'], { currency: 'EUR' })).toBe('EUR');
+    expect(defaultPriceCurrency(['EUR', 'USD'], { weddingCurrency: 'EUR' })).toBe('EUR');
+    expect(defaultPriceCurrency(['EUR', 'USD'], {})).toBe('USD');
+  });
+
+  it('opens a UAH or PLN wedding in dollars when only dollars are sold', () => {
+    expect(defaultPriceCurrency(['USD'], { weddingCurrency: 'UAH' })).toBe('USD');
+    expect(defaultPriceCurrency(['USD'], { currency: 'PLN', weddingCurrency: 'PLN' })).toBe('USD');
   });
 });

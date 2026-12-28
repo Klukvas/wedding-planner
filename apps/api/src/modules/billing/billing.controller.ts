@@ -153,9 +153,8 @@ export class WeddingBillingController {
   get(
     @ZodParams(weddingParamsSchema) _params: unknown,
     @CurrentWedding() context: WeddingContext,
-    @CurrentSession() session: SessionContext,
   ): Promise<WeddingBillingDto> {
-    return this.billing.weddingBilling(context, session.user.locale);
+    return this.billing.weddingBilling(context);
   }
 
   @WeddingAccess('billing', 'write')
@@ -179,9 +178,8 @@ export class StudioBillingController {
   get(
     @ZodParams(studioParams) _params: unknown,
     @CurrentStudio() studio: StudioContext,
-    @CurrentSession() session: SessionContext,
   ): Promise<StudioBillingDto> {
-    return this.billing.studioBilling(studio, session.user.locale);
+    return this.billing.studioBilling(studio);
   }
 
   @StudioAccess('owner', 'billing', 'write')

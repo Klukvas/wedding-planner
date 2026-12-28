@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { featureEnvName, getFeatures } from '../features.js';
 import { FONT_WHITELIST } from '../fonts.js';
 import { fromRoot } from '../paths.js';
-import { PLAN_KEYS, PLAN_SEED } from '../plans.js';
+import { isOffered, PLAN_KEYS, PLAN_SEED } from '../plans.js';
 import { apiPort, databaseUrl, redisUrl, testRedisUrl, webPort } from '../runtime.js';
 
 describe('runtime slots', () => {
@@ -36,7 +36,16 @@ describe('plan seed', () => {
     expect(free!.limits).toMatchObject({ maxTables: 5, aiGenerations: 3 });
     expect(free!.features.watermark).toBe(true);
     expect(full!.limits).toMatchObject({ maxTables: null, aiGenerations: 30 });
-    expect(full!.prices.map((p) => p.amountMinor)).toEqual([3900, 99900, 14900]);
+    expect(full!.prices).toEqual([{ currency: 'USD', interval: 'once', amountMinor: 3900 }]);
+  });
+
+  it('offers only the seeded prices, so dropped rows stay in the database unsold', () => {
+    expect(isOffered({ planKey: 'couple_full', currency: 'USD', interval: 'once' })).toBe(true);
+    expect(isOffered({ planKey: 'studio_pro', currency: 'USD', interval: 'year' })).toBe(true);
+    expect(isOffered({ planKey: 'couple_full', currency: 'UAH', interval: 'once' })).toBe(false);
+    expect(isOffered({ planKey: 'couple_full', currency: 'PLN', interval: 'once' })).toBe(false);
+    expect(isOffered({ planKey: 'couple_full', currency: 'USD', interval: 'month' })).toBe(false);
+    expect(isOffered({ planKey: 'couple_free', currency: 'USD', interval: 'once' })).toBe(false);
   });
 });
 

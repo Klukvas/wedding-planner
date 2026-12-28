@@ -3,7 +3,11 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { LIMITS } from '@wp/config/limits';
 import type { Locale } from '@wp/config/locales';
-import type { WeddingBillingDto } from '@wp/core/contracts/billing';
+import type {
+  CheckoutOpenDetails,
+  PaymentDto,
+  WeddingBillingDto,
+} from '@wp/core/contracts/billing';
 import { Check, Minus } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useState, useSyncExternalStore } from 'react';
@@ -32,6 +36,38 @@ export interface PlanRow {
 const OPEN_PAGE_MS = 30 * 60_000;
 
 const noSubscription = () => () => {};
+
+/**
+ * The payment page that can still be continued: opened recently and in a currency still on sale.
+ * A page in a currency no longer sold would only lead to a checkout the API refuses.
+ */
+export function resumablePayment(
+  payments: readonly PaymentDto[],
+  offers: readonly { currency: string }[],
+  openedAt: number,
+): PaymentDto | undefined {
+  return payments.find(
+    (p) =>
+      p.status === 'pending' &&
+      openedAt - Date.parse(p.createdAt) < OPEN_PAGE_MS &&
+      offers.some((offer) => offer.currency === p.currency),
+  );
+}
+
+/**
+ * What the open payment page asks for: its own payment's amount, which stays known when its
+ * currency is no longer sold, else today's price in that currency; null when neither is known.
+ */
+export function openPageAmount(
+  open: Pick<CheckoutOpenDetails, 'requestId' | 'currency'>,
+  payments: readonly PaymentDto[],
+  offers: readonly { currency: string; amountMinor: number }[],
+): { amountMinor: number; currency: string } | null {
+  const own = payments.find((p) => p.requestId === open.requestId);
+  if (own) return { amountMinor: own.amountMinor, currency: own.currency };
+  const offer = offers.find((p) => p.currency === open.currency);
+  return offer ? { amountMinor: offer.amountMinor, currency: offer.currency } : null;
+}
 
 export function CoupleBilling({
   weddingId,
@@ -119,11 +155,9 @@ export function CoupleBilling({
   const returned = selling ? billing.payments.find((p) => p.requestId === checkoutId) : undefined;
   // While the answer to a payment is on its way, offering to pay again would invite a second one.
   const confirming = returned?.status === 'pending' && patient;
-  const unfinished = billing.payments.find(
-    (p) => p.status === 'pending' && openedAt - Date.parse(p.createdAt) < OPEN_PAGE_MS,
-  );
+  const unfinished = resumablePayment(billing.payments, offers, openedAt);
   const openPage = checkout.conflict?.open ?? null;
-  const openOffer = offers.find((p) => p.currency === openPage?.currency);
+  const openAmount = openPage ? openPageAmount(openPage, billing.payments, offers) : null;
 
   const cell = (value: PlanRow['free']) =>
     value === null ? (
@@ -288,8 +322,8 @@ export function CoupleBilling({
           open={openPage}
           openPlan={t(`plans.${openPage.planKey}`)}
           openPrice={
-            openOffer
-              ? formatAmount(openOffer.amountMinor, openOffer.currency, locale)
+            openAmount
+              ? formatAmount(openAmount.amountMinor, openAmount.currency, locale)
               : openPage.currency
           }
           nextPrice={priceText}

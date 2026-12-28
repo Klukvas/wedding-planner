@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/lib/api/error.js';
 import { awaitingPayment, salesDisabled } from '../src/components/billing/checkout.js';
 import { CheckoutOpenDialog } from '../src/components/billing/checkout-open-dialog.js';
+import { openPageAmount, resumablePayment } from '../src/components/billing/couple-billing.js';
 import { lockedSection } from '../src/components/billing/origin.js';
 import { planRows } from '../src/components/billing/plan-rows.js';
 import { billed, consequences, inEffect } from '../src/components/billing/studio-rules.js';
@@ -31,6 +32,18 @@ vi.mock('@/components/ui/button', () => ({
     return null;
   },
 }));
+
+// Only the pure helpers of the couple page are called: what it renders with stays out.
+vi.mock('@/components/ui/inline-error', () => ({}));
+vi.mock('@/components/ui/page-header', () => ({}));
+vi.mock('@/components/ui/segmented', () => ({}));
+vi.mock('@/lib/api/client', () => ({}));
+vi.mock('@/lib/format', () => ({}));
+vi.mock('../src/components/billing/payments.js', () => ({}));
+vi.mock('../src/components/billing/return-status.js', () => ({}));
+vi.mock('../src/components/billing/sales-notice.js', () => ({}));
+vi.mock('../src/components/billing/use-billing-layout.js', () => ({}));
+vi.mock('../src/components/billing/use-checkout.js', () => ({}));
 
 const offer = (key: string): PlanOfferDto => {
   const seed = PLAN_SEED.find((p) => p.key === key)!;
@@ -171,6 +184,38 @@ describe('a payment page left open', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  it('is continued only in a currency still on sale; a page in another one is left alone', () => {
+    const openedAt = Date.parse('2027-01-01T10:10:00Z');
+    const page = (requestId: string, currency: PaymentDto['currency'], createdAt: string) =>
+      ({ requestId, status: 'pending', currency, createdAt }) as PaymentDto;
+    const hryvnia = page('uah', 'UAH', '2027-01-01T10:00:00Z');
+    const dollars = page('usd', 'USD', '2027-01-01T10:05:00Z');
+    const usd = [{ currency: 'USD' }];
+    expect(resumablePayment([hryvnia], usd, openedAt)).toBeUndefined();
+    expect(resumablePayment([hryvnia, dollars], usd, openedAt)).toBe(dollars);
+    expect(resumablePayment([hryvnia], [{ currency: 'UAH' }, ...usd], openedAt)).toBe(hryvnia);
+    // Older than the provider keeps a page open, or no longer waiting for the money.
+    expect(resumablePayment([dollars], usd, openedAt + 30 * 60_000)).toBeUndefined();
+    expect(resumablePayment([{ ...dollars, status: 'paid' }], usd, openedAt)).toBeUndefined();
+  });
+
+  it('shows the open page at its own amount, also in a currency no longer sold', () => {
+    const own = { requestId: 'old', currency: 'UAH', amountMinor: 99_900 } as PaymentDto;
+    const other = { requestId: 'new', currency: 'USD', amountMinor: 3_900 } as PaymentDto;
+    const usd = [{ currency: 'USD', amountMinor: 3_900 }];
+    const page = { requestId: 'old', currency: 'UAH' as const };
+    expect(openPageAmount(page, [other, own], usd)).toEqual({
+      amountMinor: 99_900,
+      currency: 'UAH',
+    });
+    // Not in the history yet: today's price in its currency, else nothing known.
+    expect(openPageAmount({ ...page, currency: 'USD' }, [other], usd)).toEqual({
+      amountMinor: 3_900,
+      currency: 'USD',
+    });
+    expect(openPageAmount(page, [other], usd)).toBeNull();
   });
 
   it('stops polling pending payments when sales close', () => {
