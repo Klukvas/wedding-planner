@@ -16,6 +16,10 @@ const reference = process.argv[2];
 if (!reference) throw new Error('Usage: accept.cli <payment id | request id | order id>');
 
 const config = loadConfig();
+if (config.payments.driver === 'off') {
+  console.error('Cannot accept a payment while sales are disabled.');
+  process.exit(1);
+}
 const logger = createLogger(config.logLevel);
 const app = await NestFactory.createApplicationContext(WorkerModule.forRoot(config, logger), {
   logger: new NestPinoLogger(logger),

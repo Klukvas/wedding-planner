@@ -18,6 +18,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { ElementDto } from '@wp/core/contracts/floor';
 import { isTableType, type ElementType, type Point } from '@wp/core/floor';
 import type { SeatRef } from '@wp/core/seating';
+import { useSalesNotice } from '@/components/billing/sales-notice';
 import { usePlanAction } from '@/components/billing/plan-link';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
@@ -253,15 +254,18 @@ export function Editor(props: EditorProps) {
   );
 
   const upgrade = usePlanAction('seating');
+  const salesNotice = useSalesNotice(true);
   const limitReached = useCallback(
     () =>
       toast({
         id: 'table-limit',
-        tone: 'error',
-        message: t('limit.tables', { count: engine.state.limits.maxTables ?? 0 }),
+        tone: salesNotice ? undefined : 'error',
+        message: [t('limit.tables', { count: engine.state.limits.maxTables ?? 0 }), salesNotice]
+          .filter(Boolean)
+          .join(' '),
         action: upgrade,
       }),
-    [engine, t, toast, upgrade],
+    [engine, t, toast, upgrade, salesNotice],
   );
 
   const actions = useMemo<EditorActions>(() => {
@@ -679,7 +683,11 @@ export function Editor(props: EditorProps) {
 
   const autoseat = async () => {
     if (!engine.state.limits.autoseat) {
-      toast({ id: 'upsell', message: t('autoseat.upsell'), action: upgrade });
+      toast({
+        id: 'upsell',
+        message: [t('autoseat.upsell'), salesNotice].filter(Boolean).join(' '),
+        action: upgrade,
+      });
       return;
     }
     setAutoseatBusy(true);
@@ -705,6 +713,9 @@ export function Editor(props: EditorProps) {
       engine.forgetHistory();
       toast({ message: t('versions.restored') });
     } catch (error) {
+      if (salesNotice && error instanceof ApiError && error.code === 'plan_limit_reached') {
+        return limitReached();
+      }
       toast({ tone: 'error', message: errorText(error) });
     }
   };

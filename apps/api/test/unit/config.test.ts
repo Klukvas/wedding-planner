@@ -29,6 +29,18 @@ const problems = (env: Record<string, string>): string[] => {
 };
 
 describe('configuration', () => {
+  it('can turn production sales off without payment keys and back on by configuration', () => {
+    const { CREEM_API_BASE, CREEM_API_KEY, CREEM_WEBHOOK_SECRET, ...env } = production;
+    expect(loadConfig({ ...env, PAYMENTS_DRIVER: 'off' }).payments).toEqual({ driver: 'off' });
+    expect(loadConfig(production).payments).toEqual({
+      driver: 'creem',
+      apiKey: CREEM_API_KEY,
+      webhookSecret: CREEM_WEBHOOK_SECRET,
+      apiBase: CREEM_API_BASE,
+    });
+    expect(loadConfig({ PAYMENTS_DRIVER: 'fake' }).payments.driver).toBe('fake');
+  });
+
   it('never falls back to the test payment API in production', () => {
     const { CREEM_API_BASE: _unset, ...env } = production;
     expect(problems(env)).toEqual(['CREEM_API_BASE is required with PAYMENTS_DRIVER=creem']);

@@ -87,7 +87,9 @@
     "email": "Studio’s e-mail",
     "emailHint": "The studio will see guests, replies and the hall. You can unlink it at any time.",
     "invite": "Invite organiser",
-    "held": "The couple joined through an invitation from a studio team member, so the organiser can be removed from {date}."
+    "held": "The couple joined through an invitation from a studio team member, so the organiser can be removed from {date}.",
+    "closed": "Invitations for organisers are currently unavailable.",
+    "unknown": "We can’t check whether you can invite an organiser. Please try again later."
   },
   "unlink": {
     "button": "Unlink organiser",
@@ -130,7 +132,8 @@
     "lapsed": "This wedding is view only for the studio: the studio’s subscription is not active. The couple edits as usual.",
     "seat": "This wedding is view only for you: the studio team is larger than the plan allows. The owner can change the plan or the team.",
     "limit": "This wedding is view only for the studio: it is above the plan’s limit of active weddings. The couple edits as usual.",
-    "other": "For the studio this wedding is view only right now. The couple edits as usual, and the studio cabinet says why."
+    "other": "For the studio this wedding is view only right now. The couple edits as usual, and the studio cabinet says why.",
+    "seatClosed": "You can only view this wedding. The studio team has more people than the plan allows."
   },
   "brand": {
     "poweredBy": "Powered by {product}"
@@ -164,7 +167,8 @@
       "halls": "The template limit is reached. Delete some."
     },
     "feature_unavailable": {
-      "other": "This is not part of your plan."
+      "other": "This is not part of your plan.",
+      "sales_disabled": "Paid plans and new studio connections are currently unavailable."
     },
     "forbidden": {
       "couple_invited": "The couple already invited this person with different access. Only they can change it.",
@@ -174,7 +178,8 @@
       "own_email": "That is your own address. Use another.",
       "low_contrast": "The colour has too little contrast. Pick a darker one.",
       "date_archived": "That date is too far in the past. Pick a later one."
-    }
+    },
+    "limitClosed": "You’ve reached the limit for this plan."
   },
   "join": {
     "pageTitle": "Invitation",
@@ -192,7 +197,9 @@
     },
     "studio_link": {
       "title": "A couple invites your studio",
-      "lead": "{inviter} asks you to work on the wedding of {couple}."
+      "lead": "{inviter} asks you to work on the wedding of {couple}.",
+      "closed": "Studios can’t join new weddings yet. Your invitation hasn’t been used.",
+      "unknown": "We can’t check whether your studio can join right now. Please open this link again later."
     },
     "youGet": "You will have access to",
     "sentTo": "Invitation for {email}, valid until {date}.",

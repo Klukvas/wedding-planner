@@ -15,11 +15,13 @@
   },
   "noPlan": {
     "title": "Brak aktywnej subskrypcji",
-    "body": "Do tworzenia i prowadzenia wesel potrzebna jest subskrypcja. Para może zaprosić Twoje studio już teraz."
+    "body": "Do tworzenia i prowadzenia wesel potrzebna jest subskrypcja. Para może zaprosić Twoje studio już teraz.",
+    "closed": "Możesz przeglądać dotychczasowe wesela. Do tworzenia i edytowania wesel potrzebna jest aktywna subskrypcja."
   },
   "seatLocked": {
     "title": "Masz tylko podgląd",
-    "body": "W zespole jest więcej osób, niż pozwala plan. Właściciel studia może zmienić plan albo skład zespołu."
+    "body": "W zespole jest więcej osób, niż pozwala plan. Właściciel studia może zmienić plan albo skład zespołu.",
+    "closed": "W zespole jest więcej osób, niż pozwala plan. Zapytaj właściciela studia o miejsce w zespole."
   },
   "lapsed": {
     "title": "Subskrypcja nie jest aktywna",
@@ -99,7 +101,9 @@
     "removedTitle": "Nie należysz już do tego studia",
     "removedBody": "Właściciel usunął Cię z zespołu albo dostęp się zmienił. Pozostałe panele działają.",
     "removedAction": "Przejdź dalej",
-    "emptyHeld": "Wesela można tworzyć po sprawdzeniu płatności. Para może też zaprosić Cię do swojego."
+    "emptyHeld": "Wesela można tworzyć po sprawdzeniu płatności. Para może też zaprosić Cię do swojego.",
+    "emptyClosed": "Do utworzenia wesela potrzebna jest aktywna subskrypcja.",
+    "overLimitClosed": "Limit planu przekroczono o {count, plural, one {# wesele} few {# wesela} many {# wesel} other {# wesela}}. Studio ma tylko podgląd, a pary nadal mogą wprowadzać zmiany."
   },
   "stage": {
     "overLimit": "Ponad limit",
@@ -165,7 +169,8 @@
     "back": "Do listy wesel",
     "later": "Zaproszę później",
     "datePast": "Od tej daty minęło ponad 30 dni. Sprawdź rok.",
-    "held": "Sprawdzamy Twoją płatność. Wesela można tworzyć po sprawdzeniu."
+    "held": "Sprawdzamy Twoją płatność. Wesela można tworzyć po sprawdzeniu.",
+    "limitClosed": "Limit aktywnych wesel został osiągnięty. Nowe wesele możesz utworzyć, gdy zwolni się miejsce."
   },
   "attention": {
     "title": "Wymaga uwagi",
@@ -332,7 +337,8 @@
     "revokeHelpers": "Odbierz dostęp także im",
     "helpersRevoked": "Odebrano dostęp pomocnikom: {count}",
     "retry": "Spróbuj ponownie",
-    "inviteHeld": "Sprawdzamy Twoją płatność. Ludzi można zapraszać po sprawdzeniu."
+    "inviteHeld": "Sprawdzamy Twoją płatność. Ludzi można zapraszać po sprawdzeniu.",
+    "fullClosed": "Wszystkie miejsca w zespole są zajęte. Zwolnij miejsce, aby zaprosić kolejną osobę."
   },
   "start": {
     "title": "Twoje studio",
@@ -342,7 +348,8 @@
     "nameMissing": "Wpisz nazwę studia.",
     "venue": "Organizujemy wesela we własnym obiekcie",
     "venueHint": "Parom pokażemy Twoje studio jako salę. Można to zmienić później.",
-    "submit": "Utwórz studio"
+    "submit": "Utwórz studio",
+    "closed": "Na razie nie można utworzyć studia."
   },
   "noAccess": {
     "title": "Nie masz dostępu do tej strony",

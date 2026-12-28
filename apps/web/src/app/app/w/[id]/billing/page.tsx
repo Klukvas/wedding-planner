@@ -1,9 +1,8 @@
 import { getBrand } from '@wp/config/brand';
 import { getFeatures } from '@wp/config/features';
-import type { Locale } from '@wp/config/locales';
-import type { PricingDto, WeddingBillingDto } from '@wp/core/contracts/billing';
+import type { WeddingBillingDto } from '@wp/core/contracts/billing';
 import type { Metadata } from 'next';
-import { getLocale, getTranslations } from 'next-intl/server';
+import { getTranslations } from 'next-intl/server';
 import { CoupleBilling, type PlanRow } from '@/components/billing/couple-billing';
 import { lockedSection } from '@/components/billing/origin';
 import { planRows } from '@/components/billing/plan-rows';
@@ -11,6 +10,7 @@ import { PageHeader } from '@/components/ui/page-header';
 import { NoAccess } from '@/components/wedding/no-access';
 import { ClientMessages } from '@/i18n/client-messages';
 import { apiGet } from '@/lib/server/api';
+import { sales } from '@/lib/server/sales';
 import { requireWedding } from '@/lib/server/session';
 import { UntilReady } from '@/components/ui/until-ready';
 
@@ -31,16 +31,19 @@ export default async function BillingPage({
   if (!wedding.access.billing) {
     return <NoAccess title={t('title')} description={t('helper')} />;
   }
-  const locale = (await getLocale()) as Locale;
   const [billing, pricing] = await Promise.all([
-    apiGet<WeddingBillingDto>(`/weddings/${encodeURIComponent(id)}/billing`),
-    apiGet<PricingDto>(`/billing/prices?weddingCurrency=${wedding.currency}&locale=${locale}`),
+    apiGet<WeddingBillingDto>(`/weddings/${encodeURIComponent(id)}/billing`).catch(() => null),
+    sales(),
   ]);
+  if (!billing) return <PageHeader title={t('title')} description={t('sales.billingDown')} />;
   const rows: PlanRow[] = planRows(pricing, getFeatures());
 
   return (
     <ClientMessages namespaces={['billing', 'access']}>
-      <PageHeader title={t('title')} description={t('description')} />
+      <PageHeader
+        title={t('title')}
+        description={billing.salesEnabled ? t('description') : undefined}
+      />
       <UntilReady>
         <CoupleBilling
           weddingId={id}

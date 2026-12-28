@@ -1,13 +1,13 @@
 import type { Features } from '@wp/config/features';
-import type { PlanOfferDto, PricingDto } from '@wp/core/contracts/billing';
+import type { PlanSeed } from '@wp/config/plans';
 import type { PlanRow } from './couple-billing';
 
 /** What Full gives over Free, from the plans the API sells; switched-off features are left out. */
-export function planRows(pricing: PricingDto, on: Features): PlanRow[] {
-  const find = (key: PlanOfferDto['key']) => pricing.plans.find((plan) => plan.key === key)!;
+export function planRows(pricing: { plans: readonly PlanSeed[] }, on: Features): PlanRow[] {
+  const find = (key: PlanSeed['key']) => pricing.plans.find((plan) => plan.key === key)!;
   const free = find('couple_free');
   const full = find('couple_full');
-  const row = (key: string, value: (plan: PlanOfferDto) => PlanRow['free']): PlanRow => ({
+  const row = (key: string, value: (plan: PlanSeed) => PlanRow['free']): PlanRow => ({
     key,
     free: value(free),
     full: value(full),

@@ -4,20 +4,24 @@ import { AppError } from '@wp/core/errors';
 import type { Db, Studio, User } from '@wp/db';
 import type { z } from 'zod';
 import type { StudioContext } from '../../access/types.js';
+import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
 import { orphanFiles } from '../../infra/stored-files.js';
-import { DB } from '../../infra/tokens.js';
+import { CONFIG, DB } from '../../infra/tokens.js';
+import { requireSales } from '../../providers/payments/payments.js';
 
 @Injectable()
 export class StudiosService {
   constructor(
     @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: AppConfig,
     private readonly activity: ActivityLog,
     private readonly plans: Plans,
   ) {}
 
   async create(user: User, input: z.output<typeof createStudioSchema>): Promise<StudioDto> {
+    requireSales(this.config.payments.driver);
     const studio = await this.db.$transaction(async (tx) => {
       const created = await tx.studio.create({
         data: {

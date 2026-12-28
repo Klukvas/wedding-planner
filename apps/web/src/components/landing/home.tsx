@@ -7,13 +7,13 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { ButtonLink } from '@/components/ui/button';
 import { cx } from '@/components/ui/cx';
+import { sales } from '@/lib/server/sales';
 import css from './landing.module.css';
 import { H2, Lead, Section, TermList, type Term } from './parts';
 import { sampleCard, SampleCard } from './sample-card';
 import { Screen } from './screen';
 import { SHOTS } from './shots';
 import { features, freeLabel, pagePath, plan, priceLabel } from './site';
-import { soldPlans } from './sold';
 
 const words = (locale: Locale) => getTranslations({ locale, namespace: 'landing' });
 
@@ -127,9 +127,10 @@ export async function Invitations({ locale }: { locale: Locale }) {
 export async function Hall({ locale }: { locale: Locale }) {
   const t = await words(locale);
   const shots = SHOTS[locale];
-  const paid = plan('couple_free', await soldPlans()).features.seatingRules
+  const { plans, full } = await sales();
+  const paid = plan('couple_free', plans).features.seatingRules
     ? undefined
-    : t('day.full');
+    : t(full ? 'day.full' : 'day.unavailable');
   const points: Term[] = [
     { key: 'family', term: t('hall.points.family.term'), text: t('hall.points.family.text') },
     {
@@ -204,6 +205,7 @@ const STUDIO_STEPS = ['studio', 'couple', 'halls', 'watch'] as const;
 export async function Paths({ locale }: { locale: Locale }) {
   const t = await words(locale);
   const shots = SHOTS[locale];
+  const { full, studios, state } = await sales();
   const column = 'flex min-w-0 flex-col';
   const heading = 'font-display text-display-l';
   const picture = 'mx-auto mt-10 w-full max-w-70 lg:mt-auto';
@@ -224,7 +226,11 @@ export async function Paths({ locale }: { locale: Locale }) {
         <div className={cx(column, 'pt-8 lg:border-r lg:border-line-strong lg:pr-14')}>
           <h3 className={heading}>{t('paths.couple.title')}</h3>
           <p className="mt-3 text-body-touch text-text-secondary">{t('paths.couple.lead')}</p>
-          {steps(COUPLE_STEPS.map((step) => t(`paths.couple.steps.${step}`)))}
+          {steps(
+            COUPLE_STEPS.map((step) =>
+              step === 'seat' && !full ? t('paths.couple.manual') : t(`paths.couple.steps.${step}`),
+            ),
+          )}
           <ButtonLink
             href="/register"
             variant="secondary"
@@ -242,7 +248,15 @@ export async function Paths({ locale }: { locale: Locale }) {
         </div>
         <div className={cx(column, 'pt-8 lg:pl-14')}>
           <h3 className={heading}>{t('paths.studio.title')}</h3>
-          <p className="mt-3 text-body-touch text-text-secondary">{t('paths.studio.lead')}</p>
+          <p className="mt-3 text-body-touch text-text-secondary">
+            {t(
+              studios
+                ? 'paths.studio.lead'
+                : state === 'off'
+                  ? 'studios.closed'
+                  : 'studios.unknown',
+            )}
+          </p>
           {steps(studioSteps.map((step) => t(`paths.studio.steps.${step}`)))}
           <ButtonLink
             href={pagePath(locale, 'studios')}
@@ -267,12 +281,13 @@ export async function Paths({ locale }: { locale: Locale }) {
 export async function TheDay({ locale }: { locale: Locale }) {
   const t = await words(locale);
   const on = features();
-  const free = plan('couple_free', await soldPlans()).features;
+  const { plans, full } = await sales();
+  const free = plan('couple_free', plans).features;
   const item = (key: 'print' | 'finder' | 'budget' | 'timeline', included: boolean): Term => ({
     key,
     term: t(`day.items.${key}.term`),
     text: t(`day.items.${key}.text`),
-    mark: included ? undefined : t('day.full'),
+    mark: included ? undefined : t(full ? 'day.full' : 'day.unavailable'),
   });
   const items = [
     item('print', free.pdfExport),
@@ -292,7 +307,10 @@ export async function TheDay({ locale }: { locale: Locale }) {
 
 export async function PricingTeaser({ locale }: { locale: Locale }) {
   const t = await getTranslations({ locale, namespace: 'landing.pricing' });
-  const sold = await soldPlans();
+  const { plans: sold, state } = await sales();
+  const full = priceLabel(locale, 'couple_full', 'once', sold);
+  const start = priceLabel(locale, 'studio_start', 'month', sold);
+  const unavailable = t(state === 'off' ? 'notForSale' : 'noPrice');
   const rows = [
     {
       key: 'free',
@@ -301,19 +319,19 @@ export async function PricingTeaser({ locale }: { locale: Locale }) {
         tables: plan('couple_free', sold).limits.maxTables ?? 0,
         guests: LIMITS.maxGuestsPerWedding,
       }),
-      price: freeLabel(locale),
+      price: state === 'down' ? null : freeLabel(locale),
     },
     {
       key: 'full',
       name: t('full'),
-      text: t('fullText'),
-      price: priceLabel(locale, 'couple_full', 'once', sold),
+      text: full ? t('fullText') : unavailable,
+      price: full,
     },
     {
       key: 'studio',
       name: t('studio'),
-      text: t('studioText'),
-      price: t('from', { price: priceLabel(locale, 'studio_start', 'month', sold) ?? '' }),
+      text: start ? t('studioText') : unavailable,
+      price: start ? t('from', { price: start }) : null,
     },
   ];
   return (
@@ -335,15 +353,24 @@ export async function PricingTeaser({ locale }: { locale: Locale }) {
           {rows.map((row) => (
             <div
               key={row.key}
-              className="flex items-baseline justify-between gap-4 border-b border-line-strong py-5"
+              className={cx(
+                'border-b border-line-strong py-5',
+                row.price ? 'flex items-baseline justify-between gap-4' : 'grid gap-1',
+              )}
             >
               <dt className="min-w-0">
                 <span className="font-display text-display-s">{row.name}</span>
-                <span className="mt-1 block text-small text-text-secondary">{row.text}</span>
+                {row.price ? (
+                  <span className="mt-1 block text-small text-text-secondary">{row.text}</span>
+                ) : null}
               </dt>
-              <dd className="shrink-0 font-display text-display-m whitespace-nowrap lining-nums md:text-display-l">
-                {row.price}
-              </dd>
+              {row.price ? (
+                <dd className="shrink-0 font-display text-display-m whitespace-nowrap lining-nums md:text-display-l">
+                  {row.price}
+                </dd>
+              ) : (
+                <dd className="min-w-0 text-small text-text-secondary">{row.text}</dd>
+              )}
             </div>
           ))}
         </dl>

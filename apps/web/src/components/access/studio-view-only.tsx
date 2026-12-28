@@ -1,6 +1,7 @@
 import type { StudioDto } from '@wp/core/contracts/studio';
 import { getTranslations } from 'next-intl/server';
 import { Notice } from '@/components/ui/inline-error';
+import { sales } from '@/lib/server/sales';
 import { apiGet } from '@/lib/server/api';
 
 /** Why the organiser cannot change this wedding, in the words of whoever can put it right. */
@@ -19,7 +20,7 @@ export async function StudioViewOnly({ studioId }: { studioId: string | undefine
         : 'limit';
   return (
     <Notice role="status" className="mb-6">
-      {t(reason)}
+      {t(reason === 'seat' && !(await sales()).salesEnabled ? 'seatClosed' : reason)}
     </Notice>
   );
 }

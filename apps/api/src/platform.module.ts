@@ -30,6 +30,7 @@ import { MAIL } from './providers/mail/mail.js';
 import { ResendMail } from './providers/mail/resend.js';
 import { SmtpMail } from './providers/mail/smtp.js';
 import { CreemPayments } from './providers/payments/creem.js';
+import { DisabledPayments } from './providers/payments/disabled.js';
 import { FakePayments } from './providers/payments/fake.js';
 import { PAYMENTS } from './providers/payments/payments.js';
 import { createErrorReporter } from './providers/sentry.js';
@@ -102,10 +103,12 @@ const providers = [
   {
     provide: PAYMENTS,
     inject: [CONFIG, REDIS],
-    useFactory: ({ payments, webOrigin }: AppConfig, redis: Redis) =>
-      payments.driver === 'creem'
-        ? new CreemPayments(payments)
-        : new FakePayments(redis, payments.webhookSecret, webOrigin),
+    useFactory: ({ payments, webOrigin }: AppConfig, redis: Redis) => {
+      if (payments.driver === 'creem') return new CreemPayments(payments);
+      if (payments.driver === 'fake')
+        return new FakePayments(redis, payments.webhookSecret, webOrigin);
+      return new DisabledPayments();
+    },
   },
 ];
 
