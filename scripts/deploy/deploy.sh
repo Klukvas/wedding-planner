@@ -28,7 +28,7 @@ else
 fi
 
 # A copy of the data as it was, while the old release still runs.
-if [ -n "$current" ]; then "$ROOT/scripts/backup/backup.sh"; fi
+if [ -n "$current" ]; then "$ROOT/scripts/backup/backup.sh" --installing "$tag"; fi
 
 verify() {
   [ -n "${RELEASE_DIGESTS:-}" ] || return 0
