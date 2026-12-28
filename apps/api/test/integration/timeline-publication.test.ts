@@ -68,6 +68,11 @@ it('rejects every changed projection without writing a link or activity', async 
   expect(await t.db.activityLog.count({ where: { weddingId, entityType: 'timeline_share' } })).toBe(
     0,
   );
+  // The same plan reviewed again is accepted: the refusals came from the changes.
+  const fresh = await ok(client.post<{ id: string }>(contacts, manual()), 201);
+  const accepted = await client.post(shares, await reviewed(client, shares, draft(fresh.id)));
+  expect(accepted.status).toBe(201);
+  expect(await t.db.timelineShare.count({ where: { weddingId } })).toBe(1);
 });
 
 it.each(['add', 'remove'])(

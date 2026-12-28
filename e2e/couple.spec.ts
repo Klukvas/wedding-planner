@@ -8,6 +8,7 @@ import { buyCoupleFull } from './support/billing.js';
 import { email, kyivDate, PASSWORD } from './support/env.js';
 import { readPdf, squash } from './support/pdf.js';
 import { choose, expect, TELEGRAM_IOS_UA, test, tick } from './support/test.js';
+import { closeToasts } from './support/toast.js';
 
 // The family whose answer the test follows from the CSV to the printed page.
 const FAMILY = 'Гостинні';
@@ -135,7 +136,11 @@ test('a couple goes from registration to the printed plan and find-my-table', as
   await test.step('designs the invitation from a template and with the helper', async () => {
     await page.goto(at('invitation'));
     // The radio itself is visually hidden; the card with the name is what a finger hits.
-    await page.getByText('Монограма', { exact: true }).click();
+    // The name text alone is ambiguous while hydration swaps the markup; the radio's own label is not.
+    await page
+      .locator('label')
+      .filter({ has: page.getByRole('radio', { name: 'Монограма' }) })
+      .click();
     await expect(page.getByRole('radio', { name: 'Монограма' })).toBeChecked();
     await page.getByRole('tab', { name: 'Помічник' }).click();
     await page.getByRole('textbox', { name: 'Настрій вашого дня' }).fill('Теплий осінній сад');
@@ -349,7 +354,23 @@ test('a couple goes from registration to the printed plan and find-my-table', as
           .getByRole('button', { name: /Завантажити/ }),
       );
     await expect(link).toBeVisible({ timeout: 90_000 });
-    const [download] = await Promise.all([page.waitForEvent('download'), link.click()]);
+    // The notice that the PDF is being made can still lie over the ready file on the phone.
+    await closeToasts(page);
+    // A lost file must say why: the refusal a person reads, the reply status or what took the tap.
+    const href = await link.getAttribute('href');
+    const reply = page.waitForResponse((r) => !!href && r.url().endsWith(href)).catch(() => null);
+    const status = async () => (await reply)?.status() ?? 'no reply';
+    const refusal = page.getByRole('region', { name: 'Сповіщення' }).getByRole('alert');
+    const refused = refusal.waitFor().then(async () => {
+      throw new Error(`The file was refused (${await status()}): ${await refusal.innerText()}`);
+    });
+    const saved = page.waitForEvent('download').catch(async (error: Error) => {
+      throw new Error(`${error.message}; the file reply: ${await status()}`);
+    });
+    const [download] = await Promise.all([
+      Promise.race([saved, refused]),
+      link.click({ timeout: 10_000 }),
+    ]);
     expect(download.suggestedFilename()).toMatch(/\.pdf$/);
     const file = testInfo.outputPath('package.pdf');
     await download.saveAs(file);

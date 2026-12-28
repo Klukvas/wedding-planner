@@ -13,6 +13,7 @@ import { todayIn } from '@wp/core/time';
 import { roleSharePreset } from '@wp/core/timeline';
 import { mapLink } from '../invitation/event-details';
 import { longDate } from '../../lib/format';
+import { missingChoice } from './contact-model';
 
 export function recipientMap(address: PublicAddressDto) {
   const mapUrl = httpsUrlSchema.safeParse(address.mapUrl).data ?? null;
@@ -66,6 +67,18 @@ export function toggleBlock(draft: RoleShareDraft, block: TimelineShareBlock): R
     ? draft.blocks.filter((value) => value !== block)
     : [...draft.blocks, block];
   return { ...draft, blocks, contactIds: blocks.includes('contacts') ? draft.contactIds : [] };
+}
+
+/**
+ * A picked person the current list no longer has. Not while a creation is out: its reply settles
+ * the draft it was sent with.
+ */
+export function vanishedPick(
+  contactIds: readonly string[],
+  list: { contacts: readonly { id: string }[] } | undefined,
+  creating: boolean,
+) {
+  return !creating && contactIds.some((id) => missingChoice(id, list?.contacts));
 }
 
 export function reviewedShare(

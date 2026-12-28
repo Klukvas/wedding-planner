@@ -398,7 +398,7 @@ function Schedule({
           weddingId={weddingId}
           events={events}
           hasEvents={Boolean(event)}
-          canCreate={canWrite && contacts.data?.canWrite === true}
+          canCreate={canWrite}
           query={links}
           sharing={sharing}
         />

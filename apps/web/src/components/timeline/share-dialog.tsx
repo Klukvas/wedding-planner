@@ -13,7 +13,14 @@ import {
   validShareSelection,
 } from '@wp/core/timeline';
 import { useTranslations } from 'next-intl';
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog } from '@/components/ui/dialog';
@@ -31,7 +38,7 @@ import { useContacts } from './contact-queries';
 import { creationAttempt } from './creation';
 import { useDialogSave } from './dialog-save';
 import { LoadingRows, QueryError } from './query-state';
-import { forRole, recoveryCheck, reviewedShare, toggleBlock } from './share-model';
+import { forRole, recoveryCheck, reviewedShare, toggleBlock, vanishedPick } from './share-model';
 import { SharePreview } from './share-preview';
 
 export function ShareDialog({
@@ -210,9 +217,22 @@ export function ShareDialog({
     );
   }
 
-  if (!recovered && list && draft.contactIds.some((id) => missingChoice(id, list.contacts))) {
-    missingSelection(list);
-  }
+  const onList = useEffectEvent((current: ContactList | undefined) => {
+    if (vanishedPick(draft.contactIds, current, Boolean(recovered) || busy())) {
+      missingSelection(current);
+    }
+  });
+  // A person removed elsewhere leaves the draft when the list says so.
+  useEffect(
+    () =>
+      client.getQueryCache().subscribe(({ type, query }) => {
+        const [key, wedding, ...rest] = query.queryKey;
+        if (type === 'updated' && key === 'day-contacts' && wedding === weddingId && !rest.length) {
+          onList(query.state.data as ContactList | undefined);
+        }
+      }),
+    [client, weddingId],
+  );
 
   const close = () => {
     if (recovered) onCreated(recovered);
@@ -223,7 +243,7 @@ export function ShareDialog({
       open
       size={preview ? 'wide' : 'default'}
       onOpenChange={(open) => !open && close()}
-      title={t(preview ? 'preview' : 'new')}
+      title={t(preview ? 'previewTitle' : 'new')}
     >
       <div ref={start} tabIndex={-1} className="outline-none">
         {recovered ? (

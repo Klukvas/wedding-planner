@@ -1,7 +1,7 @@
 import type { DayContactListDto } from '@wp/core/contracts/day-contacts';
 import type { AddedGuestDto, GuestRemovalImpact, HouseholdDto } from '@wp/core/contracts/guests';
 import type { PublicRoleTimelineDto, TimelineShareDto } from '@wp/core/contracts/timeline';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { DeletionJournal, JOURNAL_KEY } from '../../src/modules/privacy/journal.js';
 import { Replay } from '../../src/modules/privacy/replay.js';
 import { Retention } from '../../src/modules/privacy/retention.js';
@@ -16,6 +16,14 @@ let f: Fixture;
 beforeAll(async () => {
   t = await startTestApp();
   f = await couple(t, 'contact-erasure@example.test');
+});
+// Role links close after the wedding (2030). Earlier than any real start of this run, so the
+// session made in beforeAll stays valid.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-15T12:00:00Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 afterAll(() => t.close());
 

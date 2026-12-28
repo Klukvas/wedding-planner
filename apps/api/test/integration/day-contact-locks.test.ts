@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { lockWedding, type Tx } from '../../src/infra/transaction.js';
 import { addHousehold, couple, linkOf, ok, openLink } from './fixtures.js';
 import { errorCode, startTestApp, type Reply, type TestApp } from './harness.js';
@@ -10,6 +10,13 @@ import { person } from './studio-fixtures.js';
 let t: TestApp;
 beforeAll(async () => {
   t = await startTestApp();
+});
+// Role links close after the wedding (2030); a fixed clock keeps them open on any real date.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2029-06-15T12:00:00Z') });
+});
+afterEach(() => {
+  vi.useRealTimers();
 });
 afterAll(() => t.close());
 

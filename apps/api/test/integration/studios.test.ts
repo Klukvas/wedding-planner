@@ -1,6 +1,6 @@
 import type { StudioDashboardDto, StudioDto } from '@wp/core/contracts/studio';
 import type { FloorPayloadDto } from '@wp/core/contracts/floor';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ok } from './fixtures.js';
 import { errorCode, startTestApp, weddingInput, type TestApp } from './harness.js';
 import { reviewed } from './timeline-fixtures.js';
@@ -19,6 +19,9 @@ beforeAll(async () => {
   t = await startTestApp();
 });
 afterAll(() => t.close());
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const list = (s: Studio, query = '') =>
   ok(s.client.get<StudioDashboardDto>(`${s.base}/weddings${query}`));
@@ -151,6 +154,8 @@ describe('the studio dashboard', () => {
   });
 
   it('shows a lapsed studio its weddings as read-only', async () => {
+    // Role links close after the event; the wedding is in 2030.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2029-06-15T12:00:00Z') });
     const s = await studio(t);
     const id = await studioWedding(s, { events: [{ kind: 'banquet', startTime: '16:00' }] });
     const path = `/weddings/${id}/timeline/contacts`;
@@ -291,6 +296,7 @@ describe('new weddings of a studio', () => {
   });
 
   it('duplicates the settings and leaves the people behind', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2029-06-15T12:00:00Z') });
     const s = await studio(t);
     const source = await studioWedding(s, {
       date: '2030-06-15',

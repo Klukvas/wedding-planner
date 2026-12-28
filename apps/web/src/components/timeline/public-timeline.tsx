@@ -31,9 +31,9 @@ export function PublicTimeline({
     eventName(event, locale, (kind) => kinds(kind as Parameters<typeof kinds>[0]));
   const describe = (event: EventSummary) => `${name(event)} · ${longDate(event.date, locale)}`;
   const sections = [
+    ...(events ? [['schedule', t('schedule')] as const] : []),
     ...(contacts ? [['contacts', t('contacts.title')] as const] : []),
     ...(addresses ? [['addresses', t('public.addresses')] as const] : []),
-    ...(events ? [['schedule', t('schedule')] as const] : []),
   ];
   const Container = onLanguage ? 'article' : 'main';
   return (

@@ -50,7 +50,7 @@ export function PublicContacts({
                     <a
                       href={href}
                       aria-label={t('public.callName', { name: contact.name })}
-                      className={`${buttonClass({ variant: 'primary' })} min-h-11 print:hidden`}
+                      className={`${buttonClass({ variant: 'secondary' })} min-h-11 print:hidden`}
                     >
                       <Phone size={16} aria-hidden="true" />
                       {t('public.call')}

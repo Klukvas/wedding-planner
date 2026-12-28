@@ -12,6 +12,7 @@ import {
   recoveryCheck,
   reviewedShare,
   toggleBlock,
+  vanishedPick,
 } from '../src/components/timeline/share-model.js';
 
 describe('recipient selection', () => {
@@ -47,6 +48,14 @@ describe('recipient selection', () => {
       fingerprint,
       requestId,
     });
+  });
+
+  it('drops a removed person only when the list is known and no creation is out', () => {
+    const list = { contacts: [{ id: 'one' }] };
+    expect(vanishedPick(['one', 'two'], list, false)).toBe(true);
+    expect(vanishedPick(['one', 'two'], list, true)).toBe(false);
+    expect(vanishedPick(['one'], list, false)).toBe(false);
+    expect(vanishedPick(['two'], undefined, false)).toBe(false);
   });
 });
 

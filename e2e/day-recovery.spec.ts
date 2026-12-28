@@ -116,6 +116,28 @@ for (const contact of [true, false]) {
   );
 }
 
+test('a failed contact list still offers a new link and the dialog shows the error', async ({
+  newPhone,
+}) => {
+  const couple = await newPhone({ viewport });
+  const { page } = couple;
+  const { app, contacts } = await wedding(couple, true);
+  await page.goto(app + '/billing');
+  await buyCoupleFull(page);
+  await page.route('**' + contacts, (route) =>
+    route.request().method() === 'GET'
+      ? route.fulfill({ status: 500, json: { error: { code: 'internal_error' } } })
+      : route.continue(),
+  );
+  const failed = planRead(page, contacts, 500);
+  await page.goto(app + '/timeline');
+  await failed;
+  await page.getByRole('button', { name: 'Нове посилання' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByRole('checkbox', { name: 'Контакти', exact: true })).toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Спробувати ще раз' })).toBeVisible();
+});
+
 test('the newly created link has its own copy action even if the list cannot refresh', async ({
   newPhone,
 }) => {

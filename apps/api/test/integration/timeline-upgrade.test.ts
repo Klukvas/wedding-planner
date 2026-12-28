@@ -11,6 +11,7 @@ import { expect, it, onTestFinished } from 'vitest';
 import { ok } from './fixtures.js';
 import { createScene } from './floor-fixtures.js';
 import { errorCode, startTestApp } from './harness.js';
+import { addLegacyDay } from './legacy-day.js';
 
 const dbDir = join(repoRoot(), 'packages/db');
 const migrations = join(dbDir, 'prisma/migrations');
@@ -81,6 +82,14 @@ it('upgrades a populated b559a4c timeline without changing the public bytes or r
   await t.db.$executeRaw`
     INSERT INTO "TimelineShare" ("id", "weddingId", "eventId", "label", "tokenHash", "keyVersion")
     VALUES (${id}, ${weddingId}, ${eventId}, 'Guest', ${hashToken(token)}, ${keyring.currentVersion})`;
+  // A link without an event shows every event; another wedding keeps the first link's bytes.
+  const day = await createScene(t);
+  await addLegacyDay(t, day.weddingId, day.eventId);
+  const allId = randomUUID();
+  const allToken = deriveLinkToken(keyring, 'timeline', allId, 1);
+  await t.db.$executeRaw`
+    INSERT INTO "TimelineShare" ("id", "weddingId", "eventId", "label", "tokenHash", "keyVersion")
+    VALUES (${allId}, ${day.weddingId}, NULL, 'Everyone', ${hashToken(allToken)}, ${keyring.currentVersion})`;
   migrate(
     url,
     names.filter((name) => name > lastLegacy),
@@ -91,6 +100,9 @@ it('upgrades a populated b559a4c timeline without changing the public bytes or r
   expect(await response.text()).toBe(
     readFileSync(new URL('./legacy-timeline.txt', import.meta.url), 'utf8'),
   );
+  const all = await fetch(t.url + '/api/v1/public/timeline-shares/' + allToken);
+  expect(all.status).toBe(200);
+  expect(await all.text()).toBe(readFileSync(new URL('./legacy-day.txt', import.meta.url), 'utf8'));
   await ok(client.request('DELETE', `/weddings/${weddingId}/timeline/shares/${id}`), 204);
   expect(errorCode(await t.client().get(path))).toBe('link_revoked');
 }, 60_000);

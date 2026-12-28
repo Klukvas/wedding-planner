@@ -8,7 +8,7 @@ import type {
   TimelineDto,
   TimelineShareDto,
 } from '@wp/core/contracts/timeline';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PrintDataLoader } from '../../src/modules/print/data.js';
 import { ok } from './fixtures.js';
 import { pdfFacts } from './pdf-reader.js';
@@ -27,6 +27,9 @@ beforeAll(async () => {
   t = await startTestApp();
 });
 afterAll(() => t.close());
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const refused = (reply: Reply) => [reply.status, errorCode(reply)];
 const timeline = async () => (await scene.client.get<TimelineDto>(base)).body;
@@ -115,6 +118,9 @@ describe('the day plan', () => {
   });
 
   it('is shared by a link that shows the plan and nothing else', async () => {
+    // Role links close after the event (2030). Earlier than any real start of this run, so the
+    // session the scene opened before stays valid.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-15T12:00:00Z') });
     const body = await reviewed(scene.client, `${base}/shares`, {
       label: 'Фотограф',
       role: 'photographer',

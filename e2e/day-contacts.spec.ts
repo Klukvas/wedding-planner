@@ -14,6 +14,7 @@ import {
   createShare,
 } from './support/day-plan.js';
 import { expect, test } from './support/test.js';
+import { closeToasts } from './support/toast.js';
 
 test('a free couple manages contacts without events at 360px', async ({ newPhone }) => {
   const couple = await newPhone({ viewport: { width: 360, height: 740 } });
@@ -134,6 +135,7 @@ test('a free couple manages contacts without events at 360px', async ({ newPhone
     }),
   );
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await closeToasts(page);
   await page.getByRole('button', { name: /Редагувати контакт.*Дарина Лис/ }).click();
   await dialog.getByRole('button', { name: 'Видалити', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button', { name: 'Видалити контакт' }).click();
@@ -193,7 +195,9 @@ test('a paid couple copies a vendor, updates the number and assigns the contact'
   const {
     contacts: [saved],
   } = await api('GET', contacts);
+  await closeToasts(page);
   await page.getByRole('button', { name: /Редагувати контакт.*Марта/ }).click();
+  await expect(dialog.getByLabel('Телефон', { exact: true })).toHaveValue('+380670013941');
   await expect(dialog).not.toContainText('може знову відкритися');
   const { share } = await createShare(api, base, {
     role: 'host',
@@ -380,6 +384,10 @@ test('a host sees the reviewed contact and no other person at 360px', async ({ n
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   const sections = article.locator('section[id]');
   await expect(sections).toHaveCount(3);
+  const jumps = article.getByRole('navigation', { name: 'Розділи' }).getByRole('link');
+  expect(await jumps.evaluateAll((links) => links.map((a) => a.getAttribute('href')))).toEqual(
+    await sections.evaluateAll((list) => list.map((section) => `#${section.id}`)),
+  );
   const reviewedSections = await sections.allTextContents();
   const posted = page.waitForRequest(
     (req) => req.url().endsWith('/timeline/shares') && req.method() === 'POST',

@@ -4,6 +4,7 @@ import { LOCALE_COOKIE } from '@wp/core/http';
 import { register, type Api } from './api.js';
 import { BASE_URL, email, kyivDate } from './env.js';
 import type { Client } from './test.js';
+import { closeToasts } from './toast.js';
 import { expect, type Locator, type Page, type Route } from '@playwright/test';
 
 export async function wedding({ context }: Client, withEvent = false) {
@@ -51,7 +52,15 @@ export async function checkLatePreview(
       await new Promise<void>((resolve) =>
         window.addEventListener('release-preview', () => resolve(), { once: true }),
       );
-      return Response.json(data);
+      const late = Response.json(data);
+      const read = late.json.bind(late);
+      // Marks the moment the screen has the stale reply in hand: only after the screen has
+      // read it can the check below prove the stale reply was ignored, not just still pending.
+      late.json = async () => {
+        document.documentElement.dataset.held = 'read';
+        return read();
+      };
+      return late;
     };
   });
   const addresses = dialog.getByRole('checkbox', { name: 'Адреси з мапою' });
@@ -77,10 +86,11 @@ export async function checkLatePreview(
   expect(fingerprint).not.toBe(first.fingerprint);
   const article = dialog.getByRole('article');
   await expect(article).toContainText('Ринок, 5');
-  await page.evaluate(async () => {
-    window.dispatchEvent(new Event('release-preview'));
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  });
+  await page.evaluate(() => window.dispatchEvent(new Event('release-preview')));
+  await expect(page.locator('html')).toHaveAttribute('data-held', 'read');
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
   await expect(article).toContainText('Ринок, 5');
   await expect(create).toBeEnabled();
   return async () => {
@@ -281,5 +291,6 @@ export async function expectCopied(page: Page, button: Locator, expected?: strin
   await button.click();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   if (expected) expect(copied).toBe(expected);
+  await closeToasts(page);
   return copied;
 }
