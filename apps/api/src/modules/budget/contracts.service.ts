@@ -11,6 +11,7 @@ import type { Db, StoredFile } from '@wp/db';
 import sharp from 'sharp';
 import type { Logger } from '../../common/logger.js';
 import { ActivityLog } from '../../infra/activity-log.js';
+import { heavyWork } from '../../infra/heavy-work.js';
 import { Plans } from '../../infra/plans.js';
 import {
   abandonUpload,
@@ -81,7 +82,9 @@ export class ContractsService {
     const type = sniffContract(received.data);
     if (!type) throw new AppError('unsupported_file', 'Only PDF, JPG, PNG and DOCX are accepted');
     const data =
-      type === 'jpg' || type === 'png' ? await reencode(received.data, type) : received.data;
+      type === 'jpg' || type === 'png'
+        ? await heavyWork(() => reencode(received.data, type))
+        : received.data;
     const mimeType = CONTRACT_MIME[type];
     const originalName = safeFileName(received.name, type);
     const storageKey = `weddings/${weddingId}/contracts/${randomUUID()}.${type}`;

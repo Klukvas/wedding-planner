@@ -11,7 +11,6 @@ import {
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import {
   LOGO_MAX_BYTES,
   logoParamsSchema,
@@ -34,13 +33,14 @@ import {
 } from '../../access/decorators.js';
 import type { SessionContext, StudioContext } from '../../access/types.js';
 import { clientIp } from '../../common/client-ip.js';
+import { boundedUpload } from '../../common/bounded-upload.js';
 import { ZodBody, ZodParams, ZodQuery } from '../../common/zod.js';
 import type { AppConfig } from '../../config/env.js';
 import { RateLimiter } from '../../infra/rate-limiter.js';
 import { CONFIG } from '../../infra/tokens.js';
 import { BrandService } from './brand.service.js';
 
-const upload = FileInterceptor('file', {
+const upload = boundedUpload('file', {
   limits: { fileSize: LOGO_MAX_BYTES, files: 1, fields: 0 },
 });
 

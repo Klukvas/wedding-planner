@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { HttpAdapterHost } from '@nestjs/core';
@@ -12,10 +11,10 @@ import {
   type ImageFormat,
 } from '@wp/core/site/media';
 import type { Db, FilePurpose, Prisma, StoredFile } from '@wp/db';
-import type { RequestHandler } from 'express';
 import sharp from 'sharp';
 import type { Logger } from '../../common/logger.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
+import { currentUpload, heavyWork, trackUpload } from '../../infra/heavy-work.js';
 import {
   abandonUpload,
   activateUpload,
@@ -27,19 +26,6 @@ import {
 import { DB, LOGGER } from '../../infra/tokens.js';
 import { lockWedding, transact } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
-import { PhotoQueue } from './photo-queue.js';
-
-const photos = new PhotoQueue();
-const uploadSignal = new AsyncLocalStorage<AbortSignal>();
-
-// Multer has already consumed the request by the time a photo waits. The response
-// still tells us when the browser leaves, without keeping the whole request in the queue.
-const trackUpload: RequestHandler = (req, res, next) => {
-  if (req.method !== 'POST' || !req.is('multipart/form-data')) return next();
-  const controller = new AbortController();
-  res.once('close', () => controller.abort(new AppError('bad_request', 'Upload cancelled')));
-  uploadSignal.run(controller.signal, next);
-};
 
 /** A phone photo is about 12 megapixels; anything far beyond that is not a photo. */
 const MAX_INPUT_PIXELS = 60_000_000;
@@ -67,8 +53,8 @@ interface Variant {
  * Turns whatever was uploaded into our own raster files: the camera's rotation is applied,
  * every piece of metadata (location included) is dropped, and nothing of the original is kept.
  */
-export function encodePicture(input: Buffer, signal = uploadSignal.getStore()) {
-  return photos.run(() => encode(input, signal), signal);
+export function encodePicture(input: Buffer, signal = currentUpload()) {
+  return heavyWork(() => encode(input, signal), signal);
 }
 
 async function encode(input: Buffer, signal?: AbortSignal) {
@@ -127,7 +113,7 @@ export class SiteMedia implements OnModuleInit {
     private readonly cron: CronRegistry,
     host: HttpAdapterHost,
   ) {
-    // The background worker has no HTTP adapter.
+    // The background worker has no HTTP adapter. Registered once for every upload route.
     host.httpAdapter?.use(trackUpload);
   }
 

@@ -1,5 +1,4 @@
 import { Controller, HttpCode, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { LIMITS } from '@wp/config/limits';
 import {
   importCommitSchema,
@@ -10,11 +9,12 @@ import {
 import type { z } from 'zod';
 import { CurrentSession, CurrentWedding, WeddingAccess } from '../../access/decorators.js';
 import type { SessionContext, WeddingContext } from '../../access/types.js';
+import { boundedUpload } from '../../common/bounded-upload.js';
 import { ZodBody } from '../../common/zod.js';
 import { RateLimiter } from '../../infra/rate-limiter.js';
 import { ImportService } from './import.service.js';
 
-const upload = FileInterceptor('file', {
+const upload = boundedUpload('file', {
   limits: { fileSize: LIMITS.uploadMaxBytes, files: 1, fields: 5 },
 });
 
