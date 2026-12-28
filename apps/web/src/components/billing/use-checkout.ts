@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useProblemText } from '@/components/access/problem-text';
 import { api } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/error';
+import { salesDisabled } from './checkout';
 
 export interface Selection {
   planKey?: string;
@@ -25,7 +26,7 @@ const openDetails = (error: unknown): CheckoutOpenDetails | null => {
  * gone, so a second press cannot open a second one; coming back with the back button restores
  * the page from memory and has to release it.
  */
-export function useCheckout(path: string, onReturn: () => void) {
+export function useCheckout(path: string, onReturn: () => void, enabled: boolean) {
   const t = useTranslations('billing.errors');
   const problem = useProblemText();
   const inFlight = useRef(false);
@@ -37,16 +38,21 @@ export function useCheckout(path: string, onReturn: () => void) {
     meta: { silent: true },
     mutationFn: (body: Selection & { replace?: boolean }) =>
       api<CheckoutDto>(path, { method: 'POST', body }),
-    onSuccess: ({ url }) => window.location.assign(url),
     onError: (error, body) => {
       inFlight.current = false;
       const open = openDetails(error);
       if (open) setConflict({ open, wanted: body });
+      if (salesDisabled(error)) onReturn();
     },
   });
 
   const { reset } = mutation;
   useEffect(() => {
+    if (!enabled) {
+      reset();
+      inFlight.current = false;
+      return;
+    }
     const shown = (event: PageTransitionEvent) => {
       if (!event.persisted) return;
       inFlight.current = false;
@@ -56,13 +62,14 @@ export function useCheckout(path: string, onReturn: () => void) {
     };
     window.addEventListener('pageshow', shown);
     return () => window.removeEventListener('pageshow', shown);
-  }, [reset, onReturn]);
+  }, [reset, onReturn, enabled]);
 
   const start = (body: Selection & { replace?: boolean }) => {
-    if (inFlight.current) return;
+    if (!enabled || inFlight.current) return;
     inFlight.current = true;
     setConflict(null);
-    mutation.mutate(body);
+    // A per-call callback is dropped when the page unmounts or the mutation is reset.
+    mutation.mutate(body, { onSuccess: ({ url }) => window.location.assign(url) });
   };
 
   const { error } = mutation;
@@ -79,6 +86,7 @@ export function useCheckout(path: string, onReturn: () => void) {
 
   return {
     start,
+    closed: salesDisabled(error),
     busy: mutation.isPending || mutation.isSuccess,
     error: message,
     conflict,

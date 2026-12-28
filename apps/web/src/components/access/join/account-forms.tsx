@@ -5,6 +5,7 @@ import type { Locale } from '@wp/config/locales';
 import type { MeResponse } from '@wp/core/contracts/auth';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { registrationOpen } from '@/components/auth/registration-sales';
 import { text, useAuthForm } from '@/components/auth/use-auth-form';
 import { Button, TextLink } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
@@ -19,12 +20,12 @@ import { checkEmail, checkNewPassword, checkPassword, checkRequired } from '@/li
  * Sign-in and sign-up in place: the invitation secret stays in this page's address and never
  * travels through a return parameter.
  */
-export function AccountForms() {
+export function AccountForms({ onClosed }: { onClosed?: () => void }) {
   const t = useTranslations('access.join');
   const [mode, setMode] = useState<'register' | 'login'>('register');
   return (
     <div className="grid gap-4">
-      {mode === 'register' ? <RegisterFields /> : <LoginFields />}
+      {mode === 'register' ? <RegisterFields onClosed={onClosed} /> : <LoginFields />}
       <p className="flex flex-wrap items-center justify-center gap-x-2 text-text-muted">
         {t(mode === 'register' ? 'haveAccount' : 'noAccount')}
         <Button
@@ -40,7 +41,7 @@ export function AccountForms() {
   );
 }
 
-function RegisterFields() {
+function RegisterFields({ onClosed }: { onClosed?: () => void }) {
   const t = useTranslations('auth');
   const locale = useLocale() as Locale;
   const hydrated = useHydrated();
@@ -51,6 +52,7 @@ function RegisterFields() {
       password: checkNewPassword(text(data, 'password')),
     }),
     send: async (data) => {
+      if (onClosed && !(await registrationOpen())) return onClosed();
       await api('/auth/register', {
         method: 'POST',
         body: {

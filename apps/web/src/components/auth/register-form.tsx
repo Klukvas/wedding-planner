@@ -4,23 +4,32 @@ import { LIMITS } from '@wp/config/limits';
 import type { Locale } from '@wp/config/locales';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
-import { Button, TextLink } from '@/components/ui/button';
+import { Button, ButtonLink, TextLink } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Field } from '@/components/ui/field';
-import { InlineError } from '@/components/ui/inline-error';
+import { InlineError, Notice } from '@/components/ui/inline-error';
 import { Input, PasswordInput } from '@/components/ui/input';
 import { RadioGroup } from '@/components/ui/radio-group';
 import { UntilReady } from '@/components/ui/until-ready';
 import { useHydrated } from '@/components/ui/use-media-query';
+import { salesDisabled } from '@/components/billing/checkout';
+import { useSalesNoticeFocus } from '@/components/billing/sales-notice';
 import { api } from '@/lib/api/client';
 import { setLocaleCookie } from '@/lib/locale-cookie';
 import { checkEmail, checkNewPassword, checkRequired } from '@/lib/validation';
+import { registrationOpen } from './registration-sales';
 import { AuthHeading } from './auth-heading';
 import { text, useAuthForm } from './use-auth-form';
 
 type Role = 'couple' | 'organiser';
 
-export function RegisterForm({ initialRole }: { initialRole: Role }) {
+export function RegisterForm({
+  initialRole,
+  availability,
+}: {
+  initialRole: Role;
+  availability: 'open' | 'closed' | 'unknown';
+}) {
   const t = useTranslations('auth');
   const locale = useLocale() as Locale;
   const hydrated = useHydrated();
@@ -29,8 +38,16 @@ export function RegisterForm({ initialRole }: { initialRole: Role }) {
   const registered = useRef(false);
   const [studioPending, setStudioPending] = useState(false);
   const organiser = role === 'organiser';
+  const [closed, setClosed] = useState<'before' | 'after' | null>(null);
+  const heading = useSalesNoticeFocus<HTMLHeadingElement>(closed !== null);
+  const studioNote =
+    closed || availability === 'closed'
+      ? t('register.closed')
+      : availability === 'unknown'
+        ? t('register.unknown')
+        : null;
 
-  const { formProps, field, failure, busy } = useAuthForm({
+  const { formProps, field, failure, busy, setBusy } = useAuthForm({
     check: (data) => ({
       name: checkRequired(text(data, 'name'), 'nameRequired'),
       ...(organiser
@@ -40,6 +57,11 @@ export function RegisterForm({ initialRole }: { initialRole: Role }) {
       password: registered.current ? null : checkNewPassword(text(data, 'password')),
     }),
     send: async (data) => {
+      if (organiser && !(await registrationOpen())) {
+        setClosed(registered.current ? 'after' : 'before');
+        setBusy(false);
+        return;
+      }
       if (!registered.current) {
         await api('/auth/register', {
           method: 'POST',
@@ -60,6 +82,11 @@ export function RegisterForm({ initialRole }: { initialRole: Role }) {
             body: { name: text(data, 'studio'), isVenue: data.get('venue') === 'on' },
           });
         } catch (error) {
+          if (salesDisabled(error)) {
+            setClosed('after');
+            setBusy(false);
+            return;
+          }
           setStudioPending(true);
           throw error;
         }
@@ -67,6 +94,28 @@ export function RegisterForm({ initialRole }: { initialRole: Role }) {
       window.location.assign(organiser ? '/studio/weddings' : '/app');
     },
   });
+
+  if (studioNote && organiser) {
+    // Under the "Studio registration" heading the full sentence would say it twice.
+    const lead =
+      closed === 'after'
+        ? t('register.closedAfter')
+        : closed || availability === 'closed'
+          ? t('register.closedLead')
+          : studioNote;
+    return (
+      <>
+        <AuthHeading ref={heading} title={t('register.studioTitle')} lead={lead} />
+        {closed === 'after' ? (
+          <ButtonLink href="/app">{t('register.accountReady')}</ButtonLink>
+        ) : (
+          <ButtonLink href="/register?role=couple" variant="primary">
+            {t('register.asCouple')}
+          </ButtonLink>
+        )}
+      </>
+    );
+  }
 
   return (
     <>
@@ -83,23 +132,33 @@ export function RegisterForm({ initialRole }: { initialRole: Role }) {
             {studioPending ? `${failure.text} ${t('register.studioFailed')}` : failure.text}
           </InlineError>
         ) : null}
-        <UntilReady>
-          <RadioGroup
-            legend={t('register.who')}
-            appearance="cards"
-            name="role"
-            value={role}
-            onValueChange={setRole}
-            options={[
-              { value: 'couple', label: t('register.couple'), hint: t('register.coupleHint') },
-              {
-                value: 'organiser',
-                label: t('register.organiser'),
-                hint: t('register.organiserHint'),
-              },
-            ]}
-          />
-        </UntilReady>
+        {studioNote ? (
+          <Notice>{studioNote}</Notice>
+        ) : (
+          <UntilReady>
+            <RadioGroup
+              legend={t('register.who')}
+              appearance="cards"
+              name="role"
+              value={role}
+              onValueChange={setRole}
+              options={[
+                {
+                  value: 'couple',
+                  label: t('register.couple'),
+                  hint: t('register.coupleHint'),
+                  disabled: busy,
+                },
+                {
+                  value: 'organiser',
+                  label: t('register.organiser'),
+                  hint: t('register.organiserHint'),
+                  disabled: busy,
+                },
+              ]}
+            />
+          </UntilReady>
+        )}
         <Field label={t('register.name')} {...field('name')}>
           <Input name="name" autoComplete="name" maxLength={80} />
         </Field>

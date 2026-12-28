@@ -5,6 +5,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { BrandMark } from '@/components/access/brand-mark';
 import { BrandTheme } from '@/components/access/brand-theme';
+import { SalesNoticeProvider } from '@/components/billing/sales-notice';
 import { PlanLinkProvider } from '@/components/billing/plan-link';
 import { AccountDeletionBanner, WeddingPrivacyBanner } from '@/components/privacy/banners';
 import { StudioViewOnly } from '@/components/access/studio-view-only';
@@ -12,6 +13,7 @@ import { CabinetShell } from '@/components/shell/cabinet-shell';
 import { Wordmark } from '@/components/ui/wordmark';
 import { longDate } from '@/lib/format';
 import { visibleEntries, WEDDING_NAV } from '@/lib/nav';
+import { sales } from '@/lib/server/sales';
 import { requireUser, requireWedding } from '@/lib/server/session';
 import { shellUser } from '@/lib/server/shell-user';
 
@@ -24,7 +26,11 @@ export default async function WeddingLayout({
 }) {
   const { id } = await params;
   const me = await requireUser();
-  const wedding = await requireWedding(id);
+  const [wedding, offers, billing] = await Promise.all([
+    requireWedding(id),
+    sales(),
+    getTranslations('billing'),
+  ]);
   const common = await getTranslations('common');
   const locale = (await getLocale()) as Locale;
   const t = await getTranslations('access');
@@ -48,7 +54,13 @@ export default async function WeddingLayout({
     !wedding.archived && wedding.role === 'studio' && !wedding.access.guests?.write;
   // Only where paying would lift a limit, and only for the people who can pay.
   const upgradable =
-    !wedding.archived && wedding.plan.key === 'couple_free' && wedding.access.billing?.write;
+    offers.full &&
+    !wedding.archived &&
+    wedding.plan.key === 'couple_free' &&
+    wedding.access.billing?.write;
+  const notice = offers.full
+    ? null
+    : billing(offers.state === 'off' ? 'sales.full' : 'sales.unknown');
   const items = visibleEntries(WEDDING_NAV, {
     features: getFeatures(),
     access: wedding.access,
@@ -74,16 +86,15 @@ export default async function WeddingLayout({
         {wedding.access.settings ? (
           <WeddingPrivacyBanner weddingId={wedding.id} timeZone={wedding.timezone} />
         ) : null}
-        {upgradable ? (
-          <PlanLinkProvider
-            weddingId={wedding.id}
-            label={(await getTranslations('billing'))('upgrade')}
-          >
+        <SalesNoticeProvider
+          message={notice}
+          studioLinks={offers.studioAccess}
+          manual={billing('sales.manual')}
+        >
+          <PlanLinkProvider weddingId={upgradable ? wedding.id : null} label={billing('upgrade')}>
             {children}
           </PlanLinkProvider>
-        ) : (
-          children
-        )}
+        </SalesNoticeProvider>
       </CabinetShell>
     </BrandTheme>
   );

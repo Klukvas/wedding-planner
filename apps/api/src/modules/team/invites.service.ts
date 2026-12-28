@@ -5,10 +5,12 @@ import { AppError } from '@wp/core/errors';
 import { fromDbDate, isActiveWedding, isArchived } from '@wp/core/time';
 import { hashToken } from '@wp/core/tokens';
 import type { Db, TeamInvite, User } from '@wp/db';
+import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
-import { DB } from '../../infra/tokens.js';
+import { CONFIG, DB } from '../../infra/tokens.js';
 import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
+import { requireSales } from '../../providers/payments/payments.js';
 import { helperSections, OPEN } from './mapping.js';
 import { lockStudio } from './studio-team.service.js';
 
@@ -33,6 +35,7 @@ const mask = (email: string) => {
 export class InvitesAcceptService {
   constructor(
     @Inject(DB) private readonly db: Db,
+    @Inject(CONFIG) private readonly config: AppConfig,
     private readonly plans: Plans,
     private readonly activity: ActivityLog,
   ) {}
@@ -71,6 +74,7 @@ export class InvitesAcceptService {
       case 'studio_member':
         return this.joinStudio(user, invite);
       case 'studio_link':
+        requireSales(this.config.payments.driver);
         return this.linkStudio(user, invite, await this.chooseStudio(user.id, studioId));
       default:
         return this.joinWedding(user, invite, invite.kind);

@@ -7,6 +7,7 @@ import { Archive, ArchiveRestore, Download, Plus } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSalesNotice } from '@/components/billing/sales-notice';
 import { StudioPlanLink } from '@/components/billing/studio-plan-link';
 import { useProblemText } from '@/components/access/problem-text';
 import { Button, ButtonLink, TextLink } from '@/components/ui/button';
@@ -67,6 +68,7 @@ export function Dashboard({
   halls: readonly HallDto[];
 }) {
   const t = useTranslations('studio.dashboard');
+  const notice = useSalesNotice();
   const hallText = useTranslations('studio.halls');
   const router = useRouter();
   const client = useQueryClient();
@@ -254,7 +256,7 @@ export function Dashboard({
       />
       {active && data.counts.read_only > 0 ? (
         <Notice tone="warn" className="mb-4" action={<StudioPlanLink from="weddings" />}>
-          {t('overLimit', { count: data.counts.read_only })}
+          {t(notice ? 'overLimitClosed' : 'overLimit', { count: data.counts.read_only })}
         </Notice>
       ) : blocked === 'limit' ? (
         <Notice className="mb-4" action={<StudioPlanLink from="weddings" />}>
@@ -266,13 +268,15 @@ export function Dashboard({
         <EmptyState
           title={t('emptyTitle')}
           description={t(
-            blocked === 'held'
-              ? 'emptyHeld'
-              : blocked === 'lapsed'
-                ? 'emptyLapsed'
-                : blocked === 'seat'
-                  ? 'emptySeat'
-                  : 'emptyBody',
+            notice && (blocked === 'held' || blocked === 'lapsed')
+              ? 'emptyClosed'
+              : blocked === 'held'
+                ? 'emptyHeld'
+                : blocked === 'lapsed'
+                  ? 'emptyLapsed'
+                  : blocked === 'seat'
+                    ? 'emptySeat'
+                    : 'emptyBody',
           )}
           action={create}
           alternative={<TextLink href="/studio/halls">{t('emptyHalls')}</TextLink>}

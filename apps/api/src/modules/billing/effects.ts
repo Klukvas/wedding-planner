@@ -27,6 +27,7 @@ import { lockWedding, type Tx } from '../../infra/transaction.js';
 import { parseFakeProductId } from '../../providers/payments/fake.js';
 import {
   PAYMENTS,
+  requireSales,
   type PaymentProvider,
   type ProviderEvent,
 } from '../../providers/payments/payments.js';
@@ -111,10 +112,12 @@ export class PaymentEffects implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
+    if (this.provider.name === 'off') return;
     this.webhooks.register((event, tx, alert, defer) => this.apply(event, tx, alert, defer));
   }
 
   async apply(event: ProviderEvent, tx: Tx, alert: Alert, defer: Defer): Promise<void> {
+    requireSales(this.provider.name);
     const unreadable = () => alert(`Unreadable payment event ${event.id} (${event.type})`);
     const { type, occurredAt, object } = event;
     if (type === 'checkout.completed') {
@@ -245,6 +248,7 @@ export class PaymentEffects implements OnModuleInit {
     alert: Alert,
     defer: Defer,
   ): Promise<void> {
+    requireSales(this.provider.name);
     const provider = this.provider.name;
     const requestId = checkout.request_id ?? checkout.metadata.requestId;
     const found =
@@ -366,6 +370,7 @@ export class PaymentEffects implements OnModuleInit {
     defer: Defer,
     { authoritative = false } = {},
   ): Promise<void> {
+    requireSales(this.provider.name);
     const provider = this.provider.name;
     const id = {
       provider_providerSubscriptionId: { provider, providerSubscriptionId: incoming.id },
@@ -573,6 +578,7 @@ export class PaymentEffects implements OnModuleInit {
     alert: Alert,
     defer: Defer,
   ): Promise<void> {
+    requireSales(this.provider.name);
     const taken = kind === 'refund' ? 'refunded' : 'disputed';
     const found = await this.reversalTarget(reversal, tx);
     if (!found) {
@@ -614,6 +620,7 @@ export class PaymentEffects implements OnModuleInit {
 
   /** The operator's answer to a held payment: what was bought is granted after all. */
   async accept(reference: string, tx: Tx): Promise<Payment> {
+    requireSales(this.provider.name);
     const found = await tx.payment.findFirst({
       where: {
         provider: this.provider.name,

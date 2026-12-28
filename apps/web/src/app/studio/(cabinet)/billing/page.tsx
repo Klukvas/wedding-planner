@@ -22,7 +22,9 @@ export default async function StudioBillingPage({
 }) {
   const [{ studio }, query] = await Promise.all([requireStudio(), searchParams]);
   const t = await getTranslations('billing');
-  const initial = await apiGet<StudioBillingDto>(`/studios/${studio.id}/billing`);
+  const initial = await apiGet<StudioBillingDto>(`/studios/${studio.id}/billing`).catch(() => null);
+  if (!initial)
+    return <PageHeader title={t('studio.title')} description={t('sales.billingDown')} />;
   return (
     <ClientMessages namespaces={['billing', 'access', 'studio']}>
       <PageHeader title={t('studio.title')} />

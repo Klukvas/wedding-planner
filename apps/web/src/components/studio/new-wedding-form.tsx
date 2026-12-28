@@ -9,6 +9,7 @@ import type { Currency } from '@wp/core/money';
 import { isArchived, isLocalDate } from '@wp/core/time';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useSalesNotice } from '@/components/billing/sales-notice';
 import { StudioPlanLink } from '@/components/billing/studio-plan-link';
 import { EmailForm } from '@/components/access/email-form';
 import { useProblemText } from '@/components/access/problem-text';
@@ -98,6 +99,7 @@ export function NewWeddingForm({
   blocked: 'held' | 'lapsed' | 'seat' | 'limit' | null;
 }) {
   const t = useTranslations('studio.newWedding');
+  const notice = useSalesNotice();
   const events = useTranslations('events.kind');
   const locale = useLocale() as Locale;
   const problem = useProblemText();
@@ -139,9 +141,10 @@ export function NewWeddingForm({
           tone="warn"
           role="status"
           className="mb-6 max-w-xl"
-          action={<StudioPlanLink from="weddings" />}
+          // The cabinet's banner already says why nothing can be bought.
+          action={notice ? null : <StudioPlanLink from="weddings" />}
         >
-          {t(blocked)}
+          {t(notice && blocked === 'limit' ? 'limitClosed' : blocked)}
         </Notice>
         <ButtonLink href="/studio/weddings">{t('back')}</ButtonLink>
       </>

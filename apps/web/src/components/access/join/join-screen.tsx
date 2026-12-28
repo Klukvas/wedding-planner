@@ -6,6 +6,7 @@ import type { InvitePreviewDto } from '@wp/core/contracts/team';
 import { Check } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
+import { useSalesNoticeFocus } from '@/components/billing/sales-notice';
 import { Sprig } from '@/components/botanical/sprig';
 import { useSignOut } from '@/components/shell/use-sign-out';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -42,13 +43,23 @@ function Heading({ title, lead }: { title: string; lead?: ReactNode }) {
   );
 }
 
-export function JoinScreen({ token, account }: { token: string; account: Account | null }) {
+export function JoinScreen({
+  token,
+  account,
+  linkState,
+}: {
+  token: string;
+  account: Account | null;
+  linkState: 'open' | 'closed' | 'unknown';
+}) {
   const t = useTranslations('access.join');
   const sections = useTranslations('access.sections');
   const common = useTranslations('common');
   const locale = useLocale() as Locale;
   const problem = useProblemText();
   const signOutToLogin = useSignOut();
+  const [closed, setClosed] = useState(false);
+  const notice = useSalesNoticeFocus<HTMLSpanElement>(closed);
   const [mismatch, setMismatch] = useState(false);
   const [leaving, setLeaving] = useState(false);
 
@@ -101,6 +112,23 @@ export function JoinScreen({ token, account }: { token: string; account: Account
   }
 
   const data = preview.data;
+  if (data.kind === 'studio_link' && (closed || linkState !== 'open')) {
+    return (
+      <>
+        <Heading
+          title={t('studio_link.title')}
+          lead={
+            <span ref={notice} role="status" tabIndex={-1}>
+              {t(linkState === 'unknown' ? 'studio_link.unknown' : 'studio_link.closed')}
+            </span>
+          }
+        />
+        <ButtonLink href={account ? '/app' : '/login'}>
+          {t(account ? 'toCabinet' : 'signIn')}
+        </ButtonLink>
+      </>
+    );
+  }
   const values = {
     inviter: data.inviterName,
     couple: data.couple ?? '',
@@ -142,7 +170,9 @@ export function JoinScreen({ token, account }: { token: string; account: Account
       {account === null ? (
         <>
           <p className="mb-4">{t('sameEmail')}</p>
-          <AccountForms />
+          <AccountForms
+            onClosed={data.kind === 'studio_link' ? () => setClosed(true) : undefined}
+          />
         </>
       ) : wrongAccount ? (
         <div className="grid gap-4">

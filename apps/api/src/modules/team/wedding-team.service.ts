@@ -12,6 +12,7 @@ import { ActivityLog } from '../../infra/activity-log.js';
 import { CONFIG, DB } from '../../infra/tokens.js';
 import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
 import { Mailer } from '../../mail/mailer.js';
+import { requireSales } from '../../providers/payments/payments.js';
 import { grantKey, helperGrants } from './grants.js';
 import { InviteTokens, type Issued } from './invite-tokens.js';
 import { helperSections, OPEN, toInviteDto } from './mapping.js';
@@ -106,7 +107,7 @@ export class WeddingTeamService {
       can: {
         inviteCouple: write && couples < MAX_COUPLE && (!studio || couples === 0),
         inviteHelper: write,
-        inviteStudio: write && !studio && !link,
+        inviteStudio: this.config.payments.driver !== 'off' && write && !studio && !link,
         unlinkStudio: Boolean(link) && canUnlinkStudio(context.facts) && !heldForCaller,
         remove: can(context.facts, 'team', 'delete'),
         leave: own !== undefined && (own.role === 'helper' || couples > 1),
@@ -114,8 +115,13 @@ export class WeddingTeamService {
     };
   }
 
+  private assertMayInvite(user: User, { kind, email }: Pick<TeamInvite, 'kind' | 'email'>) {
+    if (kind === 'studio_link') requireSales(this.config.payments.driver);
+    return this.tokens.assertMayInvite(user, email);
+  }
+
   async invite(context: WeddingContext, user: User, input: Input): Promise<InviteDto> {
-    await this.tokens.assertMayInvite(user, input.email);
+    await this.assertMayInvite(user, input);
     const issued = await transact(this.db, (tx) => this.issue(tx, context, user, input));
     await this.send(context, user, issued);
     return toInviteDto(issued.invite);
@@ -123,7 +129,7 @@ export class WeddingTeamService {
 
   async resend(context: WeddingContext, user: User, inviteId: string): Promise<InviteDto> {
     const found = await this.openInvite(this.db, context.wedding.id, inviteId);
-    await this.tokens.assertMayInvite(user, found.email);
+    await this.assertMayInvite(user, found);
     const issued = await transact(this.db, async (tx) => {
       await this.lockAndReload(tx, context, user);
       const invite = await this.openInvite(tx, context.wedding.id, inviteId);
@@ -194,6 +200,7 @@ export class WeddingTeamService {
     };
 
     if (kind === 'studio_link') {
+      requireSales(this.config.payments.driver);
       if (studio || current.facts.membership?.role !== 'couple') {
         throw new AppError('forbidden', 'Only the couple can invite an organiser');
       }

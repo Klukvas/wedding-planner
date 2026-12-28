@@ -1,4 +1,11 @@
-import { Inject, Module, type OnModuleInit } from '@nestjs/common';
+import {
+  Inject,
+  Module,
+  type MiddlewareConsumer,
+  type NestModule,
+  type OnModuleInit,
+} from '@nestjs/common';
+import { AppError } from '@wp/core/errors';
 import { FakePayments } from '../../providers/payments/fake.js';
 import { PAYMENTS, type PaymentProvider } from '../../providers/payments/payments.js';
 import { BillingAlerts } from './alerts.js';
@@ -17,11 +24,22 @@ import { Reconciliation } from './reconcile.js';
   providers: [BillingAlerts, BillingService, PaymentEffects, PaymentWebhooks, Reconciliation],
   exports: [PaymentWebhooks, Reconciliation],
 })
-export class BillingModule implements OnModuleInit {
+export class BillingModule implements NestModule, OnModuleInit {
   constructor(
     @Inject(PAYMENTS) private readonly payments: PaymentProvider,
     private readonly webhooks: PaymentWebhooks,
   ) {}
+
+  configure(consumer: MiddlewareConsumer): void {
+    // Hide the development routes even before authentication and body validation.
+    if (this.payments.name === 'off') {
+      consumer
+        .apply(() => {
+          throw new AppError('not_found');
+        })
+        .forRoutes('billing/fake/*path');
+    }
+  }
 
   onModuleInit(): void {
     // The fake has no server of its own: what it sends by itself is handed straight over.

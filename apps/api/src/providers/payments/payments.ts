@@ -1,4 +1,5 @@
 import type { BillingInterval, PlanKey, PriceCurrency } from '@wp/config/plans';
+import { AppError } from '@wp/core/errors';
 
 export interface CheckoutRequest {
   /** Our Payment.requestId, echoed back by the provider. */
@@ -26,7 +27,7 @@ export interface ProviderEvent {
 }
 
 export interface PaymentProvider {
-  readonly name: 'fake' | 'creem';
+  readonly name: 'fake' | 'creem' | 'off';
   createCheckout(request: CheckoutRequest): Promise<CheckoutSession>;
   /** Verifies the signature over the raw bytes; throws AppError unauthenticated otherwise. */
   parseWebhook(rawBody: Buffer, headers: Record<string, unknown>): ProviderEvent;
@@ -39,6 +40,13 @@ export interface PaymentProvider {
   getCheckout(checkoutId: string): Promise<Record<string, unknown> | null>;
   listSubscriptions(): Promise<Record<string, unknown>[]>;
   listTransactions(limit: number): Promise<Record<string, unknown>[]>;
+}
+
+export const salesDisabled = () =>
+  new AppError('feature_unavailable', 'Sales are disabled', { reason: 'sales_disabled' });
+
+export function requireSales(driver: PaymentProvider['name']): void {
+  if (driver === 'off') throw salesDisabled();
 }
 
 export const PAYMENTS = Symbol('PAYMENTS');

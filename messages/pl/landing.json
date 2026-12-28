@@ -79,7 +79,8 @@
         "answers": "Odpowiedzi, dania i pilnowanie terminów",
         "seat": "Plan stołów i wydruk"
       },
-      "alt": "Ekran startowy pary: ile dni do wesela i lista tego, co zostało"
+      "alt": "Ekran startowy pary: ile dni do wesela i lista tego, co zostało",
+      "manual": "Ręczne usadzanie gości"
     },
     "studio": {
       "title": "Prowadzicie wesela",
@@ -115,7 +116,8 @@
         "text": "Kto i kiedy: harmonogram można wysłać usługodawcom linkiem."
       }
     },
-    "full": "Pełny plan"
+    "full": "Pełny plan",
+    "unavailable": "Tylko w pełnym planie · na razie niedostępne"
   },
   "pricing": {
     "title": "Cennik",
@@ -140,6 +142,7 @@
     "planBrand": "Brand",
     "once": "jednorazowo",
     "monthly": "miesięcznie",
+    "annualOnly": "{price} rocznie",
     "yearly": "lub {price} rocznie",
     "free0": "bez opłat",
     "yes": "Tak",
@@ -163,7 +166,12 @@
       "poweredBy": "Bez podpisu serwisu"
     },
     "currencyNote": "Ceny dla pary podane są w złotych. Plany studiów są rozliczane w dolarach amerykańskich.",
-    "activeNote": "Aktywne wesele: data jest przed Wami albo minęło nie więcej niż {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Starsze wesela są dostępne tylko do odczytu."
+    "activeNote": "Aktywne wesele: data jest przed Wami albo minęło nie więcej niż {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Starsze wesela są dostępne tylko do odczytu.",
+    "notForSale": "Jeszcze niedostępny",
+    "noPrice": "Brak ceny",
+    "closed": "Pary mogą planować wesele za darmo. Pełnego planu i subskrypcji dla studiów nie można jeszcze kupić.",
+    "overview": "Pary mogą zacząć za darmo. Porównajcie, co obejmują poszczególne plany.",
+    "unavailable": "Bezpłatny plan jest dostępny. Teraz nie możemy wyświetlić ceny pełnego planu."
   },
   "faq": {
     "title": "Pytania",
@@ -204,7 +212,9 @@
         "q": "Czyje jest wesele, gdy para i studio się rozstają?",
         "a": "Pary, jeśli dołączyła do wesela. Pełny plan otrzymany dzięki studiu zostaje przy niej do daty wesela i jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po niej."
       }
-    }
+    },
+    "plannerClosed": "Na razie nie można zaprosić organizatora. Możecie zaprosić drugą połówkę i osoby do pomocy.",
+    "payOnce": "Nie. Para płaci za swoje wesele tylko raz."
   },
   "end": {
     "title": "Zacznijcie od daty",
@@ -243,6 +253,8 @@
         "term": "Wasza marka",
         "text": "Logo, kolor i subdomena studia w panelu pary i na stronie wesela. Plan Brand."
       }
-    }
+    },
+    "closed": "Rejestracja studiów jest na razie zamknięta. Do prowadzenia wesel potrzebna jest subskrypcja, której nie można jeszcze wykupić.",
+    "unknown": "Nie możemy teraz wyświetlić cen planów dla studiów. Spróbuj ponownie później."
   }
 }

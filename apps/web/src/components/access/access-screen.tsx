@@ -12,6 +12,7 @@ import type { HelperSection } from '@wp/core/policy';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
+import { useStudioLinks } from '@/components/billing/sales-notice';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
@@ -132,6 +133,10 @@ export function AccessScreen({
     />
   );
   const studioInvites = invitesOf('studio_link');
+  const links = useStudioLinks();
+  const closed =
+    links !== 'open' && !team.studio && !asStudio && !archived && you?.role === 'couple';
+  const canInviteStudio = links === 'open' && team.can.inviteStudio;
 
   return (
     <div>
@@ -241,10 +246,14 @@ export function AccessScreen({
         )}
       </Section>
 
-      {team.studio || team.can.inviteStudio || studioInvites.length > 0 ? (
+      {team.studio || closed || canInviteStudio || studioInvites.length > 0 ? (
         <Section
           title={t('organiser.title')}
-          description={t(asStudio ? 'organiser.studioDescription' : 'organiser.description')}
+          description={
+            closed
+              ? undefined
+              : t(asStudio ? 'organiser.studioDescription' : 'organiser.description')
+          }
         >
           {team.studio ? (
             <>
@@ -287,12 +296,15 @@ export function AccessScreen({
             </>
           ) : (
             <>
+              {closed ? (
+                <Notice>{t(links === 'unknown' ? 'organiser.unknown' : 'organiser.closed')}</Notice>
+              ) : null}
               <InviteList
                 invites={studioInvites}
-                onResend={team.can.inviteStudio ? (item) => resend.mutate(item) : undefined}
+                onResend={canInviteStudio ? (item) => resend.mutate(item) : undefined}
                 {...listProps}
               />
-              {team.can.inviteStudio && !studioInvites.some((item) => !item.expired) ? (
+              {canInviteStudio && !studioInvites.some((item) => !item.expired) ? (
                 <EmailForm
                   label={t('organiser.email')}
                   hint={t('organiser.emailHint')}

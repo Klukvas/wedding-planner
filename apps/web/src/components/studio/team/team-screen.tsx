@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { InviteDto, StudioTeamDto } from '@wp/core/contracts/team';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useSalesNotice } from '@/components/billing/sales-notice';
 import { StudioPlanLink } from '@/components/billing/studio-plan-link';
 import { EmailForm } from '@/components/access/email-form';
 import { InviteList } from '@/components/access/invite-list';
@@ -33,6 +34,7 @@ export function TeamScreen({
   held: boolean;
 }) {
   const t = useTranslations('studio.team');
+  const notice = useSalesNotice();
   const invites = useTranslations('access.invites');
   const router = useRouter();
   const client = useQueryClient();
@@ -150,11 +152,13 @@ export function TeamScreen({
             onRevoke={(item) => act(`${base}/invites/${item.id}`, { method: 'DELETE' })}
           />
           {!writable ? (
-            <Notice action={<StudioPlanLink from="team" />}>
+            <Notice action={held && notice ? null : <StudioPlanLink from="team" />}>
               {t(held ? 'inviteHeld' : 'inviteLapsed')}
             </Notice>
           ) : full ? (
-            <Notice action={<StudioPlanLink from="team" />}>{t('full')}</Notice>
+            <Notice action={<StudioPlanLink from="team" />}>
+              {t(notice ? 'fullClosed' : 'full')}
+            </Notice>
           ) : (
             <EmailForm
               label={t('email')}

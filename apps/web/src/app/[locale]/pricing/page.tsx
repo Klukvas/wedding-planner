@@ -9,6 +9,7 @@ import { Closing, Faq, H2, Lead, Section } from '@/components/landing/parts';
 import { PlanTable } from '@/components/landing/plan-table';
 import { questions } from '@/components/landing/questions';
 import { ButtonLink } from '@/components/ui/button';
+import { sales } from '@/lib/server/sales';
 
 type Props = { params: Promise<{ locale: string }> };
 
@@ -20,18 +21,28 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 export default async function PricingPage({ params }: Props) {
   const { locale } = await params;
   if (!isLocale(locale)) notFound();
-  const [t, faq] = await Promise.all([
+  const [t, faq, { state, studios, full }] = await Promise.all([
     getTranslations({ locale, namespace: 'landing' }),
     questions(locale, ['pay', 'free', 'lapse', 'unlink']),
+    sales(),
   ]);
   const column = 'grid gap-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:gap-16';
+  const studioNote = t(state === 'off' ? 'studios.closed' : 'studios.unknown');
   return (
     <PageShell locale={locale} page="pricing">
       <Section className="border-t-0">
         <h1 className="font-display text-marketing-h1-mobile md:text-marketing-h1">
           {t('pricing.title')}
         </h1>
-        <Lead className="mt-5 max-w-xl">{t('pricing.lead')}</Lead>
+        <Lead className="mt-5 max-w-xl">
+          {t(
+            state === 'on'
+              ? 'pricing.lead'
+              : state === 'off'
+                ? 'pricing.closed'
+                : 'pricing.overview',
+          )}
+        </Lead>
       </Section>
 
       <Section labelledBy="couple-plans">
@@ -44,7 +55,9 @@ export default async function PricingPage({ params }: Props) {
           </div>
           <div className="min-w-0">
             <PlanTable locale={locale} audience="couple" />
-            <p className="mt-4 text-caption text-text-muted">{t('pricing.currencyNote')}</p>
+            {full ? (
+              <p className="mt-4 text-caption text-text-muted">{t('pricing.currencyNote')}</p>
+            ) : null}
           </div>
         </div>
       </Section>
@@ -53,14 +66,18 @@ export default async function PricingPage({ params }: Props) {
         <div className={column}>
           <div>
             <H2 id="studio-plans">{t('pricing.studiosTitle')}</H2>
-            <ButtonLink
-              href="/register?role=organiser"
-              variant="secondary"
-              size="lg"
-              className="mt-6"
-            >
-              {t('studios.cta')}
-            </ButtonLink>
+            {studios ? (
+              <ButtonLink
+                href="/register?role=organiser"
+                variant="secondary"
+                size="lg"
+                className="mt-6"
+              >
+                {t('studios.cta')}
+              </ButtonLink>
+            ) : (
+              <p className="mt-4 text-text-secondary">{studioNote}</p>
+            )}
           </div>
           <div className="min-w-0">
             <PlanTable locale={locale} audience="studio" />

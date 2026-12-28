@@ -21,3 +21,35 @@ describe('the production web image', () => {
     );
   });
 });
+
+describe('deployment settings', () => {
+  it('sets the API and worker target explicitly and leaves payment keys optional', () => {
+    const compose = read('docker-compose.prod.yml');
+    const stand = read('docker-compose.test.yml');
+    expect(compose).toMatch(
+      /x-server: &server[\s\S]*?environment: &server-environment\s+NODE_ENV: production\s+DEPLOY_TARGET: production/,
+    );
+    for (const service of ['api', 'worker']) {
+      expect(compose).toContain(`  ${service}:\n    <<: *server`);
+      expect(stand).toContain(`  ${service}:\n    environment:\n      DEPLOY_TARGET: test`);
+    }
+    expect(compose).not.toMatch(/\$\{(?:CREEM_|FAKE_|ALLOW_FAKE_)[A-Z_]+:\?/);
+    expect(read('scripts/e2e.mjs')).toContain("DEPLOY_TARGET: 'test'");
+  });
+
+  it('ships only operational scripts, excluding synthetic and measurement data writers', () => {
+    const remote = read('scripts/deploy/remote.sh').replace(/\\\n/g, ' ');
+    const archives = [...remote.matchAll(/git archive ([^|\n]+)/g)];
+    expect(archives.length).toBeGreaterThan(0);
+    for (const [, args] of archives) {
+      const members = args!.replace(/\s+\d*[<>]{1,2}\s*(?:"[^"]*"|'[^']*'|\S+)/g, '');
+      const paths = members.trim().split(/\s+/).slice(1);
+      expect(paths).toContain('scripts/deploy/deploy.sh');
+      for (const path of paths) {
+        expect(path).toMatch(
+          /^(deploy\/Caddyfile(\.test)?|docker-compose\.(prod|test)\.yml|scripts\/(deploy\/(deploy|lib|manifest|production|production-check|production-env|production-setup|rollback|setup-lib|test-stand)|smoke\/smoke|backup\/(backup|restore))\.sh)$/,
+        );
+      }
+    }
+  });
+});

@@ -172,7 +172,9 @@
     "heldNoSum": "Your payment arrived. It is being checked by hand, so the plan is not on yet. Nothing is lost. Do not pay again; write to {email}.",
     "after": "{plan} is already being paid for. Its limits take over after {date}.",
     "nextBadge": "Next",
-    "current": "Your plan"
+    "current": "Your plan",
+    "graceClosed": "The last payment failed. Your plan stays active until {date}.",
+    "multipleClosed": "You’re being charged for more than one subscription."
   },
   "test": {
     "pageTitle": "Test payment",
@@ -194,5 +196,13 @@
     "declined": "The card was declined. Nothing was sent to the service and the purchase stays open.",
     "duplicateDone": "The second delivery was ignored.",
     "toBilling": "Back to the plan"
+  },
+  "sales": {
+    "full": "The full plan isn’t on sale yet.",
+    "manual": "You can seat guests by hand.",
+    "unknown": "Prices are unavailable right now. Please check again later.",
+    "billingDown": "We couldn’t load your plan and payment history. Please refresh the page in a moment.",
+    "studio": "New subscriptions and billing changes are currently unavailable.",
+    "noPrice": "Price unavailable"
   }
 }
