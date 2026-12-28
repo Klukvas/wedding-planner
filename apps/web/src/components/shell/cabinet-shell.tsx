@@ -15,6 +15,9 @@ import { AccountMenu, type ShellUser } from './account-menu';
 import { NAV_ICONS } from './nav-icons';
 import { VerifyBanner } from './verify-banner';
 
+/** Pages whose editor covers the whole window, the menu included. */
+const FULL_SCREEN = /^\/(app\/w\/[^/]+\/seating|studio\/halls\/[^/]+)$/;
+
 export interface ShellItem {
   key: NavKey;
   href: string;
@@ -54,6 +57,9 @@ export function CabinetShell(props: CabinetShellProps) {
   const common = useTranslations('common');
   const pathname = usePathname();
   const [moreOpen, setMoreOpen] = useState(false);
+  // Nobody can reach the menu under the floor editor, and loading every other page ahead of
+  // time slows the plan down while it opens. Undefined leaves the usual behaviour.
+  const prefetch = FULL_SCREEN.test(pathname) ? false : undefined;
   const isCurrent = (href: string) => pathname === href || pathname.startsWith(`${href}/`);
   const { tabs, more } = splitTabs(items);
   const short = (key: NavKey) => t(key in SHORT ? SHORT[key as keyof typeof SHORT] : key);
@@ -64,6 +70,7 @@ export function CabinetShell(props: CabinetShellProps) {
       <li key={item.key}>
         <GuardedLink
           href={item.href}
+          prefetch={prefetch}
           aria-current={isCurrent(item.href) ? 'page' : undefined}
           className="flex h-9 items-center gap-3 rounded-m px-2.5 text-text-secondary transition-colors hover:bg-surface-sunken aria-[current=page]:bg-surface aria-[current=page]:font-medium aria-[current=page]:text-text aria-[current=page]:shadow-[0_0_0_1px_var(--color-line)]"
         >
@@ -79,6 +86,7 @@ export function CabinetShell(props: CabinetShellProps) {
   const identityLink = (className: string, subtitle: boolean) => (
     <GuardedLink
       href={identity.href}
+      prefetch={prefetch}
       className={cx(
         'flex min-h-11 min-w-0 gap-3 rounded-m',
         subtitle && longWord ? 'flex-col items-start' : 'items-center',
@@ -170,6 +178,7 @@ export function CabinetShell(props: CabinetShellProps) {
               <li key={item.key} className="flex max-w-28 min-w-0 flex-1">
                 <GuardedLink
                   href={item.href}
+                  prefetch={prefetch}
                   aria-current={isCurrent(item.href) ? 'page' : undefined}
                   className={tabClass}
                 >
@@ -204,6 +213,7 @@ export function CabinetShell(props: CabinetShellProps) {
                         <li key={item.key} className="border-t border-line first:border-t-0">
                           <GuardedLink
                             href={item.href}
+                            prefetch={prefetch}
                             onClick={() => setMoreOpen(false)}
                             aria-current={isCurrent(item.href) ? 'page' : undefined}
                             className="flex h-12 items-center gap-3 text-body-touch text-text-secondary aria-[current=page]:font-medium aria-[current=page]:text-text"
