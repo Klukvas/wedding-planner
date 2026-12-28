@@ -14,6 +14,7 @@ x-server: &server
   env_file: ${ENV_FILE:-.env.production}
   environment: &server-environment
     NODE_ENV: production
+    DEPLOY_TARGET: production
     DATABASE_URL: postgresql://wedding:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/wedding
     REDIS_URL: redis://redis:6379/0
     API_PORT: '4000'
@@ -43,6 +44,7 @@ x-build: &build
 services:
   postgres:
     <<: *image
+    mem_limit: 256m
     image: postgres:16.16-alpine
     # Error details quote row values (addresses, names): they stay out of the logs.
     command: ['postgres', '-c', 'log_error_verbosity=terse', '-c', 'log_min_error_statement=panic']
@@ -60,6 +62,7 @@ services:
 
   redis:
     <<: *image
+    mem_limit: 64m
     image: redis:7.4.12-alpine
     # noeviction: the job queues must never lose entries.
     command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
@@ -72,6 +75,7 @@ services:
       retries: 40
 
   migrate:
+    mem_limit: 384m
     image: ${IMAGE_PREFIX:-wedding-planner}-migrate:${IMAGE_TAG:-latest}
     build:
       <<: *build
@@ -84,6 +88,13 @@ services:
 
   api:
     <<: *server
+    mem_limit: 1184m
+    environment:
+      <<: *server-environment
+      # Keep glibc from retaining a separate heap for every photo processing thread.
+      MALLOC_ARENA_MAX: '2'
+      # Return large image buffers to Linux between bursts.
+      MALLOC_MMAP_THRESHOLD_: '131072'
     image: ${IMAGE_PREFIX:-wedding-planner}-api:${IMAGE_TAG:-latest}
     build:
       <<: *build
@@ -94,6 +105,7 @@ services:
 
   worker:
     <<: *server
+    mem_limit: 1440m
     image: ${IMAGE_PREFIX:-wedding-planner}-worker:${IMAGE_TAG:-latest}
     build:
       <<: *build
@@ -109,6 +121,7 @@ services:
 
   web:
     <<: *image
+    mem_limit: 384m
     image: ${IMAGE_PREFIX:-wedding-planner}-web:${IMAGE_TAG:-latest}
     build:
       <<: *build
@@ -140,6 +153,7 @@ services:
 
   caddy:
     <<: *image
+    mem_limit: 128m
     image: caddy:2.10.2-alpine
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS, e.g. example.com}

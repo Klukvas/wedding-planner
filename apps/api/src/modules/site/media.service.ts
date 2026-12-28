@@ -1,5 +1,7 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
 import type { SiteImage } from '@wp/core/contracts/site';
 import { AppError } from '@wp/core/errors';
 import {
@@ -10,6 +12,7 @@ import {
   type ImageFormat,
 } from '@wp/core/site/media';
 import type { Db, FilePurpose, Prisma, StoredFile } from '@wp/db';
+import type { RequestHandler } from 'express';
 import sharp from 'sharp';
 import type { Logger } from '../../common/logger.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
@@ -24,6 +27,19 @@ import {
 import { DB, LOGGER } from '../../infra/tokens.js';
 import { lockWedding, transact } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
+import { PhotoQueue } from './photo-queue.js';
+
+const photos = new PhotoQueue();
+const uploadSignal = new AsyncLocalStorage<AbortSignal>();
+
+// Multer has already consumed the request by the time a photo waits. The response
+// still tells us when the browser leaves, without keeping the whole request in the queue.
+const trackUpload: RequestHandler = (req, res, next) => {
+  if (req.method !== 'POST' || !req.is('multipart/form-data')) return next();
+  const controller = new AbortController();
+  res.once('close', () => controller.abort(new AppError('bad_request', 'Upload cancelled')));
+  uploadSignal.run(controller.signal, next);
+};
 
 /** A phone photo is about 12 megapixels; anything far beyond that is not a photo. */
 const MAX_INPUT_PIXELS = 60_000_000;
@@ -51,13 +67,18 @@ interface Variant {
  * Turns whatever was uploaded into our own raster files: the camera's rotation is applied,
  * every piece of metadata (location included) is dropped, and nothing of the original is kept.
  */
-export async function encodePicture(input: Buffer) {
+export function encodePicture(input: Buffer, signal = uploadSignal.getStore()) {
+  return photos.run(() => encode(input, signal), signal);
+}
+
+async function encode(input: Buffer, signal?: AbortSignal) {
   let raw;
   try {
     const source = sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' });
     const { format, compression } = await source.metadata();
     const avif = format === 'heif' && compression === 'av1';
     if (!format || !(ACCEPTED.has(format) || avif)) throw new AppError('unsupported_file');
+    signal?.throwIfAborted();
     raw = await source
       .rotate()
       .resize({ ...MAX_EDGE, fit: 'inside', withoutEnlargement: true })
@@ -76,9 +97,11 @@ export async function encodePicture(input: Buffer) {
   const queue = widthsFor(info.width)
     .reverse()
     .flatMap((width) => IMAGE_FORMATS.map((format) => ({ width, format })));
-  await Promise.all(
+  // A failed encoder must not release the photo slot while its sibling is still running.
+  const results = await Promise.allSettled(
     Array.from({ length: ENCODERS }, async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {
+        signal?.throwIfAborted();
         const resized = pixels().resize({ width: next.width });
         const encoded =
           next.format === 'webp'
@@ -88,6 +111,10 @@ export async function encodePicture(input: Buffer) {
       }
     }),
   );
+  for (const result of results) {
+    if (result.status === 'rejected') throw result.reason;
+  }
+  signal?.throwIfAborted();
   return { width: info.width, height: info.height, variants };
 }
 
@@ -98,7 +125,11 @@ export class SiteMedia implements OnModuleInit {
     @Inject(STORAGE) private readonly storage: StorageProvider,
     @Inject(LOGGER) private readonly logger: Logger,
     private readonly cron: CronRegistry,
-  ) {}
+    host: HttpAdapterHost,
+  ) {
+    // The background worker has no HTTP adapter.
+    host.httpAdapter?.use(trackUpload);
+  }
 
   onModuleInit(): void {
     this.cron.register('retired-pictures', (now, signal) => this.purge(now, signal));
