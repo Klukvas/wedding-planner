@@ -23,11 +23,13 @@ import {
 import type { Db, Prisma, User, Wedding } from '@wp/db';
 import type { z } from 'zod';
 import type { SessionContext, StudioContext, WeddingContext } from '../../access/types.js';
+import { WeddingAccessService } from '../../access/wedding-access.js';
 import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
 import { CONFIG, DB } from '../../infra/tokens.js';
 import { lockWedding, transact, type Tx } from '../../infra/transaction.js';
+import { checkDateAccess } from '../events/date-access.js';
 import { newEventData } from '../events/event-data.js';
 import { userActor } from '../guests/actor.js';
 import { createPlanFrom, elementsOf, findHall } from '../halls/template.js';
@@ -88,6 +90,7 @@ export class WeddingsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly plans: Plans,
+    private readonly access: WeddingAccessService,
     private readonly activity: ActivityLog,
     @Inject(CONFIG) private readonly config: AppConfig,
   ) {}
@@ -260,18 +263,23 @@ export class WeddingsService {
     session: SessionContext,
     input: z.output<typeof rescheduleWeddingSchema>,
   ): Promise<WeddingSettingsDto> {
-    return this.update(context, session, input);
+    return this.update(context, session, input, 'reschedule');
   }
 
   async update(
-    { wedding }: WeddingContext,
+    context: WeddingContext,
     session: SessionContext,
     input: z.output<typeof updateWeddingSchema>,
+    action: 'write' | 'reschedule' = 'write',
   ): Promise<WeddingSettingsDto> {
+    const { wedding } = context;
     const { date, rsvpDeadline, ...fields } = input;
     const updated = await transact(this.db, async (tx) => {
       await lockWedding(tx, wedding.id);
-      const current = await tx.wedding.findUniqueOrThrow({ where: { id: wedding.id } });
+      const current =
+        date || fields.timezone
+          ? await checkDateAccess(tx, this.access, { context, session }, action)
+          : await tx.wedding.findUniqueOrThrow({ where: { id: wedding.id } });
       const locales = fields.locales ?? current.locales;
       if (!locales.includes(fields.defaultLocale ?? current.defaultLocale)) {
         throw new AppError('validation_failed', 'Request validation failed', [

@@ -1,4 +1,5 @@
 import { Controller, Delete, Get, HttpCode, Post, StreamableFile } from '@nestjs/common';
+import { confirmedDayContactsSchema } from '@wp/core/contracts/guests';
 import {
   eraseGuestSchema,
   guestDataParamsSchema,
@@ -23,6 +24,10 @@ import { ZodBody, ZodParams } from '../../common/zod.js';
 import { RateLimiter } from '../../infra/rate-limiter.js';
 import { DeletionService } from './deletion.service.js';
 import { PrivacyService, type Download } from './privacy.service.js';
+
+const confirmedEraseSchema = eraseGuestSchema.extend({
+  confirmedDayContacts: confirmedDayContactsSchema.optional(),
+});
 
 const file = ({ stream, name, type }: Download) =>
   new StreamableFile(stream, { type, disposition: `attachment; filename="${name}"` });
@@ -115,11 +120,11 @@ export class PrivacyController {
   @HttpCode(204)
   async eraseGuest(
     @ZodParams(guestDataParamsSchema) { guestId }: z.output<typeof guestDataParamsSchema>,
-    @CurrentWedding() { wedding }: WeddingContext,
+    @CurrentWedding() context: WeddingContext,
     @CurrentSession() { user }: SessionContext,
-    @ZodBody(eraseGuestSchema) _body: unknown,
+    @ZodBody(confirmedEraseSchema) body: z.output<typeof confirmedEraseSchema>,
   ): Promise<void> {
-    await this.privacy.eraseGuest(wedding.id, guestId, user);
+    await this.privacy.eraseGuest(context, guestId, user, body.confirmedDayContacts);
   }
 
   @Authenticated()

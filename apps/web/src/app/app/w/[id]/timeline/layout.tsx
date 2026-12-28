@@ -8,5 +8,5 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default function TimelineLayout({ children }: { children: ReactNode }) {
-  return <ClientMessages namespaces={['timeline']}>{children}</ClientMessages>;
+  return <ClientMessages namespaces={['timeline', 'events']}>{children}</ClientMessages>;
 }

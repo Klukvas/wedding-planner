@@ -1,6 +1,8 @@
 import { Controller, Delete, Get, HttpCode, Patch, Post } from '@nestjs/common';
 import {
   createShareSchema,
+  previewShareSchema,
+  type SharePreviewDto,
   createTimelineItemSchema,
   reorderTimelineSchema,
   shareParamsSchema,
@@ -105,6 +107,18 @@ export class TimelineController {
   }
 
   @WeddingAccess('timeline', 'write')
+  @Post('shares/preview')
+  @HttpCode(200)
+  previewShare(
+    @ZodParams(timelineParamsSchema) _params: unknown,
+    @CurrentWedding() context: WeddingContext,
+    @CurrentSession() session: SessionContext,
+    @ZodBody(previewShareSchema) body: z.output<typeof previewShareSchema>,
+  ): Promise<SharePreviewDto> {
+    return this.shares.preview({ context, session }, body);
+  }
+
+  @WeddingAccess('timeline', 'write')
   @Post('shares')
   createShare(
     @ZodParams(timelineParamsSchema) _params: unknown,
@@ -115,7 +129,7 @@ export class TimelineController {
     return this.shares.create({ context, session }, body);
   }
 
-  @WeddingAccess('timeline', 'write')
+  @WeddingAccess('timeline', 'read')
   @Delete('shares/:shareId')
   @HttpCode(204)
   revoke(

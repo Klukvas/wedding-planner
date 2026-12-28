@@ -232,7 +232,13 @@ const REMOVALS: [string, (w: Wedding) => Promise<unknown>][] = [
   [
     'the couple deletes the household',
     (w) =>
-      ok(w.f.client.request('DELETE', `${w.f.base}/households/${w.household}?confirm=true`), 204),
+      ok(
+        w.f.client.request(
+          'DELETE',
+          `${w.f.base}/households/${w.household}?confirm=true&confirmedGuestIds=${[w.noted, w.plain, w.companion].join(',')}`,
+        ),
+        204,
+      ),
   ],
   [
     'a bulk delete takes the guest',
@@ -241,6 +247,7 @@ const REMOVALS: [string, (w: Wedding) => Promise<unknown>][] = [
         w.f.client.post(`${w.f.base}/guests/bulk`, {
           action: 'delete',
           guestIds: [w.noted],
+          confirmedGuestIds: [w.noted],
           confirm: true,
         }),
       ),

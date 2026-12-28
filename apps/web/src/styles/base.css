@@ -4,6 +4,12 @@
     color-scheme: light;
   }
 
+  @variant max-md {
+    html:has([data-cabinet-tabbar]) {
+      scroll-padding-bottom: calc(var(--tabbar-height) + env(safe-area-inset-bottom) + 8px);
+    }
+  }
+
   body {
     background: var(--color-bg);
     color: var(--color-text);

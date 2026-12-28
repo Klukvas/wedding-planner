@@ -13,6 +13,7 @@ import { can } from '@wp/core/policy';
 import { fromDbDate, toDbDate } from '@wp/core/time';
 import type { Db, Prisma } from '@wp/db';
 import type { z } from 'zod';
+import { WeddingAccessService } from '../../access/wedding-access.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { DB } from '../../infra/tokens.js';
 import {
@@ -25,6 +26,7 @@ import {
 } from '../../infra/transaction.js';
 import { userActor } from '../guests/actor.js';
 import type { Caller } from '../guests/guests.service.js';
+import { checkDateAccess } from './date-access.js';
 import { eventFields, json, newEventData, toMenuOption } from './event-data.js';
 
 const MAX_MENU_OPTIONS = 20;
@@ -37,6 +39,7 @@ export class EventsService {
   constructor(
     @Inject(DB) private readonly db: Db,
     private readonly activity: ActivityLog,
+    private readonly access: WeddingAccessService,
   ) {}
 
   async list(weddingId: string, eventId?: string): Promise<EventDto[]> {
@@ -95,6 +98,7 @@ export class EventsService {
     const { inviteAll, ...fields } = input;
     const id = await transact(this.db, async (tx) => {
       await lockWedding(tx, wedding.id);
+      const current = await checkDateAccess(tx, this.access, caller, 'write');
       const existing = await tx.event.findMany({
         where: { weddingId: wedding.id },
         select: { sortOrder: true },
@@ -105,7 +109,7 @@ export class EventsService {
       const sortOrder = Math.max(-1, ...existing.map((e) => e.sortOrder)) + 1;
       const event = await tx.event.create({
         data: {
-          ...newEventData(fields, fromDbDate(wedding.date), sortOrder),
+          ...newEventData(fields, fromDbDate(current.date), sortOrder),
           weddingId: wedding.id,
         },
       });
@@ -140,6 +144,8 @@ export class EventsService {
     const weddingId = caller.context.wedding.id;
     const { date, title, dressCode, description, ...fields } = input;
     await transact(this.db, async (tx) => {
+      await lockWedding(tx, weddingId);
+      await checkDateAccess(tx, this.access, caller, 'write');
       await this.find(tx, weddingId, eventId);
       await tx.event.update({
         where: { id: eventId },
@@ -217,6 +223,10 @@ export class EventsService {
           ],
         },
         data: { version: { increment: 1 } },
+      });
+      await tx.dayContact.updateMany({
+        where: { weddingId: wedding.id, eventId },
+        data: { eventId: null, version: { increment: 1 } },
       });
       await tx.event.delete({ where: { id: eventId } });
       await this.record(tx, caller, 'event.deleted', eventId, impact);

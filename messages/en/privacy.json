@@ -22,7 +22,8 @@
     "exportFor": "Download data: {name}",
     "eraseFor": "Erase data: {name}",
     "eraseTitle": "Erase the data of {name}?",
-    "eraseBody": "The name, replies, diet note and seat are removed for good, and so are the PDFs made for this wedding. If the guest asked for a copy, download it first.",
+    "eraseBody": "The guest’s name, replies, dietary note, seat and this wedding’s PDFs will be erased. Any day contacts copied from this guest will also be deleted immediately. This can’t be undone. If the guest asked for a copy, download it first.",
+    "eraseContacts": "Day contacts that will be permanently deleted: {count}.",
     "eraseConfirm": "Erase guest’s data",
     "erased": "The guest’s data is erased."
   },

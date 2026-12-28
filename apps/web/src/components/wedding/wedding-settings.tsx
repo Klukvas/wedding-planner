@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { LOCALES, type Locale } from '@wp/config/locales';
 import type {
   RescheduleWeddingInput,
@@ -25,6 +25,7 @@ import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
 import { longDate, longDateWithWeekday } from '@/lib/format';
 import { LOCALE_NAMES } from '@/lib/locales';
+import { refreshEvents } from '@/lib/query/day-plan';
 import { readDraft, useDraft } from '@/lib/query/draft';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { useUnsavedChanges } from '@/lib/unsaved';
@@ -137,6 +138,7 @@ export function WeddingSettings({
     }),
   );
 
+  const client = useQueryClient();
   const [moving, setMoving] = useState(false);
   const [date, setDate] = useState(settings.date);
   const [timezone, setTimezone] = useState(settings.timezone);
@@ -147,6 +149,7 @@ export function WeddingSettings({
       return api(`/weddings/${weddingId}/date`, { method: 'PATCH', body });
     },
     onSuccess: () => {
+      void refreshEvents(client, weddingId);
       setMoving(false);
       toast({ message: t('moved', { date: longDate(date, locale) }) });
       // The page is keyed by the date, so every field starts from the new one.

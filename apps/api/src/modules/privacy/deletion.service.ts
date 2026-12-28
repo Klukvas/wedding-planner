@@ -301,7 +301,10 @@ export class DeletionService implements OnModuleInit {
     const cleanup = await transact(this.db, async (tx) => {
       await lockWedding(tx, weddingId);
       if (!(await this.claim(tx, request.id, now))) return null;
-      return eraseWedding(tx, weddingId);
+      return eraseWedding(tx, weddingId, {
+        at: now,
+        requestedByUserId: request.requestedByUserId ?? undefined,
+      });
     });
     if (cleanup) await this.cleanup(cleanup, signal);
   }

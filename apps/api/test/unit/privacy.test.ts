@@ -30,6 +30,35 @@ describe('a journal before a restore', () => {
     expect(checkJournal(line() + line({ id: 'b', executedAt: entry.executeAt }))).toBe(2);
   });
 
+  it('accepts mixed generations and refuses incomplete contact erasures on import', () => {
+    const contact = {
+      kind: 'day_contact',
+      id: 'b',
+      dayContactId: '018f13c1-6db4-7aae-8765-00b1e997a813',
+      executedAt: entry.executeAt,
+    };
+    const mixed = line() + line(contact);
+    expect(checkJournal(mixed)).toBe(2);
+    expect(parseJournal(mixed).map((e) => e.dayContactId)).toEqual([null, contact.dayContactId]);
+    for (const change of [
+      { dayContactId: '' },
+      { dayContactId: 'contact' },
+      { dayContactId: contact.dayContactId.toUpperCase() },
+      { dayContactId: contact.dayContactId + ' ' },
+      { phoneE164: '+380670013945' },
+      { executedAt: true },
+      { weddingId: null },
+      { executeAt: 'bad' },
+      { executedAt: null },
+      { executedAt: 'bad' },
+      { cancelledAt: entry.executeAt },
+    ]) {
+      const bad = line({ ...contact, ...change });
+      expect(() => parseJournal(bad)).toThrow();
+      expect(() => checkJournal(bad)).toThrow();
+    }
+  });
+
   it.each([
     ['cut short', line() + line().slice(0, 30)],
     ['not a journal', 'PGDMP\n'],
@@ -88,6 +117,7 @@ describe('the deletion journal', () => {
     weddingId: 'w',
     studioId: null,
     guestId: null,
+    dayContactId: null,
     requestedByUserId: null,
     requestedAt: day('2030-01-01'),
     executeAt: day('2030-01-31'),
@@ -136,7 +166,7 @@ describe('failed jobs', () => {
   it('keep no addresses or numbers in what is stored about them', () => {
     const error = new Error('550 no mailbox <olena@example.test> for +380 67 123 45 67');
     const stored = failureForStorage(error);
-    expect(stored.message).toBe('550 no mailbox <[address]> for [number]');
+    expect(stored.message).toBe('550 no mailbox <[address]> for [redacted]');
     expect(stored.stack).not.toMatch(/olena|\+380/);
     const database = Object.assign(new Error('Key (email)=(olena@example.test) exists'), {
       severity: 'ERROR',

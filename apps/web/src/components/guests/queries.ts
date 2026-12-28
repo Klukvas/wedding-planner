@@ -5,6 +5,7 @@ import type { EventListDto } from '@wp/core/contracts/events';
 import type { DietaryListDto, GuestListDto, HouseholdDto } from '@wp/core/contracts/guests';
 import { useCallback } from 'react';
 import { api } from '@/lib/api/client';
+import { guestSnapshot } from '@/lib/query/day-plan';
 
 export const guestKeys = {
   all: (weddingId: string) => ['guests', weddingId] as const,
@@ -19,7 +20,7 @@ export function useGuestList(weddingId: string, initial: GuestListDto) {
   return useQuery({
     queryKey: guestKeys.list(weddingId),
     queryFn: ({ signal }) => api<GuestListDto>(`${weddingPath(weddingId)}/guests`, { signal }),
-    initialData: initial,
+    ...guestSnapshot(useQueryClient(), weddingId, initial),
     // Partners edit the same list.
     refetchOnWindowFocus: true,
   });

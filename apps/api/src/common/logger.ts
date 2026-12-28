@@ -15,24 +15,31 @@ const REDACTED = [
   '*.password',
   '*.token',
   '*.email',
+  ...['phone', 'phoneE164', 'vendorPhone', 'sourcePhone'].flatMap((key) => [
+    key,
+    `*.${key}`,
+    `*.*.${key}`,
+    `*.*.*.${key}`,
+    `*.*.*.*.${key}`,
+  ]),
 ];
 
-/** Keeps method, masked URL and harmless headers; no query, params or peer address. */
+const requestUrl = (value: string) => maskUrl(value.split(/[?#]/, 1)[0]!);
+
+/** Only the referer path is useful for tracing navigation. Other headers can contain private text. */
 export function serializeRequest(req: {
   id?: unknown;
   method?: string;
   url?: string;
   headers?: Record<string, unknown>;
 }) {
-  const headers = req.headers ?? {};
-  const referer = headers.referer;
+  const referer = req.headers?.referer;
   return {
     id: req.id,
     method: req.method,
-    url: req.url && maskUrl(req.url),
+    url: req.url && requestUrl(req.url),
     headers: {
-      'user-agent': headers['user-agent'],
-      referer: typeof referer === 'string' ? maskUrl(referer) : undefined,
+      referer: typeof referer === 'string' ? requestUrl(referer) : undefined,
     },
   };
 }
@@ -41,9 +48,31 @@ export function createLogger(level: string, destination?: DestinationStream): Lo
   return pino(
     {
       level,
+      hooks: {
+        logMethod(args, method, level) {
+          if (
+            level >= pino.levels.values.error! &&
+            args.length > 1 &&
+            args.every((arg) => typeof arg === 'string')
+          ) {
+            return method.call(this, 'Unstructured error');
+          }
+          // Pino otherwise copies the raw error message into msg before serializing err.
+          const [first] = args;
+          if (args.length === 1 && first && typeof first === 'object') {
+            const error = first instanceof Error ? first : 'err' in first && first.err;
+            if (error) return method.call(this, first, describeError(error).message);
+          }
+          for (const [i, arg] of args.entries()) {
+            if (typeof arg === 'string') args[i] = maskUrl(arg);
+          }
+          method.apply(this, args);
+        },
+      },
       redact: { paths: REDACTED, censor: '[redacted]' },
       serializers: {
         req: serializeRequest,
+        msg: (message: unknown) => (typeof message === 'string' ? maskUrl(message) : message),
         err: describeError,
       },
     },
@@ -57,16 +86,22 @@ export class NestPinoLogger implements LoggerService {
 
   private write(level: 'info' | 'error' | 'warn' | 'debug' | 'trace', args: unknown[]): void {
     const [message, ...rest] = args;
-    const context = typeof rest.at(-1) === 'string' ? (rest.pop() as string) : undefined;
-    // The framework passes errors and whole stacks around; both repeat the error message.
+    // Stringified errors lose their type. Every argument may contain the same private row.
+    if (level === 'error') {
+      const err = args.find((value) => value instanceof Error);
+      this.logger.error({ err }, 'Framework error');
+      return;
+    }
+    const context = typeof rest.at(-1) === 'string' ? maskUrl(rest.pop() as string) : undefined;
     const err = message instanceof Error ? message : undefined;
     const extra = rest.map((value) => {
       if (value instanceof Error) return describeError(value);
-      return typeof value === 'string' && /\n\s+at /.test(value) ? stackFrames(value) : value;
+      if (typeof value !== 'string') return value;
+      return maskUrl(/\n\s+at /.test(value) ? stackFrames(value) : value);
     });
     this.logger[level](
       { context, err, extra: extra.length ? extra : undefined },
-      err ? 'Framework error' : String(message),
+      err ? 'Framework error' : maskUrl(String(message)),
     );
   }
 

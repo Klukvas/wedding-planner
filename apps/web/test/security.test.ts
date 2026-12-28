@@ -17,6 +17,10 @@ describe('page headers', () => {
     },
   );
 
+  it('prevents storage of shared day plans', () => {
+    expect(pageHeaders('/t/token', true)['Cache-Control']).toBe('private, no-store');
+  });
+
   it('leaves public pages indexable', () => {
     for (const path of ['/uk', '/login', '/invitation', '/guests']) {
       expect(isPrivatePath(path), path).toBe(false);

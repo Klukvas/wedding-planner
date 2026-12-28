@@ -13,13 +13,16 @@ import { Button } from '@/components/ui/button';
 import { Chip, ChipGroup } from '@/components/ui/chips';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Notice } from '@/components/ui/inline-error';
+import { LoadingRows, QueryError } from '@/components/timeline/query-state';
 import { SearchInput } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { api } from '@/lib/api/client';
+import { guestSnapshot } from '@/lib/query/day-plan';
 import { useLiveFeed } from '@/lib/query/live';
 import {
   FEED_AUTHORS,
   FEED_TOPICS,
+  feedState,
   filterFeed,
   freshEntries,
   type FeedAuthor,
@@ -53,9 +56,9 @@ export function FeedScreen({
       ),
     initialPageParam: null as number | null,
     getNextPageParam: (page) => page.nextBefore,
-    initialData: { pages: [initial], pageParams: [null] },
+    ...guestSnapshot(client, weddingId, { pages: [initial], pageParams: [null] }),
   });
-  const pages = feed.data.pages;
+  const pages = feed.data?.pages ?? [];
 
   // What was new when the page was opened stays marked while it is read.
   const [opened] = useState(() => ({
@@ -63,7 +66,7 @@ export function FeedScreen({
     head: initial.entries[0]?.seq ?? 0,
   }));
   const newest = pages[0]?.entries[0]?.seq ?? 0;
-  const unseen = opened.unread > 0 || newest > opened.head;
+  const unseen = Boolean(feed.data) && (opened.unread > 0 || newest > opened.head);
   useEffect(() => {
     if (!unseen) return;
     api(`/weddings/${weddingId}/feed/seen`, { method: 'POST' }).catch(() => undefined);
@@ -89,7 +92,10 @@ export function FeedScreen({
     }))
     .filter((item) => item.lines.length > 0);
 
-  if (all.length === 0) {
+  const state = feedState(feed);
+  if (state === 'error') return <QueryError query={feed} />;
+  if (state === 'loading') return <LoadingRows />;
+  if (state === 'empty') {
     return <EmptyState level={2} title={t('emptyTitle')} description={t('empty')} />;
   }
   return (

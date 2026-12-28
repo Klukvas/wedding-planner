@@ -1,8 +1,9 @@
 import type { StudioDashboardDto, StudioDto } from '@wp/core/contracts/studio';
 import type { FloorPayloadDto } from '@wp/core/contracts/floor';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ok } from './fixtures.js';
 import { errorCode, startTestApp, weddingInput, type TestApp } from './harness.js';
+import { reviewed } from './timeline-fixtures.js';
 import {
   join,
   lapse,
@@ -18,6 +19,9 @@ beforeAll(async () => {
   t = await startTestApp();
 });
 afterAll(() => t.close());
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const list = (s: Studio, query = '') =>
   ok(s.client.get<StudioDashboardDto>(`${s.base}/weddings${query}`));
@@ -150,9 +154,37 @@ describe('the studio dashboard', () => {
   });
 
   it('shows a lapsed studio its weddings as read-only', async () => {
+    // Role links close after the event; the wedding is in 2030.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2029-06-15T12:00:00Z') });
     const s = await studio(t);
-    await studioWedding(s);
+    const id = await studioWedding(s, { events: [{ kind: 'banquet', startTime: '16:00' }] });
+    const path = `/weddings/${id}/timeline/contacts`;
+    const contact = {
+      requestId: crypto.randomUUID(),
+      source: 'manual',
+      name: 'Studio',
+      role: 'host',
+    };
+    const created = await ok(s.client.post<{ id: string }>(path, contact), 201);
+    const shares = '/weddings/' + id + '/timeline/shares';
+    const draft = { role: 'host', label: 'Host', blocks: ['contacts'], contactIds: [created.id] };
+    const link = await ok(
+      s.client.post<{ id: string }>(shares, await reviewed(s.client, shares, draft)),
+      201,
+    );
     await lapse(t, s.studioId);
+    expect(await ok(s.client.get(path))).toMatchObject({
+      canWrite: false,
+      contacts: [{ name: 'Studio' }],
+    });
+    const repeat = await s.client.post(path, contact);
+    expect([repeat.status, errorCode(repeat)]).toEqual([403, 'read_only']);
+    const removal = await s.client.request(
+      'DELETE',
+      path + '/' + created.id + '?version=0&confirmActiveShare=true',
+    );
+    expect([removal.status, errorCode(removal)]).toEqual([403, 'read_only']);
+    await ok(s.client.request('DELETE', shares + '/' + link.id), 204);
     const page = await list(s);
     expect(page.items.map((w) => w.status)).toEqual(['read_only']);
     expect(page.counts.read_only).toBe(1);
@@ -264,6 +296,7 @@ describe('new weddings of a studio', () => {
   });
 
   it('duplicates the settings and leaves the people behind', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2029-06-15T12:00:00Z') });
     const s = await studio(t);
     const source = await studioWedding(s, {
       date: '2030-06-15',
@@ -275,6 +308,36 @@ describe('new weddings of a studio', () => {
     const events = await t.db.event.findMany({ where: { weddingId: source } });
     const banquet = events.find((e) => e.kind === 'banquet')!;
     const base = `/weddings/${source}`;
+    const contact = await ok(
+      s.client.post<{ id: string }>(`${base}/timeline/contacts`, {
+        requestId: crypto.randomUUID(),
+        source: 'manual',
+        role: 'host',
+        name: 'Host',
+      }),
+      201,
+    );
+    await ok(
+      s.client.post(`${base}/timeline/items`, {
+        eventId: banquet.id,
+        startTime: '16:00',
+        title: 'Welcome',
+        responsibleContactId: contact.id,
+      }),
+      201,
+    );
+    await ok(
+      s.client.post(
+        `${base}/timeline/shares`,
+        await reviewed(s.client, `${base}/timeline/shares`, {
+          label: 'Host',
+          role: 'host',
+          blocks: ['contacts'],
+          contactIds: [contact.id],
+        }),
+      ),
+      201,
+    );
     await ok(s.client.request('PUT', `${base}/events/${banquet.id}/floor`, { widthCm: 2000 }));
     await ok(
       s.client.post(`${base}/events/${banquet.id}/floor/elements`, {
@@ -315,6 +378,12 @@ describe('new weddings of a studio', () => {
     expect(copied[1]!.floorPlan).toMatchObject({ widthCm: 2000 });
     expect(copied[1]!.floorPlan!.elements).toHaveLength(1);
     expect(await t.db.household.count({ where: { weddingId: copy.id } })).toBe(0);
+    expect(await t.db.dayContact.count({ where: { weddingId: copy.id } })).toBe(0);
+    expect(await t.db.timelineShare.count({ where: { weddingId: copy.id } })).toBe(0);
+    expect(
+      await t.db.timelineShareContact.count({ where: { share: { weddingId: copy.id } } }),
+    ).toBe(0);
+    expect(await t.db.timelineItem.count({ where: { weddingId: copy.id } })).toBe(0);
 
     const stranger = await studio(t);
     const foreign = await stranger.client.post(`${stranger.base}/weddings/${source}/duplicate`, {

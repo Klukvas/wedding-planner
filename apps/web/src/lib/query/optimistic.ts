@@ -22,11 +22,14 @@ export function useOptimisticMutation<TCache, TVariables, TData = unknown>(optio
     onMutate: async (variables: TVariables) => {
       await client.cancelQueries({ queryKey });
       const previous = client.getQueryData<TCache>(queryKey);
-      if (previous !== undefined) client.setQueryData(queryKey, apply(previous, variables));
-      return { previous };
+      if (previous != null) client.setQueryData(queryKey, apply(previous, variables));
+      return { previous, optimistic: client.getQueryData(queryKey) };
     },
     onError: (_error, _variables, context) => {
-      if (context?.previous !== undefined) client.setQueryData(queryKey, context.previous);
+      // Access may have been refused while the write was pending.
+      if (context?.previous != null && client.getQueryData(queryKey) === context.optimistic) {
+        client.setQueryData(queryKey, context.previous);
+      }
     },
     // Only the last of several running changes may read the list again.
     onSettled: () => {

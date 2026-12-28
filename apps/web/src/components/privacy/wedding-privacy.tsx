@@ -17,7 +17,8 @@ import { InlineError, Notice } from '@/components/ui/inline-error';
 import { SearchInput } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/components/ui/toast';
-import { api } from '@/lib/api/client';
+import { api, ApiError } from '@/lib/api/client';
+import { refreshAfterGuestErasure } from '@/lib/query/day-plan';
 import { longDate } from '@/lib/format';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { DeleteDialog } from './delete-dialog';
@@ -137,8 +138,6 @@ export function WeddingPrivacy({
 function GuestData({ weddingId, canErase }: { weddingId: string; canErase: boolean }) {
   const t = useTranslations('privacy.guest');
   const errorText = useErrorText();
-  const toast = useToast();
-  const client = useQueryClient();
   const [typed, setTyped] = useState('');
   const [search, setSearch] = useState('');
   useEffect(() => {
@@ -157,18 +156,6 @@ function GuestData({ weddingId, canErase }: { weddingId: string; canErase: boole
   const save = useMutation({
     mutationFn: (guestId: string) =>
       downloadFile(`/weddings/${weddingId}/privacy/guests/${guestId}/export`, 'guest.json'),
-  });
-  const erase = useMutation({
-    mutationFn: (guestId: string) =>
-      api(`/weddings/${weddingId}/privacy/guests/${guestId}/erase`, {
-        method: 'POST',
-        body: { confirm: true },
-      }),
-    onSuccess: () => {
-      toast({ message: t('erased') });
-      void client.invalidateQueries({ queryKey: ['privacy', weddingId] });
-      void client.invalidateQueries({ queryKey: ['guests', weddingId] });
-    },
   });
 
   return (
@@ -211,17 +198,7 @@ function GuestData({ weddingId, canErase }: { weddingId: string; canErase: boole
                   {t('export')}
                 </Button>
                 {canErase ? (
-                  <ConfirmDialog
-                    trigger={
-                      <Button size="sm" variant="destructive" aria-label={t('eraseFor', { name })}>
-                        {t('erase')}
-                      </Button>
-                    }
-                    title={t('eraseTitle', { name })}
-                    description={t('eraseBody')}
-                    confirmLabel={t('eraseConfirm')}
-                    onConfirm={() => erase.mutateAsync(guest.id)}
-                  />
+                  <EraseGuestDialog weddingId={weddingId} guestId={guest.id} name={name} />
                 ) : null}
               </li>
             );
@@ -234,6 +211,63 @@ function GuestData({ weddingId, canErase }: { weddingId: string; canErase: boole
         </p>
       ) : null}
     </>
+  );
+}
+
+function EraseGuestDialog({
+  weddingId,
+  guestId,
+  name,
+}: {
+  weddingId: string;
+  guestId: string;
+  name: string;
+}) {
+  const t = useTranslations('privacy.guest');
+  const errorText = useErrorText();
+  const toast = useToast();
+  const client = useQueryClient();
+  const [count, setCount] = useState(0);
+  const erase = useMutation({
+    meta: { silent: true },
+    mutationFn: () =>
+      api(`/weddings/${weddingId}/privacy/guests/${guestId}/erase`, {
+        method: 'POST',
+        body: { confirm: true, confirmedDayContacts: count },
+      }),
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === 'confirmation_required') {
+        setCount((error.details as { dayContacts: number }).dayContacts);
+      } else {
+        toast({ tone: 'error', message: errorText(error) });
+      }
+    },
+    onSuccess: () => {
+      toast({ message: t('erased') });
+    },
+    onSettled: (_, error) => refreshAfterGuestErasure(client, weddingId, error),
+  });
+
+  return (
+    <ConfirmDialog
+      trigger={
+        <Button size="sm" variant="destructive" aria-label={t('eraseFor', { name })}>
+          {t('erase')}
+        </Button>
+      }
+      onOpenChange={() => setCount(0)}
+      title={t('eraseTitle', { name })}
+      description={
+        <>
+          {t('eraseBody')}
+          <span role="status" className="block font-medium">
+            {count > 0 ? t('eraseContacts', { count }) : null}
+          </span>
+        </>
+      }
+      confirmLabel={t('eraseConfirm')}
+      onConfirm={() => erase.mutateAsync()}
+    />
   );
 }
 

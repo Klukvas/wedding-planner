@@ -3,7 +3,7 @@ import type { TimelineEntryDto, ZoneDto } from '@wp/core/contracts/timeline';
 import { addDays, fromDbDate, resolveLocal, zoneLabel } from '@wp/core/time';
 import type { Event, TimelineItem } from '@wp/db';
 
-export function zoneOf(event: Event, timezone: string): ZoneDto {
+export function zoneOf(event: Pick<Event, 'date'>, timezone: string): ZoneDto {
   const date = fromDbDate(event.date);
   const noon = resolveLocal(date, '12:00', timezone);
   const [year, month, day] = date.split('-').map(Number) as [number, number, number];
@@ -15,7 +15,11 @@ export function zoneOf(event: Event, timezone: string): ZoneDto {
 }
 
 /** Picks the fields one by one, so a new column is never shared by accident. */
-export function entry(item: TimelineItem, event: Event, timezone: string): TimelineEntryDto {
+export function entry(
+  item: Pick<TimelineItem, Exclude<keyof TimelineEntryDto, 'startsAt'>>,
+  event: Pick<Event, 'date'>,
+  timezone: string,
+): TimelineEntryDto {
   const day = addDays(fromDbDate(event.date), item.dayOffset);
   return {
     startTime: item.startTime,

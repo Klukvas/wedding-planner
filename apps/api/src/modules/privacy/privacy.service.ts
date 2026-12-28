@@ -4,15 +4,19 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { WeddingPrivacyDto } from '@wp/core/contracts/privacy';
 import { retentionDates } from '@wp/core/entitlements';
 import { AppError } from '@wp/core/errors';
+import { can, decide } from '@wp/core/policy';
 import { fromDbDate, todayIn } from '@wp/core/time';
 import type { Db, User, Wedding } from '@wp/db';
 import type { SessionContext, WeddingContext } from '../../access/types.js';
+import { WeddingAccessService } from '../../access/wedding-access.js';
 import type { Logger } from '../../common/logger.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { DB, LOGGER } from '../../infra/tokens.js';
 import { briefly } from '../../infra/stored-files.js';
-import { transact } from '../../infra/transaction.js';
+import { transact, type Tx } from '../../infra/transaction.js';
 import { STORAGE, type StorageProvider } from '../../providers/storage/storage.js';
+import { lockGuestAccess } from '../guests/removal.js';
+import { visibleContacts } from '../timeline/contact-view.js';
 import { DeletionService, deletionState } from './deletion.service.js';
 import { DietExports } from './diet-exports.js';
 import { eraseGuest } from './erase.js';
@@ -25,6 +29,7 @@ import {
 } from './export-data.js';
 import { zip, type ZipEntry } from './zip.js';
 
+const exportSnapshot = { isolationLevel: 'RepeatableRead', timeout: 60_000 } as const;
 const SENSITIVE_FOR_MS = 86_400_000;
 
 export interface Download {
@@ -39,6 +44,7 @@ export class PrivacyService {
     @Inject(DB) private readonly db: Db,
     @Inject(STORAGE) private readonly storage: StorageProvider,
     @Inject(LOGGER) private readonly logger: Logger,
+    private readonly access: WeddingAccessService,
     private readonly activity: ActivityLog,
     private readonly deletions: DeletionService,
     private readonly dietExports: DietExports,
@@ -59,16 +65,33 @@ export class PrivacyService {
     return { name, type: 'application/zip', stream: Readable.from(zip(entries)) };
   }
 
+  private async exportAccess(
+    tx: Tx,
+    weddingId: string,
+    userId: string,
+    section: 'settings' | 'dietary',
+  ) {
+    const current = await this.access.load(weddingId, userId, tx);
+    if (!current) throw new AppError('not_found');
+    const decision = decide(current.facts, section, 'read');
+    if (!decision.allowed) {
+      throw new AppError(decision.reason === 'no_access' ? 'not_found' : decision.reason);
+    }
+    if (section === 'settings' && !can(current.facts, 'timeline', 'read')) {
+      throw new AppError('forbidden');
+    }
+    return current;
+  }
+
   async weddingExport(
-    { wedding, facts }: WeddingContext,
+    { wedding: { id } }: WeddingContext,
     { user }: SessionContext,
   ): Promise<Download> {
-    const data = await weddingData(this.db, wedding.id, {
-      payments: facts.membership?.role === 'couple',
-    });
-    const now = new Date();
-    const expiresAt = data.containsDietary ? new Date(now.getTime() + SENSITIVE_FOR_MS) : null;
-    await transact(this.db, async (tx) => {
+    const { data, wedding, now, expiresAt } = await this.db.$transaction(async (tx) => {
+      const { wedding, facts } = await this.exportAccess(tx, id, user.id, 'settings');
+      const data = await weddingData(tx, id, { payments: facts.membership?.role === 'couple' });
+      const now = new Date();
+      const expiresAt = data.containsDietary ? new Date(now.getTime() + SENSITIVE_FOR_MS) : null;
       await tx.exportJob.create({
         data: {
           weddingId: wedding.id,
@@ -82,7 +105,8 @@ export class PrivacyService {
         },
       });
       await this.record(tx, wedding.id, user, 'privacy.exported', 'wedding', wedding.id);
-    });
+      return { data, wedding, now, expiresAt };
+    }, exportSnapshot);
     const mark = expiresAt ? `-sensitive-delete-after-${todayIn(wedding.timezone, expiresAt)}` : '';
     return this.archive(
       `wedding-${todayIn(wedding.timezone, now)}${mark}.zip`,
@@ -116,61 +140,81 @@ export class PrivacyService {
     guestId: string,
   ): Promise<Download> {
     const weddingId = wedding.id;
-    const guest = await this.db.guest.findFirst({
-      where: { id: guestId, weddingId },
-      include: {
-        household: true,
-        responses: {
-          include: { event: { select: { kind: true, date: true } }, menuOption: true },
+    const report = await this.db.$transaction(async (tx) => {
+      const { facts } = await this.exportAccess(tx, weddingId, user.id, 'dietary');
+      const guest = await tx.guest.findFirst({
+        where: { id: guestId, weddingId },
+        include: {
+          household: true,
+          responses: {
+            include: { event: { select: { kind: true, date: true } }, menuOption: true },
+          },
+          dietaryNote: true,
+          assignments: { include: { element: { select: { tableLabel: true } } } },
         },
-        dietaryNote: true,
-        assignments: { include: { element: { select: { tableLabel: true } } } },
-      },
-    });
-    if (!guest) throw new AppError('not_found');
-    const revisions = await this.db.responseRevision.findMany({
-      where: { householdId: guest.householdId },
-      orderBy: { seq: 'asc' },
-    });
-    const withdrawals = await this.db.deletionRequest.findMany({
-      where: { kind: 'dietary_withdrawal', guestId },
-      orderBy: { executedAt: 'asc' },
-      select: { executedAt: true, requestedByUserId: true },
-    });
-    const { household, dietaryNote, responses, assignments, ...person } = guest;
-    const history = revisions.flatMap((revision) =>
-      (revision.changes as { guestId: string | null }[])
-        .filter((change) => change.guestId === guestId)
-        .map((change) => ({ at: revision.createdAt, by: revision.actorType, ...change })),
-    );
-    const report = {
-      guest: person,
-      household: {
-        name: household.name,
-        phone: household.phoneE164,
-        email: household.email,
-        note: household.note,
-      },
-      responses,
-      seats: assignments,
-      dietary: dietaryNote,
-      consentLog: {
-        current: dietaryNote && {
-          consentAt: dietaryNote.consentAt,
-          consentVersion: dietaryNote.consentVersion,
-          consentSource: dietaryNote.consentSource,
-          consentLocale: dietaryNote.consentLocale,
-          withdrawnAt: dietaryNote.withdrawnAt,
+      });
+      if (!guest) throw new AppError('not_found');
+      const revisions = await tx.responseRevision.findMany({
+        where: { householdId: guest.householdId },
+        orderBy: { seq: 'asc' },
+      });
+      const withdrawals = await tx.deletionRequest.findMany({
+        where: { kind: 'dietary_withdrawal', guestId },
+        orderBy: { executedAt: 'asc' },
+        select: { executedAt: true, requestedByUserId: true },
+      });
+      const { household, dietaryNote, responses, assignments, ...person } = guest;
+      const history = revisions.flatMap((revision) =>
+        (revision.changes as { guestId: string | null }[])
+          .filter((change) => change.guestId === guestId)
+          .map((change) => ({ at: revision.createdAt, by: revision.actorType, ...change })),
+      );
+      const report = {
+        guest: person,
+        dayContacts:
+          can(facts, 'timeline', 'read') && can(facts, 'guests', 'read')
+            ? await tx.dayContact.findMany({
+                where: { ...visibleContacts(weddingId), guestId },
+                select: {
+                  name: true,
+                  role: true,
+                  company: true,
+                  phoneE164: true,
+                  email: true,
+                  arrivalTime: true,
+                  callFor: true,
+                },
+                orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+              })
+            : undefined,
+        household: {
+          name: household.name,
+          phone: household.phoneE164,
+          email: household.email,
+          note: household.note,
         },
-        withdrawals: withdrawals.map((w) => ({
-          at: w.executedAt,
-          by: w.requestedByUserId ? 'couple' : 'guest',
-        })),
-        changes: history.filter((h) => 'field' in h && h.field === 'dietary'),
-      },
-      history,
-    };
-    await this.record(this.db, weddingId, user, 'privacy.guest_exported', 'guest', guestId);
+        responses,
+        seats: assignments,
+        dietary: dietaryNote,
+        consentLog: {
+          current: dietaryNote && {
+            consentAt: dietaryNote.consentAt,
+            consentVersion: dietaryNote.consentVersion,
+            consentSource: dietaryNote.consentSource,
+            consentLocale: dietaryNote.consentLocale,
+            withdrawnAt: dietaryNote.withdrawnAt,
+          },
+          withdrawals: withdrawals.map((w) => ({
+            at: w.executedAt,
+            by: w.requestedByUserId ? 'couple' : 'guest',
+          })),
+          changes: history.filter((h) => 'field' in h && h.field === 'dietary'),
+        },
+        history,
+      };
+      await this.record(tx, weddingId, user, 'privacy.guest_exported', 'guest', guestId);
+      return report;
+    }, exportSnapshot);
     return {
       name: 'guest-data-sensitive.json',
       type: 'application/json; charset=utf-8',
@@ -178,10 +222,21 @@ export class PrivacyService {
     };
   }
 
-  async eraseGuest(weddingId: string, guestId: string, user: User): Promise<void> {
+  async eraseGuest(
+    context: WeddingContext,
+    guestId: string,
+    user: User,
+    confirmedDayContacts = 0,
+  ): Promise<void> {
     const now = new Date();
+    const weddingId = context.wedding.id;
     const cleanup = await transact(this.db, async (tx) => {
-      const files = await eraseGuest(tx, weddingId, guestId);
+      await lockGuestAccess(tx, this.access, context, user.id, 'erase');
+      const files = await eraseGuest(tx, weddingId, guestId, {
+        confirmedDayContacts,
+        at: now,
+        requestedByUserId: user.id,
+      });
       if (!files) throw new AppError('not_found');
       await tx.deletionRequest.create({
         data: {
@@ -204,18 +259,31 @@ export class PrivacyService {
   }
 
   async accountExport(userId: string): Promise<Download> {
-    const account = await accountData(this.db, userId);
-    const couple = await this.db.weddingMember.findMany({
-      where: { userId, role: 'couple' },
-      select: { weddingId: true },
-    });
-    const weddings: { weddingId: string; data: WeddingData }[] = [];
-    for (const { weddingId } of couple) {
-      weddings.push({
-        weddingId,
-        data: await weddingData(this.db, weddingId, { payments: true }),
+    const { account, weddings, sensitive } = await this.db.$transaction(async (tx) => {
+      const account = await accountData(tx, userId);
+      const weddings: { weddingId: string; data: WeddingData }[] = [];
+      for (const { weddingId, role } of account.weddings) {
+        if (role !== 'couple') continue;
+        await this.exportAccess(tx, weddingId, userId, 'settings');
+        weddings.push({
+          weddingId,
+          data: await weddingData(tx, weddingId, { payments: true }),
+        });
+      }
+      const sensitive = weddings.some((w) => w.data.containsDietary);
+      await tx.exportJob.create({
+        data: {
+          kind: 'account_data',
+          status: 'done',
+          containsSensitive: sensitive,
+          requestedByUserId: userId,
+          startedAt: new Date(),
+          finishedAt: new Date(),
+          expiresAt: sensitive ? new Date(Date.now() + SENSITIVE_FOR_MS) : null,
+        },
       });
-    }
+      return { account, weddings, sensitive };
+    }, exportSnapshot);
     const { storage, logger } = this;
     function* entries(): Generator<ZipEntry> {
       yield* accountEntries(account);
@@ -223,18 +291,6 @@ export class PrivacyService {
         yield* weddingEntries(data, storage, logger, `weddings/${weddingId}/`);
       }
     }
-    const sensitive = weddings.some((w) => w.data.containsDietary);
-    await this.db.exportJob.create({
-      data: {
-        kind: 'account_data',
-        status: 'done',
-        containsSensitive: sensitive,
-        requestedByUserId: userId,
-        startedAt: new Date(),
-        finishedAt: new Date(),
-        expiresAt: sensitive ? new Date(Date.now() + SENSITIVE_FOR_MS) : null,
-      },
-    });
     return this.archive(
       `account-${todayIn('UTC', new Date())}${sensitive ? '-sensitive' : ''}.zip`,
       entries(),

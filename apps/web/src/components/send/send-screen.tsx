@@ -15,6 +15,7 @@ import { Check, ListOrdered, Mail, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { CHANNELS } from '@/components/guests/model';
+import { LoadingRows, QueryError } from '@/components/timeline/query-state';
 import { SidePanel } from '@/components/wedding/side-panel';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { Chip, ChipGroup } from '@/components/ui/chips';
@@ -30,6 +31,7 @@ import { Segmented } from '@/components/ui/segmented';
 import { useMediaQuery } from '@/components/ui/use-media-query';
 import { api } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/error';
+import { guestSnapshot } from '@/lib/query/day-plan';
 import { useLiveFeed } from '@/lib/query/live';
 import { useErrorText } from '@/lib/query/use-error-text';
 import { InviteList } from './invite-list';
@@ -97,10 +99,10 @@ export function SendScreen({
   const [asking, setAsking] = useState<{ purpose: Purpose; ids: string[] } | null>(null);
   const [editing, setEditing] = useState<Locale | null>(null);
 
-  const board = useQuery({
+  const boardQuery = useQuery({
     queryKey: sendKeys.board(weddingId),
     queryFn: ({ signal }) => api<SendBoardDto>(`${base}/delivery?filter=all`, { signal }),
-    initialData: initialBoard,
+    ...guestSnapshot(client, weddingId, initialBoard),
     // Watches the letters leave.
     refetchInterval: (query) =>
       batch?.purpose === 'invitation' &&
@@ -109,17 +111,19 @@ export function SendScreen({
       )
         ? 2000
         : false,
-  }).data;
-  const reminders = useQuery({
+  });
+  const reminderQuery = useQuery({
     queryKey: sendKeys.reminders(weddingId),
     queryFn: ({ signal }) => api<ReminderBoardDto>(`${base}/reminders`, { signal }),
-    initialData: initialReminders,
+    ...guestSnapshot(client, weddingId, initialReminders),
     // A family leaves the list only once its letter has gone.
     refetchInterval: (query) =>
       batch?.purpose === 'reminder' && awaitsLetter(query.state.data?.households ?? [], batch.ids)
         ? 2000
         : false,
-  }).data;
+  });
+  const board = boardQuery.data;
+  const reminders = reminderQuery.data;
   useLiveFeed(weddingId, () => void channels.refresh());
   // Own message texts live with the wedding site; without them there is nothing to edit.
   const siteQuery = useQuery({
@@ -130,7 +134,7 @@ export function SendScreen({
   });
   const site = siteQuery.data?.content ? siteQuery.data : null;
 
-  const rows = board.households;
+  const rows = board?.households ?? [];
   // Families added since the last visit have no link yet; sharing needs one at the tap.
   const issuing = useRef(false);
   const missing = canWrite && rows.some((r) => r.linkStatus === 'none');
@@ -150,7 +154,7 @@ export function SendScreen({
   const waiting = sendQueue(rows);
   const mailable = rows.filter((r) => !r.sentAt && canEmail(r));
 
-  const reminderRows = reminders.households.filter((r) => matchesSearch(r, search));
+  const reminderRows = (reminders?.households ?? []).filter((r) => matchesSearch(r, search));
   // With room for two columns a family is always on the right, by default the next one to
   // send; otherwise it opens over the list.
   const opened = rows.find((r) => r.householdId === openId);
@@ -158,7 +162,7 @@ export function SendScreen({
   const inviteRow = tab === 'invitation' ? (opened ?? (wide ? nextUp : undefined)) : undefined;
   const remindRow =
     tab === 'reminder'
-      ? (reminders.households.find((r) => r.householdId === openId) ??
+      ? (reminders?.households.find((r) => r.householdId === openId) ??
         (wide ? reminderRows[0] : undefined))
       : undefined;
   const current = inviteRow ?? remindRow;
@@ -220,6 +224,10 @@ export function SendScreen({
       void client.invalidateQueries({ queryKey: sendKeys.reminders(weddingId) });
     }
   }, [done, client, weddingId]);
+  if (!board || !reminders) {
+    const query = !board ? boardQuery : reminderQuery;
+    return query.isError ? <QueryError query={query} /> : <LoadingRows />;
+  }
   const unverified = email.error instanceof ApiError && email.error.code === 'email_not_verified';
 
   const card = inviteRow ? (

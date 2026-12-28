@@ -1,9 +1,14 @@
 'use client';
 
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Locale } from '@wp/config/locales';
 import type { EventDto } from '@wp/core/contracts/events';
-import type { CreateHouseholdInput, HouseholdDto } from '@wp/core/contracts/guests';
+import type {
+  AddedGuestDto,
+  CreateHouseholdInput,
+  GuestRemovalImpact,
+  HouseholdDto,
+} from '@wp/core/contracts/guests';
 import { Plus, Trash2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
@@ -32,6 +37,8 @@ import {
   rebase,
   remoteChanges,
   same,
+  saveDraftFields,
+  type SavedDraft,
   type GuestDraft,
   type HouseholdDraft,
   type RemoteChange,
@@ -44,7 +51,9 @@ import {
   type AgeGroup,
   type Side,
 } from './model';
-import { useRefreshGuests, useStoreHousehold, weddingPath } from './queries';
+import { useReadGuests, useRefreshGuests, useStoreHousehold, weddingPath } from './queries';
+import { confirmedSelection, confirmRemoval, deleteOnce, removedPeople } from './removal';
+import { RemovalImpact } from './removal-impact';
 import { RemoteNotice } from './remote-notice';
 import { useEventLabel } from './toolbar';
 
@@ -67,17 +76,10 @@ export interface HouseholdFormProps {
   onDone: (household: HouseholdDto) => void;
 }
 
-interface SavedDraft {
-  initial: HouseholdDraft;
-  draft: HouseholdDraft;
-  stored?: HouseholdDto;
-}
+type Confirmation =
+  | { kind: 'events'; seats: number }
+  | { kind: 'people'; ids: string[]; names: string[]; impact: GuestRemovalImpact };
 
-// Diet and allergy notes stay out of the browser's storage.
-const withoutDietary = (draft: HouseholdDraft): HouseholdDraft => ({
-  ...draft,
-  guests: draft.guests.map((g) => ({ ...g, dietary: '', consent: false })),
-});
 const withDietary = (
   draft: HouseholdDraft,
   initial: HouseholdDraft,
@@ -99,9 +101,10 @@ export function HouseholdForm(props: HouseholdFormProps) {
   const errorText = useErrorText();
   const toast = useToast();
   const store = useStoreHousehold(weddingId);
+  const client = useQueryClient();
   const refresh = useRefreshGuests(weddingId);
+  const readList = useReadGuests(weddingId);
   const groupList = useId();
-  const nextKey = useRef(1);
 
   const draftKey = `household:${weddingId}:${household?.id ?? 'new'}`;
   const [restored] = useState(() => readDraft<SavedDraft>(draftKey));
@@ -126,7 +129,7 @@ export function HouseholdForm(props: HouseholdFormProps) {
     restored ? withDietary(restored.draft, initial, dietary) : initial,
   );
   const [tried, setTried] = useState(false);
-  const [seats, setSeats] = useState<number | null>(null);
+  const [question, setQuestion] = useState<Confirmation | null>(null);
   const [problem, setProblem] = useState<unknown>(null);
   const [discarded, setDiscarded] = useState(false);
   const [remote, setRemote] = useState<RemoteChange[] | null>(null);
@@ -139,17 +142,18 @@ export function HouseholdForm(props: HouseholdFormProps) {
     setSeen(next);
   };
   const savedDietary = useRef(new Map(dietary ?? []));
-  const sent = useRef(initial);
+  const [submitted, setSubmitted] = useState(restored?.submitted ?? initial);
+  const sent = useRef(submitted);
+  const record = (next: HouseholdDraft) => {
+    sent.current = next;
+    setSubmitted(next);
+  };
   const notice = useRef<HTMLDivElement>(null);
   const addPerson = useRef<HTMLButtonElement>(null);
-  const dirty = !same(draft, initial);
+  const dirty = !same(draft, initial) || !same(draft, submitted);
   const copy = useMemo(
-    () => ({
-      initial: withoutDietary(initial),
-      draft: withoutDietary(draft),
-      stored: seen,
-    }),
-    [initial, draft, seen],
+    () => saveDraftFields(initial, draft, submitted, seen),
+    [initial, draft, submitted, seen],
   );
   const forget = useDraft(draftKey, copy, dirty);
 
@@ -198,7 +202,7 @@ export function HouseholdForm(props: HouseholdFormProps) {
     const guests = draft.guests.map((g, index) => ({ ...g, id: created.guests[index]?.id }));
     // From here the household exists: a failed dietary note must not create it twice.
     const next = { ...householdDraft(created, null), guests };
-    sent.current = next;
+    record(next);
     setInitial(next);
     setDraft(next);
     await saveDietary(guests);
@@ -206,41 +210,43 @@ export function HouseholdForm(props: HouseholdFormProps) {
   };
 
   /** Sends only what was changed here, chaining the version each answer brings. */
-  const update = async (confirm: boolean): Promise<HouseholdDto> => {
+  const update = async (approval: Confirmation | null): Promise<HouseholdDto> => {
     const path = `${weddingPath(weddingId)}/households/${stored.current!.id}`;
     const patch = changedFields(householdBody(sent.current), householdBody(draft));
     if (Object.keys(patch).length > 0) {
       keep(
         await api<HouseholdDto>(path, {
           method: 'PATCH',
-          body: { ...patch, version: stored.current!.version, confirm },
+          body: {
+            ...patch,
+            version: stored.current!.version,
+            confirm: approval?.kind === 'events',
+          },
         }),
       );
       const { guests } = sent.current;
-      sent.current = { ...draft, guests };
+      record({ ...draft, guests });
     }
     let people = draft.guests;
     const settle = (guest: GuestDraft) => {
-      sent.current = {
+      record({
         ...sent.current,
         guests: [...sent.current.guests.filter((g) => g.id !== guest.id), guest],
-      };
+      });
     };
     for (const g of people) {
       const before = sent.current.guests.find((x) => x.id === g.id);
       if (!g.id) {
-        const known = new Set(stored.current!.guests.map((x) => x.id));
-        const next = await api<HouseholdDto>(`${path}/guests`, {
+        const { createdGuestId, ...next } = await api<AddedGuestDto>(`${path}/guests`, {
           method: 'POST',
           body: guestBody(g),
         });
         keep(next);
-        const added = next.guests.find((x) => !known.has(x.id));
-        const saved = { ...g, id: added?.id };
+        const saved = { ...g, id: createdGuestId };
         people = people.map((x) => (x.key === g.key ? saved : x));
         setDraft((current) => ({
           ...current,
-          guests: current.guests.map((x) => (x.key === g.key ? { ...x, id: added?.id } : x)),
+          guests: current.guests.map((x) => (x.key === g.key ? { ...x, id: createdGuestId } : x)),
         }));
         settle(saved);
       } else if (before) {
@@ -256,15 +262,42 @@ export function HouseholdForm(props: HouseholdFormProps) {
       }
     }
     // Only people this form showed and then removed: a companion who joined meanwhile stays.
-    const kept = new Set(people.map((g) => g.id));
-    for (const gone of sent.current.guests.filter((g) => g.id && !kept.has(g.id))) {
-      await api(`${weddingPath(weddingId)}/guests/${gone.id}?confirm=${confirm}`, {
-        method: 'DELETE',
-      });
-      sent.current = {
+    const gone = removedPeople(sent.current.guests, people);
+    if (gone.length) {
+      const guestIds = gone.map((g) => g.id);
+      const confirmation =
+        approval?.kind === 'people' && confirmedSelection(guestIds, approval.ids)
+          ? confirmRemoval(approval.impact)
+          : { confirm: false };
+      try {
+        await deleteOnce(
+          { client, weddingId },
+          guestIds,
+          () =>
+            api(`${weddingPath(weddingId)}/guests/bulk`, {
+              method: 'POST',
+              body: { action: 'delete', guestIds, ...confirmation },
+            }),
+          readList,
+          stored.current!.id,
+        );
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'confirmation_required') {
+          setQuestion({
+            kind: 'people',
+            ids: guestIds,
+            names: gone.map(guestName),
+            impact: error.details as GuestRemovalImpact,
+          });
+        }
+        throw error;
+      }
+      const removed = new Set(guestIds);
+      record({
         ...sent.current,
-        guests: sent.current.guests.filter((g) => g.id !== gone.id),
-      };
+        guests: sent.current.guests.filter((g) => !g.id || !removed.has(g.id)),
+      });
+      await refresh();
     }
     await saveDietary(people);
     return api<HouseholdDto>(path);
@@ -275,20 +308,21 @@ export function HouseholdForm(props: HouseholdFormProps) {
     const theirs =
       (error.details as { household?: HouseholdDto } | undefined)?.household ??
       (await api<HouseholdDto>(`${weddingPath(weddingId)}/households/${before.id}`));
+    setQuestion(null);
     const next = householdDraft(theirs, savedDietary.current);
     setRemote(remoteChanges(before, theirs));
     // Read now: the updater runs after the reference has moved on to the new household.
     const from = sent.current;
     setDraft((mine) => rebase(from, mine, next));
     keep(theirs);
-    sent.current = next;
+    record(next);
     setInitial(next);
     requestAnimationFrame(() => notice.current?.focus());
   };
 
   const save = useMutation({
     meta: { silent: true },
-    mutationFn: (confirm: boolean) => (stored.current ? update(confirm) : create()),
+    mutationFn: (approval: Confirmation | null) => (stored.current ? update(approval) : create()),
     onMutate: () => {
       setProblem(null);
       setRemote(null);
@@ -305,7 +339,8 @@ export function HouseholdForm(props: HouseholdFormProps) {
     onError: async (error) => {
       void refresh();
       if (error instanceof ApiError && error.code === 'confirmation_required') {
-        setSeats((error.details as { seats?: number } | undefined)?.seats ?? 0);
+        const impact = error.details as GuestRemovalImpact | { seats: number };
+        if (!('dietaryNotes' in impact)) setQuestion({ kind: 'events', seats: impact.seats });
         return;
       }
       if (error instanceof ApiError && error.code === 'stale_version' && stored.current) {
@@ -331,7 +366,7 @@ export function HouseholdForm(props: HouseholdFormProps) {
       focusInvalid();
       return;
     }
-    if (!save.isPending) save.mutate(false);
+    if (!save.isPending) save.mutate(null);
   };
 
   const discard = () => {
@@ -339,7 +374,7 @@ export function HouseholdForm(props: HouseholdFormProps) {
     const fresh = household ? householdDraft(household, dietary) : null;
     if (household) keep(household);
     if (fresh) {
-      sent.current = fresh;
+      record(fresh);
       setInitial(fresh);
       setDraft(fresh);
     } else {
@@ -514,7 +549,7 @@ export function HouseholdForm(props: HouseholdFormProps) {
         size="sm"
         icon={Plus}
         onClick={() => {
-          const key = `new-${nextKey.current++}`;
+          const key = crypto.randomUUID();
           set('guests', [...draft.guests, blankGuest(key, draft.guests.at(-1))]);
           requestAnimationFrame(() => {
             const inputs = document
@@ -616,12 +651,20 @@ export function HouseholdForm(props: HouseholdFormProps) {
       </div>
 
       <ConfirmDialog
-        open={seats !== null}
-        onOpenChange={(open) => !open && setSeats(null)}
-        title={t('seatedTitle')}
-        description={t('seatedBody', { seats: seats ?? 0 })}
-        confirmLabel={t('form.saveAnyway')}
-        onConfirm={() => save.mutateAsync(true)}
+        open={question !== null}
+        onOpenChange={(open) =>
+          !open && setQuestion((current) => (current === question ? null : current))
+        }
+        title={t(question?.kind === 'people' ? 'removal.title' : 'seatedTitle')}
+        description={
+          question?.kind === 'people' ? (
+            <RemovalImpact impact={question.impact} names={question.names} />
+          ) : (
+            t('seatedBody', { seats: question?.seats ?? 0 })
+          )
+        }
+        confirmLabel={t(question?.kind === 'people' ? 'removal.confirm' : 'form.saveAnyway')}
+        onConfirm={() => save.mutateAsync(question).catch(() => undefined)}
       />
     </form>
   );

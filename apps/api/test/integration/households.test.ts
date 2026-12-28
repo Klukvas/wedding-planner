@@ -102,6 +102,27 @@ const rulesOf = async (eventId = f.events.banquet) => {
 };
 
 describe('splitting a family', () => {
+  it('keeps a copied number with the same person through a split and merge', async () => {
+    const household = await family(['Марія', 'Остап'], { phone: '+380670013945' });
+    const id = guestId(household, 'Остап');
+    const copy = await ok(
+      f.client.post<{ id: string }>(`${f.base}/timeline/contacts`, {
+        requestId: crypto.randomUUID(),
+        source: 'guest',
+        name: 'Остап Бойко',
+        phoneE164: household.phoneE164,
+        role: 'parent',
+        guestId: id,
+      }),
+      201,
+    );
+    const contact = () => t.db.dayContact.findUnique({ where: { id: copy.id } });
+    const { created } = await splitOff(household, ['Остап'], { phone: '+380670013946' });
+    expect(await contact()).toMatchObject({ guestId: id, phoneE164: household.phoneE164 });
+    await ok(merge(household.id, created.id));
+    expect(await contact()).toMatchObject({ guestId: id, phoneE164: household.phoneE164 });
+  });
+
   it('keeps the link with those who stay and gives the others a new one', async () => {
     const household = await family(['Анна', 'Борис', 'Віра'], {
       preferredLocale: 'en',

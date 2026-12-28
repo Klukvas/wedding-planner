@@ -1,4 +1,5 @@
-import type { HouseholdDto } from '@wp/core/contracts/guests';
+import { QueryClient } from '@tanstack/react-query';
+import type { GuestListDto, HouseholdDto } from '@wp/core/contracts/guests';
 import { describe, expect, it } from 'vitest';
 import {
   changedFields,
@@ -6,8 +7,12 @@ import {
   householdBody,
   householdDraft,
   rebase,
+  saveDraftFields,
+  type SavedDraft,
   remoteChanges,
 } from '../src/components/guests/draft';
+import { ApiError } from '../src/lib/api/error';
+import { confirmedSelection, deleteOnce, removedPeople } from '../src/components/guests/removal';
 import { newCompanion } from '../src/components/rsvp/form-state';
 
 const person = (id: string, firstName: string, status: 'pending' | 'attending' = 'pending') => ({
@@ -91,6 +96,37 @@ describe('saving a household that changed while its form was open', () => {
     expect(merged.guests.map((g) => g.key)).toEqual(['a', 'new-1']);
   });
 
+  it('rebases a partial bulk removal and asks again for the remaining guest', async () => {
+    const kept = person('c', 'Марко');
+    const before = householdDraft(household({ guests: [...opened.guests, kept] }), null);
+    const draft = { ...before, note: 'Keep this', guests: before.guests.slice(2) };
+    const approved = removedPeople(before.guests, draft.guests).map((g) => g.id);
+    expect(approved).toEqual(['a', 'b']);
+    const current = household({
+      version: 3,
+      guests: [opened.guests[1], kept, person('d', 'Софія')],
+    });
+    const read = async () => ({ households: [current] }) as GuestListDto;
+    const failure = await deleteOnce(
+      { client: new QueryClient(), weddingId: 'w' },
+      approved,
+      async () => {
+        throw new ApiError('not_found', 404);
+      },
+      read,
+      opened.id,
+    ).catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: 'stale_version', details: { household: current } });
+    const next = householdDraft(current, null);
+    const merged = rebase(before, draft, next);
+    expect(merged.note).toBe('Keep this');
+    expect(merged.guests.map((g) => g.id)).toEqual(['c', 'd']);
+    const remaining = removedPeople(next.guests, merged.guests).map((g) => g.id);
+    expect(remaining).toEqual(['b']);
+    expect(confirmedSelection(remaining, approved)).toBe(false);
+    expect(confirmedSelection(remaining, ['b'])).toBe(true);
+  });
+
   it('says what the others did', () => {
     const theirs = household({
       plusOnesAllowed: 2,
@@ -110,4 +146,28 @@ describe('a companion typed in by a guest', () => {
     const companion = newCompanion('k', ['e1', 'e2']);
     expect(Object.values(companion.answers).map((a) => a.status)).toEqual([null, null]);
   });
+});
+
+it('restores a partial save before editing or removing the newly saved guest', () => {
+  const initial = householdDraft(household(), null);
+  const saved = person('c', 'Максим');
+  const stored = household({ guests: [...household().guests, saved, person('d', 'Софія')] });
+  const submitted = householdDraft(household({ guests: [...household().guests, saved] }), null);
+  const guest = submitted.guests[2]!;
+  guest.dietary = 'PrivateDiet';
+  guest.consent = true;
+  const draft = { ...submitted, guests: submitted.guests.slice(1) };
+  const encoded = JSON.stringify(saveDraftFields(initial, draft, submitted, stored));
+  expect(encoded).not.toContain('PrivateDiet');
+  expect(encoded).not.toContain('"consent":true');
+  const restored = JSON.parse(encoded) as SavedDraft;
+  const before = restored.submitted!.guests;
+  const edited = { ...restored.draft.guests[1]!, firstName: 'Макс' };
+  expect(
+    changedFields(guestBody(before.find((g) => g.id === edited.id)!), guestBody(edited)),
+  ).toEqual({ firstName: 'Макс' });
+  expect(removedPeople(before, restored.draft.guests.slice(0, 1)).map((g) => g.id)).toEqual([
+    'a',
+    'c',
+  ]);
 });

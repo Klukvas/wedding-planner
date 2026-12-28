@@ -24,6 +24,7 @@ export const ERROR_STATUS = {
   token_invalid: 410,
   deadline_passed: 409,
   confirmation_required: 409,
+  active_share_confirmation_required: 409,
   household_mismatch: 409,
   plus_one_limit: 409,
   limit_reached: 409,

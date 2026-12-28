@@ -65,6 +65,7 @@ enum DeletionKind {
   guest
   /// The guest took back consent: dietary text is removed, the guest stays.
   dietary_withdrawal
+  day_contact
 }
 
 /// Journal without foreign keys: it must outlive what it deletes and be replayed after a restore.
@@ -75,12 +76,14 @@ model DeletionRequest {
   weddingId         String?
   studioId          String?
   guestId           String?
+  dayContactId      String?
   requestedByUserId String?
   requestedAt       DateTime     @default(now()) @db.Timestamptz(3)
   executeAt         DateTime     @db.Timestamptz(3)
   cancelledAt       DateTime?    @db.Timestamptz(3)
   executedAt        DateTime?    @db.Timestamptz(3)
 
+  @@index([dayContactId])
   @@index([executeAt])
   @@index([userId])
   @@index([weddingId])

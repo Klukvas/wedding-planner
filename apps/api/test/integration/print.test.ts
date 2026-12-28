@@ -10,7 +10,13 @@ import { ok } from './fixtures.js';
 import { createScene } from './floor-fixtures.js';
 import { errorCode, startTestApp, type TestApp } from './harness.js';
 import { pdfFacts, strokedBoxes } from './pdf-reader.js';
-import { exported, fetchFile, seatedScene, type SeatedScene } from './print-fixtures.js';
+import {
+  EXPORT_POLL_MS,
+  exported,
+  fetchFile,
+  seatedScene,
+  type SeatedScene,
+} from './print-fixtures.js';
 import { join, person, weddingTeam } from './studio-fixtures.js';
 
 let t: TestApp;
@@ -102,15 +108,19 @@ describe('documents', () => {
       expect(Math.abs(wall.widthMm - expected.width)).toBeLessThan(0.5);
       expect(Math.abs(wall.heightMm - expected.height)).toBeLessThan(0.5);
     },
-    30_000,
+    EXPORT_POLL_MS + 30_000,
   );
 
-  it('spreads a hall that does not fit even at 1:200 over several sheets', async () => {
-    const hall = await createScene(t, { hall: { widthCm: 9000, heightCm: 6000 } });
-    const done = await exported(hall, { kind: 'floor_plan', eventId: hall.eventId, paper: 'a4' });
-    const { data } = await fetchFile(t, hall.client, done.downloadUrl!);
-    expect(pdfFacts(data).pages.length).toBeGreaterThan(1);
-  }, 30_000);
+  it(
+    'spreads a hall that does not fit even at 1:200 over several sheets',
+    async () => {
+      const hall = await createScene(t, { hall: { widthCm: 9000, heightCm: 6000 } });
+      const done = await exported(hall, { kind: 'floor_plan', eventId: hall.eventId, paper: 'a4' });
+      const { data } = await fetchFile(t, hall.client, done.downloadUrl!);
+      expect(pdfFacts(data).pages.length).toBeGreaterThan(1);
+    },
+    EXPORT_POLL_MS + 30_000,
+  );
 
   it.each(['floor_plan', 'seating_list', 'table_cards', 'place_cards', 'kitchen_summary'])(
     'prints %s on its own in Polish',
@@ -119,7 +129,7 @@ describe('documents', () => {
       expect(done).toMatchObject({ status: 'done', locale: 'pl', containsSensitive: false });
       expect(done.fileName).toMatch(/^[a-z-]+-\d{4}-\d{2}-\d{2}\.pdf$/);
     },
-    30_000,
+    EXPORT_POLL_MS + 30_000,
   );
 
   it('writes the kitchen CSV, with formulas disarmed and allergies only when asked', async () => {
@@ -397,12 +407,18 @@ describe('access and lifetime', () => {
     expect((await exported(free, { kind: 'kitchen_csv' })).status).toBe('done');
   }, 30_000);
 
-  it('starts a new browser after the old one died', async () => {
-    const inside = worker.browser as unknown as { instance(): Promise<{ close(): Promise<void> }> };
-    await (await inside.instance()).close();
-    const done = await exported(scene, { kind: 'seating_list', eventId: scene.eventId });
-    expect(done.status).toBe('done');
-  }, 30_000);
+  it(
+    'starts a new browser after the old one died',
+    async () => {
+      const inside = worker.browser as unknown as {
+        instance(): Promise<{ close(): Promise<void> }>;
+      };
+      await (await inside.instance()).close();
+      const done = await exported(scene, { kind: 'seating_list', eventId: scene.eventId });
+      expect(done.status).toBe('done');
+    },
+    EXPORT_POLL_MS + 30_000,
+  );
 });
 
 describe('the renderer', () => {

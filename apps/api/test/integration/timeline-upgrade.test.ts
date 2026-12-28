@@ -1,0 +1,108 @@
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { repoRoot } from '@wp/config/paths';
+import { testDatabaseUrl } from '@wp/config/runtime';
+import { deriveLinkToken, hashToken } from '@wp/core/tokens';
+import { createDb } from '@wp/db';
+import { seedPlans } from '@wp/db/seed';
+import { expect, it, onTestFinished } from 'vitest';
+import { ok } from './fixtures.js';
+import { createScene } from './floor-fixtures.js';
+import { errorCode, startTestApp } from './harness.js';
+import { addLegacyDay } from './legacy-day.js';
+
+const dbDir = join(repoRoot(), 'packages/db');
+const migrations = join(dbDir, 'prisma/migrations');
+// CI checks out only the current revision. The migration history includes the schema of b559a4c.
+const lastLegacy = '20261225120000_hall_parts';
+
+function migrate(url: string, names: string[]) {
+  const input = names
+    .map((name) => readFileSync(join(migrations, name, 'migration.sql'), 'utf8'))
+    .join('\n');
+  execFileSync(join(dbDir, 'node_modules/.bin/prisma'), ['db', 'execute', '--stdin'], {
+    cwd: dbDir,
+    env: { ...process.env, WP_SKIP_DOTENV: '1', DATABASE_URL: url },
+    input,
+    stdio: 'pipe',
+  });
+}
+
+async function temporaryDatabase() {
+  const url = new URL(testDatabaseUrl());
+  const base = decodeURIComponent(url.pathname.slice(1));
+  if (!/^[a-zA-Z0-9_]+$/.test(base)) throw new Error('Unsupported test database name');
+  // PostgreSQL silently truncates identifiers past 63 bytes. Keep the whole random suffix.
+  const name = base.slice(0, 38) + '_upgrade_' + randomUUID().replaceAll('-', '').slice(0, 16);
+  const admin = createDb({ url: url.href });
+  onTestFinished(() => admin.$disconnect());
+  await admin.$executeRawUnsafe(`CREATE DATABASE "${name}"`);
+  onTestFinished(async () => {
+    await admin.$executeRawUnsafe(`DROP DATABASE "${name}"`);
+  });
+  url.pathname = '/' + name;
+  return url.href;
+}
+
+it('deploys the migration history into an empty database', async () => {
+  const url = await temporaryDatabase();
+  execFileSync(join(dbDir, 'node_modules/.bin/prisma'), ['migrate', 'deploy'], {
+    cwd: dbDir,
+    env: { ...process.env, WP_SKIP_DOTENV: '1', DATABASE_URL: url },
+    stdio: 'pipe',
+  });
+  const db = createDb({ url });
+  onTestFinished(() => db.$disconnect());
+  expect(await db.dayContact.count()).toBe(0);
+  expect(await db.timelineShareContact.count()).toBe(0);
+}, 60_000);
+
+it('upgrades a populated b559a4c timeline without changing the public bytes or revocation', async () => {
+  const url = await temporaryDatabase();
+  const names = readdirSync(migrations)
+    .filter((name) => /^\d{14}_/.test(name))
+    .sort();
+  expect(names).toContain(lastLegacy);
+  migrate(
+    url,
+    names.filter((name) => name <= lastLegacy),
+  );
+  const t = await startTestApp({ env: { DATABASE_URL: url } });
+  onTestFinished(() => t.close());
+  await seedPlans(t.db, {});
+  const { client, weddingId, eventId } = await createScene(t);
+  const id = randomUUID();
+  const keyring = t.config.inviteKeyring;
+  const token = deriveLinkToken(keyring, 'timeline', id, 1);
+  await t.db.$executeRaw`
+    INSERT INTO "TimelineItem" ("id", "weddingId", "eventId", "startTime", "title", "responsible", "updatedAt")
+    VALUES (${randomUUID()}, ${weddingId}, ${eventId}, '15:00', 'Welcome', 'Host', now())`;
+  await t.db.$executeRaw`
+    INSERT INTO "TimelineShare" ("id", "weddingId", "eventId", "label", "tokenHash", "keyVersion")
+    VALUES (${id}, ${weddingId}, ${eventId}, 'Guest', ${hashToken(token)}, ${keyring.currentVersion})`;
+  // A link without an event shows every event; another wedding keeps the first link's bytes.
+  const day = await createScene(t);
+  await addLegacyDay(t, day.weddingId, day.eventId);
+  const allId = randomUUID();
+  const allToken = deriveLinkToken(keyring, 'timeline', allId, 1);
+  await t.db.$executeRaw`
+    INSERT INTO "TimelineShare" ("id", "weddingId", "eventId", "label", "tokenHash", "keyVersion")
+    VALUES (${allId}, ${day.weddingId}, NULL, 'Everyone', ${hashToken(allToken)}, ${keyring.currentVersion})`;
+  migrate(
+    url,
+    names.filter((name) => name > lastLegacy),
+  );
+  const path = '/public/timeline-shares/' + token;
+  const response = await fetch(t.url + '/api/v1' + path);
+  expect(response.status).toBe(200);
+  expect(await response.text()).toBe(
+    readFileSync(new URL('./legacy-timeline.txt', import.meta.url), 'utf8'),
+  );
+  const all = await fetch(t.url + '/api/v1/public/timeline-shares/' + allToken);
+  expect(all.status).toBe(200);
+  expect(await all.text()).toBe(readFileSync(new URL('./legacy-day.txt', import.meta.url), 'utf8'));
+  await ok(client.request('DELETE', `/weddings/${weddingId}/timeline/shares/${id}`), 204);
+  expect(errorCode(await t.client().get(path))).toBe('link_revoked');
+}, 60_000);

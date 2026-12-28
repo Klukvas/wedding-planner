@@ -1,8 +1,9 @@
 /** What a wedding or an account holds, as JSON, CSV and the stored files themselves. */
 import { csvLine } from '@wp/core/guests/export';
-import type { Db } from '@wp/db';
+import type { DbClient } from '@wp/db';
 import type { Logger } from '../../common/logger.js';
 import type { StorageProvider } from '../../providers/storage/storage.js';
+import { visibleContacts } from '../timeline/contact-view.js';
 import type { ZipEntry } from './zip.js';
 
 type Row = Record<string, unknown>;
@@ -33,7 +34,7 @@ export interface WeddingData {
 }
 
 export async function weddingData(
-  db: Db,
+  db: DbClient,
   weddingId: string,
   options: { payments: boolean },
 ): Promise<WeddingData> {
@@ -66,8 +67,21 @@ export async function weddingData(
     budgetItems: await db.budgetItem.findMany({ where }),
     vendors: await db.vendor.findMany({ where }),
     vendorPayments: await db.vendorPayment.findMany({ where }),
+    dayContacts: await db.dayContact.findMany({
+      where: visibleContacts(weddingId),
+      omit: { sourcePhone: true },
+      orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+    }),
     timeline: await db.timelineItem.findMany({ where }),
-    timelineShares: await db.timelineShare.findMany({ where, omit: HIDDEN }),
+    timelineShares: await db.timelineShare.findMany({
+      where,
+      omit: { ...HIDDEN, requestId: true },
+    }),
+    timelineShareContacts: await db.timelineShareContact.findMany({
+      where: { share: where, contact: visibleContacts(weddingId) },
+      select: { shareId: true, contactId: true },
+      orderBy: [{ shareId: 'asc' }, { contactId: 'asc' }],
+    }),
     aiGenerations: await db.aiGeneration.findMany({ where, omit: { inputHash: true }, ...byAge }),
     teamInvites: await db.teamInvite.findMany({ where, omit: HIDDEN, ...byAge }),
     studioLinks: await db.weddingStudioLink.findMany({
@@ -77,6 +91,10 @@ export async function weddingData(
     activity: await db.activityLog.findMany({ where, ...byAge }),
     payments: options.payments ? await db.payment.findMany({ where }) : [],
   };
+  const visible = new Set(tables.dayContacts!.map((contact) => contact.id));
+  for (const item of tables.timeline!) {
+    if (!visible.has(item.responsibleContactId)) item.responsibleContactId = null;
+  }
   const files = await db.storedFile.findMany({
     // A removed file has no object left: it would arrive as an empty entry. One past its time
     // may still have one, and must not leave with it.
@@ -123,7 +141,7 @@ export function* weddingEntries(
   }
 }
 
-export async function accountData(db: Db, userId: string): Promise<Record<string, Row[]>> {
+export async function accountData(db: DbClient, userId: string) {
   return {
     profile: await db.user.findMany({ where: { id: userId }, omit: { passwordHash: true } }),
     weddings: await db.weddingMember.findMany({

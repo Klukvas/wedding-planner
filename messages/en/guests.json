@@ -6,7 +6,7 @@
   "add": "Add family",
   "undo": "Undo",
   "retry": "Try again",
-  "seatedHeld": "Not deleted: {name}. The guests already have seats.",
+  "seatedHeld": "Confirm before deleting “{name}”.",
   "restored": "Restored: {name}",
   "deletedToast": "Deleted: {name}",
   "restore": "Restore",
@@ -114,7 +114,7 @@
     "email": "Email"
   },
   "bulk": {
-    "held": "Not deleted: the guests already have seats.",
+    "held": "Confirm before removing these guests.",
     "reselect": "Select again",
     "label": "Actions for selected",
     "clear": "Clear selection",
@@ -443,5 +443,13 @@
     "dietaryHint": "Without the tick they stay out of the file.",
     "dietaryWarning": "This is sensitive data. Share the file only with those who really need it, and delete it after the wedding.",
     "download": "Download"
+  },
+  "removal": {
+    "title": "Remove from the guest list?",
+    "confirm": "Save and remove",
+    "seats": "{count, plural, one {# seat will be freed.} other {# seats will be freed.}}",
+    "notes": "{count, plural, one {# dietary note will be deleted permanently.} other {# dietary notes will be deleted permanently.}}",
+    "contacts": "{count, plural, one {# day contact will be deleted immediately. Undo won’t restore it.} other {# day contacts will be deleted immediately. Undo won’t restore them.}}",
+    "linked": "Linked data may be lost permanently, even if you restore the guests."
   }
 }

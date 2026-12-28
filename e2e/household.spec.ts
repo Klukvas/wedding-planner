@@ -94,6 +94,11 @@ test('a household of five with a child and a plus-one replies on the phone', asy
 
   await test.step('changes the reply later', async () => {
     await page.getByRole('button', { name: 'Змінити відповідь' }).click();
+    await page.getByRole('button', { name: 'Прибрати супутника' }).click();
+    const warning = page.getByRole('group', { name: /Прибрати супутника.*Оленка/ });
+    await expect(warning).toContainText('Пов’язані дані можуть зникнути назавжди.');
+    await warning.getByRole('button', { name: 'Залишити' }).click();
+    await expect(warning).toBeHidden();
     await choose(reply('Марко', 'Святкова вечеря').getByRole('radio', { name: 'Не буде' }));
     await choose(reply('Ірина', PARTY).getByRole('radio', { name: 'Буде', exact: true }));
     await page.getByRole('button', { name: 'Зберегти зміни' }).click();

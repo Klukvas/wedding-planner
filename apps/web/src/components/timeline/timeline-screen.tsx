@@ -1,10 +1,11 @@
 'use client';
 
 import type { Locale } from '@wp/config/locales';
-import type { TimelineDto, TimelineItemDto, TimelineShareDto } from '@wp/core/contracts/timeline';
+import type { DayContactDto } from '@wp/core/contracts/day-contacts';
+import type { TimelineDto, TimelineItemDto } from '@wp/core/contracts/timeline';
 import { zoneCaption } from '@wp/core/print';
 import { reorder, sortSchedule } from '@wp/core/timeline';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, FileDown, Pencil, Plus, TriangleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -15,11 +16,15 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { IconButton } from '@/components/ui/icon-button';
 import { Notice } from '@/components/ui/inline-error';
-import { PageHeader } from '@/components/ui/page-header';
 import { Tab, TabList, TabPanel, Tabs } from '@/components/ui/tabs';
 import { useToast } from '@/components/ui/toast';
-import { api } from '@/lib/api/client';
+import type { ShareSettings } from '@/i18n/timeline-messages';
+import { ApiError } from '@/lib/api/client';
+import { dayPlanWrite, planExportsKey, refreshEvents } from '@/lib/query/day-plan';
 import { useOptimisticMutation } from '@/lib/query/optimistic';
+import { CallLink } from './call-link';
+import { itemDetails, editorEvent, responsibleCall } from './contact-model';
+import { LoadingRows, QueryError, useDayPlanRevision, useScheduleQueries } from './query-state';
 import { ItemDialog } from './item-dialog';
 import { Shares } from './shares';
 
@@ -62,11 +67,13 @@ const buttonId = (item: string, direction: -1 | 1) =>
 
 function Items({
   event,
+  contacts,
   canWrite,
   onMove,
   onEdit,
 }: {
   event: TimelineEvent;
+  contacts: ReadonlyMap<string, DayContactDto>;
   canWrite: boolean;
   onMove: (item: TimelineItemDto, direction: -1 | 1) => void;
   onEdit: (item: TimelineItemDto) => void;
@@ -89,129 +96,181 @@ function Items({
 
   return (
     <ol className="divide-y divide-line border-y border-line-strong">
-      {event.items.map((item, i) => (
-        <li
-          key={item.id}
-          onKeyDown={keys(item)}
-          className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 py-3 md:grid-cols-[5rem_minmax(0,1fr)_auto]"
-        >
-          <div className="tabular-nums">
-            <p className="text-display-s font-medium">{item.startTime}</p>
-            {item.durationMin ? (
-              <p className="text-caption text-text-muted">
-                {t('duration', {
-                  hours: Math.floor(item.durationMin / 60),
-                  minutes: item.durationMin % 60,
-                })}
-              </p>
-            ) : null}
-            {item.dayOffset > 0 ? (
-              <p className="text-caption text-text-muted">{t('nextDay')}</p>
-            ) : null}
-          </div>
-          <div className="min-w-0">
-            <p className="font-medium break-words">{item.title}</p>
-            {item.description ? (
-              <p className="text-small break-words whitespace-pre-line text-text-secondary">
-                {item.description}
-              </p>
-            ) : null}
-            {item.location || item.responsible ? (
-              <p className="text-caption break-words text-text-muted">
-                {[item.location, item.responsible].filter(Boolean).join(' · ')}
-              </p>
-            ) : null}
-            {warnings.get(item.id)?.map((warning) => (
-              <p
-                key={warning.title}
-                className="mt-1 flex items-start gap-1.5 text-caption text-warn"
-              >
-                <TriangleAlert size={14} aria-hidden="true" className="mt-px shrink-0" />
-                <span className="min-w-0 break-words">
-                  {t(warning.same ? 'overlapSame' : 'overlap', { title: warning.title })}
-                </span>
-              </p>
-            ))}
-          </div>
-          {canWrite ? (
-            <div className="col-start-2 flex gap-1 md:col-start-3 md:row-start-1 md:items-start">
-              <IconButton
-                id={buttonId(item.id, -1)}
-                icon={ArrowUp}
-                label={t('moveUp', { name: item.title })}
-                disabled={i === 0}
-                onClick={() => onMove(item, -1)}
-              />
-              <IconButton
-                id={buttonId(item.id, 1)}
-                icon={ArrowDown}
-                label={t('moveDown', { name: item.title })}
-                disabled={i === event.items.length - 1}
-                onClick={() => onMove(item, 1)}
-              />
-              <IconButton
-                icon={Pencil}
-                label={t('edit', { name: item.title })}
-                onClick={() => onEdit(item)}
-              />
+      {event.items.map((item, i) => {
+        const call = responsibleCall(item.responsibleContact, contacts);
+        return (
+          <li
+            key={item.id}
+            onKeyDown={keys(item)}
+            className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 py-3 md:grid-cols-[5rem_minmax(0,1fr)_auto]"
+          >
+            <div className="tabular-nums">
+              <p className="text-display-s font-medium">{item.startTime}</p>
+              {item.durationMin ? (
+                <p className="text-caption text-text-muted">
+                  {t('duration', {
+                    hours: Math.floor(item.durationMin / 60),
+                    minutes: item.durationMin % 60,
+                  })}
+                </p>
+              ) : null}
+              {item.dayOffset > 0 ? (
+                <p className="text-caption text-text-muted">{t('nextDay')}</p>
+              ) : null}
             </div>
-          ) : null}
-        </li>
-      ))}
+            <div className="min-w-0">
+              <p className="font-medium break-words">{item.title}</p>
+              {item.description ? (
+                <p className="text-small break-words whitespace-pre-line text-text-secondary">
+                  {item.description}
+                </p>
+              ) : null}
+              {item.location || item.responsible || item.responsibleContact ? (
+                <p className="text-caption wrap-anywhere text-text-muted">{itemDetails(item)}</p>
+              ) : null}
+              {call ? <CallLink name={call.name} phone={call.phoneE164} /> : null}
+              {warnings.get(item.id)?.map((warning) => (
+                <p
+                  key={warning.title}
+                  className="mt-1 flex items-start gap-1.5 text-caption text-warn"
+                >
+                  <TriangleAlert size={14} aria-hidden="true" className="mt-px shrink-0" />
+                  <span className="min-w-0 break-words">
+                    {t(warning.same ? 'overlapSame' : 'overlap', { title: warning.title })}
+                  </span>
+                </p>
+              ))}
+            </div>
+            {canWrite ? (
+              <div className="col-start-2 flex gap-1 md:col-start-3 md:row-start-1 md:items-start">
+                <IconButton
+                  id={buttonId(item.id, -1)}
+                  icon={ArrowUp}
+                  label={t('moveUp', { name: item.title })}
+                  disabled={i === 0}
+                  onClick={() => onMove(item, -1)}
+                />
+                <IconButton
+                  id={buttonId(item.id, 1)}
+                  icon={ArrowDown}
+                  label={t('moveDown', { name: item.title })}
+                  disabled={i === event.items.length - 1}
+                  onClick={() => onMove(item, 1)}
+                />
+                <IconButton
+                  icon={Pencil}
+                  label={t('edit', { name: item.title })}
+                  onClick={() => onEdit(item)}
+                />
+              </div>
+            ) : null}
+          </li>
+        );
+      })}
     </ol>
   );
 }
 
-export function TimelineScreen({
-  weddingId,
-  events,
-  initial,
-  initialShares,
-  defaultLocale,
-  printHref,
-}: {
+interface ScreenProps {
   weddingId: string;
   events: EventHead[];
-  initial: TimelineDto;
-  initialShares: TimelineShareDto[];
+  sharing: ShareSettings;
+  canPrint: boolean;
   defaultLocale: Locale;
-  /** null when PDF files are not open to this person or plan. */
-  printHref: string | null;
-}) {
+}
+
+export function TimelineScreen(props: ScreenProps) {
+  const plan = useScheduleQueries(props.weddingId, props.canPrint);
+  const revision = useDayPlanRevision(props.weddingId);
+  return <Schedule key={revision} {...props} {...plan} />;
+}
+
+function Schedule({
+  weddingId,
+  events,
+  sharing,
+  canPrint,
+  defaultLocale,
+  contacts,
+  links,
+  query,
+  print,
+}: ScreenProps & ReturnType<typeof useScheduleQueries>) {
   const t = useTranslations('timeline');
-  const tc = useTranslations('common');
   const locale = useLocale() as Locale;
   const router = useRouter();
   const toast = useToast();
+  const client = useQueryClient();
   const queryKey = ['timeline', weddingId];
-  const query = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => api<TimelineDto>(`/weddings/${weddingId}/timeline`, { signal }),
-    initialData: initial,
-  });
   const timeline = query.data;
-  const canWrite = timeline.canWrite && timeline.included;
-  const [eventId, setEventId] = useState(
-    () => (initial.events.find((e) => e.items.length > 0) ?? initial.events[0])?.id ?? '',
+  const canWrite = Boolean(timeline?.canWrite && timeline.included);
+  const [selected, setEventId] = useState('');
+  const event =
+    timeline?.events.find((e) => e.id === selected) ??
+    timeline?.events.find((e) => e.items.length > 0) ??
+    timeline?.events[0];
+  if (timeline && selected !== (event?.id ?? '')) setEventId(event?.id ?? '');
+  const [editing, setEditing] = useState<{ eventId: string; item: TimelineItemDto | null } | null>(
+    null,
   );
-  const [editing, setEditing] = useState<{ item: TimelineItemDto | null } | null>(null);
+  const available = events.filter((head) => editorEvent(head.id, timeline?.events ?? [], events));
+  const canEdit = canWrite && available.some((head) => head.id === event?.id);
   const [announcement, setAnnouncement] = useState('');
 
   const move = useOptimisticMutation<TimelineDto, Move>({
     queryKey,
-    mutationFn: (body) => api(`/weddings/${weddingId}/timeline/reorder`, { method: 'POST', body }),
+    mutationFn: (body) =>
+      dayPlanWrite(client, weddingId, `/weddings/${weddingId}/timeline/reorder`, {
+        method: 'POST',
+        body,
+      }),
     apply: applyMove,
   });
   const pdf = useMutation({
+    mutationKey: planExportsKey(weddingId),
     mutationFn: () =>
-      api(`/weddings/${weddingId}/exports`, {
+      dayPlanWrite(client, weddingId, `/weddings/${weddingId}/exports`, {
         method: 'POST',
-        body: { kind: 'timeline', eventId, locale: defaultLocale },
+        body: { kind: 'timeline', eventId: event?.id, locale: defaultLocale },
       }),
-    onSuccess: () => router.push(printHref!),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['exports', weddingId] });
+      router.push(`/app/w/${weddingId}/print`);
+    },
   });
 
-  const event = timeline.events.find((e) => e.id === eventId) ?? timeline.events[0] ?? null;
+  if (
+    editing &&
+    (!canWrite || (editing.item && !available.some((head) => head.id === editing.eventId)))
+  )
+    setEditing(null);
+  if (!timeline) {
+    const error = query.error ?? contacts.error ?? links.error ?? print.error;
+    return (
+      <>
+        {query.isPending || query.isFetching ? (
+          <LoadingRows />
+        ) : (
+          <QueryError
+            query={{
+              error: error ?? new ApiError('forbidden', 403),
+              refetch: () => refreshEvents(client, weddingId),
+            }}
+          />
+        )}
+        {query.isError && links.data ? (
+          <Shares
+            weddingId={weddingId}
+            events={events}
+            canCreate={false}
+            hasEvents={false}
+            sharing={sharing}
+            query={links}
+          />
+        ) : null}
+      </>
+    );
+  }
 
   const onMove = (item: TimelineItemDto, direction: -1 | 1) => {
     if (!event) return;
@@ -246,40 +305,32 @@ export function TimelineScreen({
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <PageHeader
-        title={t('title')}
-        description={t('description')}
-        className="mb-0"
-        actions={
-          printHref && timeline.included && event && event.items.length > 0 ? (
-            <Button icon={FileDown} loading={pdf.isPending} onClick={() => pdf.mutate()}>
-              {t('pdf')}
-            </Button>
-          ) : null
-        }
-      />
+      {canPrint &&
+      print.data?.pdfIncluded &&
+      timeline.included &&
+      event &&
+      event.items.length > 0 ? (
+        <Button
+          className="justify-self-end"
+          icon={FileDown}
+          loading={pdf.isPending}
+          onClick={() => pdf.mutate()}
+        >
+          {t('pdf')}
+        </Button>
+      ) : null}
       {!timeline.included ? (
         <Notice action={<UpgradeLink from="timeline" />}>{t('notIncluded')}</Notice>
       ) : !timeline.canWrite ? (
         <Notice>{t('readOnly')}</Notice>
       ) : null}
-      {query.isError ? (
-        <Notice
-          tone="warn"
-          action={
-            <Button size="sm" onClick={() => void query.refetch()}>
-              {tc('retry')}
-            </Button>
-          }
-        >
-          {tc('errorBody')}
-        </Notice>
-      ) : null}
-
-      {!event ? (
-        <p className="text-text-muted">{t('noEvents')}</p>
-      ) : (
-        <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      {query.isError ? <QueryError query={query} /> : null}
+      {contacts.isError ? <QueryError query={contacts} /> : null}
+      {canPrint && print.isError ? <QueryError query={print} /> : null}
+      <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        {!event ? (
+          <p className="text-text-muted">{t('noEvents')}</p>
+        ) : (
           <Tabs value={event.id} onValueChange={setEventId}>
             {timeline.events.length > 1 ? (
               <TabList aria-label={t('eventsLabel')}>
@@ -305,11 +356,11 @@ export function TimelineScreen({
                   title={t('emptyTitle')}
                   description={t('emptyBody')}
                   action={
-                    canWrite ? (
+                    canEdit ? (
                       <Button
                         variant="primary"
                         icon={Plus}
-                        onClick={() => setEditing({ item: null })}
+                        onClick={() => setEditing({ eventId: event.id, item: null })}
                       >
                         {t('addItem')}
                       </Button>
@@ -320,17 +371,18 @@ export function TimelineScreen({
                 <>
                   <Items
                     event={event}
-                    canWrite={canWrite}
+                    contacts={new Map(contacts.data?.contacts.map((c) => [c.id, c]))}
+                    canWrite={canEdit}
                     onMove={onMove}
-                    onEdit={(item) => setEditing({ item })}
+                    onEdit={(item) => setEditing({ eventId: event.id, item })}
                   />
-                  {canWrite ? (
+                  {canEdit ? (
                     <>
                       <Button
                         variant="primary"
                         icon={Plus}
                         className="justify-self-start"
-                        onClick={() => setEditing({ item: null })}
+                        onClick={() => setEditing({ eventId: event.id, item: null })}
                       >
                         {t('addItem')}
                       </Button>
@@ -341,23 +393,24 @@ export function TimelineScreen({
               )}
             </TabPanel>
           </Tabs>
-          <Shares
-            weddingId={weddingId}
-            events={events}
-            initial={initialShares}
-            canCreate={canWrite}
-            canRevoke={timeline.canWrite}
-          />
-        </div>
-      )}
+        )}
+        <Shares
+          weddingId={weddingId}
+          events={events}
+          hasEvents={Boolean(event)}
+          canCreate={canWrite}
+          query={links}
+          sharing={sharing}
+        />
+      </div>
       <p role="status" className="sr-only">
         {announcement}
       </p>
-      {editing && event ? (
+      {editing && canWrite ? (
         <ItemDialog
           weddingId={weddingId}
-          eventId={event.id}
-          eventStart={events.find((head) => head.id === event.id)?.startTime ?? ''}
+          eventId={editing.eventId}
+          events={available}
           item={editing.item}
           onClose={() => setEditing(null)}
         />

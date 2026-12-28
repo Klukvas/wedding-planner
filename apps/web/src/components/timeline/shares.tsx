@@ -2,83 +2,96 @@
 
 import type { Locale } from '@wp/config/locales';
 import type { TimelineShareDto } from '@wp/core/contracts/timeline';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Copy, ExternalLink, Link2Off } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonClass } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/dialog';
-import { Field } from '@/components/ui/field';
 import { IconButton } from '@/components/ui/icon-button';
-import { InlineError } from '@/components/ui/inline-error';
+import { Notice } from '@/components/ui/inline-error';
 import { Input } from '@/components/ui/input';
 import { SectionHeading } from '@/components/ui/page-header';
-import { Select } from '@/components/ui/select';
 import { useToast } from '@/components/ui/toast';
-import { api } from '@/lib/api/client';
-import { useErrorText } from '@/lib/query/use-error-text';
-
-const ALL = 'all';
+import type { ShareSettings } from '@/i18n/timeline-messages';
+import { rememberShare, dayPlanWrite, forgetShareUrl, refreshDayPlan } from '@/lib/query/day-plan';
+import type { ContactEvent } from './contact-model';
+import { ShareDialog } from './share-dialog';
+import { closingDate, currentShare } from './share-model';
+import { LoadingRows, QueryError, type useShares } from './query-state';
 
 export function Shares({
   weddingId,
   events,
-  initial,
-  canCreate,
-  canRevoke,
+  sharing,
+  canCreate: paidWriter,
+  hasEvents,
+  query,
 }: {
   weddingId: string;
-  events: { id: string; name: string }[];
-  initial: TimelineShareDto[];
+  events: ContactEvent[];
+  sharing: ShareSettings;
   canCreate: boolean;
-  /** Taking a link away never needs the plan that made it. */
-  canRevoke: boolean;
+  hasEvents: boolean;
+  query: ReturnType<typeof useShares>;
 }) {
   const t = useTranslations('timeline.shares');
+  const roles = useTranslations('timeline.contacts.roles');
   const locale = useLocale() as Locale;
-  const errorText = useErrorText();
   const toast = useToast();
   const client = useQueryClient();
-  const queryKey = ['timeline-shares', weddingId];
   const path = `/weddings/${weddingId}/timeline/shares`;
-  const { data: shares } = useQuery({
-    queryKey,
-    queryFn: ({ signal }) => api<TimelineShareDto[]>(path, { signal }),
-    initialData: initial,
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const shares = query.data?.map((share) => currentShare(share));
+  const canCreate = hasEvents && paidWriter && shares?.every((share) => share.access === 'write');
+  const nextExpiry = Math.min(
+    ...(shares ?? []).flatMap((share) =>
+      share.status === 'active' && share.expiresAt ? [Date.parse(share.expiresAt)] : [],
+    ),
+  );
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!Number.isFinite(nextExpiry)) return;
+    // A far-off date can exceed the browser's maximum timeout.
+    const timer = setTimeout(
+      () => tick((n) => n + 1),
+      Math.min(2_147_483_647, nextExpiry - Date.now()),
+    );
+    return () => clearTimeout(timer);
   });
-  const [label, setLabel] = useState('');
-  const [eventId, setEventId] = useState(ALL);
-  const [tried, setTried] = useState(false);
-  const [revoking, setRevoking] = useState<TimelineShareDto | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [eventRemoved, setEventRemoved] = useState(false);
+  const [revokingId, setRevoking] = useState<string | null>(null);
+  const revoking = shares?.find(
+    (share) =>
+      share.id === revokingId &&
+      !share.revocationUnknown &&
+      !share.revokedAt &&
+      share.access !== 'read',
+  );
 
-  const create = useMutation({
-    // Offline, fail and say so: a paused save only spins.
-    networkMode: 'always',
-    mutationFn: () =>
-      api<TimelineShareDto>(path, {
-        method: 'POST',
-        body: { label: label.trim(), eventId: eventId === ALL ? null : eventId },
-      }),
-    meta: { silent: true },
-    onSuccess: () => {
-      setLabel('');
-      setTried(false);
-      return client.invalidateQueries({ queryKey });
+  const revoke = useMutation({
+    mutationKey: ['timeline-shares', weddingId],
+    mutationFn: (id: string) =>
+      dayPlanWrite(client, weddingId, `${path}/${id}`, { method: 'DELETE' }, { shareId: id }),
+    onSuccess: (_, id) => {
+      forgetShareUrl(client, weddingId, id);
+      setRevoking(null);
+      return refreshDayPlan(client, weddingId);
     },
   });
-  const revoke = useMutation({
-    networkMode: 'always',
-    mutationFn: (share: TimelineShareDto) => api(`${path}/${share.id}`, { method: 'DELETE' }),
-    onSuccess: () => client.invalidateQueries({ queryKey }),
-  });
 
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    setTried(true);
-    if (label.trim() && !create.isPending) create.mutate();
-  };
-  const copy = async (url: string) => {
+  if (creating && !canCreate) {
+    setCreating(false);
+    setEventRemoved(!hasEvents);
+  }
+  if (hasEvents && eventRemoved) setEventRemoved(false);
+  if (revokingId && !revoking) setRevoking(null);
+  if (query.data === null) return <QueryError query={query} />;
+  const copy = async (share: TimelineShareDto) => {
+    const { url } = currentShare(share);
+    if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
       toast({ id: 'share-copied', message: t('copied') });
@@ -96,91 +109,133 @@ export function Shares({
       <SectionHeading id="timeline-shares" title={t('title')} />
       <p className="mb-4 text-small text-text-muted">{t('description')}</p>
 
+      {eventRemoved ? (
+        <Notice role="alert" tone="warn">
+          {t('lastEventRemoved')}
+        </Notice>
+      ) : null}
       {canCreate ? (
-        <form noValidate onSubmit={submit} className="mb-4 grid grid-cols-1 gap-3">
-          <Field
-            label={t('label')}
-            hint={t('labelHint')}
-            error={tried && !label.trim() ? t('labelMissing') : undefined}
-          >
-            <Input value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} />
-          </Field>
-          <Field label={t('event')}>
-            <Select
-              value={eventId}
-              onValueChange={setEventId}
-              options={[
-                { value: ALL, label: t('allEvents') },
-                ...events.map((e) => ({ value: e.id, label: e.name })),
-              ]}
-            />
-          </Field>
-          {create.error ? <InlineError>{errorText(create.error)}</InlineError> : null}
-          <Button type="submit" loading={create.isPending} className="justify-self-start">
-            {t('create')}
-          </Button>
-        </form>
+        <Button className="mb-4 min-h-11" onClick={() => setCreating(true)}>
+          {t('new')}
+        </Button>
+      ) : null}
+      {creating && canCreate ? (
+        <ShareDialog
+          weddingId={weddingId}
+          events={events}
+          sharing={sharing}
+          onCreated={(link) => {
+            rememberShare(client, weddingId, link);
+            setCreatedId(link.id);
+            setCreating(false);
+            void refreshDayPlan(client, weddingId);
+          }}
+          onClose={() => setCreating(false)}
+        />
       ) : null}
 
-      {shares.length === 0 ? (
+      {query.isError ? <QueryError query={query} /> : null}
+      {!shares ? (
+        query.isPending ? (
+          <LoadingRows />
+        ) : null
+      ) : shares.length === 0 ? (
         <p className="text-small text-text-muted">{t('empty')}</p>
       ) : (
         <ul className="divide-y divide-line border-y border-line">
           {shares.map((share) => (
-            <li key={share.id} className="grid grid-cols-1 gap-1.5 py-3">
+            <li key={share.id} className="grid grid-cols-1 gap-1.5 py-3 wrap-anywhere">
+              {share.revocationUnknown ? (
+                <Notice role="alert" tone="warn">
+                  {t('revocationUnknown')}
+                </Notice>
+              ) : share.id === createdId && share.url ? (
+                <p role="status" className="text-small font-medium">
+                  {t('justCreated')}
+                </p>
+              ) : null}
               <p className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <span className="min-w-0 font-medium break-words">{share.label}</span>
-                <span className="text-caption text-text-muted" suppressHydrationWarning>
-                  {eventName(share.eventId)} · {created(share.createdAt)}
-                </span>
+                {share.revocationUnknown ? null : share.role ? (
+                  <Badge tone={share.status === 'active' ? 'ok' : 'neutral'}>
+                    {t(share.status)}
+                  </Badge>
+                ) : (
+                  <span className="text-caption text-text-muted" suppressHydrationWarning>
+                    {eventName(share.eventId)} · {created(share.createdAt)}
+                  </span>
+                )}
               </p>
-              {share.revokedAt ? (
-                <p>
-                  <Badge>{t('revoked')}</Badge>
-                </p>
-              ) : share.url ? (
-                <div className="flex items-center gap-1">
-                  <Input
-                    readOnly
-                    value={share.url}
-                    aria-label={t('link', { name: share.label })}
-                    className="mr-auto"
-                    onFocus={(e) => e.target.select()}
-                  />
-                  <IconButton
-                    icon={Copy}
-                    label={t('copy', { name: share.label })}
-                    onClick={() => void copy(share.url!)}
-                  />
-                  <a
-                    href={share.url}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={t('open', { name: share.label })}
-                    className={`${buttonClass({ variant: 'quiet', size: 'sm' })} size-9 !px-0 max-md:size-11`}
-                  >
-                    <ExternalLink size={18} aria-hidden="true" />
-                  </a>
-                  {canRevoke ? (
-                    <IconButton
-                      icon={Link2Off}
-                      label={t('revokeName', { name: share.label })}
-                      onClick={() => setRevoking(share)}
-                    />
+              {share.role ? (
+                <div className="text-small text-text-secondary tabular-nums">
+                  <p>
+                    {roles(share.role)} · {eventName(share.eventId)} ·{' '}
+                    {t('count', { count: share.contactCount })}
+                  </p>
+                  {share.expiresAt ? (
+                    <p>
+                      {t('closing', {
+                        date: closingDate(share, locale),
+                      })}
+                    </p>
                   ) : null}
                 </div>
               ) : null}
+              {share.revocationUnknown ? null : share.revokedAt ? (
+                share.role ? null : (
+                  <p>
+                    <Badge>{t('revoked')}</Badge>
+                  </p>
+                )
+              ) : (
+                <div className="flex items-center gap-1">
+                  {share.url ? (
+                    <>
+                      <Input
+                        readOnly
+                        value={share.url}
+                        aria-label={t('link', { name: share.label })}
+                        className="mr-auto"
+                        onFocus={(e) => e.target.select()}
+                      />
+                      <IconButton
+                        icon={Copy}
+                        className="min-h-11 min-w-11"
+                        label={t('copy', { name: share.label })}
+                        onClick={() => void copy(share)}
+                      />
+                      <a
+                        href={share.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={t('open', { name: share.label })}
+                        className={`${buttonClass({ variant: 'quiet', size: 'sm' })} size-11 min-h-11 !px-0`}
+                      >
+                        <ExternalLink size={18} aria-hidden="true" />
+                      </a>
+                    </>
+                  ) : null}
+                  {share.access !== 'read' ? (
+                    <IconButton
+                      icon={Link2Off}
+                      className="min-h-11 min-w-11"
+                      label={t('revokeName', { name: share.label })}
+                      onClick={() => setRevoking(share.id)}
+                    />
+                  ) : null}
+                </div>
+              )}
             </li>
           ))}
         </ul>
       )}
       <ConfirmDialog
-        open={revoking !== null}
+        open={Boolean(revoking)}
         onOpenChange={(open) => !open && setRevoking(null)}
         title={t('revokeTitle')}
         description={t('revokeBody', { name: revoking?.label ?? '' })}
         confirmLabel={t('revokeConfirm')}
-        onConfirm={() => revoke.mutateAsync(revoking!)}
+        onConfirm={() => revoke.mutateAsync(revoking!.id)}
       />
     </section>
   );

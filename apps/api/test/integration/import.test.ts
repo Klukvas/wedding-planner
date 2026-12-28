@@ -126,6 +126,26 @@ describe('other sources', () => {
     });
     expect(household.plusOnesAllowed).toBe(1);
     expect(household.eventInvites).toHaveLength(1);
+    const { id: guestId } = await t.db.guest.findFirstOrThrow({
+      where: { householdId: household.id, firstName: 'Jan' },
+    });
+    const { id } = await ok(
+      f.client.post<{ id: string }>(`${f.base}/timeline/contacts`, {
+        requestId: crypto.randomUUID(),
+        source: 'guest',
+        name: 'Jan Nowak',
+        phoneE164: household.phoneE164,
+        role: 'other',
+        guestId,
+      }),
+      201,
+    );
+    await ok(
+      f.client.request('DELETE', `${f.base}/guests/${guestId}?confirm=true&confirmedDayContacts=1`),
+      204,
+    );
+    expect(await t.db.dayContact.count({ where: { id } })).toBe(0);
+    expect(await t.db.deletionRequest.count({ where: { dayContactId: id } })).toBe(1);
   });
 
   it('reads a pasted list', async () => {

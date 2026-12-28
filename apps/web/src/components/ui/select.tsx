@@ -16,6 +16,7 @@ export interface SelectOption {
 
 export interface SelectProps {
   options: readonly SelectOption[];
+  wrapOptions?: boolean;
   value?: string;
   defaultValue?: string;
   onValueChange?: (value: string) => void;
@@ -106,7 +107,12 @@ export function Select(props: SelectProps) {
           <RadixSelect.Content
             position="popper"
             sideOffset={4}
-            className="anim-pop z-50 max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width) overflow-hidden rounded-l border border-line-strong bg-surface p-1 shadow-lift"
+            className={cx(
+              'anim-pop z-50 max-h-(--radix-select-content-available-height) overflow-hidden rounded-l border border-line-strong bg-surface p-1 shadow-lift',
+              props.wrapOptions
+                ? 'w-(--radix-select-trigger-width) max-w-(--radix-select-content-available-width)'
+                : 'min-w-(--radix-select-trigger-width)',
+            )}
           >
             <RadixSelect.Viewport nonce={nonce}>
               {options.map((option) => (
@@ -114,7 +120,10 @@ export function Select(props: SelectProps) {
                   key={option.value}
                   value={option.value}
                   disabled={option.disabled}
-                  className="relative flex h-8 cursor-pointer items-center rounded-s pr-9 pl-2 text-body outline-none select-none data-disabled:opacity-45 data-highlighted:bg-surface-sunken"
+                  className={cx(
+                    'relative flex cursor-pointer items-center rounded-s pr-9 pl-2 text-body outline-none select-none data-disabled:opacity-45 data-highlighted:bg-surface-sunken',
+                    props.wrapOptions ? 'min-h-8 py-1 wrap-anywhere whitespace-normal' : 'h-8',
+                  )}
                 >
                   <RadixSelect.ItemText>{option.label}</RadixSelect.ItemText>
                   <RadixSelect.ItemIndicator className="absolute right-2 text-accent">

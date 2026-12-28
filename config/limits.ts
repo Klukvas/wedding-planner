@@ -28,6 +28,7 @@ export const LIMITS = {
 
   finderDaysBefore: 1,
   finderDaysAfter: 2,
+  timelineShareDaysAfter: 2,
   finderMinQueryLength: 3,
   finderMaxResults: 3,
 
@@ -37,6 +38,7 @@ export const LIMITS = {
   importMaxRows: 2000,
   maxHouseholdSize: 30,
   maxGuestsPerWedding: 1500,
+  maxDayContactsPerWedding: 200,
   maxEventsPerWedding: 12,
   maxTagsPerGuest: 20,
   maxAmountMinor: 2_000_000_000,

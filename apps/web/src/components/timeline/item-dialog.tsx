@@ -11,26 +11,35 @@ import { TimeField } from '@/components/ui/date-time';
 import { Field } from '@/components/ui/field';
 import { Input, Textarea } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
-import { api, ApiError } from '@/lib/api/client';
+import { dayPlanWrite } from '@/lib/query/day-plan';
+import { ApiError } from '@/lib/api/client';
 import { useErrorText } from '@/lib/query/use-error-text';
+import { type ContactEvent, missingChoice } from './contact-model';
+import { useContacts } from './contact-queries';
+import { focusInvalidField, useDialogSave } from './dialog-save';
+import { QueryError } from './query-state';
 
 export function ItemDialog({
   weddingId,
-  eventId,
-  eventStart,
+  eventId: initialEvent,
+  events,
   item,
   onClose,
 }: {
   weddingId: string;
   eventId: string;
-  /** HH:mm the event begins. */
-  eventStart: string;
+  events: (ContactEvent & { startTime: string })[];
   item: TimelineItemDto | null;
   onClose: () => void;
 }) {
   const t = useTranslations('timeline');
   const errorText = useErrorText();
   const client = useQueryClient();
+  const contacts = useContacts(weddingId);
+  const submission = useDialogSave();
+  const [eventId, setEventId] = useState(initialEvent);
+  const event = events.find((e) => e.id === eventId);
+  const eventGone = !event;
   const [initial] = useState(() => ({
     startTime: item?.startTime ?? '',
     dayOffset: String(item?.dayOffset ?? 0),
@@ -38,6 +47,7 @@ export function ItemDialog({
     title: item?.title ?? '',
     description: item?.description ?? '',
     responsible: item?.responsible ?? '',
+    contact: item?.responsibleContact?.id ?? 'none',
     location: item?.location ?? '',
   }));
   const [values, setValues] = useState(initial);
@@ -56,22 +66,33 @@ export function ItemDialog({
   };
   const save = useMutation({
     // Offline, fail and say so: a paused save only spins.
+    mutationKey: ['timeline', weddingId],
     networkMode: 'always',
     mutationFn: (body: object) =>
-      api(`/weddings/${weddingId}/timeline/items${item ? `/${item.id}` : ''}`, {
-        method: item ? 'PATCH' : 'POST',
-        body,
-      }),
+      dayPlanWrite(
+        client,
+        weddingId,
+        `/weddings/${weddingId}/timeline/items${item ? `/${item.id}` : ''}`,
+        {
+          method: item ? 'PATCH' : 'POST',
+          body,
+        },
+      ),
     meta: { silent: true },
     onSuccess: reload,
   });
   const remove = useMutation({
+    mutationKey: ['timeline', weddingId],
     networkMode: 'always',
     mutationFn: () =>
-      api(`/weddings/${weddingId}/timeline/items/${item!.id}`, { method: 'DELETE' }),
+      dayPlanWrite(client, weddingId, `/weddings/${weddingId}/timeline/items/${item!.id}`, {
+        method: 'DELETE',
+      }),
     onSuccess: reload,
   });
 
+  const contactGone =
+    values.contact !== 'none' && missingChoice(values.contact, contacts.data?.contacts);
   const duration = values.duration.trim() ? Number(values.duration) : null;
   const badDuration =
     duration !== null && !(Number.isInteger(duration) && duration >= 1 && duration <= 1440);
@@ -83,13 +104,16 @@ export function ItemDialog({
     <FormDialog
       title={t(item ? 'form.editTitle' : 'form.newTitle')}
       dirty={dirty}
-      pending={save.isPending}
+      pending={submission.saving || save.isPending}
       error={failure ? (movedOut ? t('form.outOfRange') : errorText(failure)) : null}
       submitLabel={item ? undefined : t('form.add')}
       onClose={onClose}
       onSubmit={() => {
         setTried(true);
-        if (!values.startTime || !values.title.trim() || badDuration) return;
+        if (!values.startTime || !values.title.trim() || badDuration || contactGone || eventGone) {
+          focusInvalidField();
+          return;
+        }
         const body = {
           startTime: values.startTime,
           dayOffset: Number(values.dayOffset),
@@ -97,9 +121,16 @@ export function ItemDialog({
           title: values.title.trim(),
           description: values.description.trim() || null,
           responsible: values.responsible.trim() || null,
+          ...(values.contact !== initial.contact
+            ? { responsibleContactId: values.contact === 'none' ? null : values.contact }
+            : {}),
           location: values.location.trim() || null,
         };
-        save.mutate(item ? { ...body, shiftFollowing } : { ...body, eventId });
+        void submission.run(
+          () => save.mutateAsync(item ? { ...body, shiftFollowing } : { ...body, eventId }),
+          () => {},
+          () => {},
+        );
       }}
       remove={
         item
@@ -112,6 +143,23 @@ export function ItemDialog({
           : null
       }
     >
+      {!item && (eventGone || eventId !== initialEvent) ? (
+        <Field label={t('contacts.event')} error={eventGone && t('contacts.eventGone')}>
+          <Select
+            value={event?.id ?? ''}
+            disabled={submission.saving}
+            placeholder={t('contacts.chooseEvent')}
+            options={events.map((e) => ({ value: e.id, label: `${e.name} · ${e.date}` }))}
+            onValueChange={submission.idle((id: string) => {
+              setEventId(id);
+              const next = events.find((e) => e.id === id);
+              if (!dayPicked && values.startTime && next)
+                set({ dayOffset: String(defaultDayOffset(values.startTime, next.startTime)) });
+              save.reset();
+            })}
+          />
+        </Field>
+      ) : null}
       <Field
         label={t('form.title')}
         error={tried && !values.title.trim() ? t('form.titleMissing') : undefined}
@@ -135,9 +183,9 @@ export function ItemDialog({
               const startTime = e.target.value;
               set({
                 startTime,
-                ...(dayPicked
+                ...(dayPicked || !event
                   ? {}
-                  : { dayOffset: String(defaultDayOffset(startTime, eventStart)) }),
+                  : { dayOffset: String(defaultDayOffset(startTime, event.startTime)) }),
               });
             }}
           />
@@ -153,10 +201,11 @@ export function ItemDialog({
       <Field label={t('form.day')}>
         <Select
           value={values.dayOffset}
-          onValueChange={(value) => {
+          disabled={submission.saving}
+          onValueChange={submission.idle((value: string) => {
             setDayPicked(true);
             set({ dayOffset: value });
-          }}
+          })}
           options={[
             { value: '0', label: t('form.day0') },
             { value: '1', label: t('form.day1') },
@@ -178,6 +227,33 @@ export function ItemDialog({
           onChange={(e) => set({ location: e.target.value })}
         />
       </Field>
+      <Field
+        className="grid-cols-1"
+        label={t('form.contact')}
+        error={contactGone && t('form.contactGone')}
+      >
+        <Select
+          wrapOptions
+          disabled={!contacts.data || submission.saving}
+          value={contactGone ? '' : values.contact}
+          placeholder={t('form.chooseContact')}
+          onValueChange={submission.idle((contact: string) => {
+            if (save.error instanceof ApiError && save.error.status === 404) save.reset();
+            set({ contact });
+          })}
+          options={[
+            { value: 'none', label: t('form.noContact') },
+            ...(!contacts.data && item?.responsibleContact
+              ? [{ value: item.responsibleContact.id, label: item.responsibleContact.name }]
+              : []),
+            ...(contacts.data?.contacts ?? []).map((c) => ({
+              value: c.id,
+              label: `${c.name} · ${t(`contacts.roles.${c.role}`)}`,
+            })),
+          ]}
+        />
+      </Field>
+      {contacts.isError ? <QueryError query={contacts} /> : null}
       <Field label={t('form.responsible')} optional>
         <Input
           value={values.responsible}

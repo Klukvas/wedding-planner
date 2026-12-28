@@ -49,8 +49,9 @@ model Vendor {
   createdAt      DateTime    @default(now()) @db.Timestamptz(3)
   updatedAt      DateTime    @updatedAt @db.Timestamptz(3)
 
-  items    BudgetItem[]
-  payments VendorPayment[]
+  items       BudgetItem[]
+  payments    VendorPayment[]
+  dayContacts DayContact[]
 
   @@index([weddingId])
 }
@@ -81,31 +82,97 @@ model VendorPayment {
   @@index([vendorId])
 }
 
-model TimelineItem {
-  id          String   @id @default(uuid(7))
-  weddingId   String
-  wedding     Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
-  eventId     String
-  event       Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  startTime   String
-  /// 1 for times after midnight of the event date.
-  dayOffset   Int      @default(0)
-  durationMin Int?
-  title       String
-  description String?
-  responsible String?
-  location    String?
-  sortOrder   Int      @default(0)
-  createdAt   DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+enum DayContactRole {
+  groom
+  bride
+  parent
+  witness
+  coordinator
+  host
+  venue
+  photographer
+  videographer
+  music
+  decorator
+  transport
+  other
+}
 
+model DayContact {
+  id          String         @id @default(uuid(7))
+  weddingId   String
+  wedding     Wedding        @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  eventId     String?
+  event       Event?         @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  vendorId    String?
+  vendor      Vendor?        @relation(fields: [vendorId], references: [id], onDelete: SetNull)
+  guestId     String?
+  guest       Guest?         @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  name        String
+  role        DayContactRole
+  company     String?
+  phoneE164   String?
+  email       String?
+  arrivalTime String?
+  callFor     String?
+  privateNote String?
+  sourcePhone String?
+  sortOrder   Int            @default(0)
+  version     Int            @default(0)
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime       @updatedAt @db.Timestamptz(3)
+
+  responsibleFor TimelineItem[]
+  shares         TimelineShareContact[]
+
+  @@index([weddingId, sortOrder, id])
+  @@index([eventId])
+  @@index([vendorId])
+  @@index([guestId])
+}
+
+model TimelineItem {
+  id                   String      @id @default(uuid(7))
+  weddingId            String
+  wedding              Wedding     @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  eventId              String
+  event                Event       @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  startTime            String
+  /// 1 for times after midnight of the event date.
+  dayOffset            Int         @default(0)
+  durationMin          Int?
+  title                String
+  description          String?
+  responsible          String?
+  responsibleContactId String?
+  responsibleContact   DayContact? @relation(fields: [responsibleContactId], references: [id], onDelete: SetNull)
+  location             String?
+  sortOrder            Int         @default(0)
+  createdAt            DateTime    @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime    @updatedAt @db.Timestamptz(3)
+
+  @@index([responsibleContactId])
   @@index([eventId, dayOffset, startTime])
   @@index([weddingId])
+}
+
+enum TimelineShareRole {
+  host
+  venue
+  photographer
+  other
+}
+
+enum TimelineShareBlock {
+  timeline
+  addresses
+  contacts
 }
 
 /// Read-only public link; the token is derived like an invite link.
 model TimelineShare {
   id         String    @id @default(uuid(7))
+  requestId  String?   @db.Uuid
   weddingId  String
   wedding    Wedding   @relation(fields: [weddingId], references: [id], onDelete: Cascade)
   /// Empty shares every event.
@@ -118,5 +185,21 @@ model TimelineShare {
   createdAt  DateTime  @default(now()) @db.Timestamptz(3)
   revokedAt  DateTime? @db.Timestamptz(3)
 
+  role     TimelineShareRole?
+  blocks   TimelineShareBlock[]   @default([])
+  contacts TimelineShareContact[]
+
+  @@unique([weddingId, requestId])
   @@index([weddingId])
+  @@index([eventId])
+}
+
+model TimelineShareContact {
+  shareId   String
+  share     TimelineShare @relation(fields: [shareId], references: [id], onDelete: Cascade)
+  contactId String
+  contact   DayContact    @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@id([shareId, contactId])
+  @@index([contactId])
 }

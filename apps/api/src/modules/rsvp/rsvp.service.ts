@@ -17,9 +17,16 @@ import type { AppConfig } from '../../config/env.js';
 import { ActivityLog } from '../../infra/activity-log.js';
 import { Plans } from '../../infra/plans.js';
 import { CONFIG, DB } from '../../infra/tokens.js';
-import { lockHouseholds, lockPlans, transact, type Tx } from '../../infra/transaction.js';
+import {
+  lockHouseholds,
+  lockPlans,
+  lockWedding,
+  transact,
+  type Tx,
+} from '../../infra/transaction.js';
 import { userActor } from '../guests/actor.js';
 import { saveDietary, withdrawDietary } from '../guests/dietary.js';
+import { eraseCopiedDayContacts } from '../privacy/day-contacts.js';
 import { DietExports } from '../privacy/diet-exports.js';
 import { assertHouseholdSize, assertRoomForGuests, type Caller } from '../guests/guests.service.js';
 import { releaseGuestSeats } from '../seating/release.js';
@@ -251,7 +258,24 @@ export class RsvpService {
   ): Promise<GuestViewDto> {
     this.assertSamePage(guest, input.householdPublicId);
     await transact(this.db, async (tx) => {
+      await lockWedding(tx, guest.weddingId);
       const household = await this.lockForGuest(tx, guest);
+      const active = await tx.guestSession.findFirst({
+        where: {
+          id: guest.sessionId,
+          weddingId: guest.weddingId,
+          expiresAt: { gt: new Date() },
+          inviteToken: {
+            id: guest.inviteTokenId,
+            weddingId: guest.weddingId,
+            householdId: guest.householdId,
+            revokedAt: null,
+            household: { weddingId: guest.weddingId, deletedAt: null, mergedIntoId: null },
+          },
+        },
+        select: { id: true },
+      });
+      if (!active) throw new AppError('link_revoked');
       if (household.version !== input.householdVersion) throw new AppError('stale_version');
       assertOpen(household.wedding);
       const current = await members(tx, household.id);
@@ -264,7 +288,9 @@ export class RsvpService {
       await lockPlans(tx, weddingId);
       await releaseGuestSeats(tx, weddingId, [person.id]);
       await withdrawDietary(tx, { weddingId, guestId: person.id });
-      await tx.guest.update({ where: { id: person.id }, data: { deletedAt: new Date() } });
+      const deletedAt = new Date();
+      await eraseCopiedDayContacts(tx, weddingId, [person.id], deletedAt);
+      await tx.guest.update({ where: { id: person.id }, data: { deletedAt } });
       await tx.household.update({
         where: { id: household.id },
         data: { version: { increment: 1 } },

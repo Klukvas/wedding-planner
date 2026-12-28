@@ -85,6 +85,7 @@ model Guest {
   responses   EventResponse[]
   dietaryNote DietaryNote?
   assignments SeatAssignment[]
+  dayContacts DayContact[]
   ruleMembers SeatingRuleMember[]
 
   @@index([weddingId, deletedAt])

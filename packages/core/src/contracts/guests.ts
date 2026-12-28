@@ -11,6 +11,7 @@ import {
   textSchema,
   versionSchema,
 } from './common.js';
+import { confirmQuerySchema } from './events.js';
 
 export const AGE_GROUPS = ['adult', 'infant', 'child', 'teen'] as const;
 export const GUEST_SIDES = ['partner1', 'partner2', 'both'] as const;
@@ -103,6 +104,21 @@ const selection = {
   guestIds: z.array(idSchema).max(LIMITS.maxGuestsPerWedding).default([]),
   householdIds: z.array(idSchema).max(LIMITS.maxGuestsPerWedding).default([]),
 };
+const count = z.number().int().nonnegative();
+export const confirmedDayContactsSchema = count.max(LIMITS.maxDayContactsPerWedding);
+const queryCount = z.string().regex(/^\d+$/).transform(Number).pipe(count);
+export const guestRemovalQuerySchema = confirmQuerySchema.extend({
+  confirmedGuestIds: z
+    .string()
+    .transform((value) => value.split(','))
+    .pipe(z.array(idSchema).max(LIMITS.maxHouseholdSize))
+    .optional(),
+  confirmedDayContacts: queryCount.pipe(confirmedDayContactsSchema).optional(),
+  confirmedSeats: queryCount.optional(),
+  confirmedDietaryNotes: queryCount.optional(),
+});
+export type GuestRemovalConfirmation = z.output<typeof guestRemovalQuerySchema>;
+
 export const bulkGuestsSchema = z.discriminatedUnion('action', [
   z.object({
     action: z.literal('invite'),
@@ -121,10 +137,27 @@ export const bulkGuestsSchema = z.discriminatedUnion('action', [
     add: z.array(tagSchema).max(LIMITS.maxTagsPerGuest).default([]),
     remove: z.array(tagSchema).max(LIMITS.maxTagsPerGuest).default([]),
   }),
-  z.object({ action: z.literal('delete'), ...selection, confirm: z.boolean().default(false) }),
+  z.object({
+    action: z.literal('delete'),
+    ...selection,
+    confirm: z.boolean().default(false),
+    confirmedGuestIds: z.array(idSchema).max(LIMITS.maxGuestsPerWedding).optional(),
+    confirmedDayContacts: confirmedDayContactsSchema.optional(),
+    confirmedSeats: count.optional(),
+    confirmedDietaryNotes: count.optional(),
+  }),
   z.object({ action: z.literal('restore'), ...selection }),
 ]);
 export type BulkGuestsInput = z.input<typeof bulkGuestsSchema>;
+export interface GuestRemovalImpact {
+  /** Resolved under the lock for household and bulk removals. */
+  guestIds?: string[];
+  guestNames?: string[];
+  seats: number;
+  dietaryNotes: number;
+  dayContacts?: number;
+}
+
 export const bulkResultSchema = z.strictObject({ guests: z.number(), households: z.number() });
 export type BulkResultDto = z.infer<typeof bulkResultSchema>;
 
@@ -177,6 +210,7 @@ export const householdSchema = z.strictObject({
   guests: z.array(guestSchema),
 });
 export type HouseholdDto = z.infer<typeof householdSchema>;
+export type AddedGuestDto = HouseholdDto & { createdGuestId: string };
 
 export const eventCountersSchema = z.strictObject({
   eventId: z.string(),
