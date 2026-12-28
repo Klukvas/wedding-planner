@@ -94,11 +94,7 @@ export const PLAN_SEED: readonly PlanSeed[] = [
     sortOrder: 20,
     limits: { maxTables: null, aiGenerations: 30, maxActiveWeddings: 1, teamSize: null },
     features: coupleFullFeatures,
-    prices: [
-      { currency: 'USD', interval: 'once', amountMinor: 3900 },
-      { currency: 'UAH', interval: 'once', amountMinor: 99900 },
-      { currency: 'PLN', interval: 'once', amountMinor: 14900 },
-    ],
+    prices: [{ currency: 'USD', interval: 'once', amountMinor: 3900 }],
   },
   {
     key: 'studio_start',
@@ -125,3 +121,19 @@ export const PLAN_SEED: readonly PlanSeed[] = [
     prices: monthly(9500),
   },
 ];
+
+/**
+ * Whether a price is on sale: only the seeded ones are. Rows dropped from the seed (UAH and PLN)
+ * stay in the database so past payments keep their amounts, but are never offered again.
+ */
+export function isOffered(price: {
+  planKey: string;
+  currency: PriceCurrency;
+  interval: BillingInterval;
+}): boolean {
+  return PLAN_SEED.some(
+    (plan) =>
+      plan.key === price.planKey &&
+      plan.prices.some((p) => p.currency === price.currency && p.interval === price.interval),
+  );
+}

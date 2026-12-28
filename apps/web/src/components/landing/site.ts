@@ -17,22 +17,19 @@ export function languagePaths(page: PublicPage): Record<string, string> {
   };
 }
 
-const CURRENCY: Record<Locale, PriceCurrency> = { uk: 'UAH', pl: 'PLN', en: 'USD' };
+/** Every plan is sold in dollars, whatever the language: Creem takes only USD and EUR. */
+const CURRENCY: PriceCurrency = 'USD';
 
 export const plan = (key: PlanKey, from: readonly PlanSeed[]) =>
   from.find((entry) => entry.key === key)!;
 
-/** The price in the currency of the language, else in dollars. */
 function priceOf(
   key: PlanKey,
-  locale: Locale,
   interval: PriceSeed['interval'],
   from: readonly PlanSeed[],
 ): PriceSeed | undefined {
-  const prices = plan(key, from).prices.filter((price) => price.interval === interval);
-  return (
-    prices.find((price) => price.currency === CURRENCY[locale]) ??
-    prices.find((price) => price.currency === 'USD')
+  return plan(key, from).prices.find(
+    (price) => price.interval === interval && price.currency === CURRENCY,
   );
 }
 
@@ -42,10 +39,10 @@ export function priceLabel(
   interval: PriceSeed['interval'],
   from: readonly PlanSeed[],
 ): string | null {
-  const price = priceOf(key, locale, interval, from);
+  const price = priceOf(key, interval, from);
   return price ? formatAmount(price.amountMinor, price.currency, locale) : null;
 }
 
-export const freeLabel = (locale: Locale) => formatAmount(0, CURRENCY[locale], locale);
+export const freeLabel = (locale: Locale) => formatAmount(0, CURRENCY, locale);
 
 export const features = () => getFeatures();

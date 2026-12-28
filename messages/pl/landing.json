@@ -165,7 +165,7 @@
       "branding": "Wasza marka i subdomena",
       "poweredBy": "Bez podpisu serwisu"
     },
-    "currencyNote": "Ceny dla pary podane są w złotych. Plany studiów są rozliczane w dolarach amerykańskich.",
+    "currencyNote": "Wszystkie ceny podane są w dolarach amerykańskich.",
     "activeNote": "Aktywne wesele: data jest przed Wami albo minęło nie więcej niż {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Starsze wesela są dostępne tylko do odczytu.",
     "notForSale": "Jeszcze niedostępny",
     "noPrice": "Brak ceny",

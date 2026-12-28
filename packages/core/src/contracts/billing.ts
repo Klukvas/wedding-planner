@@ -11,6 +11,7 @@ export const pricingQuerySchema = z.object({
   currency: currencySchema.optional(),
   /** Currency of the wedding being planned, used when no currency is chosen. */
   weddingCurrency: currencySchema.optional(),
+  /** Still accepted from older clients; prices no longer depend on the language. */
   locale: localeSchema.optional(),
 });
 
