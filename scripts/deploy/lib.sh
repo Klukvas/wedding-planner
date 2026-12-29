@@ -162,19 +162,23 @@ require_images() {
 
 # Caddy's sysctls and network mode as Compose resolves them: "sysctl name=value" and "network mode"
 # lines. The resolved file holds the secrets, so nothing else leaves the pipe.
+# Drain the rest of the file so Compose cannot fail on a broken pipe.
 proxy_settings() {
   compose config --format json caddy | awk '
+    /^  "services": \{$/ { services = 1 }
+    /^  \}/ { services = 0 }
+    !services || done || bad { next }
     /^    "caddy": \{$/ { caddy = 1; next }
     !caddy { next }
-    /^    \}/ { exit }
+    /^    \}/ { done = 1; next }
     /^      "network_mode": "[^"\\]*",?$/ { split($0, part, "\""); print "network " part[4] }
     /^      "sysctls": \{$/ { sysctls = 1; next }
     sysctls && /^      \}/ { sysctls = 0 }
     sysctls {
-      if ($0 !~ /^        "[^"\\]+": "[^"\\]*",?$/) { bad = 1; exit }
+      if ($0 !~ /^        "[^"\\]+": "[^"\\]*",?$/) { bad = 1; next }
       split($0, part, "\""); print "sysctl " part[2] "=" part[4]
     }
-    END { exit (!caddy || bad) }'
+    END { exit !done }'
 }
 
 # probe <image> <network> [--sysctl name=value]: a container with nothing of the stack that ends at
