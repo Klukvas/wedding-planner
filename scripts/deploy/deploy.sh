@@ -26,6 +26,10 @@ else
   echo "Building $tag"
   compose build
 fi
+# Caddy is recreated with these settings below. A host that refuses them stops the release here,
+# before the backup, the migrations and the rollback path.
+check_proxy_settings "$tag" ||
+  die 'the running release was not touched. Use a server that allows this setting (README, Production) or release without it.'
 
 # A copy of the data as it was, while the old release still runs.
 if [ -n "$current" ]; then "$ROOT/scripts/backup/backup.sh" --installing "$tag"; fi

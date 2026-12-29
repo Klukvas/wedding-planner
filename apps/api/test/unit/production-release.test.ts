@@ -19,12 +19,50 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
+const rmem = '4096 65536 262144';
+const setting = 'net.ipv4.tcp_rmem=' + rmem;
+
+/** What `docker compose config --format json caddy` prints, laid out as Compose lays it out. */
+function composeConfig(
+  caddy: Record<string, unknown> = { sysctls: { 'net.ipv4.tcp_rmem': rmem } },
+) {
+  const services = {
+    // Settings of other services are not Caddy's.
+    api: { image: 'api', sysctls: { 'net.core.somaxconn': '1024' } },
+    caddy: { image: 'caddy:2.10.2-alpine', networks: { default: null }, ...caddy, volumes: [] },
+    web: { image: 'web' },
+  };
+  return JSON.stringify({ name: 'wedding', services }, null, 2) + '\n';
+}
+
+// The calls of the network check. A throwaway container is refused the setting named in REFUSE,
+// or refused whatever it asks with NO_START.
+const proxyCheck = String.raw`
+if [[ $GONE && "$*" == "image inspect $GONE" ]]; then exit 1; fi
+# As on such a server: whatever starts Caddy fails, the application alone starts.
+if [[ $REFUSE && "$*" == *' up '* && "$*" != *' api worker web' ]]; then exit 1; fi
+case "$*" in
+  version) [ -z "$NO_DOCKER" ]; exit ;;
+  *' config --format json caddy') [ -z "$NO_CONFIG" ] && cat "$BOX/config.json"; exit ;;
+  *' ps --status running --quiet caddy') if [ -z "$CADDY_DOWN" ]; then echo caddy; fi; exit 0 ;;
+  'run --rm --pull never --network '*)
+    if [ "$NO_START" ]; then echo 'docker: Error response from daemon: no space left on device.' >&2; exit 125; fi
+    if [[ $REFUSE && "$*" == *"--sysctl $REFUSE="* ]]; then
+      echo 'docker: Error response from daemon: failed to create task for container: runc create failed: open /proc/sys/net/ipv4/tcp_rmem: no such file or directory: unknown.' >&2
+      echo "Run 'docker run --help' for more information" >&2
+      exit 125
+    fi
+    exit 0 ;;
+esac
+`;
+
 const docker = `#!/bin/bash
 set -e
 BOX=$(dirname "$(dirname "$0")")
 source "$BOX/controls"
 if [[ $COMPOSE_PROJECT_NAME || $COMPOSE_EXTRA_FILE || $POSTGRES_PASSWORD || $BACKUP_DIR || $DOCKER_HOST ]]; then exit 48; fi
 echo "$IMAGE_TAG $*" >>"$BOX/docker.log"
+${proxyCheck}
 # Like the real client: the message names the bucket, the code does not.
 refuse() {
   echo "An error occurred ($1) when calling the operation: refused for backup-bucket" >&2
@@ -141,6 +179,7 @@ async function stand() {
     'COMPOSE_PROJECT_NAME=wedding-test\nCOMPOSE_EXTRA_FILE=docker-compose.test.yml\n',
   );
   await box.write('scripts/smoke/smoke.sh', smoke, 0o755);
+  await box.write('config.json', composeConfig());
   await box.write('bin/flock', '#!/bin/bash\nexit 0\n', 0o755);
   await rm(box.path('bin/mv'));
   await box.write('docker.log', '');
@@ -148,7 +187,9 @@ async function stand() {
     'bin/docker',
     `#!/bin/bash
 BOX=$(dirname "$(dirname "$0")")
+source "$BOX/controls"
 echo "$*" >>"$BOX/docker.log"
+${proxyCheck}
 case "$*" in
   'ps '*com.docker.compose.project=*) if [ -f "$BOX/running" ]; then echo caddy; fi ;;
   *' cp caddy:'*) [ -f "$BOX/running" ] && echo certificate >"\${!#}" ;;
@@ -366,6 +407,7 @@ async function installed() {
   await mkdir(box.path('scripts/smoke'));
   await box.write('scripts/smoke/smoke.sh', smoke, 0o755);
   await box.write('bin/docker', docker, 0o755);
+  await box.write('config.json', composeConfig());
   await box.write('bin/curl', '#!/bin/bash\ncat >/dev/null\n', 0o755);
   await box.write('docker.log', '');
   const run = async (
@@ -1074,5 +1116,211 @@ exec /usr/bin/date "$@"
     expect(order.filter((line) => line.startsWith('start'))).toHaveLength(3);
     for (const [i, line] of order.entries())
       if (line.startsWith('start')) expect(order[i + 1]).toBe(line.replace('start', 'end'));
+  });
+});
+
+describe('a server that refuses the network setting of Caddy', { timeout: 30_000 }, () => {
+  const refused = { REFUSE: 'net.ipv4.tcp_rmem' };
+  const probes = (log: string) =>
+    log.split('\n').filter((line) => / ?run --rm --pull never --network /.test(line));
+  const untouched = /pg_dump| up | stop /;
+
+  async function upgrade() {
+    const box = await stand();
+    await box.write(state + 'current', 'r2\n');
+    await box.write(state + 'previous', 'r1\n');
+    await box.write('running', 'r2\n');
+    // Any call here would mean the deploy went on to the rollback path.
+    await box.write('scripts/deploy/rollback.sh', '#!/bin/bash\ntouch "$BOX/rolled-back"\n', 0o755);
+    return box;
+  }
+
+  it('stops a stand deploy before the backup, the migrations and the rollback', async () => {
+    const box = await upgrade();
+    await box.controls(refused);
+    const result = await box.deploy();
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain(`this server refuses the network setting of Caddy ${setting}`);
+    expect(result.output).toContain('open /proc/sys/net/ipv4/tcp_rmem: no such file or directory');
+    expect(result.output).toContain('the running release was not touched');
+    const log = await box.read('docker.log');
+    expect(probes(log)).toEqual([
+      `run --rm --pull never --network bridge --sysctl ${setting} --entrypoint true wedding-planner-migrate:r3`,
+      'run --rm --pull never --network bridge --entrypoint true wedding-planner-migrate:r3',
+    ]);
+    expect(log).not.toMatch(untouched);
+    expect(existsSync(box.path('rolled-back'))).toBe(false);
+    expect(await box.read(state + 'current')).toBe('r2\n');
+    expect(await box.read('running')).toBe('r2\n');
+  });
+
+  it('stops the first deploy on an empty stand without starting or stopping anything', async () => {
+    const box = await stand();
+    await box.controls(refused);
+    const result = await box.deploy();
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain(`refuses the network setting of Caddy ${setting}`);
+    expect(await box.read('docker.log')).not.toMatch(untouched);
+    expect(existsSync(box.path('running'))).toBe(false);
+    expect(await readdir(box.path(state))).toEqual([]);
+  });
+
+  it('checks only the settings of Caddy, once, after the build and before the backup', async () => {
+    const box = await upgrade();
+    const result = await box.deploy();
+    expect(result.ok, result.output).toBe(true);
+    const log = await box.read('docker.log');
+    expect(probes(log)).toEqual([
+      `run --rm --pull never --network bridge --sysctl ${setting} --entrypoint true wedding-planner-migrate:r3`,
+    ]);
+    expect(log).toMatch(
+      / build\n[\s\S]*run --rm --pull never --network [\s\S]* pg_dump [\s\S]* up /,
+    );
+    expect(log).not.toContain('somaxconn');
+  });
+
+  it('starts no container when Caddy has no such setting, and uses its kind of network', async () => {
+    const box = await upgrade();
+    await box.write('config.json', composeConfig({}));
+    expect((await box.deploy()).ok).toBe(true);
+    expect(probes(await box.read('docker.log'))).toEqual([]);
+    await box.write('config.json', composeConfig({ network_mode: 'host', sysctls: { a: '1' } }));
+    await box.write('docker.log', '');
+    expect((await box.deploy()).ok).toBe(true);
+    expect(probes(await box.read('docker.log'))).toEqual([
+      'run --rm --pull never --network host --sysctl a=1 --entrypoint true wedding-planner-migrate:r3',
+    ]);
+  });
+
+  it.each([
+    ['Docker does not answer', { NO_DOCKER: '1' }, 'Docker does not answer'],
+    [
+      'the image is missing',
+      { GONE: 'wedding-planner-migrate:r3' },
+      'image wedding-planner-migrate:r3 is not here',
+    ],
+    [
+      'Docker starts nothing',
+      { NO_START: '1' },
+      'Docker cannot start a container from wedding-planner-migrate:r3',
+    ],
+    ['Compose cannot say', { NO_CONFIG: '1' }, 'cannot read the settings of caddy'],
+  ])('tells a refused setting from a failure when %s', async (_case, env, message) => {
+    const box = await upgrade();
+    await box.controls(env);
+    const result = await box.deploy();
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain(message);
+    expect(result.output).toContain('The running release was not touched');
+    expect(result.output).not.toContain('refuses the network setting');
+    expect(await box.read('docker.log')).not.toMatch(untouched);
+    expect(existsSync(box.path('rolled-back'))).toBe(false);
+  });
+
+  it('stops on a setting it cannot read rather than skip the check', async () => {
+    const box = await upgrade();
+    await box.write('config.json', composeConfig({ sysctls: { a: 'say "1"' } }));
+    const result = await box.deploy();
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('cannot read the settings of caddy');
+    expect(probes(await box.read('docker.log'))).toEqual([]);
+  });
+
+  it('stops a production deploy before the backup and keeps the running release', async () => {
+    const box = await installed();
+    expect((await box.run(release)).ok).toBe(true);
+    await box.write('docker.log', '');
+    const result = await box.run(second, 'deploy', refused);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain(`refuses the network setting of Caddy ${setting}`);
+    expect(result.output).toContain('the running release was not touched');
+    expect(result.output).not.toContain('Release ' + second + ' failed');
+    const log = await box.read('docker.log');
+    expect(log).toContain(
+      `${second} run --rm --pull never --network bridge --sysctl ${setting} --entrypoint true ${prefix}-migrate:${second}`,
+    );
+    expect(log).not.toMatch(untouched);
+    expect(await box.pointers()).toEqual([release, '']);
+    expect(await box.read('running')).toBe(release + '\n');
+    for (const name of [second + '.json', second + '.json.new', `failed-${second}.log`])
+      expect(existsSync(box.path(state + name))).toBe(false);
+  });
+
+  it('stops the first production deploy without starting, stopping or recording anything', async () => {
+    const box = await installed();
+    const result = await box.run(release, 'deploy', refused);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain(`refuses the network setting of Caddy ${setting}`);
+    expect(await box.read('docker.log')).not.toMatch(untouched);
+    expect(existsSync(box.path('running'))).toBe(false);
+    expect(existsSync(box.path(state + 'current'))).toBe(false);
+    expect(existsSync(box.path(state + 'first-backup.log'))).toBe(false);
+  });
+
+  async function rolling() {
+    const box = await installed();
+    for (const tag of [release, second]) expect((await box.run(tag)).ok).toBe(true);
+    await box.write('docker.log', '');
+    return box;
+  }
+
+  it('rolls production back with the running Caddy kept as it started', async () => {
+    const box = await rolling();
+    const result = await box.run(release, 'rollback', refused);
+    expect(result.ok, result.output).toBe(true);
+    expect(result.output).toContain('Caddy keeps running with the settings it started with');
+    const log = await box.read('docker.log');
+    expect(log).toContain(`${release} compose`);
+    expect(log).toMatch(/ up -d --wait --no-build --pull never --no-deps api worker web\n/);
+    expect(log).not.toContain('force-recreate caddy');
+    expect(await box.pointers()).toEqual([release, second]);
+  });
+
+  it('refuses a production rollback that cannot start Caddy before it changes anything', async () => {
+    const box = await rolling();
+    const result = await box.run(release, 'rollback', { ...refused, CADDY_DOWN: '1' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain(`refuses the network setting of Caddy ${setting}`);
+    expect(result.output).toContain('the rollback stopped before changing anything');
+    expect(await box.read('docker.log')).not.toMatch(untouched);
+    expect(await box.pointers()).toEqual([second, release]);
+    expect(existsSync(box.path(state + `failed-${release}.log`))).toBe(false);
+  });
+
+  it.each([
+    ['accepts the setting', composeConfig(), 1],
+    ['has no such setting', composeConfig({}), 0],
+  ])(
+    'recreates Caddy on a production rollback when the server %s',
+    async (_case, config, count) => {
+      const box = await rolling();
+      await box.write('config.json', config);
+      const result = await box.run(release, 'rollback');
+      expect(result.ok, result.output).toBe(true);
+      const log = await box.read('docker.log');
+      expect(probes(log)).toHaveLength(count);
+      expect(log).toContain('--no-deps --force-recreate caddy\n');
+    },
+  );
+
+  it('stops a production rollback when the image to check with is missing', async () => {
+    const box = await rolling();
+    const result = await box.run(release, 'rollback', { GONE: `${prefix}-migrate:${release}` });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain(`image ${prefix}-migrate:${release} is not here`);
+    expect(await box.read('docker.log')).not.toMatch(untouched);
+    expect(await box.pointers()).toEqual([second, release]);
+  });
+
+  it('leaves a stand rollback as it was: Caddy is not touched there', async () => {
+    const box = await stand();
+    await box.write(state + 'current', 'r2\n');
+    await box.write(state + 'previous', 'r1\n');
+    await box.controls(refused);
+    const result = await box.exec('scripts/deploy/rollback.sh', {}, ['r1']);
+    expect(result.ok, result.output).toBe(true);
+    const log = await box.read('docker.log');
+    expect(probes(log)).toEqual([]);
+    expect(log).toContain('--no-deps api worker web');
   });
 });

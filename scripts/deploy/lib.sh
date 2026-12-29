@@ -160,6 +160,62 @@ require_images() {
   done
 }
 
+# Caddy's sysctls and network mode as Compose resolves them: "sysctl name=value" and "network mode"
+# lines. The resolved file holds the secrets, so nothing else leaves the pipe.
+proxy_settings() {
+  compose config --format json caddy | awk '
+    /^    "caddy": \{$/ { caddy = 1; next }
+    !caddy { next }
+    /^    \}/ { exit }
+    /^      "network_mode": "[^"\\]*",?$/ { split($0, part, "\""); print "network " part[4] }
+    /^      "sysctls": \{$/ { sysctls = 1; next }
+    sysctls && /^      \}/ { sysctls = 0 }
+    sysctls {
+      if ($0 !~ /^        "[^"\\]+": "[^"\\]*",?$/) { bad = 1; exit }
+      split($0, part, "\""); print "sysctl " part[2] "=" part[4]
+    }
+    END { exit (!caddy || bad) }'
+}
+
+# probe <image> <network> [--sysctl name=value]: a container with nothing of the stack that ends at
+# once. On failure prints the first line Docker said.
+probe() {
+  local image=$1 network=$2 said
+  shift 2
+  said=$(docker run --rm --pull never --network "$network" "$@" --entrypoint true "$image" 2>&1 >/dev/null) &&
+    return 0
+  printf '%s' "${said%%$'\n'*}"
+  return 1
+}
+
+# check_proxy_settings <tag>: whether this host starts a container with Caddy's sysctls on its kind of
+# network, which only shows when Caddy is recreated. Returns 1 naming a refused setting; any other
+# failure stops here. Run it before anything is stopped.
+check_proxy_settings() {
+  local image=$image_prefix-migrate:$1 lines line network=bridge settings=() setting said plain
+  docker version >/dev/null 2>&1 ||
+    die 'Docker does not answer, so the network settings of Caddy cannot be checked. The running release was not touched: check Docker and retry.'
+  lines=$(proxy_settings) ||
+    die 'cannot read the settings of caddy from Compose. The running release was not touched: check docker-compose.prod.yml and the settings file.'
+  while IFS= read -r line; do
+    case $line in
+      'network host' | 'network none') network=${line#network } ;;
+      'sysctl '*) settings+=("${line#sysctl }") ;;
+    esac
+  done <<<"$lines"
+  [ "${#settings[@]}" -gt 0 ] || return 0
+  docker image inspect "$image" >/dev/null 2>&1 ||
+    die "image $image is not here, so the network settings of Caddy cannot be checked. The running release was not touched."
+  for setting in "${settings[@]}"; do
+    said=$(probe "$image" "$network" --sysctl "$setting") && continue
+    # Without the setting the same container shows whether the host refuses it or Docker fails.
+    plain=$(probe "$image" "$network") ||
+      die "Docker cannot start a container from $image, so the network settings of Caddy cannot be checked. The running release was not touched. Docker said: $plain"
+    echo "error: this server refuses the network setting of Caddy $setting. Docker said: $said" >&2
+    return 1
+  done
+}
+
 # use_release <service>...: runs compose on the deployed images of these services. Without this it would take the tag "latest" and build
 # whatever happens to be checked out.
 use_release() {
