@@ -170,12 +170,12 @@ async function receiver() {
   return { received, server, origin: `http://127.0.0.1:${port}` };
 }
 
-function runChild(env: Record<string, string>) {
+function runChild(env: Record<string, string>, script = CHILD) {
   const reportDir = mkdtempSync(join(tmpdir(), 'error-receiver-'));
   return new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
     const child = spawn(
       process.execPath,
-      ['--import', 'tsx', '--input-type=module', '--eval', CHILD],
+      ['--import', 'tsx', '--input-type=module', '--eval', script],
       {
         cwd: apiDir,
         env: {
@@ -300,6 +300,94 @@ describe('error reports through the real SDK to a local receiver', () => {
     expect(outgoing).toHaveLength(ROUTES.length * 2);
     const traced = outgoing.filter((r) => r.headers['sentry-trace'] || r.headers.baggage);
     expect(traced.map((r) => [r.path, r.headers['sentry-trace'], r.headers.baggage])).toEqual([]);
+  });
+});
+
+// A database that cannot be reached: Prisma names its address in the message, and the SDK reads
+// the stack header too, so every message line with " at " in it would become a frame.
+const ADDRESS = '127.0.0.1:29432';
+const HOST = 'db.internal.test:29432';
+const DATABASE_CHILD = `
+const { createErrorReporter } = await import(process.env.REPORTER_MODULE);
+const Sentry = await import('@sentry/node');
+const P = JSON.parse(process.env.PERSON);
+const reporter = createErrorReporter(process.env.DSN, 'test', {
+  budget: 'api',
+  directory: process.env.REPORT_DIR,
+  logger: { warn: (line) => console.error(line) },
+});
+class PrismaClientInitializationError extends Error {
+  get name() { return 'PrismaClientInitializationError'; }
+}
+const unreachable = (more = '') =>
+  new PrismaClientInitializationError(
+    "Can't reach database server at \\\`${ADDRESS}\\\`\\n\\nPlease make sure your database server is running at \\\`${ADDRESS}\\\`." +
+      '\\n    at ${HOST}\\n    at ' + P.name + more,
+  );
+function connectDatabase() {
+  // A line that imitates a whole frame can only be told apart for the error itself.
+  return unreachable('\\n    at ' + P.diet + ' (/srv/app/' + P.token + '.js:1:1)');
+}
+function loadGuests() {
+  return new Error('loading guests failed', { cause: unreachable() });
+}
+reporter.capture(connectDatabase());
+reporter.capture(loadGuests());
+await Sentry.flush(5000);
+console.log('done');
+`;
+
+describe('error reports of a database that cannot be reached', () => {
+  let sink: Awaited<ReturnType<typeof receiver>>;
+  let run: Awaited<ReturnType<typeof runChild>>;
+
+  beforeAll(async () => {
+    sink = await receiver();
+    const { port } = new URL(sink.origin);
+    run = await runChild({ DSN: `http://publickey@127.0.0.1:${port}/1` }, DATABASE_CHILD);
+  }, 60_000);
+
+  afterAll(() => sink.server.close());
+
+  const events = () =>
+    sink.received
+      .filter((r) => r.path.startsWith('/api/1/envelope/'))
+      .flatMap((r) => items(r.body))
+      .filter((item) => item.header.type === 'event')
+      .map((item) => item.payload as Record<string, unknown>);
+  type Value = { type?: string; value?: string; stacktrace?: { frames?: Frame[] } };
+  type Frame = { function?: string; filename?: string };
+  const valuesOf = (event: Record<string, unknown>) =>
+    (event.exception as { values: Value[] }).values;
+
+  it('sends no address, host, port or message line anywhere, the error or its cause', () => {
+    expect(run.stdout, run.stderr).toContain('done');
+    expect(events()).toHaveLength(2);
+    for (const event of events()) {
+      const text = JSON.stringify(event);
+      for (const part of [ADDRESS, HOST, ':29432', 'Please make sure', "Can't reach"])
+        expect(text).not.toContain(part);
+      expect(leaks('event', text)).toEqual([]);
+    }
+  });
+
+  it('keeps the real frames of the error and of its cause', () => {
+    // Envelopes may arrive in any order.
+    const all = events().map(valuesOf);
+    const own = all.find((values) => values.length === 1);
+    const wrapped = all.find((values) => values.length === 2);
+    const functions = (value: Value | undefined) =>
+      (value?.stacktrace?.frames ?? []).map((frame) => frame.function);
+    expect(own).toHaveLength(1);
+    expect(own![0]!.value).toBe('Database error');
+    expect(functions(own![0])).toContain('connectDatabase');
+    // The cause first, then the error that wraps it.
+    expect(wrapped!.map((value) => value.value)).toEqual(['Database error', 'Database error']);
+    expect(functions(wrapped![0])).toContain('unreachable');
+    expect(functions(wrapped![1])).toContain('loadGuests');
+    for (const value of [...own!, ...wrapped!])
+      for (const frame of value.stacktrace?.frames ?? [])
+        expect(frame.filename ?? '/').toMatch(/^(?:\/|node:|<anonymous>$)/);
   });
 });
 
