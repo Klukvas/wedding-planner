@@ -1,5 +1,6 @@
 import { Global, Module, type DynamicModule, type OnApplicationShutdown } from '@nestjs/common';
 import { Inject, Injectable } from '@nestjs/common';
+import type { ReportBudget } from '@wp/core/report-store';
 import { createDb, type Db } from '@wp/db';
 import type { Redis } from 'ioredis';
 import { Cookies } from './access/cookies.js';
@@ -52,6 +53,17 @@ class Connections implements OnApplicationShutdown {
   }
 }
 
+const reporter = (budget: ReportBudget) => ({
+  provide: REPORTER,
+  inject: [CONFIG, LOGGER],
+  useFactory: (config: AppConfig, logger: Logger) =>
+    createErrorReporter(config.sentryDsn, config.env, {
+      budget,
+      directory: config.reportStateDir,
+      logger,
+    }),
+});
+
 const providers = [
   {
     provide: DB,
@@ -66,11 +78,6 @@ const providers = [
       redis.on('error', (error) => logger.error({ err: error }, 'Redis error'));
       return redis;
     },
-  },
-  {
-    provide: REPORTER,
-    inject: [CONFIG],
-    useFactory: (config: AppConfig) => createErrorReporter(config.sentryDsn, config.env),
   },
   {
     provide: STORAGE,
@@ -132,17 +139,25 @@ const services = [
 @Global()
 @Module({})
 export class PlatformModule {
-  static forRoot(config: AppConfig, logger: Logger): DynamicModule {
+  /** `budget`: which error report budget this process uses (see report-store.ts). */
+  static forRoot(config: AppConfig, logger: Logger, budget: ReportBudget): DynamicModule {
     return {
       module: PlatformModule,
       providers: [
         { provide: CONFIG, useValue: config },
         { provide: LOGGER, useValue: logger },
+        reporter(budget),
         ...providers,
         ...services,
         Connections,
       ],
-      exports: [CONFIG, LOGGER, ...providers.map((provider) => provider.provide), ...services],
+      exports: [
+        CONFIG,
+        LOGGER,
+        REPORTER,
+        ...providers.map((provider) => provider.provide),
+        ...services,
+      ],
     };
   }
 }

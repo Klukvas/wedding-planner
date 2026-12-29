@@ -11,7 +11,7 @@ export class AppModule {
   static forRoot(config: AppConfig, logger: Logger): DynamicModule {
     return {
       module: AppModule,
-      imports: [PlatformModule.forRoot(config, logger), ...FEATURE_MODULES],
+      imports: [PlatformModule.forRoot(config, logger, 'api'), ...FEATURE_MODULES],
       providers: [{ provide: APP_GUARD, useClass: AccessGuard }],
     };
   }

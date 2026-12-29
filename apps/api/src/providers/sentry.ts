@@ -1,11 +1,15 @@
 import * as Sentry from '@sentry/node';
+import { LIMITS } from '@wp/config/limits';
 import { maskUrl } from '@wp/core/mask';
+import type { ReportGateLimits } from '@wp/core/report-gate';
+import { createReportGate, type ReportBudget } from '@wp/core/report-store';
 import {
   DATABASE_ERROR_MESSAGE,
   describeError,
   isDatabaseError,
   isDatabaseErrorType,
 } from '../common/safe-error.js';
+import { reportInput } from './report-kind.js';
 
 export interface ErrorReporter {
   capture(error: unknown): void;
@@ -14,6 +18,23 @@ export interface ErrorReporter {
 /** A message we wrote ourselves for the operator, with ids only; it is sent as it is. */
 export class OperatorAlert extends Error {
   override name = 'OperatorAlert';
+
+  /** `raisedAt`: stack of the place that raised it, when it is reported later (after a commit). */
+  constructor(
+    message: string,
+    readonly raisedAt?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** Which budget of the report cap a process uses and where the cap keeps its counts. */
+export interface ReportCap {
+  budget: ReportBudget;
+  directory: string;
+  logger: { warn(line: string): void };
+  /** Tests that check every route raise them; everything else uses the shared numbers. */
+  limits?: ReportGateLimits;
 }
 
 // Public routes are reached with link tokens, slugs, subdomains and public ids. A slug or a
@@ -83,8 +104,18 @@ export function scrubEvent<T extends Sentry.ErrorEvent>(event: T, hint: Sentry.E
 }
 
 /** A no-op until a DSN is configured. No request data, cookies or bodies are ever attached. */
-export function createErrorReporter(dsn: string | undefined, environment: string): ErrorReporter {
+export function createErrorReporter(
+  dsn: string | undefined,
+  environment: string,
+  cap: ReportCap,
+): ErrorReporter {
   if (!dsn) return { capture: () => undefined };
+  const gate = createReportGate({
+    directory: cap.directory,
+    budget: cap.budget,
+    limits: cap.limits ?? LIMITS.serverReports,
+    log: (line) => cap.logger.warn(line),
+  });
   Sentry.init({
     dsn,
     environment,
@@ -96,7 +127,13 @@ export function createErrorReporter(dsn: string | undefined, environment: string
       urlQueryParams: false,
       genAI: { inputs: false, outputs: false },
     },
-    beforeSend: scrubEvent,
+    // After scrubbing, and here rather than in capture, so what the SDK catches by itself
+    // (uncaught exceptions, unhandled rejections) counts against the same bound.
+    beforeSend: (event, hint) => {
+      const scrubbed = scrubEvent(event, hint);
+      const error = hint.originalException;
+      return gate.shouldSend(reportInput(error, error instanceof OperatorAlert)) ? scrubbed : null;
+    },
     // Otherwise every outgoing request, to any provider, carries trace ids and our public key.
     tracePropagationTargets: [],
     // Breadcrumbs repeat log lines and addresses; the frames say where it failed.

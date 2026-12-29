@@ -274,6 +274,8 @@ export class Retention implements OnModuleInit {
     if (!done) return;
     const { files: cleanup, noticed } = done;
     if (!noticed) {
+      // The report cap may hold the alert back; the log keeps it either way.
+      this.logger.error({ weddingId }, 'Data removed without a delivered notice');
       this.reporter.capture(
         new OperatorAlert(`Data removed without a delivered notice: ${weddingId}`),
       );
