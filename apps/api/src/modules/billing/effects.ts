@@ -526,10 +526,11 @@ export class PaymentEffects implements OnModuleInit {
   }
 
   /**
-   * Whether another event has already counted the refund with this id: the provider may send
-   * one refund again under a new event id. It runs after the owner's lock, so of two copies
-   * delivered at once the second sees the first. Payloads are emptied after 90 days, so a copy
-   * resent later than that would be counted again.
+   * Whether another processed event carries the refund with this id: the provider may send one
+   * refund again under a new event id. It only tells the rule that our stored sum may hold this
+   * refund already, never whether that copy had an effect. It runs after the owner's lock, so of
+   * two copies delivered at once the second sees the first. Payloads are emptied after 90 days,
+   * so a copy resent later than that is taken as new.
    */
   private async counted(refundId: string, eventId: string | undefined, tx: Tx): Promise<boolean> {
     const others = await tx.webhookEvent.count({
@@ -545,10 +546,11 @@ export class PaymentEffects implements OnModuleInit {
   }
 
   /**
-   * The share of each other refund of this purchase that events have counted before, one per
-   * refund id, in the currency we charged; one whose amount cannot be compared counts as 0. Like
-   * `counted`, it runs after the owner's lock and sees only the payloads of the last 90 days, so
-   * a refund older than that is missing from the sum and a later one is judged without it.
+   * The share of each other refund id of this purchase that processed events carry, one per id,
+   * in the currency we charged; one whose amount cannot be compared counts as 0. The sum is
+   * rebuilt from these each time, so a copy whose first event found no purchase is still added.
+   * Like `counted`, it runs after the owner's lock and sees only the payloads of the last 90
+   * days, so a refund older than that is missing from the sum and a later one is judged without it.
    */
   private async earlierRefunds(payment: Payment, refundId: string, tx: Tx): Promise<number[]> {
     const { providerPaymentId: order, providerCheckoutId: checkout, requestId } = payment;
@@ -662,19 +664,31 @@ export class PaymentEffects implements OnModuleInit {
     const payment = await this.lockOwner(found, tx);
     if (!payment) return;
     // A renewal carries the purchase's checkout and metadata: only the order tells them apart.
-    if (chargeOf(payment, reversal) !== 'purchase') {
+    const charge = chargeOf(payment, reversal);
+    if (charge === 'other') {
       alert(
         `A charge other than the purchase was ${taken}: payment ${payment.id}, ` +
           `order ${order ?? 'unknown'}`,
       );
       return;
     }
+    if (charge === 'unknown') {
+      // A held subscription is closed only by a reversal of its purchase, so it may still charge.
+      const held =
+        payment.status === 'held'
+          ? '; it is held: check whether its subscription is still charged'
+          : '';
+      alert(
+        `Cannot tell which charge was ${taken}: payment ${payment.id}, ` +
+          `order ${order ?? 'unknown'}; nothing was changed, check it at the provider${held}`,
+      );
+      return;
+    }
     if (kind === 'refund') {
+      // Both after the owner's lock, so a copy delivered at the same time is seen.
       const counted = reversal.id !== undefined && (await this.counted(reversal.id, eventId, tx));
       const earlier =
-        reversal.id === undefined || counted
-          ? []
-          : await this.earlierRefunds(payment, reversal.id, tx);
+        reversal.id === undefined ? [] : await this.earlierRefunds(payment, reversal.id, tx);
       const verdict = judgeRefund({ payment, refund: reversal, counted, earlier });
       const grown = verdict.refunded > (payment.refundedAmountMinor ?? 0);
       if (grown) {

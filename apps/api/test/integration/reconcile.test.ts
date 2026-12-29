@@ -323,8 +323,13 @@ describe('a partial refund that reconciliation recorded before its webhook', () 
         transaction: shapes[shape],
         metadata: { requestId },
       });
-    return { f, requestId, paid, order, listed, refund };
+    return { f, requestId, paid, order, currency, listed, refund };
   }
+
+  const doubtsOf = (capture: { mock: { calls: unknown[][] } }) =>
+    capture.mock.calls
+      .map(([error]) => String((error as Error).message))
+      .filter((message) => message.startsWith('Refunds of payment'));
 
   it.each(['id', 'paid'] as const)(
     'is not counted twice when the late webhook has a transaction by %s',
@@ -387,10 +392,7 @@ describe('a partial refund that reconciliation recorded before its webhook', () 
         refundedAmountMinor: part,
       });
       expect(await planOf(f)).toBe('couple_full');
-      const doubts = capture.mock.calls
-        .map(([error]) => String((error as Error).message))
-        .filter((message) => message.startsWith('Refunds of payment'));
-      expect(doubts).toEqual([
+      expect(doubtsOf(capture)).toEqual([
         `Refunds of payment ${id} may add up to all of it; plan kept, check order ${order}`,
       ]);
 
@@ -404,4 +406,59 @@ describe('a partial refund that reconciliation recorded before its webhook', () 
       expect(await planOf(f)).toBe('couple_free');
     },
   );
+
+  it.each(['id', 'paid'] as const)(
+    'never takes the plan when a stored half with a transaction by %s is sent again',
+    async (shape) => {
+      const { f, requestId, paid, listed, refund } = await setUp();
+      const part = Math.floor(paid / 2);
+      listed(part);
+      await reconcile();
+      const capture = vi.spyOn(t.app.get<ErrorReporter>(REPORTER), 'capture');
+
+      await refund('ref_1', part, shape);
+      const doubts = doubtsOf(capture).length;
+      // Resent copies give the same sum and raise no further doubt.
+      await refund('ref_1', part, shape);
+      await refund('ref_1', part, shape);
+      expect(await paymentOf(requestId)).toMatchObject({
+        status: 'paid',
+        refundedAmountMinor: part,
+      });
+      expect(await planOf(f)).toBe('couple_full');
+      expect(doubtsOf(capture)).toHaveLength(doubts);
+    },
+  );
+
+  it('leaves a resent copy whose first copy changed nothing to the next run', async () => {
+    const { f, requestId, paid, currency, listed, refund } = await setUp();
+    const part = Math.floor(paid / 2);
+    // Refund A, the larger half, reaches us only through reconciliation.
+    listed(paid - part);
+    await reconcile();
+    // The first copy of refund B names no purchase; its resent copy does.
+    await deliver('refund.created', {
+      id: `ref_2_${requestId}`,
+      refund_amount: part,
+      refund_currency: currency,
+    });
+    const capture = vi.spyOn(t.app.get<ErrorReporter>(REPORTER), 'capture');
+    await refund('ref_2', part, 'paid');
+    // Known limit: no row says the first copy did nothing, and the stored sum could hold it.
+    expect(await paymentOf(requestId)).toMatchObject({
+      status: 'paid',
+      refundedAmountMinor: paid - part,
+    });
+    expect(await planOf(f)).toBe('couple_full');
+    expect(doubtsOf(capture)).toEqual([]);
+
+    // The running total settles it.
+    listed(paid, 'refunded');
+    await reconcile();
+    expect(await paymentOf(requestId)).toMatchObject({
+      status: 'refunded',
+      refundedAmountMinor: paid,
+    });
+    expect(await planOf(f)).toBe('couple_free');
+  });
 });
