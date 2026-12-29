@@ -85,7 +85,7 @@ const stand = (address: string) =>
     'ALLOW_FAKE_PROVIDERS=true',
     'FAKE_PAYMENTS_SECRET=' + marker(),
     '# kept as it is',
-    `MAIL_FROM="Wedding Planner <no-reply@${address}>"`,
+    `MAIL_FROM="Mirtelia <no-reply@${address}>"`,
     'CREEM_PRODUCT_COUPLE_FULL_UAH_ONCE=prod_oldUah',
     'GATE_USER=test',
     '',

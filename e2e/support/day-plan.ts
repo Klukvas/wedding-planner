@@ -179,7 +179,7 @@ export async function doubleCreate(page: Page, dialog: Locator, create: Locator)
 }
 
 export async function checkSignature(root: Locator, locale: 'uk' | 'pl' | 'en') {
-  const prefix = { uk: 'Працює на', pl: 'Działa dzięki', en: 'Powered by' };
+  const prefix = { uk: 'Працює на', pl: 'Działa dzięki serwisowi', en: 'Powered by' };
   await expect(
     root.getByText(`${prefix[locale]} ${getBrand().name}`, { exact: true }),
   ).toBeVisible();

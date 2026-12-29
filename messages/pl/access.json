@@ -136,7 +136,7 @@
     "seatClosed": "Masz tylko podgląd tego wesela. W zespole studia jest więcej osób, niż pozwala plan."
   },
   "brand": {
-    "poweredBy": "Obsługiwane przez {product}"
+    "poweredBy": "Obsługiwane przez serwis {product}"
   },
   "problems": {
     "conflict": {

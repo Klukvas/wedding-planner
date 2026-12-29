@@ -47,7 +47,7 @@ it('starts the production API and worker without payment keys and keeps daily cl
       NODE_ENV: 'production',
       DEPLOY_TARGET: 'production',
       SUPPORT_EMAIL: 'help@wedding.example',
-      MAIL_FROM: 'Wedding Planner <mail@wedding.example>',
+      MAIL_FROM: 'mail@wedding.example',
       STORAGE_DRIVER: 'fs',
       ALLOW_LOCAL_STORAGE: 'true',
       FEATURE_AI_ASSISTANT: 'off',

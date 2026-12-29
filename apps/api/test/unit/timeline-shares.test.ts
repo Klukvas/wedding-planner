@@ -67,7 +67,9 @@ function context(title: Record<string, string> | null = null) {
     dayContact: { findMany: vi.fn(async () => [contact]) },
     weddingStudioLink: { findFirst: async () => null },
   };
-  return { db, dependencies: { db, config: { brand: getBrand({}) } } as unknown as BrandContext };
+  // legacy-timeline.txt was recorded under the old default product name.
+  const brand = getBrand({ BRAND_NAME: 'Wedding Planner' });
+  return { db, dependencies: { db, config: { brand } } as unknown as BrandContext };
 }
 
 it('matches the pre-refactor serialized legacy view byte for byte', async () => {

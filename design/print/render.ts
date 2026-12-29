@@ -5,6 +5,7 @@
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { getBrand } from '@wp/config/brand';
 import type { Locale } from '@wp/config/locales';
 import { printTheme } from '@wp/core/print';
 import { PdfBrowser } from '../../apps/api/src/print/browser.js';
@@ -109,7 +110,7 @@ const context = {
   strings: printStrings(locale as Locale),
   theme,
   couple: ['Олена', 'Тарас'] as [string, string],
-  watermark: process.env.PREVIEW_WATERMARK ? 'Wedding Planner' : null,
+  watermark: process.env.PREVIEW_WATERMARK ? getBrand().name : null,
 };
 const data = sampleData(locale as Locale);
 data.qr = await qrSvg('https://example.test/find/AbCdEf0123456789', theme.ink);

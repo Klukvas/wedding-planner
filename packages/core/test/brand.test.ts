@@ -85,6 +85,19 @@ describe('subdomain', () => {
     expect(subdomainProblem(value, ['Wedding Planner'])).toBe('subdomain_reserved');
   });
 
+  it.each(['mirtelia', 'mirtelia-lviv', 'my-mirtelia', 'mir-telia'])(
+    'keeps %s for the product Mirtelia',
+    (value) => {
+      expect(subdomainProblem(value, ['Mirtelia', 'mirtelia'])).toBe('subdomain_reserved');
+    },
+  );
+
+  it('frees the old product name once the product is Mirtelia', () => {
+    expect(subdomainProblem('weddingplanner', ['Mirtelia'])).toBeNull();
+    expect(subdomainProblem('wedding', ['Mirtelia'])).toBe('subdomain_reserved');
+    expect(subdomainProblem('www', ['Mirtelia'])).toBe('subdomain_reserved');
+  });
+
   it.each(['design-inn', 'designinc', 'blogin-studio', 'wedding-flowers'])(
     'does not read a word into %s',
     (value) => {

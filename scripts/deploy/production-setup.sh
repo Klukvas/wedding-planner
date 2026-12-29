@@ -99,9 +99,9 @@ collect_settings() {
   supply FEATURE_ANNUAL_BILLING off
   supply MAIL_DRIVER resend
   if [ -z "${settings[MAIL_FROM]:-}" ]; then
+    # A bare address: the API puts the brand name in front of it.
     ask MAIL_FROM 'Sender address on a verified Resend domain'
     email "${settings[MAIL_FROM]}" || invalid MAIL_FROM
-    settings[MAIL_FROM]="\"Wedding Planner <${settings[MAIL_FROM]}>\""
   fi
   ask SUPPORT_EMAIL 'Support email shown to customers'
   ask RESEND_API_KEY 'Resend API key for sending mail' private

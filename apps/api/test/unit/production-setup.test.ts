@@ -1,6 +1,5 @@
 import { existsSync } from 'node:fs';
 import { chmod, cp, readdir, rename, rm, stat, symlink } from 'node:fs/promises';
-import { getBrand } from '@wp/config/brand';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runner, server } from './script-fixtures.js';
@@ -44,7 +43,8 @@ describe('production setup', { timeout: 30_000 }, () => {
       'FEATURE_AI_ASSISTANT=off',
       'FEATURE_ANNUAL_BILLING=off',
       'MAIL_DRIVER=resend',
-      `MAIL_FROM="${getBrand({}).name} <from@site.example>"`,
+      // A bare address: the API puts the brand name in front of it.
+      'MAIL_FROM=from@site.example',
       'STORAGE_DRIVER=s3',
       'WEB_ORIGIN=https://site.example',
       'BRAND_DOMAIN=site.example',
@@ -198,6 +198,35 @@ describe('production setup', { timeout: 30_000 }, () => {
     ]) {
       await box.write(file, box.settings.replace(/^MAIL_FROM=.*$/m, 'MAIL_FROM=' + sender));
       expect((await box.validate()).ok, sender).toBe(false);
+    }
+  });
+
+  it('allows BRAND_NAME left out, empty or spelled like the name of a sender', async () => {
+    const box = await deployed();
+    expect(box.settings).not.toContain('BRAND_NAME');
+    const named = (line: string) => box.write(file, box.settings + line + '\n');
+    for (const line of [
+      'BRAND_NAME=',
+      'BRAND_NAME=Mirtelia',
+      'BRAND_NAME=Our-Brand',
+      'BRAND_NAME="Our Brand"',
+    ]) {
+      await named(line);
+      expect((await box.validate()).ok, line).toBe(true);
+    }
+    for (const line of [
+      'BRAND_NAME=Our Brand',
+      'BRAND_NAME="Our "Brand""',
+      "BRAND_NAME='Mirtelia'",
+      'BRAND_NAME="$NAME"',
+      'BRAND_NAME=Mir$x',
+      'BRAND_NAME="<b>Mirtelia</b>"',
+      'BRAND_NAME=Mirtelia\r',
+      'BRAND_NAME="Mir\ntelia"',
+      'BRAND_NAME=Mirtelia\nBRAND_NAME=Mirtelia',
+    ]) {
+      await named(line);
+      expect((await box.validate()).ok, line).toBe(false);
     }
   });
 
@@ -506,7 +535,7 @@ ALLOW_FAKE_PROVIDERS=true
 FAKE_PAYMENTS_SECRET=standsecret
 MAIL_DRIVER=smtp
 SMTP_URL=smtp://mailpit:1025
-MAIL_FROM="Wedding Planner <no-reply@stand.example>"
+MAIL_FROM=no-reply@stand.example
 SUPPORT_EMAIL=support@stand.example
 GATE_USER=test
 GATE_PASSWORD=testpassword

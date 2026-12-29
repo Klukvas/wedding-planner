@@ -5,14 +5,14 @@
     "ignore": "Jeśli to nie Ty, zignoruj tę wiadomość."
   },
   "verifyEmail": {
-    "subject": "Potwierdź e-mail w {brand}",
+    "subject": "Potwierdź e-mail w serwisie {brand}",
     "heading": "Został jeden krok",
     "body": "{name}, potwierdź adres, aby zapraszać pomocników i nie stracić dostępu.",
     "action": "Potwierdź e-mail",
     "note": "Link działa 48 godzin. Jeśli to nie Ty zakładasz konto, zignoruj tę wiadomość."
   },
   "resetPassword": {
-    "subject": "Nowe hasło w {brand}",
+    "subject": "Nowe hasło w serwisie {brand}",
     "heading": "Ustaw nowe hasło",
     "body": "{name}, proszono o przywrócenie dostępu. Kliknij przycisk i ustaw nowe hasło.",
     "action": "Ustaw hasło",
@@ -160,14 +160,14 @@
       "note": "Jeśli to nie Ty ani Twój partner, anuluj usunięcie i zmień hasło."
     },
     "accountDeletion": {
-      "subject": "Konto {brand} zostanie usunięte {date}",
+      "subject": "Twoje konto w serwisie {brand} zostanie usunięte {date}",
       "heading": "Usunięcie zaplanowane",
       "body": "{date} Twoje konto zostanie usunięte na zawsze. Do tego dnia możesz pobrać swoje dane albo anulować usunięcie na stronie konta.",
       "action": "Otwórz konto",
       "note": "Jeśli to nie Ty, anuluj usunięcie i zmień hasło."
     },
     "accountDeletionBlocked": {
-      "subject": "Konto {brand} nie zostało usunięte",
+      "subject": "Twoje konto w serwisie {brand} nie zostało usunięte",
       "heading": "Konto nadal istnieje",
       "body": "Usunięcie nie zostało wykonane {date}: coś się zmieniło i znów jesteś jedynym właścicielem wesela lub studia albo działa subskrypcja. Prośba została anulowana, nic nie usunęliśmy. Strona konta pokazuje, co zrobić najpierw.",
       "action": "Otwórz konto",

@@ -90,6 +90,22 @@ interface Purchase {
   successPath: string;
 }
 
+// Endings that never belong to a domain on the public internet (RFC 2606, RFC 6762).
+const PRIVATE_ENDINGS = new Set(['localhost', 'test', 'example', 'invalid', 'local']);
+
+/**
+ * Whether `host` is www in front of the site's own domain. Only a registered name of two labels
+ * (mirtelia.com) has one: a test stand on sslip.io has more labels, a local start ends in
+ * localhost, and a name such as name.co.uk gets no www. Studio subdomains never reach here,
+ * because www is a reserved subdomain.
+ */
+export function isWwwHost(host: string, domain: string): boolean {
+  const labels = domain.toLowerCase().split('.');
+  if (labels.length !== 2 || PRIVATE_ENDINGS.has(labels[1]!)) return false;
+  if (!labels.every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return false;
+  return host === `www.${labels.join('.')}`;
+}
+
 @Injectable()
 export class BillingService {
   constructor(
@@ -614,8 +630,12 @@ export class BillingService {
     return found > 0;
   }
 
-  /** Studio subdomains get their certificate on first use; only for names that exist. */
+  /**
+   * Studio subdomains get their certificate on first use; only for names that exist. So does the
+   * www name of the site, which Caddy only redirects to the site itself.
+   */
   async servesHost(host: string): Promise<boolean> {
+    if (isWwwHost(host, this.config.brand.domain)) return true;
     const suffix = `.${this.config.brand.domain}`;
     if (!host.endsWith(suffix)) return false;
     const subdomain = host.slice(0, -suffix.length);

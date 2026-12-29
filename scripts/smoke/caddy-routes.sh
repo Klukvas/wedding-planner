@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the shipped Caddyfiles against fake upstreams on a private network: which upstream gets a
 # request, the body limits, the headers the API trusts, the error answers on /api, forms sent
-# before a page's scripts have loaded and the smoke check of a deploy.
+# before a page's scripts have loaded, the www redirect and the smoke check of a deploy.
 # caddy-logs.sh calls it, so CI runs it with the other Caddy checks. Answers stay out of the output:
 # they carry the generated secret.
 set -euo pipefail
@@ -26,6 +26,9 @@ trap 'exit 1' INT TERM
 
 host=routes.test
 studio=studio.routes.test
+www=www.$host
+# A second site at a test stand's address, whose www the fake API refuses, as the real one does.
+refused=203-0-113-7.sslip.io
 KiB=1024
 MiB=$((1024 * 1024))
 
@@ -39,8 +42,12 @@ container() {
 }
 
 # What smoke.sh asks of the application behind the proxy. Health reads the body, as the API's
-# parser does: Caddy's limit only shows on a body that is read.
+# parser does: Caddy's limit only shows on a body that is read. The certificate check approves
+# every name but the www of the refused site; its log shows which names were asked about.
 api_answers=$(cat <<'ANSWERS'
+	log
+	@www_refused query domain=www.203-0-113-7.sslip.io
+	respond @www_refused 404
 	header Content-Security-Policy "default-src 'none'"
 	respond /api/v1/health `{"status":"ok"}{http.request.body}`
 	respond /api/v1/billing/prices `{"plans":[{"key":"couple_full","prices":[]}]}`
@@ -77,9 +84,9 @@ CONFIG
 }
 
 wait_ready() {
-  local _
+  local _ site=${1:-$host}
   for _ in $(seq 1 100); do
-    hit "https://$host:$port/api/v1/ready"
+    hit "https://$site:$port/api/v1/ready"
     [ "$status" = 200 ] && return 0
     sleep 0.1
   done
@@ -92,6 +99,8 @@ hit() {
   : >"$work/body"
   status=$(curl --silent --insecure --max-time 30 \
     --resolve "$host:$port:127.0.0.1" --resolve "$studio:$port:127.0.0.1" \
+    --resolve "$www:$port:127.0.0.1" --resolve "$www:$http_port:127.0.0.1" \
+    --resolve "$refused:$port:127.0.0.1" --resolve "www.$refused:$port:127.0.0.1" \
     -D "$work/headers" -o "$work/body" -w '%{http_code}' "$@" 2>/dev/null) || true
   status=${status:-000}
   seen=$(tr -d '\r' <"$work/headers" | awk 'tolower($1) == "x-seen:" {sub(/^[^:]*: /, ""); print}')
@@ -344,6 +353,70 @@ check_down() {
   docker start "$name-api" >/dev/null
 }
 
+# asked <name>: how often the fake API was asked whether <name> may have a certificate.
+asked() { docker logs "$name-api" 2>&1 | grep -cF -- "tls-check?domain=$1\"" || true; }
+
+# obtained <container> <name>: how many lines of certificate work for <name> the proxy logged.
+obtained() { docker logs "$1" 2>&1 | grep -cF -- "\"identifier\":\"$2\"" || true; }
+
+# moved_to <address>: a redirect there that nothing behind the proxy saw. Port 80 may answer with
+# 301 or 308; www itself must keep the method, so only 308.
+moved_to() { [[ $status =~ ^30[18]$ ]] && [ "$(header_of location)" = "$1" ] && [ -z "$seen" ]; }
+redirected_to() { [ "$status" = 308 ] && moved_to "$1"; }
+
+check_www() {
+  local base=https://$www:$port
+  server=$www
+  hit "http://$www:$http_port/p/a?q=1&r=2"
+  check 'http://www goes to https://www' moved_to "https://$www/p/a?q=1&r=2"
+  hit "$base/p/a?q=1&r=2"
+  check 'https://www goes to the site, path and query kept' redirected_to "https://$host/p/a?q=1&r=2"
+  check 'the API was asked about www on its first visit' [ "$(asked "$www")" -gt "$asked_www" ]
+  check 'and its certificate was made then' [ "$(obtained "$name-$role" "$www")" -gt 0 ]
+  form "$base/login?next=%2Fapp"
+  check 'a form sent to www keeps its method and reaches nobody' \
+    redirected_to "https://$host/login?next=%2Fapp"
+  hit -X POST -H 'Content-Type: application/json' --data '{}' "$base/api/v1/auth/login"
+  check 'an API call to www is sent on, not passed to the API' \
+    redirected_to "https://$host/api/v1/auth/login"
+  hit "$base/i/$token"
+  check 'a link with a token is sent on whole' redirected_to "https://$host/i/$token"
+  hit --path-as-is --request-target //evil.test/x "$base/"
+  check 'a path such as //host stays on the site' redirected_to "https://$host//evil.test/x"
+  server=$host
+}
+
+# When the API refuses www, its handshake fails, no certificate is stored for it, and the site
+# itself still works.
+check_refused() {
+  local file=$1 before
+  stage="$role refused www startup"
+  before=$(asked "www.$refused")
+  container "$role-refused" "$file" -p 127.0.0.1::443 -e SITE_ADDRESS=$refused \
+    -e 'CADDY_TLS=tls internal' -e CADDY_ISSUER=internal -e GATE_BASIC=dGVzdDp0ZXN0 \
+    -e "INTERNAL_API_SECRET=$secret"
+  docker start "$name-$role-refused" >/dev/null
+  port=$(docker port "$name-$role-refused" 443/tcp)
+  port=${port##*:}
+  server=$refused
+  wait_ready "$refused"
+  sleep 1
+  check 'nothing is asked about www at start' [ "$(asked "www.$refused")" = "$before" ]
+  check 'no certificate work for www at start' \
+    [ "$(obtained "$name-$role-refused" "www.$refused")" = 0 ]
+  hit "https://www.$refused:$port/p"
+  check 'the refused www gets no answer' [ "$status" = 000 ]
+  check 'because the API refused it' [ "$(asked "www.$refused")" -gt "$before" ]
+  check 'no certificate work for the refused www' \
+    [ "$(obtained "$name-$role-refused" "www.$refused")" = 0 ]
+  check 'no certificate is stored for it' \
+    sh -c '! docker exec "$1" find /data/caddy -name "*$2*" | grep -q .' _ \
+    "$name-$role-refused" "www.$refused"
+  hit "https://$refused:$port/en"
+  check 'the site itself still works' reached web /en
+  docker rm -f "$name-$role-refused" >/dev/null
+}
+
 check_secret() {
   check 'the secret is not in the adapted configuration' \
     sh -c '! docker exec "$1" caddy adapt --config /etc/caddy/Caddyfile 2>/dev/null | grep -q "$2"' \
@@ -356,13 +429,22 @@ check_secret() {
 check_proxy() {
   local file=$1
   stage="$role startup"
-  container "$role" "$file" -p 127.0.0.1::443 -e SITE_ADDRESS=$host -e 'CADDY_TLS=tls internal' \
-    -e CADDY_ISSUER=internal -e GATE_BASIC=dGVzdDp0ZXN0 -e "INTERNAL_API_SECRET=$secret"
+  asked_www=$(asked "$www")
+  container "$role" "$file" -p 127.0.0.1::443 -p 127.0.0.1::80 -e SITE_ADDRESS=$host \
+    -e 'CADDY_TLS=tls internal' -e CADDY_ISSUER=internal -e GATE_BASIC=dGVzdDp0ZXN0 \
+    -e "INTERNAL_API_SECRET=$secret"
   docker start "$name-$role" >/dev/null
   port=$(docker port "$name-$role" 443/tcp)
   port=${port##*:}
+  http_port=$(docker port "$name-$role" 80/tcp)
+  http_port=${http_port##*:}
   server=$host
   wait_ready
+  # On-demand names wait for their first visit; a certificate requested now would be one for
+  # www of any address, a test stand's included.
+  sleep 1
+  check 'nothing is asked about www at start' [ "$(asked "$www")" = "$asked_www" ]
+  check 'no certificate work for www at start' [ "$(obtained "$name-$role" "$www")" = 0 ]
   for server in $host $studio; do
     check_headers "https://$server:$port"
     check_paths "https://$server:$port"
@@ -372,6 +454,7 @@ check_proxy() {
     check_forms "https://$server:$port"
   done
   server=$host
+  check_www
   check_unread
   check_form_logs
   check_slow
@@ -379,6 +462,7 @@ check_proxy() {
   check_down
   check_secret
   docker rm -f "$name-$role" >/dev/null
+  check_refused "$file"
 }
 
 run() {
@@ -394,4 +478,4 @@ run() {
 }
 
 run
-echo 'ok   Caddy production and stand routes, body limits, trusted headers, API errors, forms and smoke'
+echo 'ok   Caddy production and stand routes, body limits, trusted headers, API errors, forms, www and smoke'

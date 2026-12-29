@@ -25,7 +25,7 @@
   "busyTitle": "Za dużo żądań",
   "busyBody": "Odczekajcie minutę i spróbujcie ponownie.",
   "language": "Język",
-  "poweredBy": "Działa dzięki {name}",
+  "poweredBy": "Działa dzięki serwisowi {name}",
   "map": {
     "stage": "Scena",
     "dance_floor": "Parkiet",

@@ -82,7 +82,15 @@ const PAGES = `
 .sheet+.sheet,.sheet+.flow,.flow+.sheet,.flow+.flow{break-before:page}
 .abs{position:absolute}`;
 
-function css({ theme }: DocumentContext): string {
+/**
+ * Points for the watermark. A long name keeps the width the mark had at 56pt with 15 letters; a
+ * short one grows up to 84pt, where "Mirtelia" covers about as much page as that mark did.
+ */
+export function watermarkSize(text: string): number {
+  return Math.max(24, Math.min(84, Math.round((56 * 15) / Math.max(1, [...text].length))));
+}
+
+function css({ theme, watermark }: DocumentContext): string {
   const display = fontStack(theme.display);
   const text = fontStack(theme.text);
   return `${PAGES}
@@ -98,7 +106,7 @@ body{font-family:'Golos Text',sans-serif;color:var(--ink);font-kerning:normal;
 .accent{color:var(--accent)}
 .num{font-variant-numeric:tabular-nums lining-nums}
 .watermark{position:fixed;left:-10%;top:42%;width:120%;transform:rotate(-32deg);text-align:center;
-  font-size:56pt;font-weight:600;letter-spacing:.08em;color:rgba(34,32,28,.13);z-index:10;white-space:nowrap}`;
+  font-size:${watermarkSize(watermark ?? '')}pt;font-weight:600;letter-spacing:.08em;color:rgba(34,32,28,.13);z-index:10;white-space:nowrap}`;
 }
 
 export interface DocumentPart {

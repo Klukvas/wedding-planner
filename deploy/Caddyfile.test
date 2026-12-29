@@ -210,6 +210,18 @@ Disallow: /
 	import stand
 }
 
+# www only sends a visitor on to the site's own address, path and query kept; 308 keeps the method
+# of a form. Nothing reaches the web server or the API, and the target is fixed, so no Host or
+# path leads to another site. Like a studio's, its certificate is made on the first visit, once the
+# API approves the name (isWwwHost in billing.service.ts): only a registered domain of two labels
+# gets one, never a test stand on sslip.io or a local start. Ship it with that API.
+https://www.{$SITE_ADDRESS} {
+	tls {$CADDY_ISSUER} {
+		on_demand
+	}
+	redir https://{$SITE_ADDRESS}{uri} 308
+}
+
 https:// {
 	tls {$CADDY_ISSUER} {
 		on_demand
