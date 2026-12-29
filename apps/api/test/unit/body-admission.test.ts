@@ -5,7 +5,14 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { INTERNAL_AUTH_HEADER, INTERNAL_IP_HEADER } from '@wp/config/runtime';
 import type { Request } from 'express';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { BODY_PLACES, bodies, bodyAdmission } from '../../src/common/body-admission.js';
+import {
+  BODY_DEADLINES,
+  BODY_PLACES,
+  bodies,
+  bodyAdmission,
+  deadlineMs,
+  type BodyDeadlines,
+} from '../../src/common/body-admission.js';
 import { UploadPool } from '../../src/common/bounded-upload.js';
 import { ErrorFilter } from '../../src/common/error.filter.js';
 import type { Logger } from '../../src/common/logger.js';
@@ -306,13 +313,50 @@ describe('a place goes back', () => {
   });
 });
 
+describe('the time a body may take', () => {
+  const sent = (headers: Record<string, string>) =>
+    ({ headers, is: () => false }) as unknown as Request;
+  const length = (bytes: number) => sent({ 'content-length': String(bytes) });
+
+  it('keeps 50 s for a small body', () => {
+    expect(deadlineMs(length(1024))).toBe(50_000);
+    expect(deadlineMs(length(64 * 1024))).toBe(50_000);
+  });
+
+  it('gives a counted body 10 s plus its length at 32 KiB/s, at most 50 s', () => {
+    expect(deadlineMs(length(64 * 1024 + 32 * 1024))).toBe(13_000);
+    expect(deadlineMs(length(1024 * 1024))).toBe(42_000);
+    expect(deadlineMs(length(2 * 1024 * 1024))).toBe(50_000);
+  });
+
+  it('gives a body without a length 20 s', () => {
+    expect(deadlineMs(sent({ 'transfer-encoding': 'chunked' }))).toBe(20_000);
+  });
+
+  it('still lets an honest 1 MiB save arrive at 256 kbit/s', () => {
+    const needed = ((1024 * 1024 * 8) / 256_000) * 1000;
+    expect(deadlineMs(length(1024 * 1024))).toBeGreaterThan(needed);
+    expect(BODY_DEADLINES.maxMs).toBe(50_000);
+  });
+});
+
 describe('a body still arriving at the deadline', () => {
-  const DEADLINE = 300;
+  // Short times of the same shape: a counted 100 KiB body gets about 250 ms, a small one 600 ms.
+  const SHORT: BodyDeadlines = {
+    smallMs: 600,
+    baseMs: 150,
+    bytesPerSecond: 1024 * 1024,
+    maxMs: 400,
+    unknownLengthMs: 200,
+  };
+  const isDeadline = (ms: unknown) =>
+    typeof ms === 'number' && ms >= SHORT.unknownLengthMs && ms <= SHORT.smallMs;
+  const DEADLINE = SHORT.smallMs;
   const pool = new UploadPool(BODY_PLACES);
   let timed: INestApplication;
   let at: number;
   beforeAll(async () => {
-    ({ nest: timed, port: at } = await start(SECRET, pool, DEADLINE));
+    ({ nest: timed, port: at } = await start(SECRET, pool, SHORT));
   });
   afterAll(() => timed.close());
   afterEach(async () => {
@@ -325,7 +369,7 @@ describe('a body still arriving at the deadline', () => {
     const set = vi.spyOn(globalThis, 'setTimeout');
     const cleared = vi.spyOn(globalThis, 'clearTimeout');
     return () => {
-      const mine = set.mock.results.filter((_, i) => set.mock.calls[i]?.[1] === DEADLINE);
+      const mine = set.mock.results.filter((_, i) => isDeadline(set.mock.calls[i]?.[1]));
       const pending = mine.filter(
         ({ value }) => !cleared.mock.calls.some(([timer]) => timer === value),
       );
@@ -333,6 +377,30 @@ describe('a body still arriving at the deadline', () => {
     };
   }
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  const cutAfter = async (answer: Promise<IncomingMessage>, started: number) => {
+    await expect(answer).rejects.toThrow();
+    return Date.now() - started;
+  };
+
+  it('cuts a counted body by its length, and one without a length sooner than a small one', async () => {
+    const large = open({ ...from('198.51.100.65'), 'content-length': LARGE.length }, at);
+    const chunked = open(from('198.51.100.66'), at);
+    const small = open({ ...from('198.51.100.67'), 'content-length': 1000 }, at);
+    const started = Date.now();
+    large.req.write(LARGE.slice(0, 10 * 1024));
+    chunked.req.write('{"text":"');
+    small.req.write('{"text":"');
+    const [largeMs, chunkedMs, smallMs] = await Promise.all(
+      [large, chunked, small].map(({ answer }) => cutAfter(answer, started)),
+    );
+    expect(largeMs).toBeGreaterThanOrEqual(240);
+    expect(chunkedMs).toBeGreaterThanOrEqual(SHORT.unknownLengthMs - 20);
+    expect(smallMs).toBeGreaterThanOrEqual(SHORT.smallMs - 20);
+    expect(largeMs).toBeLessThan(SHORT.smallMs - 150);
+    expect(chunkedMs).toBeLessThan(SHORT.smallMs - 150);
+    await until(() => pool.size === 0);
+    expect(parsed).toBe(0);
+  });
 
   it('closes the connection, so the proxy answers with an error, and gives the place back', async () => {
     const large = open({ ...from('198.51.100.60'), 'content-length': LARGE.length }, at);

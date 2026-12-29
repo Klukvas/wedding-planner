@@ -22,9 +22,37 @@ const RETRY_AFTER_SECONDS = 5;
 /**
  * Caddy gives an ordinary body 60 s (deploy/Caddyfile). Its own cut can reach an HTTP/1.1 client
  * as an empty 200, so the API ends a body still arriving a little sooner: Caddy then answers with
- * its JSON 503. Uploads keep Caddy's ten minutes and are not timed here.
+ * its JSON 503. A body that holds a place gets only the time its length needs at a slow mobile
+ * link, so slow senders cannot keep every place for long. Uploads keep Caddy's ten minutes and are
+ * not timed here.
  */
-export const BODY_DEADLINE_MS = 50_000;
+export interface BodyDeadlines {
+  /** A small body, which takes no place. */
+  smallMs: number;
+  /** A counted body gets this plus its length at `bytesPerSecond`, at most `maxMs`. */
+  baseMs: number;
+  bytesPerSecond: number;
+  maxMs: number;
+  /** A counted body that does not say how long it is. */
+  unknownLengthMs: number;
+}
+
+// An honest 1 MiB save gets 42 s; at 256 kbit/s it needs 32 s.
+export const BODY_DEADLINES: BodyDeadlines = {
+  smallMs: 50_000,
+  baseMs: 10_000,
+  bytesPerSecond: 32 * 1024,
+  maxMs: 50_000,
+  unknownLengthMs: 20_000,
+};
+
+export function deadlineMs(request: Request, deadlines: BodyDeadlines = BODY_DEADLINES): number {
+  if (!needsPlace(request)) return deadlines.smallMs;
+  const length = request.headers['content-length'];
+  if (length === undefined) return deadlines.unknownLengthMs;
+  const needed = deadlines.baseMs + (Number(length) / deadlines.bytesPerSecond) * 1000;
+  return Math.min(deadlines.maxMs, Math.ceil(needed));
+}
 
 /** One per API process; the same counting as uploads, by client address instead of user. */
 export const bodies = new UploadPool(BODY_PLACES);
@@ -44,11 +72,14 @@ function hasBody(request: Request): boolean {
 }
 
 /** A body that has fully arrived is never cut, however long its handler runs. */
-function bodyDeadline(request: Request, response: Response, ms: number): void {
+function bodyDeadline(request: Request, response: Response, deadlines: BodyDeadlines): void {
   if (isUpload(request) || !hasBody(request)) return;
-  const timer = setTimeout(() => {
-    if (!request.complete) request.socket.destroy();
-  }, ms);
+  const timer = setTimeout(
+    () => {
+      if (!request.complete) request.socket.destroy();
+    },
+    deadlineMs(request, deadlines),
+  );
   const stop = () => clearTimeout(timer);
   request.once('end', stop);
   response.once('close', stop);
@@ -58,10 +89,10 @@ function bodyDeadline(request: Request, response: Response, ms: number): void {
 export function bodyAdmission(
   internalSecret: string,
   pool: UploadPool = bodies,
-  deadlineMs = BODY_DEADLINE_MS,
+  deadlines: BodyDeadlines = BODY_DEADLINES,
 ): RequestHandler {
   return (request: Request, response: Response, next: NextFunction) => {
-    bodyDeadline(request, response, deadlineMs);
+    bodyDeadline(request, response, deadlines);
     if (!needsPlace(request)) return next();
     // Refused as the parser would refuse it, without a place: "busy, try again" would be wrong.
     if (Number(request.headers['content-length']) > PARSED_MAX_BYTES) {
