@@ -1,7 +1,9 @@
-# Checks every pull request. A push to main is checked, its images go to the GitHub registry and
-# from there to the server of the "test" environment. A manual run with a tag returns to that release.
+# Checks every pull request. A push to main is checked, its images go to the GitHub registry and are
+# started there as a whole stack: that makes a release, and no server hears of it. A manual run puts
+# one such release on the server of the "test" environment, or returns to an earlier one.
 # The names of the secrets and variables are in README, "Автодеплой".
 name: Check and deploy
+run-name: ${{ inputs.release && format('Deploy {0}', inputs.release) || inputs.rollback_to && format('Roll back to {0}', inputs.rollback_to) || '' }}
 
 on:
   pull_request:
@@ -9,21 +11,27 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      release:
+        description: Full commit SHA of a tested release to put on the site
+        type: string
+        required: false
       rollback_to:
-        description: Tag of an earlier release to return to; empty deploys main
+        description: Or the full commit SHA of an earlier release to return to
+        type: string
         required: false
 
 permissions:
   contents: read
 
-# A newer commit replaces the checks of a pull request, never a deployment under way.
+# A newer commit replaces the checks of a pull request. Every push to main gets its own release.
+# Manual runs go one at a time and are never cancelled half way.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
-    if: ${{ !inputs.rollback_to }}
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -53,15 +61,17 @@ jobs:
       - run: ${{ matrix.run }}
 
   images:
-    outputs:
-      manifest: ${{ steps.record.outputs.manifest }}
     needs: check
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
+      actions: read
       packages: write
+    outputs:
+      built: ${{ steps.wanted.outputs.build }}
+      manifest: ${{ steps.record.outputs.manifest }}
     env:
       IMAGE_TAG: ${{ github.sha }}
       # One registry entry per image, so that counting entries counts releases.
@@ -75,70 +85,96 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
-      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+      # A tested release keeps its images: a second build would move their tags to other bytes.
+      - id: wanted
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/deploy/needs-build.sh
+      - if: steps.wanted.outputs.build == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
       # Image names are lower case, the account name is not.
       - run: echo "IMAGE_PREFIX=ghcr.io/${GITHUB_REPOSITORY,,}" >>"$GITHUB_ENV"
-      - run: docker compose -f docker-compose.prod.yml build migrate api worker web
-      - run: docker compose -f docker-compose.prod.yml push migrate api worker web
+      - if: steps.wanted.outputs.build == 'true'
+        run: docker compose -f docker-compose.prod.yml build migrate api worker web
+      - if: steps.wanted.outputs.build == 'true'
+        run: docker compose -f docker-compose.prod.yml push migrate api worker web
       - id: record
+        if: steps.wanted.outputs.build == 'true'
         run: scripts/deploy/record-images.sh
 
-  deploy:
+  # The proof of a release. The scripts look this job up by its name.
+  stack:
     needs: images
-    # A rollback skips the jobs before this one.
-    if: >-
-      ${{ !cancelled() && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-      && (needs.images.result == 'success' || inputs.rollback_to) }}
+    if: needs.images.outputs.built == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - env:
+          MANIFEST: ${{ needs.images.outputs.manifest }}
+        run: scripts/smoke/stack.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: release.json
+          if-no-files-found: error
+
+  select:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      manifest: ${{ steps.release.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+          ROLLBACK_TO: ${{ inputs.rollback_to }}
+        run: scripts/deploy/select-release.sh
+
+  deploy:
+    needs: select
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # The server gets this token to download the images, so it can only read.
     permissions:
       contents: read
       packages: read
     environment:
       name: test
       url: https://${{ vars.SITE_ADDRESS }}
-    env:
-      SERVER: ${{ vars.SERVER_USER || 'root' }}@${{ vars.SERVER_HOST }}
-      SITE_ADDRESS: ${{ vars.SITE_ADDRESS }}
-      ROLLBACK_TO: ${{ inputs.rollback_to }}
     steps:
+      # The archive comes from the chosen commit, the order of releases from the history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
-      - name: Deploy
-        env:
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - env:
+          SERVER: ${{ vars.SERVER_USER || 'root' }}@${{ vars.SERVER_HOST }}
+          SITE_ADDRESS: ${{ vars.SITE_ADDRESS }}
+          RELEASE: ${{ inputs.release }}
+          ROLLBACK_TO: ${{ inputs.rollback_to }}
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ github.token }}
-          MANIFEST: ${{ needs.images.outputs.manifest }}
+          MANIFEST: ${{ needs.select.outputs.manifest }}
         run: scripts/deploy/remote.sh
-      - if: ${{ success() && !inputs.rollback_to && needs.images.result == 'success' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: release-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
-          path: release.json
-          if-no-files-found: error
-
-  clean:
-    name: remove old images (${{ matrix.image }})
-    needs: deploy
-    # Not after a rollback: the release returned to may be an old one.
-    if: ${{ !cancelled() && needs.deploy.result == 'success' && !inputs.rollback_to }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        image: [api, web, worker, migrate]
-    steps:
-      - uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5.0.0
-        with:
-          package-name: wedding-planner-${{ matrix.image }}
-          package-type: container
-          min-versions-to-keep: 10

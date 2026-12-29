@@ -1,5 +1,6 @@
-# Puts a release that already ran on the test stand into production, or returns production to its
-# previous release. Started by hand only; the "production" environment asks for an approval.
+# Puts a release whose images passed the whole-stack test of deploy.yml into production, or returns
+# production to its previous release. Started by hand only; the "production" environment asks for an
+# approval.
 # Create that environment, with required reviewers, before the first run: see README, "Production".
 name: Production
 

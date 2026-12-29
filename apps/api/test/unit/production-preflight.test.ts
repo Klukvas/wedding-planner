@@ -1,34 +1,29 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
-import { proof, release, runner, services } from './script-fixtures.js';
+import { github, proof, release, runner, second, services } from './script-fixtures.js';
 
 const dirs: string[] = [];
 afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-const gh = `#!/bin/bash
-set -eu
-echo "$*" >>"$BOX/calls"
-case "$2" in
-  */compare/"$RELEASE"...main) cat compare ;;
-  */environments/production) cat environment ;;
-  */deployment-branch-policies) cat branches ;;
-  */actions/workflows/deploy.yml/runs?*) cat runs ;;
-  */actions/runs/71/attempts/2/jobs?*) cat jobs ;;
-  */actions/runs/71/artifacts?name=release-"$RELEASE"-71-2) cat artifacts ;;
-  */actions/artifacts/33/zip) cat proof.zip ;;
-  */actions/runs/83/approvals) cat approvals ;;
-  *) exit 44 ;;
-esac
-`;
+const files = {
+  compare: 'compare-' + release + '...main',
+  environment: 'environments-production',
+  branches: 'environments-production-deployment-branch-policies',
+  runs: 'actions-workflows-deploy.yml-runs-push',
+  artifacts: 'actions-runs-71-artifacts',
+  attempt: 'actions-runs-71-attempts-2',
+  jobs: 'actions-runs-71-attempts-2-jobs',
+  'proof.zip': 'actions-artifacts-33-zip',
+  approvals: 'actions-runs-83-approvals',
+};
 
 async function fixture() {
   const box = await runner(dirs);
-  await box.write('bin/gh', gh, 0o755);
+  const api = await github(box);
   const environment = {
     id: 8,
     name: 'production',
@@ -37,46 +32,14 @@ async function fixture() {
       { type: 'required_reviewers', reviewers: [{ type: 'User', reviewer: { id: 12 } }] },
     ],
   };
-  const success = { status: 'completed', conclusion: 'success' };
-  const run = {
-    ...success,
-    id: 71,
-    run_attempt: 2,
-    path: '.github/workflows/deploy.yml',
-    repository: { id: 13 },
-    head_repository: { id: 13 },
-    head_branch: 'main',
-    head_sha: release,
-    event: 'workflow_dispatch',
-  };
-  const artifact = {
-    id: 33,
-    name: 'release-' + release + '-71-2',
-    expired: false,
-    workflow_run: { id: 71 },
-  };
-  const jobs = ['images', 'deploy'].map((name) => ({
-    ...success,
-    name,
-    run_id: 71,
-    run_attempt: 2,
-  }));
-  const json = (file: string, value: unknown) => box.write(file, JSON.stringify(value));
-  const zip = async (value: unknown) => {
-    await json('release.json', value);
-    execFileSync('zip', ['-q', 'proof.zip', 'release.json'], { cwd: box.root });
-  };
-  await json('compare', { base_commit: { sha: release }, status: 'ahead' });
+  const json = (file: keyof typeof files, value: unknown) => api.json(files[file], value);
   await json('environment', environment);
   await json('branches', { total_count: 1, branch_policies: [{ type: 'branch', name: 'main' }] });
-  await json('runs', [{ workflow_runs: [run] }]);
-  await json('jobs', { jobs });
-  await json('artifacts', { artifacts: [artifact] });
   await json('approvals', [{ state: 'approved', environments: [environment], user: { id: 12 } }]);
-  await zip(proof());
   const check = (env = {}, args: string[] = []) =>
     box.exec(fromRoot('scripts/deploy/preflight.sh'), env, args);
-  return { ...box, check, environment, run, artifact, jobs, json, zip };
+  const remove = (file: keyof typeof files) => rm(box.path('api/' + files[file]));
+  return { ...box, ...api, check, environment, json, remove };
 }
 
 describe('production preflight', { timeout: 30_000 }, () => {
@@ -149,40 +112,44 @@ describe('production preflight', { timeout: 30_000 }, () => {
       await box.json('environment', { ...box.environment, ...fields });
       expect((await box.check()).ok).toBe(false);
     }
-    await rm(box.path('environment'));
+    await box.remove('environment');
     expect((await box.check()).ok).toBe(false);
     expect(await box.read('calls')).not.toContain('actions/');
   });
 
-  it('excludes unbuilt, failed, foreign and rollback runs and expired or unrelated artifacts', async () => {
+  it('excludes foreign runs, failed attempts, untested and expired or unrelated artifacts', async () => {
     const box = await fixture();
     for (const runs of [
       [],
-      [{ ...box.run, conclusion: 'failure' }],
       [{ ...box.run, event: 'pull_request' }],
       [{ ...box.run, head_repository: { id: 15 } }],
-      [{ ...box.run, head_sha: 'b'.repeat(40) }],
+      [{ ...box.run, head_sha: second }],
     ]) {
-      await box.json('runs', [{ workflow_runs: runs }]);
+      await box.json('runs', { workflow_runs: runs });
       expect((await box.check()).ok).toBe(false);
     }
-    await box.json('runs', [{ workflow_runs: [box.run] }]);
+    await box.json('runs', { workflow_runs: [box.run] });
+    await box.json('attempt', box.attempt(2, { conclusion: 'failure' }));
+    expect((await box.check()).ok).toBe(false);
+    await box.json('attempt', box.attempt());
+    // The jobs of an old stand deployment, a failed stack, a stack of another attempt.
     for (const jobs of [
-      [box.jobs[1]],
-      [box.jobs[0], { ...box.jobs[1], conclusion: 'failure' }],
-      [{ ...box.jobs[0], conclusion: 'skipped' }, box.jobs[1]],
-      [{ ...box.jobs[0], run_attempt: 1 }, box.jobs[1]],
+      box.jobs(2, ['images', 'deploy']),
+      box.jobs(2).map((job) => (job.name === 'stack' ? { ...job, conclusion: 'failure' } : job)),
+      box.jobs(2).map((job) => (job.name === 'stack' ? { ...job, run_attempt: 1 } : job)),
     ]) {
       await box.json('jobs', { jobs });
-      expect((await box.check()).ok).toBe(false);
+      const result = await box.check();
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('passed the stack test');
     }
-    await box.json('jobs', { jobs: box.jobs });
+    await box.json('jobs', { jobs: box.jobs() });
     for (const fields of [
       { expired: true },
-      { name: 'release-' + release + '-71-1' },
+      { name: 'release-' + second + '-71-2' },
       { workflow_run: { id: 72 } },
     ]) {
-      await box.json('artifacts', { artifacts: [{ ...box.artifact, ...fields }] });
+      await box.json('artifacts', { artifacts: [{ ...box.artifact(), ...fields }] });
       expect((await box.check()).ok).toBe(false);
     }
     expect((await box.check({ OPERATION: 'rollback' })).ok).toBe(true);
@@ -195,24 +162,30 @@ describe('production preflight', { timeout: 30_000 }, () => {
     ['branches', [], 'actions: read'],
     ['compare', ['approved'], 'contents: read'],
     ['runs', [], 'actions: read'],
+    ['attempt', [], 'actions: read'],
     ['jobs', [], 'actions: read'],
     ['artifacts', [], 'actions: read'],
     ['proof.zip', [], 'actions: read'],
-  ])('names the right the token lacks when reading %s fails', async (file, args, right) => {
-    const box = await fixture();
-    await rm(box.path(file));
-    const result = await box.check({ ENVIRONMENT_ID: '8' }, args);
-    expect(result.ok).toBe(false);
-    expect(result.output).toContain('The job token needs ' + right);
-    expect(existsSync(box.path('output')) && (await box.read('output'))).not.toContain('manifest=');
-  });
+  ] as const)(
+    'names the right the token lacks when reading %s fails',
+    async (file, args, right) => {
+      const box = await fixture();
+      await box.remove(file);
+      const result = await box.check({ ENVIRONMENT_ID: '8' }, [...args]);
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('The job token needs ' + right);
+      expect(existsSync(box.path('output')) && (await box.read('output'))).not.toContain(
+        'manifest=',
+      );
+    },
+  );
 
   // The server receives the token of the approved job: the advice must not be to widen it.
-  it.each(['environment', 'branches', 'approvals'])(
+  it.each(['environment', 'branches', 'approvals'] as const)(
     'after the approval, says the job reads %s without actions: read on purpose',
     async (file) => {
       const box = await fixture();
-      await rm(box.path(file));
+      await box.remove(file);
       const result = await box.check({ ENVIRONMENT_ID: '8' }, ['approved']);
       expect(result.ok).toBe(false);
       expect(result.output).toContain('without actions: read on purpose');
@@ -221,13 +194,13 @@ describe('production preflight', { timeout: 30_000 }, () => {
     },
   );
 
-  it('rejects an open schema, missing digest, wrong architecture, attempt or repository', async () => {
+  it('rejects an open schema, missing digest, wrong architecture, later attempt or repository', async () => {
     const box = await fixture();
     const { images } = proof();
     for (const fields of [
       { extra: true },
       { run_id: '72' },
-      { run_attempt: '1' },
+      { run_attempt: '3' },
       { repository_id: '18' },
       { platform: 'linux/arm64' },
       { images: { ...images, web: undefined } },

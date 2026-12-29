@@ -22,10 +22,10 @@ missing() {
   $GITHUB_REF == refs/heads/main && $GITHUB_RUN_ATTEMPT == 1 ]] || fail 'dispatch a new run from main'
 [[ $OPERATION == deploy || $OPERATION == rollback ]] || fail 'unknown operation'
 [[ $RELEASE =~ ^[0-9a-f]{40}$ ]] || fail 'enter a full lowercase release SHA'
-compare=$(api 'contents: read' "compare/$RELEASE...main")
-jq -e --arg sha "$RELEASE" '
-  .base_commit.sha == $sha and (.status == "ahead" or .status == "identical")
-' <<<"$compare" >/dev/null || fail 'release is outside main'
+# Keeps fail, api and missing above: it defines only what is not there yet.
+# shellcheck source=scripts/deploy/release-proof.sh
+source "$(dirname "$0")/release-proof.sh"
+in_main "$RELEASE" || fail 'release is outside main'
 
 environment=$(api 'actions: read' environments/production)
 id=$(jq -er '
@@ -56,39 +56,10 @@ echo "environment_id=$id" >>"$GITHUB_OUTPUT"
 printf 'Production %s: `%s`\n' "$OPERATION" "$RELEASE" >>"$GITHUB_STEP_SUMMARY"
 [ "$OPERATION" = deploy ] || exit 0
 
-runs=$(api 'actions: read' "actions/workflows/deploy.yml/runs?branch=main&head_sha=$RELEASE&status=success&per_page=100" \
-  --paginate --slurp)
-runs=$(jq -r --arg sha "$RELEASE" --arg repo "$GITHUB_REPOSITORY_ID" '
-    .[].workflow_runs[] | select(.head_sha == $sha and .head_branch == "main"
-      and (.repository.id | tostring) == $repo and (.head_repository.id | tostring) == $repo
-      and .path == ".github/workflows/deploy.yml" and (.event == "push" or .event == "workflow_dispatch")
-      and .status == "completed" and .conclusion == "success") |
-    [.id,.run_attempt] | @tsv' <<<"$runs")
-archive=$(mktemp)
-trap 'rm -f "$archive"' EXIT
-while read -r run attempt; do
-  [[ $run =~ ^[1-9][0-9]*$ && $attempt =~ ^[1-9][0-9]*$ ]] || continue
-  name=release-$RELEASE-$run-$attempt
-  jobs=$(api 'actions: read' "actions/runs/$run/attempts/$attempt/jobs?per_page=100")
-  jq -e --arg run "$run" --arg attempt "$attempt" '
-    [.jobs[] | select((.run_id | tostring) == $run and ((.run_attempt // $attempt) | tostring) == $attempt
-      and .status == "completed" and .conclusion == "success") | .name] |
-    index("images") != null and index("deploy") != null
-  ' <<<"$jobs" >/dev/null || continue
-  artifact=$(api 'actions: read' "actions/runs/$run/artifacts?name=$name")
-  artifact=$(jq -r --arg name "$name" --arg run "$run" '
-    [.artifacts[] | select(.name == $name and .expired == false and (.workflow_run.id | tostring) == $run)]
-    | select(length == 1) | .[0].id' <<<"$artifact")
-  [[ $artifact =~ ^[1-9][0-9]*$ ]] || continue
-  api 'actions: read' "actions/artifacts/$artifact/zip" >"$archive"
-  [ "$(unzip -Z1 "$archive")" = release.json ] || fail 'unexpected proof archive'
-  proof=$(unzip -p "$archive" release.json |
-    validate_manifest "$GITHUB_REPOSITORY" "$GITHUB_REPOSITORY_ID" "$RELEASE" "$run" "$attempt")
-  echo "manifest=$proof" >>"$GITHUB_OUTPUT"
-  {
-    echo "[Stand attempt $attempt](https://github.com/$GITHUB_REPOSITORY/actions/runs/$run/attempts/$attempt)"
-    jq -r '.images | to_entries[] | "- \(.key) `\(.value)`"' <<<"$proof"
-  } >>"$GITHUB_STEP_SUMMARY"
-  exit 0
-done <<<"$runs"
-fail 'no successful stand deployment with an unexpired proof'
+find_proof "$RELEASE" ||
+  fail 'no unexpired proof that a push run of Check and deploy built this commit and passed the stack test'
+echo "manifest=$proof_manifest" >>"$GITHUB_OUTPUT"
+{
+  echo "[Tested in attempt $proof_attempt](https://github.com/$GITHUB_REPOSITORY/actions/runs/$proof_run/attempts/$proof_attempt)"
+  jq -r '.images | to_entries[] | "- \(.key) `\(.value)`"' <<<"$proof_manifest"
+} >>"$GITHUB_STEP_SUMMARY"

@@ -1,6 +1,6 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fromRoot } from '@wp/config/paths';
@@ -324,4 +324,118 @@ export async function runner(dirs: string[]) {
       proc.stdin.end();
     });
   return { ...box, env, exec };
+}
+
+/**
+ * The GitHub API as the job token sees it. A request reads api/<path with - for />, plus -push
+ * when it asks for push runs only. With --paginate --slurp it returns that page and any
+ * <file>.2, <file>.3 … as one list; a missing file is a failed read.
+ */
+const GH = `#!/bin/bash
+echo "$*" >>"$BOX/calls"
+[ "$1" = api ] || exit 43
+path=\${2#repos/$GITHUB_REPOSITORY/}
+query=
+case $path in *'?'*) query=\${path#*'?'} path=\${path%%'?'*} ;; esac
+key=$BOX/api/$(printf '%s' "$path" | tr / -)
+case "&$query&" in *'&event=push&'*) key=$key-push ;; esac
+[ -f "$key" ] || exit 44
+if [[ " $* " == *' --slurp '* ]]; then
+  [[ " $* " == *' --paginate '* ]] || exit 45
+  printf '['
+  cat "$key"
+  page=2
+  while [ -f "$key.$page" ]; do
+    printf ','
+    cat "$key.$page"
+    page=$((page + 1))
+  done
+  printf ']'
+else
+  cat "$key"
+fi
+`;
+
+export const second = 'b'.repeat(40);
+export const third = 'c'.repeat(40);
+
+/**
+ * One push run (71) whose attempt 2 built `release` and passed the stack test, listed with and
+ * without the push filter, with its jobs over all attempts.
+ */
+export async function github(box: Awaited<ReturnType<typeof runner>>, sha = release) {
+  await mkdir(box.path('api'));
+  await box.write('bin/gh', GH, 0o755);
+  const json = (key: string, value: unknown) => box.write('api/' + key, JSON.stringify(value));
+  const zip = async (value: unknown, id = 33) => {
+    await box.write('release.json', JSON.stringify(value));
+    await rm(box.path('proof.zip'), { force: true });
+    execFileSync('zip', ['-q', 'proof.zip', 'release.json'], { cwd: box.root });
+    await rename(box.path('proof.zip'), box.path(`api/actions-artifacts-${id}-zip`));
+    await rm(box.path('release.json'));
+  };
+  const success = { status: 'completed', conclusion: 'success' };
+  const run = {
+    id: 71,
+    run_attempt: 2,
+    path: '.github/workflows/deploy.yml',
+    repository: { id: 13 },
+    head_repository: { id: 13 },
+    head_branch: 'main',
+    head_sha: sha,
+    event: 'push',
+    ...success,
+  };
+  const artifact = (attempt = 2, id = 33) => ({
+    id,
+    name: `release-${sha}-71-${attempt}`,
+    expired: false,
+    workflow_run: { id: 71 },
+  });
+  const attempt = (n = 2, fields = {}) => ({ ...run, run_attempt: n, ...fields });
+  const jobs = (n = 2, names = ['check (code)', 'images', 'stack']) =>
+    names.map((name) => ({ ...success, name, run_id: 71, run_attempt: n }));
+  await json('compare-' + sha + '...main', { base_commit: { sha }, status: 'ahead' });
+  await json('actions-workflows-deploy.yml-runs-push', { workflow_runs: [run] });
+  await json('actions-workflows-deploy.yml-runs', { workflow_runs: [run] });
+  await json('actions-runs-71-jobs', { jobs: jobs() });
+  await json('actions-runs-71-artifacts', { artifacts: [artifact()] });
+  await json('actions-runs-71-attempts-2', attempt());
+  await json('actions-runs-71-attempts-2-jobs', { jobs: jobs() });
+  await zip(proof(sha));
+  return { json, zip, run, artifact, attempt, jobs };
+}
+
+type Node = string | { [key: string]: Node };
+
+/**
+ * Reads the block mappings of a workflow; lists and block scalars stay unread. No YAML parser is
+ * installed, and the permissions of a job need nothing more.
+ */
+export function mappings(text: string): Node {
+  const lines = text
+    .split('\n')
+    .map((line) => line.replace(/\s+#.*$/, '').replace(/^\s*#.*$/, ''))
+    .filter((line) => line.trim() !== '')
+    .map((line) => ({ indent: line.length - line.trimStart().length, text: line.trim() }));
+  let at = 0;
+  const scalar = (value: string): Node => {
+    const flow = value.match(/^\{(.*)\}$/);
+    if (!flow) return value.replace(/^(['"])(.*)\1$/, '$2');
+    const entries = flow[1]!.split(',').filter((entry) => entry.trim() !== '');
+    return Object.fromEntries(entries.map((entry) => entry.split(':').map((part) => part.trim())));
+  };
+  const block = (indent: number): Node => {
+    const map: { [key: string]: Node } = {};
+    while (at < lines.length && lines[at]!.indent >= indent) {
+      const line = lines[at++]!;
+      const pair = line.text.match(/^([\w-]+):(?:\s+(.*))?$/);
+      if (line.indent > indent || !pair) continue;
+      const next = lines[at];
+      const nested = !pair[2] && next && next.indent > indent && !next.text.startsWith('-');
+      map[pair[1]!] = nested ? block(next.indent) : scalar(pair[2] ?? '');
+    }
+    return map;
+  };
+  return block(0);
 }

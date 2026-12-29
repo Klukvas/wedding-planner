@@ -18,7 +18,7 @@ for service in "${services[@]}"; do
   grep -Eiq 'manifest unknown|name unknown|MANIFEST_UNKNOWN|NAME_UNKNOWN' "$error" ||
     { echo "error: cannot check the $service production tag" >&2; exit 1; }
   [ "$(inspect_digest "$prefix-$service:$RELEASE")" = "$digest" ] ||
-    { echo "error: $service stand tag is missing or changed" >&2; exit 1; }
+    { echo "error: $service release tag is missing or changed" >&2; exit 1; }
   skopeo copy --all --preserve-digests "docker://$source_image" "docker://$destination"
   [ "$(inspect_digest "$destination")" = "$digest" ] ||
     { echo "error: $service copy did not match" >&2; exit 1; }

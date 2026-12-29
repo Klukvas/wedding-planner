@@ -309,7 +309,7 @@ SMOKE_CACERT="$PWD/var/local-root.crt" scripts/deploy/deploy.sh`,
     );
     await box.write('receive', 'source scripts/deploy/lib.sh --release-checks-only\n' + receiver);
     const result = await box.exec('-c', {}, [
-      `printf '%s\\n' test deploy ${release} site.example registry owner '' token | bash receive`,
+      `printf '%s\\n' test deploy ${release} site.example registry owner '' '' token | bash receive`,
     ]);
     expect(result.ok).toBe(false);
     expect(result.output).toContain('check current and its active link in the release directory');
