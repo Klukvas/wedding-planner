@@ -2,6 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import type { GuestListDto } from '@wp/core/contracts/guests';
 import { describe, expect, it, vi } from 'vitest';
 import { deleteOnce, once, restoreMissing } from '../src/components/guests/removal.js';
+import { ANSWER_LIMIT_MS, api } from '../src/lib/api/client.js';
 import { ApiError } from '../src/lib/api/error.js';
 
 const cache = { client: new QueryClient(), weddingId: 'w' };
@@ -62,6 +63,44 @@ describe('a delete whose reply is bad', () => {
     const read = vi.fn(listOf());
     await expect(deleteOnce(cache, ['a'], fail(409), read)).rejects.toThrow();
     expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('a household save whose bulk delete never answers', () => {
+  /** The guest delete the household form sends, through a connection that went silent. */
+  async function saveRemoval(read: () => Promise<GuestListDto | null>) {
+    vi.useFakeTimers();
+    vi.stubGlobal('document', { cookie: '' });
+    vi.stubGlobal(
+      'fetch',
+      (_url: string, init: RequestInit) =>
+        new Promise((_resolve, reject) =>
+          init.signal?.addEventListener('abort', () => reject(init.signal!.reason)),
+        ),
+    );
+    const send = () =>
+      api('/weddings/w/guests/bulk', { method: 'POST', body: { action: 'delete' } });
+    const outcome = deleteOnce(cache, ['a'], send, read, 'h').then(
+      () => 'saved',
+      (error: unknown) => error,
+    );
+    try {
+      await vi.advanceTimersByTimeAsync(ANSWER_LIMIT_MS);
+      return await Promise.race([outcome, Promise.resolve('still saving')]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  }
+
+  it('recovers once the list shows the guest gone', async () => {
+    expect(await saveRemoval(listOf('h'))).toBe('saved');
+  });
+
+  it('stops with a failure the form can show while the guest is still listed', async () => {
+    const read = async () =>
+      ({ households: [{ id: 'h', guests: [{ id: 'a' }] }] }) as unknown as GuestListDto;
+    expect(await saveRemoval(read)).toEqual(new ApiError('network', 0));
   });
 });
 
