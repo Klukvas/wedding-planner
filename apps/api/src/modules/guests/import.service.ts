@@ -16,21 +16,19 @@ import { parseGuestText } from '@wp/core/guests/import-text';
 import { defaultHouseholdName } from '@wp/core/guests/names';
 import { randomPublicId } from '@wp/core/tokens';
 import type { Db, DbClient, Wedding } from '@wp/db';
-import type { Redis } from 'ioredis';
 import type { z } from 'zod';
 import { ActivityLog } from '../../infra/activity-log.js';
-import { DB, REDIS } from '../../infra/tokens.js';
+import { DB } from '../../infra/tokens.js';
 import { lockWedding, transact } from '../../infra/transaction.js';
 import { userActor } from './actor.js';
 import { assertRoomForGuests, eventIdsOf, type Caller } from './guests.service.js';
 import { readUpload } from './import-files.js';
+import { ImportStore, type PreviewOwner } from './import-store.js';
 
 type Stored =
   | { source: 'text'; encoding: null; text: string }
   | { source: 'csv' | 'xlsx'; encoding: string | null; rows: string[][] };
 
-const KEEP_SECONDS = 3600;
-const key = (weddingId: string, importId: string) => `import:${weddingId}:${importId}`;
 const bounds = {
   maxHouseholdSize: LIMITS.maxHouseholdSize,
   maxTags: LIMITS.maxTagsPerGuest,
@@ -63,53 +61,56 @@ const existingNames = (db: DbClient, weddingId: string) =>
     select: { firstName: true, lastName: true },
   });
 
+const ownerOf = ({ context, session }: Caller): PreviewOwner => ({
+  weddingId: context.wedding.id,
+  userId: session.user.id,
+});
+
 /**
- * Two steps: the preview keeps the source in Redis for an hour, the commit parses it again with
- * the chosen columns. The activity log entry of a commit is what makes it idempotent.
+ * Two steps: the preview keeps the source for half an hour (ImportStore), the commit parses it
+ * again with the chosen columns. Only the person who made a preview can use it. The activity
+ * log entry of a commit is what makes it idempotent.
  */
 @Injectable()
 export class ImportService {
   constructor(
     @Inject(DB) private readonly db: Db,
-    @Inject(REDIS) private readonly redis: Redis,
+    private readonly store: ImportStore,
     private readonly activity: ActivityLog,
   ) {}
 
-  private async load(weddingId: string, importId: string): Promise<Stored | null> {
-    const raw = await this.redis.get(key(weddingId, importId));
-    return raw ? (JSON.parse(raw) as Stored) : null;
-  }
-
   private async source(
-    weddingId: string,
+    owner: PreviewOwner,
     file: Buffer | undefined,
     input: z.output<typeof importPreviewSchema>,
-  ): Promise<Stored> {
-    if (file) return readUpload(file);
+  ): Promise<{ stored: Stored; importId: string }> {
+    if (file) return this.keep(owner, await readUpload(file));
     if (input.text !== undefined) {
       if (input.text.split('\n').length > LIMITS.importMaxRows) {
         throw new AppError('payload_too_large', 'Too many rows', {
           maxRows: LIMITS.importMaxRows,
         });
       }
-      return { source: 'text', encoding: null, text: input.text };
+      return this.keep(owner, { source: 'text', encoding: null, text: input.text });
     }
-    const stored = input.importId ? await this.load(weddingId, input.importId) : null;
-    if (!stored) throw new AppError(input.importId ? 'not_found' : 'validation_failed');
-    return stored;
+    // Only a re-mapping keeps the id: a new source must not inherit an earlier commit.
+    if (!input.importId) throw new AppError('validation_failed');
+    const stored = await this.store.renew<Stored>(owner, input.importId);
+    if (!stored) throw new AppError('not_found');
+    return { stored, importId: input.importId };
+  }
+
+  private async keep(owner: PreviewOwner, stored: Stored) {
+    return { stored, importId: await this.store.save(owner, stored) };
   }
 
   async preview(
-    { context }: Caller,
+    caller: Caller,
     file: Buffer | undefined,
     input: z.output<typeof importPreviewSchema>,
   ): Promise<ImportPreviewDto> {
-    const { wedding } = context;
-    const stored = await this.source(wedding.id, file, input);
-    // Only a re-mapping keeps the id: a new source must not inherit an earlier commit.
-    const fresh = file !== undefined || input.text !== undefined;
-    const importId = !fresh && input.importId ? input.importId : randomUUID();
-    await this.redis.set(key(wedding.id, importId), JSON.stringify(stored), 'EX', KEEP_SECONDS);
+    const { wedding } = caller.context;
+    const { stored, importId } = await this.source(ownerOf(caller), file, input);
 
     const { households, issues, shape } = parseStored(stored, wedding, input);
     const duplicates = findDuplicates(households, await existingNames(this.db, wedding.id));
@@ -159,7 +160,11 @@ export class ImportService {
     input: z.output<typeof importCommitSchema>,
   ): Promise<ImportResultDto> {
     const { wedding } = caller.context;
-    const stored = await this.load(wedding.id, input.importId);
+    const owner = ownerOf(caller);
+    // Unpacked and parsed before the wedding is locked: the data under one id never changes, and
+    // the claim below decides whether this commit may use it.
+    const stored = await this.store.read<Stored>(owner, input.importId);
+    const parsed = stored && parseStored(stored, wedding, input);
 
     return transact(
       this.db,
@@ -171,9 +176,11 @@ export class ImportService {
         if (done) {
           return { ...(done.meta as Omit<ImportResultDto, 'repeated'>), repeated: true };
         }
-        if (!stored) throw new AppError('not_found');
+        // A rollback puts the claimed preview back, so a failed import can be tried again.
+        if (!parsed || !(await this.store.claim(tx, owner, input.importId))) {
+          throw new AppError('not_found');
+        }
 
-        const parsed = parseStored(stored, wedding, input);
         const households = input.skipDuplicates
           ? withoutExisting(parsed.households, await existingNames(tx, wedding.id))
           : parsed.households;

@@ -185,7 +185,8 @@ dump_database() (
   partial=$target.partial
   # Held while writing: see remove_unfinished_dumps.
   exec 9>>"$(dirname "$target")/.dump.lock" && flock -s 9 || return 1
-  dump() { compose exec -T postgres pg_dump -U wedding -Fc wedding </dev/null; }
+  # Unlogged tables hold only previews of guest lists, which must not outlive their half hour.
+  dump() { compose exec -T postgres pg_dump -U wedding -Fc --no-unlogged-table-data wedding </dev/null; }
   # A dump that cannot be read to the end cannot be restored either.
   check() { compose exec -T postgres pg_restore -f /dev/null; }
   if [ -n "$key" ]; then

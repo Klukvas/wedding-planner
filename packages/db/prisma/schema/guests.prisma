@@ -305,3 +305,23 @@ model DeliveryLog {
   @@index([weddingId, createdAt])
   @@index([householdId])
 }
+
+/// A guest list read for a preview, kept until it is committed or 30 minutes pass: gzip of the
+/// parsed JSON. The table is UNLOGGED (see its migration), so it writes no WAL and backups
+/// leave its rows out.
+model ImportPreview {
+  id        String   @id
+  weddingId String
+  wedding   Wedding  @relation(fields: [weddingId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  data      Bytes
+  /// Bytes of `data`, summed for the budget of all previews.
+  size      Int
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([weddingId, userId])
+  @@index([userId, createdAt])
+  @@index([expiresAt])
+}

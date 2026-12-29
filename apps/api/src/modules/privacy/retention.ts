@@ -15,6 +15,7 @@ import { NotificationLease } from '../../infra/notification-lease.js';
 import { DB, LOGGER, REPORTER } from '../../infra/tokens.js';
 import { lockWedding, transact } from '../../infra/transaction.js';
 import { OperatorAlert, type ErrorReporter } from '../../providers/sentry.js';
+import { sweepPreviews } from '../guests/import-store.js';
 import { eraseDayContacts } from './day-contacts.js';
 import { DeletionService } from './deletion.service.js';
 import { dropDietExports, DietExports } from './diet-exports.js';
@@ -95,6 +96,10 @@ export class Retention implements OnModuleInit {
   }
 
   async run(now: Date, signal?: AbortSignal): Promise<void> {
+    // Expired previews are never read again; this gives their room back.
+    await sweepPreviews(this.db).catch((error: unknown) => {
+      this.logger.error({ err: error }, 'Expired guest list previews not removed');
+    });
     await this.forgetDeletedHouseholds(now);
     // Two days of slack cover every timezone; the step decides exactly.
     const latest = addDays(

@@ -19,6 +19,7 @@ model User {
   sentTeamInvites     TeamInvite[]             @relation("TeamInviteSender")
   acceptedTeamInvites TeamInvite[]             @relation("TeamInviteAcceptor")
   payments            Payment[]
+  importPreviews      ImportPreview[]
 }
 
 model Session {

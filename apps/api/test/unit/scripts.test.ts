@@ -244,6 +244,17 @@ describe('backup and restore', { timeout: 15_000 }, () => {
     expect(composeCalls(await box.calls())).toEqual([]);
   });
 
+  it('leave the previews of guest lists out of every dump', async () => {
+    const box = await sandbox(['BACKUP_KEY_FILE=$ROOT/key']);
+    await box.run(BACKUP);
+    const dump = (await box.list()).find((name) => name.startsWith('db-'))!;
+    await box.run(RESTORE, [join(box.backups, dump), '--yes']);
+    const dumps = (await box.calls()).filter((line) => line.includes(' pg_dump '));
+    // The nightly copy and the safety copy before the restore.
+    expect(dumps).toHaveLength(2);
+    for (const line of dumps) expect(line).toContain(' --no-unlogged-table-data ');
+  });
+
   it('restore without building, and keeps the replaced database encrypted', async () => {
     const box = await sandbox(['BACKUP_KEY_FILE=$ROOT/key']);
     await box.run(BACKUP);

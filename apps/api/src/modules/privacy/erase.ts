@@ -179,6 +179,8 @@ export async function purgeWedding(
   });
   await tx.guest.updateMany({ where: old, data: { logisticsNote: null } });
   await tx.householdMessage.deleteMany({ where: old });
+  // A waiting guest list holds contacts too; whoever was importing reads the file again.
+  await tx.importPreview.deleteMany({ where: { weddingId } });
   const dropped = await dropDietExports(tx, weddingId, before);
   await tx.exportJob.deleteMany({
     where: { ...old, OR: [{ errorCode: null }, { errorCode: { not: DATA_REMOVED } }] },
