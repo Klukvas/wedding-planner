@@ -1,6 +1,7 @@
 import { getBrand } from '@wp/config/brand';
 import type { Locale } from '@wp/config/locales';
 import { ChevronDown } from 'lucide-react';
+import { headers } from 'next/headers';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
@@ -8,6 +9,8 @@ import { ButtonLink } from '@/components/ui/button';
 import { cx } from '@/components/ui/cx';
 import { Wordmark } from '@/components/ui/wordmark';
 import { LOCALE_NAMES } from '@/lib/locales';
+import { COUNTER_HEADER, metrilarkKey } from '@/lib/metrilark/config';
+import { Counter } from './counter';
 import css from './landing.module.css';
 import { LanguageLinks } from './language-links';
 import { pagePath, PUBLIC_PAGES, type PublicPage } from './site';
@@ -25,11 +28,14 @@ export async function PageShell({
   page: PublicPage;
   children: ReactNode;
 }) {
-  const [t, common] = await Promise.all([
+  const [t, common, requestHeaders] = await Promise.all([
     getTranslations({ locale, namespace: 'landing' }),
     getTranslations({ locale, namespace: 'common' }),
+    headers(),
   ]);
   const brand = getBrand();
+  // Only the proxy sets this header, and only after it opened the page's policy for the counter.
+  const counterKey = requestHeaders.get(COUNTER_HEADER) === '1' ? metrilarkKey() : undefined;
   const home = pagePath(locale, 'home');
   const links = [
     { key: 'couples', href: `${home}#couples` },
@@ -54,6 +60,7 @@ export async function PageShell({
 
   return (
     <div className="flex min-h-dvh flex-col">
+      {counterKey ? <Counter projectKey={counterKey} /> : null}
       <a
         href="#content"
         className="sr-only z-20 rounded-m bg-text px-4 py-3 text-text-on-ink focus:not-sr-only focus:absolute focus:top-2 focus:left-2"

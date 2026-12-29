@@ -1,5 +1,6 @@
 import { getFeatures } from '@wp/config/features';
 import { DEV_INTERNAL_API_SECRET } from '@wp/config/runtime';
+import { metrilarkKeyProblem } from '../metrilark/config';
 
 type Env = Record<string, string | undefined>;
 
@@ -11,6 +12,9 @@ export function startupProblems(env: Env = process.env): string[] {
   } catch (error) {
     problems.push((error as Error).message);
   }
+  // A mistyped key would silently count nothing; the message names the setting, not its value.
+  const counterKey = metrilarkKeyProblem(env);
+  if (counterKey) problems.push(counterKey);
   if (env.NODE_ENV !== 'production') return problems;
 
   const secret = env.INTERNAL_API_SECRET ?? '';

@@ -57,7 +57,7 @@ read_settings() {
       COMPOSE_PROJECT_NAME|DEPLOY_TARGET|SITE_ADDRESS|WEB_ORIGIN|BRAND_DOMAIN|MAIL_FROM|SUPPORT_EMAIL|\
       POSTGRES_PASSWORD|APP_SECRET|INTERNAL_API_SECRET|INVITE_TOKEN_SECRET|COOKIE_SECURE|\
       MAIL_DRIVER|RESEND_API_KEY|STORAGE_DRIVER|ALLOW_LOCAL_STORAGE|S3_*|BACKUP_*|\
-      PAYMENTS_DRIVER|CREEM_*|FEATURE_*|LLM_*|IMAGE_DRIVER|FAL_*|SENTRY_DSN|\
+      PAYMENTS_DRIVER|CREEM_*|FEATURE_*|LLM_*|IMAGE_DRIVER|FAL_*|SENTRY_DSN|METRILARK_PROJECT_KEY|\
       HTTP_PORT|HTTPS_PORT|IMAGE_PREFIX|RELEASE_DIR|RESTORE_DB|LOG_LEVEL|MAIL_RATE_PER_SECOND) ;;
       *) invalid 'ENV_FILE (unknown setting)' ;;
     esac
@@ -133,6 +133,10 @@ check_settings() {
     # The Node SDK splits on the last slash, even inside a query.
     [[ ${settings[SENTRY_DSN]} =~ ^[^?]+/[0-9]+(\?[^/]*)?$ ]] ||
       invalid 'SENTRY_DSN (end the path with the numeric project ID and avoid slashes in the query)'
+  fi
+  if [ -n "${settings[METRILARK_PROJECT_KEY]:-}" ]; then
+    [[ ${settings[METRILARK_PROJECT_KEY]} =~ ^mlk_prod_pk_[0-9a-hjkmnp-tv-z]{33}$ ]] ||
+      invalid 'METRILARK_PROJECT_KEY (use the production key mlk_prod_pk_..., or leave it empty)'
   fi
   check_ports_format
   local secrets=(POSTGRES_PASSWORD APP_SECRET INTERNAL_API_SECRET INVITE_TOKEN_SECRET)

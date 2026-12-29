@@ -3,6 +3,7 @@ import { apiInternalUrl, webOrigin } from '@wp/config/runtime';
 import { LOCALE_COOKIE, SESSION_COOKIE } from '@wp/core/http';
 import { NextResponse, type NextRequest } from 'next/server';
 import { LOCALE_HEADER, negotiateLocale } from './i18n/locale';
+import { COUNTER_HEADER, counterAllowed, metrilarkKey } from './lib/metrilark/config';
 import { internalHeaders } from './lib/security/forwarding';
 import {
   contentSecurityPolicy,
@@ -14,6 +15,8 @@ import {
 export function proxy(request: NextRequest): NextResponse {
   const { pathname, search } = request.nextUrl;
   const requestHeaders = new Headers(request.headers);
+  // Ours alone to set: removed first, so no route ever sees a value a client sent.
+  requestHeaders.delete(COUNTER_HEADER);
   for (const [name, value] of Object.entries(
     internalHeaders(request.headers.get('x-forwarded-for')),
   )) {
@@ -55,17 +58,27 @@ export function proxy(request: NextRequest): NextResponse {
     return NextResponse.redirect(target, 307);
   }
 
+  const counter = counterAllowed({
+    key: metrilarkKey(),
+    host: request.headers.get('host'),
+    origin: webOrigin(),
+    pathname,
+    dnt: request.headers.get('dnt'),
+    gpc: request.headers.get('sec-gpc'),
+  });
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const csp = contentSecurityPolicy({
     nonce,
     https,
     isDev: process.env.NODE_ENV === 'development',
+    counter,
   });
   // Next reads the nonce for its own scripts from the request's policy header.
   requestHeaders.set('content-security-policy', csp);
   requestHeaders.set('x-nonce', nonce);
   requestHeaders.set(LOCALE_HEADER, locale);
   requestHeaders.set(PATH_HEADER, pathname + search);
+  if (counter) requestHeaders.set(COUNTER_HEADER, '1');
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set('Content-Security-Policy', csp);
