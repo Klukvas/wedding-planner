@@ -21,6 +21,7 @@ afterEach(async () => {
 
 const rmem = '4096 65536 262144';
 const setting = 'net.ipv4.tcp_rmem=' + rmem;
+const volumes = { caddy: { sysctls: { unrelated: '1' } } };
 
 /** What `docker compose config --format json caddy` prints, laid out as Compose lays it out. */
 function composeConfig(
@@ -30,9 +31,9 @@ function composeConfig(
     // Settings of other services are not Caddy's.
     api: { image: 'api', sysctls: { 'net.core.somaxconn': '1024' } },
     caddy: { image: 'caddy:2.10.2-alpine', networks: { default: null }, ...caddy, volumes: [] },
-    web: { image: 'web' },
+    web: { image: 'web', network_mode: 'none' },
   };
-  return JSON.stringify({ name: 'wedding', services }, null, 2) + '\n';
+  return JSON.stringify({ name: 'wedding', services, volumes }, null, 2) + '\n';
 }
 
 // The calls of the network check. A throwaway container is refused the setting named in REFUSE,
@@ -43,7 +44,15 @@ if [[ $GONE && "$*" == "image inspect $GONE" ]]; then exit 1; fi
 if [[ $REFUSE && "$*" == *' up '* && "$*" != *' api worker web' ]]; then exit 1; fi
 case "$*" in
   version) [ -z "$NO_DOCKER" ]; exit ;;
-  *' config --format json caddy') [ -z "$NO_CONFIG" ] && cat "$BOX/config.json"; exit ;;
+  *' config --format json caddy')
+    [ -z "$NO_CONFIG" ] && cat "$BOX/config.json" || exit 1
+    if [ -f "$BOX/config-tail" ]; then
+      sleep 0.1
+      cat "$BOX/config-tail" || exit 1
+      touch "$BOX/config-complete"
+      exit "$CONFIG_STATUS"
+    fi
+    exit 0 ;;
   *' ps --status running --quiet caddy') if [ -z "$CADDY_DOWN" ]; then echo caddy; fi; exit 0 ;;
   # Whether the running Caddy has INTERNAL_API_SECRET, as caddy-env says: "old" was started before
   # it had one, "gone" cannot be read.
@@ -1239,6 +1248,37 @@ describe('a server that refuses the network setting of Caddy', { timeout: 30_000
     expect(result.output).not.toContain('refuses the network setting');
     expect(await box.read('docker.log')).not.toMatch(untouched);
     expect(existsSync(box.path('rolled-back'))).toBe(false);
+  });
+
+  it.each([0, 1])('reads through the last write of Compose (exit %i)', async (status) => {
+    const box = await upgrade();
+    const config = composeConfig();
+    const split = config.indexOf('    "web":');
+    // Fill mawk's input buffer so it sees the end of Caddy before the second write.
+    await box.write('config.json', config.slice(0, split) + ' '.repeat(8192) + '\n');
+    await box.write('config-tail', config.slice(split));
+    const result = await box.deploy({ CONFIG_STATUS: String(status) });
+    expect(existsSync(box.path('config-complete'))).toBe(true);
+    const log = await box.read('docker.log');
+    expect(result.ok, result.output).toBe(status === 0);
+    if (status === 0) {
+      expect(probes(log)).toEqual([
+        `run --rm --pull never --network bridge --sysctl ${setting} --entrypoint true wedding-planner-migrate:r3`,
+      ]);
+    } else {
+      expect(result.output).toContain('cannot read the settings of caddy');
+      expect(log).not.toMatch(untouched);
+      expect(probes(log)).toEqual([]);
+    }
+  });
+
+  it('stops when only a volume is named caddy', async () => {
+    const box = await upgrade();
+    await box.write('config.json', JSON.stringify({ services: {}, volumes }, null, 2));
+    const result = await box.deploy();
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('cannot read the settings of caddy');
+    expect(await box.read('docker.log')).not.toMatch(untouched);
   });
 
   it('stops on a setting it cannot read rather than skip the check', async () => {
