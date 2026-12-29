@@ -25,6 +25,7 @@ import {
   WeddingAccess,
 } from '../../access/decorators.js';
 import type { SessionContext, StudioContext, WeddingContext } from '../../access/types.js';
+import { BulkWrite } from '../../common/bulk-write.js';
 import { ZodBody, ZodParams } from '../../common/zod.js';
 import { WeddingsService } from './weddings.service.js';
 
@@ -116,6 +117,7 @@ export class StudioWeddingsController {
   }
 
   @StudioAccess('member', 'weddings', 'write')
+  @BulkWrite()
   @Post(':weddingId/duplicate')
   duplicate(
     @ZodParams(studioWeddingParamsSchema) params: z.output<typeof studioWeddingParamsSchema>,

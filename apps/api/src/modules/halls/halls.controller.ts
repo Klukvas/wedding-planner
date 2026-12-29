@@ -15,6 +15,7 @@ import { studioParamsSchema } from '@wp/core/contracts/studio';
 import type { z } from 'zod';
 import { CurrentSession, CurrentStudio, StudioAccess } from '../../access/decorators.js';
 import type { SessionContext, StudioContext } from '../../access/types.js';
+import { BulkWrite } from '../../common/bulk-write.js';
 import { ZodBody, ZodParams, ZodQuery } from '../../common/zod.js';
 import { IfMatch } from '../floor/if-match.js';
 import { HallsService } from './halls.service.js';
@@ -91,6 +92,7 @@ export class HallsController {
   }
 
   @StudioAccess('member', 'halls', 'write')
+  @BulkWrite()
   @Post(':hallId/apply')
   @HttpCode(200)
   apply(

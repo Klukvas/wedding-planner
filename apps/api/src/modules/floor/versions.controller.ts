@@ -10,6 +10,7 @@ import {
 import type { z } from 'zod';
 import { CurrentSession, Feature, WeddingAccess } from '../../access/decorators.js';
 import type { SessionContext } from '../../access/types.js';
+import { BulkWrite } from '../../common/bulk-write.js';
 import { ZodBody, ZodParams } from '../../common/zod.js';
 import { VersionsService } from './versions.service.js';
 
@@ -28,6 +29,7 @@ export class VersionsController {
   }
 
   @WeddingAccess('seating', 'write')
+  @BulkWrite()
   @Post()
   save(
     @ZodParams(floorParamsSchema) ref: FloorParams,
@@ -57,6 +59,7 @@ export class VersionsController {
 
   @WeddingAccess('seating', 'write')
   @HttpCode(200)
+  @BulkWrite()
   @Post(':versionId/restore')
   restore(
     @ZodParams(versionParamsSchema) { versionId, ...ref }: VersionParams,

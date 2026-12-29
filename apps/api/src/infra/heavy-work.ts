@@ -6,20 +6,44 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { AppError } from '@wp/core/errors';
 import type { RequestHandler } from 'express';
 
-const ACTIVE = 2;
-// Each user has at most two uploads in flight (common/bounded-upload.ts), so one account cannot
-// fill this line. Even at 10 MiB each, queued inputs total at most 160 MiB.
-const WAITING = 16;
-// Previews and commits name their owner, so one account sending many at once cannot take
-// the waiting places that other people's uploads need.
-const PER_OWNER = 2;
-const OWNER_RETRY_AFTER_SECONDS = 5;
+export interface QueueLimits {
+  active: number;
+  waiting: number;
+  /** Running or waiting work of one owner; work without an owner is not counted. */
+  perOwner: number;
+  /** The answer when every waiting place is taken. */
+  full: () => AppError;
+  /** The answer when the owner already holds all of theirs. */
+  ownerFull: () => AppError;
+}
 
+const HEAVY_WORK: QueueLimits = {
+  active: 2,
+  // Each user has at most two uploads in flight (common/bounded-upload.ts), so one account cannot
+  // fill this line. Even at 10 MiB each, queued inputs total at most 160 MiB.
+  waiting: 16,
+  // Previews and commits name their owner, so one account sending many at once cannot take
+  // the waiting places that other people's uploads need.
+  perOwner: 2,
+  full: () => new AppError('rate_limited', 'Wait for the current uploads', { retryAfter: 30 }),
+  ownerFull: () => new AppError('rate_limited', 'Wait for your current lists', { retryAfter: 5 }),
+};
+
+/** First in, first out; a waiter whose signal aborts leaves the line and never starts. */
 export class WorkQueue {
-  private free = ACTIVE;
+  private free: number;
   private readonly waiting: (() => void)[] = [];
   /** Running or waiting work per owner. */
   private readonly owners = new Map<string, number>();
+
+  constructor(private readonly limits: QueueLimits = HEAVY_WORK) {
+    this.free = limits.active;
+  }
+
+  /** Nothing runs and nothing waits. */
+  get idle(): boolean {
+    return this.free === this.limits.active;
+  }
 
   async run<T>(work: () => Promise<T>, signal?: AbortSignal, owner?: string): Promise<T> {
     signal?.throwIfAborted();
@@ -34,11 +58,7 @@ export class WorkQueue {
   private enter(owner: string | undefined): () => void {
     if (owner === undefined) return () => {};
     const held = this.owners.get(owner) ?? 0;
-    if (held >= PER_OWNER) {
-      throw new AppError('rate_limited', 'Wait for your current lists', {
-        retryAfter: OWNER_RETRY_AFTER_SECONDS,
-      });
-    }
+    if (held >= this.limits.perOwner) throw this.limits.ownerFull();
     this.owners.set(owner, held + 1);
     return () => {
       const left = (this.owners.get(owner) ?? 1) - 1;
@@ -62,9 +82,7 @@ export class WorkQueue {
   }
 
   private wait(signal?: AbortSignal): Promise<void> {
-    if (this.waiting.length >= WAITING) {
-      throw new AppError('rate_limited', 'Wait for the current uploads', { retryAfter: 30 });
-    }
+    if (this.waiting.length >= this.limits.waiting) throw this.limits.full();
     return new Promise<void>((resolve, reject) => {
       const start = () => {
         signal?.removeEventListener('abort', cancel);

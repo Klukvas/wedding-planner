@@ -10,6 +10,7 @@ import { weddingParamsSchema } from '@wp/core/contracts/wedding';
 import type { z } from 'zod';
 import { CurrentSession, CurrentWedding, WeddingAccess } from '../../access/decorators.js';
 import type { SessionContext, WeddingContext } from '../../access/types.js';
+import { BulkWrite } from '../../common/bulk-write.js';
 import { ZodBody, ZodParams } from '../../common/zod.js';
 import { InvitesService } from './invites.service.js';
 
@@ -30,6 +31,7 @@ export class InvitesController {
   }
 
   @WeddingAccess('invitation', 'write')
+  @BulkWrite()
   @Post('invite-links')
   @HttpCode(200)
   async issueAll(

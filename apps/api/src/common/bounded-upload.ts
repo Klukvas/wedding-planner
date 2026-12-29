@@ -10,11 +10,14 @@ import {
   type NestInterceptor,
   type Type,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { MulterOptions } from '@nestjs/platform-express/multer/interfaces/multer-options.interface.js';
 import { AppError } from '@wp/core/errors';
 import type { Request, Response } from 'express';
 import type { Observable } from 'rxjs';
+import { isBulkWrite } from './bulk-write.js';
+import { admit, isUpload, keyOf, TAKES_UPLOAD } from './write-admission.js';
 
 /**
  * The largest body is 10 MiB, so 16 bodies hold at most 160 MiB. The heavy work after the body
@@ -62,14 +65,19 @@ export class UploadPool {
 /** One per API process, shared by every multipart route. */
 export const uploads = new UploadPool();
 
-/** What takes a place here; body-admission.ts counts every other large body. */
-export function isUpload(request: Request): boolean {
-  return Boolean(request.is('multipart/form-data'));
-}
+/**
+ * What takes a place here; body-admission.ts counts every other large body and the global write
+ * admission every other write.
+ */
+export { isUpload };
+
+const reflector = new Reflector();
 
 /**
  * Runs after the access guard, so request.session names the caller, and before Multer reads
- * anything. A refused request is answered without its body being read into memory.
+ * anything. A refused request is answered without its body being read into memory. The write
+ * place (common/write-admission.ts) is taken only once the body is in, so a slow upload does not
+ * keep the person's other saves waiting.
  */
 export function boundedUpload(
   field: string,
@@ -79,22 +87,35 @@ export function boundedUpload(
   const Files = FileInterceptor(field, options);
 
   class BoundedUpload implements NestInterceptor {
+    static readonly [TAKES_UPLOAD] = true;
     private readonly files = new Files() as NestInterceptor;
 
     intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
       const http = context.switchToHttp();
       const request = http.getRequest<Request>();
-      // A JSON request to the same route has nothing to buffer beyond the body parser's limit.
-      if (isUpload(request)) hold(pool, request, http.getResponse<Response>());
-      return Promise.resolve(this.files.intercept(context, next));
+      // A JSON request to the same route has nothing to buffer beyond the body parser's limit,
+      // and the global write admission has already given it its place.
+      if (!isUpload(request)) return Promise.resolve(this.files.intercept(context, next));
+      const response = http.getResponse<Response>();
+      const key = hold(pool, request, response);
+      // Multer has filled in the other fields by the time it hands on.
+      const admitted = {
+        handle: () => {
+          const bulk = isBulkWrite(reflector, context, request.body);
+          return admit(key, bulk, response, () => next.handle());
+        },
+      };
+      return Promise.resolve(this.files.intercept(context, admitted));
     }
   }
   return mixin(BoundedUpload);
 }
 
-function hold(pool: UploadPool, request: Request, response: Response): void {
+/** Takes an upload place and answers whose writes the upload counts against. */
+function hold(pool: UploadPool, request: Request, response: Response): string {
   const userId = request.session?.user.id;
-  if (!userId) throw new AppError('unauthenticated');
+  const key = keyOf(request);
+  if (!userId || !key) throw new AppError('unauthenticated');
   const release = pool.take(userId);
   if (!release) {
     throw new AppError('rate_limited', 'Too many uploads at once', {
@@ -108,4 +129,5 @@ function hold(pool: UploadPool, request: Request, response: Response): void {
     release();
     throw new AppError('bad_request', 'Upload cancelled');
   }
+  return key;
 }
