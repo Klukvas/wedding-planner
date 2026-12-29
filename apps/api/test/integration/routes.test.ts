@@ -47,7 +47,12 @@ function routes(): Route[] {
 describe('every route', () => {
   it('is found', () => {
     expect(routes().map((r) => r.name)).toEqual(
-      expect.arrayContaining(['GET health', 'POST auth/login', 'GET weddings/:weddingId']),
+      expect.arrayContaining([
+        'GET health',
+        'POST auth/login',
+        'GET weddings/:weddingId',
+        'POST internal/browser-reports',
+      ]),
     );
   });
 

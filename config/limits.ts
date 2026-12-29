@@ -47,4 +47,11 @@ export const LIMITS = {
   floorGridMaxCm: 25,
   undoSteps: 50,
   seatingPollSeconds: 3,
+
+  /**
+   * Browser error reports passed on to Sentry per 24 hours, for the whole app. The plan has no
+   * per-key limit, so this keeps a stranger from using up the quota that server errors need.
+   * The stand and production share that quota: together at most about 1,900 a month.
+   */
+  browserReportsPerDay: 30,
 } as const;

@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
+import { RequestMethod } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { pinoHttp } from 'pino-http';
@@ -8,6 +9,7 @@ import { ErrorFilter } from './common/error.filter.js';
 import { createLogger, NestPinoLogger, serializeRequest, type Logger } from './common/logger.js';
 import { describeError } from './common/safe-error.js';
 import { securityHeaders } from './common/security-headers.js';
+import { BROWSER_REPORTS_PATH } from './modules/monitoring/browser-reports.controller.js';
 import type { AppConfig } from './config/env.js';
 import { REPORTER } from './infra/tokens.js';
 import type { ErrorReporter } from './providers/sentry.js';
@@ -43,7 +45,10 @@ export function configureApp(app: NestExpressApplication, config: AppConfig, log
   );
   app.use(securityHeaders(config.cookieSecure));
   app.useBodyParser('json', { limit: '1mb' });
-  app.setGlobalPrefix('api/v1');
+  // Outside the prefix the web proxy forwards, so no browser can reach it.
+  app.setGlobalPrefix('api/v1', {
+    exclude: [{ path: BROWSER_REPORTS_PATH, method: RequestMethod.POST }],
+  });
   app.useGlobalFilters(new ErrorFilter(logger, app.get<ErrorReporter>(REPORTER)));
   app.enableShutdownHooks();
 }
