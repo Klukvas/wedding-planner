@@ -277,6 +277,7 @@ export function ShareDialog({
           <form
             noValidate
             onSubmit={(event) => void review(event)}
+            method="post"
             className="grid grid-cols-1 gap-4"
           >
             <Field label={t('role')} className="grid-cols-1">

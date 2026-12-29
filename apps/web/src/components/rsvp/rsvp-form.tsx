@@ -439,6 +439,7 @@ export function RsvpForm({
     <form
       ref={formElement}
       onSubmit={submit}
+      method="post"
       noValidate
       // A browser that restored old values here would show what the form does not hold.
       autoComplete="off"

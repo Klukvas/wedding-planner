@@ -144,6 +144,17 @@
 		import body_time 10s
 		import web_proxy
 	}
+	# A form sent before the page's scripts have loaded. The page loads again instead of a blank
+	# refusal; the body is never read. The address is relative and only plain paths qualify, so
+	# neither a forged Host nor a path such as //host, /\host or /%2F leads to another site.
+	@form {
+		method POST
+		header_regexp Content-Type (?i)^(?:application/x-www-form-urlencoded|multipart/form-data)\s*(?:;|$)
+		vars_regexp {http.request.uri} ^/(?:[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*/?)?(?:\?[A-Za-z0-9._~%&=+,:/-]*)?$
+	}
+	handle @form {
+		redir {http.request.uri} 303
+	}
 	@body not method GET HEAD OPTIONS
 	handle @body {
 		header Allow "GET, HEAD, OPTIONS"

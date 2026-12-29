@@ -185,6 +185,7 @@ export function AiPanel({
 
       <form
         className="grid gap-3"
+        method="post"
         onSubmit={(event) => {
           event.preventDefault();
           if (mood.trim().length < 3) return;
@@ -295,6 +296,7 @@ export function AiPanel({
         ) : (
           <form
             className="grid gap-3"
+            method="post"
             onSubmit={(event) => {
               event.preventDefault();
               if (idea.trim().length < 3) return;

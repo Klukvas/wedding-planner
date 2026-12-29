@@ -72,6 +72,7 @@ export function VersionsDialog({
       {canWrite ? (
         <form
           className="flex gap-2"
+          method="post"
           onSubmit={(event) => {
             event.preventDefault();
             void run('save', async () => {
