@@ -213,10 +213,12 @@ check_storage() (
       answer={}
     fi
     # Rules for the whole bucket only: one limited by a prefix or tag may miss the backups.
+    # NewerNoncurrentVersions keeps the last old versions forever, so such a rule does not count.
     total=$(jq -er --argjson lock "$lock" '[.Rules[]? | select(.Status == "Enabled"
         and ((.Filter // {}) | . == {} or . == {Prefix: ""}) and (.Prefix // "") == "")] as $rules
       | ([$rules[].Expiration.Days | numbers | select(. >= 1)] | min) as $current
-      | ([$rules[].NoncurrentVersionExpiration.NoncurrentDays | numbers | select(. >= 1)] | min) as $old
+      | ([$rules[].NoncurrentVersionExpiration | objects | select(has("NewerNoncurrentVersions") | not)
+          | .NoncurrentDays | numbers | select(. >= 1)] | min) as $old
       | select($current != null and $old != null) | [$current + $old, $lock] | max' <<<"$answer" 2>/dev/null) &&
       [ "$total" -le 29 ] ||
       fail "${prefix}BUCKET: needs a lifecycle rule that removes copies and their old versions within 29 days (see README, Hetzner)"

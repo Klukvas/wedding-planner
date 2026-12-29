@@ -13,8 +13,9 @@ keep=30
 # The bucket's lifecycle rule removes copies after 29 days at most. It runs at midnight UTC and
 # may be a day late; later than this it is not working.
 overdue=32
-# The shortest compliance lock that production-setup.sh accepts.
+# The shortest and the longest compliance lock that production-setup.sh accepts.
 lock_days=27
+lock_most=29
 # Set when the backup succeeded but something needs a look: the monitoring address hears /fail.
 warned=
 # Name the backup only after the lock, in the order journals are exported.
@@ -37,18 +38,20 @@ newest_copy() {
 # dump with its journal stays even when older: after a run of failures it is the only way back.
 # A copied file keeps its name but not its time: the name says when the data was taken.
 remove_old_copies() {
-  local cutoff file name kept failed=0 skip=()
+  local cutoff file name kept failed=0 dated
   cutoff=$(date -u -d "$keep days ago" +%Y%m%dT%H%M%SZ) || return 1
   kept=$(newest_copy)
-  [ -z "$kept" ] || skip=(! -name "db-$kept.dump" ! -name "db-$kept.dump.enc" ! -name "journal-$kept.jsonl")
   for file in "$directory"/{db,journal,before-restore}-*; do
     name=${file##*/}
     [ -f "$file" ] && [[ $name =~ ^(db|journal|before-restore)-([0-9]{8}T[0-9]{6}Z) ]] || continue
     case $name in "db-$kept.dump" | "db-$kept.dump.enc" | "journal-$kept.jsonl") continue ;; esac
     if [[ ${BASH_REMATCH[2]} < $cutoff ]]; then rm -f "$file" || failed=1; fi
   done
+  # Only names without a date fall back to the file time; the loop above has the dated ones.
+  dated='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z*'
   find "$directory" -maxdepth 1 -type f \
-    \( -name 'db-*' -o -name 'journal-*' -o -name 'before-restore-*' \) ${skip[@]+"${skip[@]}"} \
+    \( -name 'db-*' -o -name 'journal-*' -o -name 'before-restore-*' \) \
+    ! -name "db-$dated" ! -name "journal-$dated" ! -name "before-restore-$dated" \
     -mtime +"$keep" -delete || failed=1
   return "$failed"
 }
@@ -147,7 +150,8 @@ if [ -n "$bucket" ]; then
       die "backup upload failed. Check BACKUP_S3_BUCKET and its permissions"
   }
 
-  # A lock that was lifted or shortened lets a key on this server destroy the stored copies.
+  # A lock that was lifted or shortened lets a key on this server destroy the stored copies;
+  # a longer one keeps them past the promised 30 days.
   check_lock() {
     local answer enabled mode days
     answer=$(aws s3api get-object-lock-configuration --bucket "$bucket" --output text \
@@ -155,11 +159,11 @@ if [ -n "$bucket" ]; then
       answer=
     read -r enabled mode days <<<"$answer" || true
     if [ "$enabled" = Enabled ] && [ "$mode" = COMPLIANCE ] && [[ $days =~ ^[0-9]{1,6}$ ]] &&
-      [ "$days" -ge "$lock_days" ]; then
+      [ "$days" -ge "$lock_days" ] && [ "$days" -le "$lock_most" ]; then
       return 0
     fi
     warned=yes
-    echo "warning: the off-site copies are not locked in compliance mode for $lock_days days. Check the Object Lock of the backup bucket" >&2
+    echo "warning: the off-site copies are not locked in compliance mode for $lock_days to $lock_most days. Check the Object Lock of the backup bucket" >&2
   }
 
   # Nothing here deletes in the bucket. A late copy only warns: the backup itself succeeded.

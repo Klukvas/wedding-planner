@@ -343,6 +343,14 @@ describe('production setup', { timeout: 30_000 }, () => {
     [{ LIFECYCLE: 'none' }, 'within 29 days'],
     [{ LIFECYCLE: lifecycle({ Expiration: { Days: 29 } }) }, 'within 29 days'],
     [{ LIFECYCLE: lifecycle({ NoncurrentVersionExpiration: undefined }) }, 'within 29 days'],
+    [
+      {
+        LIFECYCLE: lifecycle({
+          NoncurrentVersionExpiration: { NoncurrentDays: 1, NewerNoncurrentVersions: 1 },
+        }),
+      },
+      'within 29 days',
+    ],
     [{ LIFECYCLE: lifecycle({ Filter: { Prefix: 'db-' } }) }, 'within 29 days'],
     [{ LIFECYCLE: lifecycle({ Status: 'Disabled' }) }, 'within 29 days'],
     [{ S3_FAIL: 'get-bucket-lifecycle' }, 'lifecycle check'],
