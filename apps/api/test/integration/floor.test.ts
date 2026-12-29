@@ -62,6 +62,27 @@ async function partner(scene: Scene): Promise<Client> {
   return other.client;
 }
 
+/**
+ * The couple, the other partner and two helpers. One person runs at most three writes at once
+ * (common/write-admission), so a race of many parallel writes needs several of them.
+ */
+async function editors(scene: Scene): Promise<Client[]> {
+  const people = [scene.client, await partner(scene)];
+  for (let i = 0; i < 2; i += 1) {
+    const helper = await signUp(t);
+    await t.db.weddingMember.create({
+      data: {
+        weddingId: scene.weddingId,
+        userId: helper.userId,
+        role: 'helper',
+        sections: ['seating'],
+      },
+    });
+    people.push(helper.client);
+  }
+  return people;
+}
+
 describe('access', () => {
   it('follows the seating section of the wedding', async () => {
     const scene = await createScene(t);
@@ -155,16 +176,20 @@ describe('access', () => {
 describe('plan and elements', () => {
   it('creates one plan per event, also under parallel requests', async () => {
     const scene = await createScene(t);
-    const eventId = await addEvent(t, scene.weddingId);
-    const floor = `/weddings/${scene.weddingId}/events/${eventId}/floor`;
-    expect((await scene.client.get(floor)).status).toBe(404);
-    const replies = await Promise.all(
-      Array.from({ length: 10 }, () =>
-        scene.client.request<FloorPayloadDto>('PUT', floor, { widthCm: 3000 }),
-      ),
-    );
-    expect(new Set(replies.map((r) => r.body.plan.id)).size).toBe(1);
-    expect(replies[0]!.body.plan).toMatchObject({ widthCm: 3000, heightCm: 1500, gridCm: 20 });
+    const people = await editors(scene);
+    // One round loses the race only now and then, so it runs on several new events.
+    for (let round = 0; round < 8; round += 1) {
+      const eventId = await addEvent(t, scene.weddingId);
+      const floor = `/weddings/${scene.weddingId}/events/${eventId}/floor`;
+      expect((await scene.client.get(floor)).status).toBe(404);
+      const replies = await Promise.all(
+        Array.from({ length: 10 }, (_, i) =>
+          people[i % people.length]!.request<FloorPayloadDto>('PUT', floor, { widthCm: 3000 }),
+        ),
+      );
+      expect(new Set(replies.map((r) => r.body.plan.id)).size).toBe(1);
+      expect(replies[0]!.body.plan).toMatchObject({ widthCm: 3000, heightCm: 1500, gridCm: 20 });
+    }
   });
 
   it('fills defaults, validates the shape and requires If-Match', async () => {
@@ -384,11 +409,14 @@ describe('two editors', () => {
   it('never seats a guest on a chair that is being removed', async () => {
     const scene = await createScene(t, { households: [4] });
     const guests = scene.households[0]!.guests;
+    const people = await editors(scene);
     let table = await addElement(scene, { seatCount: 8 });
     for (let round = 0; round < 15; round += 1) {
       const [resized, ...seated] = await Promise.all([
         patch(scene, table, { seatCount: 2 }),
-        ...guests.map((guestId, i) => assign(scene, [{ guestId, to: seatAt(table, 4 + i) }])),
+        ...guests.map((guestId, i) =>
+          assign(scene, [{ guestId, to: seatAt(table, 4 + i) }], people[(i + 1) % people.length]),
+        ),
       ]);
       expect(resized.status).toBe(200);
       for (const reply of seated) expect([200, 409]).toContain(reply.status);
