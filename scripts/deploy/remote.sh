@@ -55,11 +55,17 @@ if [ "$target" = production ] || [ -n "${GITHUB_ACTIONS:-}${SSH_KEY:-}" ]; then
 fi
 unset SSH_KEY SSH_KNOWN_HOSTS
 if [ "$operation" = deploy ]; then
-  git archive "$tag" deploy/Caddyfile deploy/Caddyfile.test docker-compose.prod.yml docker-compose.test.yml \
-    scripts/deploy/deploy.sh scripts/deploy/lib.sh scripts/deploy/manifest.sh \
-    scripts/deploy/production.sh scripts/deploy/production-check.sh scripts/deploy/production-env.sh \
-    scripts/deploy/production-setup.sh scripts/deploy/rollback.sh scripts/deploy/setup-lib.sh \
-    scripts/deploy/test-stand.sh scripts/smoke/smoke.sh scripts/backup/backup.sh scripts/backup/restore.sh >"$work/archive"
+  files=(deploy/Caddyfile deploy/Caddyfile.test docker-compose.prod.yml docker-compose.test.yml
+    scripts/deploy/deploy.sh scripts/deploy/lib.sh scripts/deploy/manifest.sh
+    scripts/deploy/production.sh scripts/deploy/production-check.sh scripts/deploy/production-env.sh
+    scripts/deploy/production-setup.sh scripts/deploy/rollback.sh scripts/deploy/setup-lib.sh
+    scripts/deploy/test-stand.sh scripts/smoke/smoke.sh scripts/backup/backup.sh scripts/backup/restore.sh)
+  # This script comes from main, the archive from the release: git archive refuses a path the
+  # release lacks, and releases made before creem-setup.sh existed must still deploy.
+  if git cat-file -e "$tag:scripts/deploy/creem-setup.sh" 2>/dev/null; then
+    files+=(scripts/deploy/creem-setup.sh)
+  fi
+  git archive "$tag" "${files[@]}" >"$work/archive"
 fi
 # fd 3 carries the receiver. stdin carries data only, including the short-lived token.
 {

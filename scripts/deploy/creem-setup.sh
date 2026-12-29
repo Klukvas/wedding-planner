@@ -40,42 +40,76 @@ folder=$(dirname "$ENV_FILE")
 check_cli=apps/api/dist/modules/billing/creem-check.cli.js
 candidate=
 backup=
+restore_log=
 swapped=no
 
 recreate() {
   compose up -d --wait --no-build --pull never --no-deps --force-recreate api worker
 }
 
+# A dropped SSH session takes the terminal with it: its messages would be lost and a failed write
+# could end Compose half way. Everything from here on goes to a private log next to the settings;
+# fd 3 keeps the terminal for short lines, and a failed write there is ignored. Names and paths
+# only reach the log: Compose and smoke print no setting values. Without a log, /dev/null.
+open_restore_log() {
+  exec 3>&2 || exec 3>/dev/null
+  if restore_log=$(mktemp "$ENV_FILE.creem-restore-$(date -u +%Y%m%dT%H%M%SZ).XXXXXXXX") &&
+    exec </dev/null >"$restore_log" 2>&1; then
+    echo "Restore log: $restore_log" >&3
+  else
+    exec </dev/null >/dev/null 2>&1
+    echo 'Could not create the restore log.' >&3
+  fi
+}
+
+# Both the log and the terminal, which may be gone.
+tell() {
+  echo "$1"
+  echo "$1" >&3
+}
+
 # Called once, from the exit trap, when anything failed after the swap.
 restore() {
-  trap '' HUP INT TERM PIPE
-  set +e
   local copy
-  echo "Restoring the previous settings from $backup" >&2
+  tell "Restoring the previous settings from $backup"
   if copy=$(mktemp "$folder/.env.restore.XXXXXXXX") && cat "$backup" >"$copy" &&
     chmod 600 "$copy" && mv -T "$copy" "$ENV_FILE" && recreate && scripts/smoke/smoke.sh; then
-    echo 'The previous settings are back and api and worker were recreated. Nothing else changed.' >&2
+    tell 'The previous settings are back and api and worker were recreated. Nothing else changed.'
   else
     [ -z "$copy" ] || rm -f "$copy"
-    echo 'ERROR: restoring the previous settings failed. Check the server immediately.' >&2
+    tell 'ERROR: restoring the previous settings failed. Check the server immediately.'
   fi
   exit 1
 }
 
 finish() {
   local status=$?
-  # A second signal while this runs would end the script before the backup is back.
-  if [ "$swapped" = yes ]; then trap '' HUP INT TERM PIPE; fi
+  # A second signal, or errexit on a write to a terminal that is gone (remove_runs warns), would
+  # end the script before the backup is back. The signal traps ignore further signals before they
+  # exit; a failure without a signal gets here with them still set, so they go first of all.
+  # Then the log opens before any cleanup.
+  trap '' HUP INT TERM PIPE
+  if [ "$swapped" = yes ] && [ "$status" != 0 ]; then
+    set +e
+    open_restore_log
+  fi
   [ -z "$candidate" ] || rm -f "$candidate"
   remove_runs
-  if [ "$swapped" = yes ] && [ "$status" != 0 ]; then restore; fi
+  if [ "$swapped" = yes ] && [ "$status" != 0 ]; then
+    # Its warning went to the log only: the terminal gets a pointer.
+    if [ -n "$restore_log" ] && grep -qF 'a container of this run is left' "$restore_log"; then
+      echo "warning: a container of this run is left, see $restore_log" >&3
+    fi
+    restore
+  fi
 }
 
 lock_settings
 trap finish EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
+# A hang-up may come twice: a signal inside the exit trap would end it before the restore.
+trap 'trap "" HUP INT TERM PIPE; exit 130' INT
+trap 'trap "" HUP INT TERM PIPE; exit 143' TERM
+trap 'trap "" HUP INT TERM PIPE; exit 129' HUP
 use_release api worker
 
 # Prints what the CLI prints: only "ok NAME", "skip NAME" or "FAIL NAME: field". Secrets reach the

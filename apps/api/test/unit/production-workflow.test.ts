@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { cp, mkdir, readFile, rm } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
 import { proof, release, runner, services } from './script-fixtures.js';
@@ -9,12 +9,24 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
+// Answers from the checkout copy. OLD_RELEASE stands for a release made before creem-setup.sh:
+// like the real git, it fails on that path. EXTRA slips one more file into the archive.
 const git = `#!/bin/bash
 echo "$*" >>"$BOX/git.log"
 if [ "$1" = rev-parse ]; then echo "$GITHUB_SHA"; exit; fi
+missing() { [ -n "\${OLD_RELEASE:-}" ] && [ "$1" = scripts/deploy/creem-setup.sh ]; }
+if [ "$1" = cat-file ] && [ "$2" = -e ]; then
+  path=\${3#*:}
+  if missing "$path"; then exit 128; fi
+  [ -e "$path" ]
+  exit
+fi
 [ "$1" = archive ] || exit 1
 shift 2
-tar cf - "$@"
+for path; do
+  if missing "$path"; then echo "fatal: pathspec '$path' did not match any files" >&2; exit 128; fi
+done
+tar cf - "$@" \${EXTRA:+"$EXTRA"}
 `;
 const ssh = `#!/bin/bash
 set -eu
@@ -132,8 +144,10 @@ describe('SSH handoff', { timeout: 30_000 }, () => {
     await box.write('checkout/scripts/deploy/production.sh', '#!/bin/bash\necho "$*" >received\n');
     const result = await box.remote();
     expect(result.ok, result.output).toBe(true);
-    const archive = await box.read('git.log');
-    expect(archive.startsWith('archive ' + release + ' ')).toBe(true);
+    const log = await box.read('git.log');
+    const archive = log.split('\n').filter((line) => line.startsWith('archive '));
+    expect(archive).toHaveLength(1);
+    expect(archive[0]!.startsWith('archive ' + release + ' ')).toBe(true);
     for (const script of ['preflight', 'promote-images', 'record-images', 'remote', 'receive'])
       expect(existsSync(box.path('scripts/deploy/' + script + '.sh'))).toBe(false);
     for (const file of ['caddy-logs.sh', 'caddy-log-fixture.mjs'])
@@ -141,8 +155,50 @@ describe('SSH handoff', { timeout: 30_000 }, () => {
     expect(await box.read('received')).toContain('deploy ' + release);
     expect(await box.read('docker-compose.prod.yml')).toBe('from archive');
     expect((await box.remote({ OPERATION: 'rollback', MANIFEST: '' })).ok).toBe(true);
-    expect(await box.read('git.log')).toBe(archive);
+    expect(await box.read('git.log')).toBe(log);
     expect(await box.read('received')).toContain('rollback ' + release);
+  });
+
+  it('ships creem-setup.sh executable and still deploys a release made before it', async () => {
+    const box = await fixture();
+    expect((await box.run(box.answers)).ok).toBe(true);
+    await box.write('bin/docker', docker, 0o755);
+    await box.write('checkout/scripts/deploy/production.sh', '#!/bin/bash\necho "$*" >received\n');
+    const script = 'scripts/deploy/creem-setup.sh';
+    expect(existsSync(box.path(script))).toBe(false);
+    const result = await box.remote();
+    expect(result.ok, result.output).toBe(true);
+    const log = await box.read('git.log');
+    expect(log).toContain('cat-file -e ' + release + ':' + script + '\n');
+    expect(log).toMatch(new RegExp('^archive ' + release + ' .*' + script + '$', 'm'));
+    expect(await box.read(script)).toBe(await readFile(fromRoot(script), 'utf8'));
+    expect((await stat(box.path(script))).mode & 0o100).toBe(0o100);
+
+    await rm(box.path(script));
+    await rm(box.path('received'));
+    const old = await box.remote({ OLD_RELEASE: '1' });
+    expect(old.ok, old.output).toBe(true);
+    expect(old.output).not.toContain('fatal');
+    const archives = (await box.read('git.log'))
+      .split('\n')
+      .filter((line) => line.startsWith('archive '));
+    expect(archives).toHaveLength(2);
+    expect(archives[1]).not.toContain('creem-setup');
+    expect(existsSync(box.path(script))).toBe(false);
+    expect(await box.read('received')).toContain('deploy ' + release);
+  });
+
+  it('still refuses a release file the receiver does not list', async () => {
+    const box = await fixture();
+    expect((await box.run(box.answers)).ok).toBe(true);
+    await box.write('bin/docker', docker, 0o755);
+    await box.write('checkout/scripts/deploy/production.sh', '#!/bin/bash\necho "$*" >received\n');
+    await box.write('checkout/scripts/deploy/unlisted.sh', '#!/bin/bash\n', 0o755);
+    const result = await box.remote({ EXTRA: 'scripts/deploy/unlisted.sh' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('unexpected release file');
+    for (const path of ['scripts/deploy/unlisted.sh', 'scripts/deploy/creem-setup.sh', 'received'])
+      expect(existsSync(box.path(path))).toBe(false);
   });
 
   it('initializes an empty stand and keeps manual deploys on tags', async () => {

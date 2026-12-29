@@ -60,18 +60,30 @@ describe('deployment settings', () => {
   });
 
   it('ships only operational scripts, excluding synthetic and measurement data writers', () => {
-    const remote = read('scripts/deploy/remote.sh').replace(/\\\n/g, ' ');
-    const archives = [...remote.matchAll(/git archive ([^|\n]+)/g)];
-    expect(archives.length).toBeGreaterThan(0);
-    for (const [, args] of archives) {
-      const members = args!.replace(/\s+\d*[<>]{1,2}\s*(?:"[^"]*"|'[^']*'|\S+)/g, '');
-      const paths = members.trim().split(/\s+/).slice(1);
-      expect(paths).toContain('scripts/deploy/deploy.sh');
-      for (const path of paths) {
-        expect(path).toMatch(
-          /^(deploy\/Caddyfile(\.test)?|docker-compose\.(prod|test)\.yml|scripts\/(deploy\/(deploy|lib|manifest|production|production-check|production-env|production-setup|rollback|setup-lib|test-stand)|smoke\/smoke|backup\/(backup|restore))\.sh)$/,
-        );
-      }
+    const remote = read('scripts/deploy/remote.sh');
+    // One archive, built from the list below: nothing else can join it unnoticed.
+    expect(remote.match(/^\s*git archive /gm)).toHaveLength(1);
+    expect(remote).toContain('git archive "$tag" "${files[@]}" >"$work/archive"');
+    const lists = [...remote.matchAll(/\bfiles\+?=\(([^)]*)\)/g)];
+    expect(lists).toHaveLength(2);
+    const paths = lists.flatMap(([, list]) => list!.trim().split(/\s+/));
+    expect(paths).toContain('scripts/deploy/deploy.sh');
+    expect(paths).toContain('scripts/deploy/creem-setup.sh');
+    // The receiver refuses any file outside its own list, so both lists must agree.
+    const allowed = read('scripts/deploy/receive.sh').match(/\[\[ \$path =~ (\^\S+\$) \]\]/)?.[1];
+    expect(allowed).toContain('creem-setup');
+    for (const path of paths) {
+      expect(path).toMatch(
+        /^(deploy\/Caddyfile(\.test)?|docker-compose\.(prod|test)\.yml|scripts\/(deploy\/(creem-setup|deploy|lib|manifest|production|production-check|production-env|production-setup|rollback|setup-lib|test-stand)|smoke\/smoke|backup\/(backup|restore))\.sh)$/,
+      );
+      expect(path).toMatch(new RegExp(allowed!));
     }
+  });
+
+  it('adds creem-setup.sh only when the release commit has it', () => {
+    // remote.sh comes from main and git archive refuses a path an older release lacks.
+    expect(read('scripts/deploy/remote.sh')).toMatch(
+      /if git cat-file -e "\$tag:scripts\/deploy\/creem-setup\.sh" 2>\/dev\/null; then\n\s+files\+=\(scripts\/deploy\/creem-setup\.sh\)\n\s+fi/,
+    );
   });
 });
