@@ -2,10 +2,11 @@
 
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
+import { reportingEnabled } from '@/lib/reporting/enabled';
 
 export default function FinderError({ error, reset }: { error: unknown; reset: () => void }) {
-  // Gone from the bundle unless reporting was built in; the reporter drops repeats.
-  if (process.env.WEB_ERROR_REPORTING) {
+  // Loaded only when the server reports errors; the reporter drops repeats.
+  if (reportingEnabled()) {
     void import('@/lib/reporting/browser').then(({ reportError }) => reportError(error));
   }
   const t = useTranslations('common');

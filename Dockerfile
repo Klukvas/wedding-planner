@@ -28,9 +28,6 @@ RUN --mount=type=secret,id=ca \
     pnpm install --frozen-lockfile
 COPY . .
 ENV NEXT_TELEMETRY_DISABLED=1 WP_SKIP_DOTENV=1
-# Optional. The web build ships browser error reporting only when a DSN is given here; the
-# address itself is read again at run time.
-ARG SENTRY_DSN=
 RUN pnpm -r run build && mkdir -p apps/web/public
 
 # The API and the worker without build tools.

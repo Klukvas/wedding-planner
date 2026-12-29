@@ -16,6 +16,41 @@ export class OperatorAlert extends Error {
   override name = 'OperatorAlert';
 }
 
+// Public routes are reached with link tokens, slugs, subdomains and public ids. A slug or a
+// subdomain can be a plain word or a name, so no mask can tell them from route words: all that
+// follows the area goes. The controllers below keep their name; any other word after /public may
+// be a token itself, so a public route added later loses it too. Express matches paths ignoring
+// case and repeated slashes, so the pattern does too.
+const PUBLIC_AREA = /^(\/+(?:api\/+v\d+\/+)?(public|guest))(?:\/+([^/]*))?(\/.*)?$/i;
+const PUBLIC_CONTROLLERS = new Set([
+  'brand',
+  'brand-logos',
+  'finder',
+  'guest-sessions',
+  'timeline-shares',
+  'unsubscribe',
+  'weddings',
+]);
+// An absolute URL keeps its origin, a transaction name its method.
+const PREFIX = /^(?:[a-z][a-z\d+.-]*:\/\/[^/?#]*|[a-z]+ +)?/i;
+
+function cutPublic(path: string): string {
+  const match = PUBLIC_AREA.exec(path);
+  if (!match) return path;
+  const [, area = '', kind = '', first, rest] = match;
+  if (first === undefined) return path;
+  const named = kind.toLowerCase() === 'public' && PUBLIC_CONTROLLERS.has(first.toLowerCase());
+  if (!named) return `${area}/[redacted]`;
+  return `${area}/${first}${rest ? '/[redacted]' : ''}`;
+}
+
+/** A URL or a transaction name without query, fragment, link tokens or public ids. */
+export function scrubPath(value: string): string {
+  const prefix = PREFIX.exec(value)?.[0] ?? '';
+  const path = value.slice(prefix.length).replace(/[?#][^]*$/, '');
+  return maskUrl(prefix + cutPublic(path));
+}
+
 /**
  * Last gate before an event leaves, so it also covers errors captured by Sentry itself. Other
  * errors are sent as their type, a fixed code and stack frames: a message can quote a name or
@@ -25,8 +60,10 @@ export function scrubEvent<T extends Sentry.ErrorEvent>(event: T, hint: Sentry.E
   const error = hint.originalException;
   if (event.request) {
     const { url, method } = event.request;
-    event.request = { method, ...(url ? { url: maskUrl(url) } : {}) };
+    event.request = { method, ...(url ? { url: scrubPath(url) } : {}) };
   }
+  // The SDK names the transaction after the raw request path.
+  if (event.transaction) event.transaction = scrubPath(event.transaction);
   delete event.extra;
   delete event.breadcrumbs;
   delete event.user;
@@ -56,6 +93,8 @@ export function createErrorReporter(dsn: string | undefined, environment: string
       genAI: { inputs: false, outputs: false },
     },
     beforeSend: scrubEvent,
+    // Otherwise every outgoing request, to any provider, carries trace ids and our public key.
+    tracePropagationTargets: [],
     // Breadcrumbs repeat log lines and addresses; the frames say where it failed.
     beforeBreadcrumb: () => null,
   });

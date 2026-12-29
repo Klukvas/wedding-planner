@@ -37,9 +37,6 @@ x-server: &server
 x-build: &build
   context: .
   network: ${BUILD_NETWORK:-default}
-  args:
-    # The web build includes browser error reporting only when it is given.
-    SENTRY_DSN: ${SENTRY_DSN:-}
 
 services:
   postgres:

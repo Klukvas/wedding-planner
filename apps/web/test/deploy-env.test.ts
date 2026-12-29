@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const read = (name: string) => readFileSync(new URL(`../../../${name}`, import.meta.url), 'utf8');
@@ -18,14 +18,29 @@ describe('the production web image', () => {
     expect(read('Dockerfile')).not.toContain('METRILARK');
   });
 
-  // Without it at build time no reporting code is put into the browser bundle.
-  it('gets it when it is built too, and can do without', () => {
-    expect(compose).toMatch(/x-build: &build[\s\S]*?args:[\s\S]*?SENTRY_DSN: \$\{SENTRY_DSN:-\}/);
-    const dockerfile = read('Dockerfile');
-    expect(dockerfile.indexOf('ARG SENTRY_DSN=\n')).toBeGreaterThan(0);
-    expect(dockerfile.indexOf('ARG SENTRY_DSN=\n')).toBeLessThan(
-      dockerfile.indexOf('pnpm -r run build'),
-    );
+  // The browser switch is read when the server runs, so a build-time DSN would mean nothing.
+  it('is built without it', () => {
+    const build = compose.slice(compose.indexOf('x-build: &build'), compose.indexOf('\nservices:'));
+    expect(build).not.toContain('args:');
+    expect(build).not.toContain('SENTRY_DSN');
+    expect(read('Dockerfile')).not.toContain('SENTRY_DSN');
+    expect(read('apps/web/next.config.ts')).not.toContain('SENTRY_DSN');
+  });
+
+  it('lets the API and the worker read it from the settings file', () => {
+    expect(compose).toMatch(/x-server: &server[\s\S]*?env_file: \$\{ENV_FILE:-\.env\.production\}/);
+    expect(compose).not.toMatch(/x-server: &server[\s\S]*?SENTRY_DSN[\s\S]*?x-build/);
+  });
+
+  it('has no build-time reporting flag left anywhere', () => {
+    const files = ['Dockerfile', 'docker-compose.prod.yml', 'apps/web/next.config.ts'];
+    const walk = (dir: string): string[] =>
+      readdirSync(new URL(`../../../${dir}`, import.meta.url), { withFileTypes: true }).flatMap(
+        (entry) => (entry.isDirectory() ? walk(`${dir}/${entry.name}`) : [`${dir}/${entry.name}`]),
+      );
+    for (const file of [...files, ...walk('apps/web/src')]) {
+      expect(read(file), file).not.toContain('WEB_ERROR_REPORTING');
+    }
   });
 });
 

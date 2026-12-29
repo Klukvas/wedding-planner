@@ -5,6 +5,7 @@ import { getLocale } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { NonceProvider } from '@/components/ui/nonce';
 import { ClientMessages } from '@/i18n/client-messages';
+import { reportMark } from '@/lib/reporting/enabled';
 import '@/styles/fonts/cabinet.css';
 import './globals.css';
 
@@ -24,7 +25,8 @@ export const viewport: Viewport = {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const nonce = (await headers()).get('x-nonce') ?? undefined;
   return (
-    <html lang={await getLocale()}>
+    // Read per request (the layout is dynamic), so a prebuilt image reports once a DSN is set.
+    <html lang={await getLocale()} {...reportMark(process.env.SENTRY_DSN)}>
       <body>
         <NonceProvider nonce={nonce}>
           <ClientMessages>{children}</ClientMessages>
