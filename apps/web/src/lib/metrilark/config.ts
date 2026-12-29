@@ -7,9 +7,9 @@ type Env = Record<string, string | undefined>;
 
 export const METRILARK_ORIGIN = 'https://in.metrilark.com';
 // Pinned version with its hash: a changed file on their side is refused by the browser.
-export const METRILARK_SCRIPT = `${METRILARK_ORIGIN}/js/v0.2.0/script.js`;
+export const METRILARK_SCRIPT = `${METRILARK_ORIGIN}/js/v0.2.1/script.js`;
 export const METRILARK_INTEGRITY =
-  'sha384-Xbdm0QSKmP+HpNeh0h6m7EgSl+O6nGuaBn9MExl+2ncNlQfhpCgp7fUwLNbIGBm7';
+  'sha384-wPzAEGFzqxyC574UQ/m0XgWvsNsFYADMLzr0nHD6xdBLpXp+QgRVDqp6kemTGf4g';
 export const METRILARK_ENDPOINT = `${METRILARK_ORIGIN}/v1/events`;
 export const METRILARK_KEY_ENV = 'METRILARK_PROJECT_KEY';
 
