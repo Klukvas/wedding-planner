@@ -96,6 +96,16 @@ describe('both Caddyfiles', () => {
       expect(text.match(/import api_proxy\n/g)).toHaveLength(3);
     },
   );
+
+  // The report slot of the web server (browser-reports.controller.ts) lives outside /api/.
+  it.each([
+    ['production', production],
+    ['stand', stand],
+  ])('%s: sends nothing outside /api/ to the API', (_, text) => {
+    const api = snippet(text, 'api');
+    expect(api.match(/import api_proxy\n/g)).toHaveLength(3);
+    expect(api.match(/^\thandle .*$/gm)).toEqual(['\thandle /api/* {']);
+  });
 });
 
 describe('the routes of uploads', () => {
@@ -192,5 +202,13 @@ describe('the API server', () => {
   it('parses JSON up to the size Caddy lets through', () => {
     expect(bootstrap).toContain("app.useBodyParser('json', { limit: '1mb' });");
     expect(block(production, 'handle {\n\t\t\trequest_body {')).toContain('max_size 1MiB\n');
+  });
+
+  it('counts bodies on every path before any parser, the routes outside api/v1 included', () => {
+    // Mounted without a path, so the prefix and its exclusions do not narrow it.
+    const admission = bootstrap.indexOf('  app.use(bodyAdmission(config.internalApiSecret));\n');
+    expect(admission).toBeGreaterThan(0);
+    expect(admission).toBeLessThan(bootstrap.indexOf('app.useBodyParser('));
+    expect(admission).toBeLessThan(bootstrap.indexOf('app.setGlobalPrefix('));
   });
 });
