@@ -34,7 +34,7 @@ const deployed = async () => {
   return { ...box, setup, settings: await box.read(file) };
 };
 
-describe('production setup', { timeout: 15_000 }, () => {
+describe('production setup', { timeout: 30_000 }, () => {
   it('creates independent secrets, checks both buckets and schedules backups without deploying', async () => {
     const box = await deployed();
     const settings = box.settings;

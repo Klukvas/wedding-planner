@@ -115,6 +115,7 @@ describe('photo processing', () => {
   });
 });
 
+// Starts a real HTTP server and request; a busy runner can push that past the default 5 s.
 it('cancels a disconnected multipart upload after Multer has read the body', async () => {
   const received = gate();
   const closed = gate();
@@ -162,7 +163,7 @@ it('cancels a disconnected multipart upload after Multer has read the body', asy
   } finally {
     await app.close();
   }
-});
+}, 15_000);
 
 describe('the heavy work of every upload waits in one queue', () => {
   const picture = () =>

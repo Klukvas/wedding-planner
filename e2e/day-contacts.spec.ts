@@ -89,6 +89,8 @@ test('a free couple manages contacts without events at 360px', async ({ newPhone
   await dialog.getByLabel('Як додати', { exact: true }).selectOption('guest');
   await dialog.getByRole('searchbox').fill('ков');
   await dialog.getByRole('button', { name: /Ірина Коваль/ }).click();
+  // The picker moves focus to this button on the next frame; typing before it lands goes astray.
+  await expect(dialog.getByRole('button', { name: 'Вибрати інший' })).toBeFocused();
   await expect(dialog).toContainText('спільний номер родини');
   await expect(dialog).toContainText('+380670013945');
   const role = dialog.getByLabel('Роль', { exact: true });
@@ -165,6 +167,8 @@ test('a paid couple copies a vendor, updates the number and assigns the contact'
   await dialog.getByLabel('Як додати', { exact: true }).selectOption('vendor');
   await dialog.getByRole('searchbox').fill('+380 (67) 001-39-41');
   await dialog.getByRole('button', { name: /Марта/ }).click();
+  // The picker moves focus to this button on the next frame; typing before it lands goes astray.
+  await expect(dialog.getByRole('button', { name: 'Вибрати інший' })).toBeFocused();
   await expect(dialog.getByLabel('Компанія', { exact: true })).toHaveValue('Кадр');
   const event = dialog.getByLabel('Подія', { exact: true });
   const {

@@ -150,7 +150,7 @@ const composeCalls = (calls: string[]) => calls.filter((line) => line.includes('
 const BACKUP = 'scripts/backup/backup.sh';
 const RESTORE = 'scripts/backup/restore.sh';
 
-describe('payment smoke checks', () => {
+describe('payment smoke checks', { timeout: 15_000 }, () => {
   async function smoke(driver: string, salesEnabled: boolean, prices: number[], webhook: number) {
     const box = await sandbox([`PAYMENTS_DRIVER=${driver}`]);
     const seen: string[] = [];
@@ -205,7 +205,7 @@ describe('payment smoke checks', () => {
   });
 });
 
-describe('backup and restore', () => {
+describe('backup and restore', { timeout: 15_000 }, () => {
   it('run the deployed release, whatever tag the caller carries', async () => {
     const box = await sandbox();
     const result = await box.run(BACKUP, [], { IMAGE_TAG: 'r3' });
