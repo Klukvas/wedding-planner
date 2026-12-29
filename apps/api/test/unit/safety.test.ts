@@ -407,6 +407,29 @@ describe('error reports', () => {
     expect(sent.exception.values[0]).toEqual({ type: 'Error', value: 'ECONNRESET' });
   });
 
+  it.each([
+    ['GET /api/v1/public/unsubscribe/tok3n?group=a#b', 'GET /api/v1/public/unsubscribe/[redacted]'],
+    ['POST /api/v1/public/finder/olena/search', 'POST /api/v1/public/finder/[redacted]'],
+    ['GET /api/v1/public/brand/kovalenko', 'GET /api/v1/public/brand/[redacted]'],
+    ['GET /api/v1/public/weddings/pub1', 'GET /api/v1/public/weddings/[redacted]'],
+    ['PUT /API//v1/Guest/pub1/rsvp', 'PUT /API//v1/Guest/[redacted]'],
+    // A word we do not know after /public may be a token of a route added later.
+    ['GET /api/v1/public/olena', 'GET /api/v1/public/[redacted]'],
+    ['POST /api/v1/public/guest-sessions?token=x', 'POST /api/v1/public/guest-sessions'],
+    ['GET /api/v1/weddings/c1/guests?q=Olena', 'GET /api/v1/weddings/c1/guests'],
+  ])('name the route without tokens, ids or query: %s', (raw, expected) => {
+    const url = `https://api.x.test${raw.slice(raw.indexOf(' ') + 1)}`;
+    const sent = scrubEvent(
+      { type: undefined, transaction: raw, request: { method: 'GET', url } },
+      { originalException: new Error('x') },
+    );
+    expect(sent.transaction).toBe(expected);
+    expect(sent.request).toEqual({
+      method: 'GET',
+      url: `https://api.x.test${expected.slice(expected.indexOf(' ') + 1)}`,
+    });
+  });
+
   it('keep the operator alerts we write ourselves', () => {
     const sent = scrubEvent(
       { type: undefined, exception: { values: [{ type: 'Error', value: 'payment 7' }] } },

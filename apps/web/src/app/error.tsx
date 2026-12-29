@@ -4,10 +4,11 @@ import { useTranslations } from 'next-intl';
 import { useEffect } from 'react';
 import { StatusSheet } from '@/components/landing/status-sheet';
 import { Button, ButtonLink } from '@/components/ui/button';
+import { reportingEnabled } from '@/lib/reporting/enabled';
 
 export default function ErrorPage({ error, retry }: { error: unknown; retry: () => void }) {
-  // Gone from the bundle unless reporting was built in; the reporter drops repeats.
-  if (process.env.WEB_ERROR_REPORTING) {
+  // Loaded only when the server reports errors; the reporter drops repeats.
+  if (reportingEnabled()) {
     void import('@/lib/reporting/browser').then(({ reportError }) => reportError(error));
   }
   const t = useTranslations('common');
