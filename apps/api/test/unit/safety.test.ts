@@ -430,6 +430,33 @@ describe('error reports', () => {
     });
   });
 
+  it.each([
+    ['https://API.X.TEST//API//V1//PUBLIC//WEDDINGS//kovalenko', 'kovalenko'],
+    ['https://api.x.test//api//v1//guest//pub1//rsvp', 'pub1'],
+    ['HTTPS://API.X.TEST/API/V1/GUEST/Olena', 'Olena'],
+    ['https://api.x.test/api/v1/public/weddings%2Fkovalenko', 'kovalenko'],
+    ['https://api.x.test/api/v1/public/weddings%2fkovalenko/rsvp', 'kovalenko'],
+    ['https://api.x.test/api/v1/public%2Fbrand%2Fkovalenko', 'kovalenko'],
+    ['https://api.x.test/api/v1/guest%2Folena', 'olena'],
+    ['https://api.x.test/api%2Fv1%2Fpublic%2Ffinder%2Folena', 'olena'],
+  ])('keep odd spellings of public routes out: %s', (url, secret) => {
+    const sent = scrubEvent(
+      { type: undefined, transaction: `GET ${url}`, request: { method: 'GET', url } },
+      { originalException: new Error('x') },
+    );
+    expect(JSON.stringify(sent)).not.toContain(secret);
+  });
+
+  it('leave a bare public area as it is', () => {
+    for (const path of ['/api/v1/guest', '/api/v1/public', 'GET /api/v1/guest']) {
+      const sent = scrubEvent(
+        { type: undefined, transaction: path },
+        { originalException: new Error('x') },
+      );
+      expect(sent.transaction).toBe(path);
+    }
+  });
+
   it('keep the operator alerts we write ourselves', () => {
     const sent = scrubEvent(
       { type: undefined, exception: { values: [{ type: 'Error', value: 'payment 7' }] } },
