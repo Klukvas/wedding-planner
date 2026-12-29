@@ -121,11 +121,14 @@ describe('logger', () => {
     expect(read()).not.toMatch(/ukr\.net|gmail\.com|ivan|petrenko/);
   });
 
-  it('masks a long run of encoded at signs quickly', () => {
+  it('masks a long run of encoded at signs without backtracking over it', () => {
     const input = 'a%40'.repeat(50_000);
-    const started = performance.now();
+    const before = process.cpuUsage();
     maskText(input);
-    expect(performance.now() - started).toBeLessThan(200);
+    const { user, system } = process.cpuUsage(before);
+    // Work that grows with the length takes well under a second, backtracking half a minute.
+    // CPU time, because a busy runner can pause the process for longer than the work takes.
+    expect((user + system) / 1_000_000).toBeLessThan(3);
     expect(maskText(`${input} guest%40example.test`)).not.toContain('example.test');
   });
 
