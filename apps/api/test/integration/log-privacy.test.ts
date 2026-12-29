@@ -156,7 +156,7 @@ function expectNoPrivateText() {
   expect(log).not.toMatch(/%40/i);
   // A half-masked address keeps its domain or its at sign next to the mask.
   expect(log).not.toContain('example.test');
-  expect(log).not.toMatch(/(?:@|%40)\[redacted\]|\[redacted\](?:@|%40)/i);
+  expect(log).not.toMatch(/(?:@|%40)\[(?:redacted|address)\]|\[(?:redacted|address)\](?:@|%40)/i);
 }
 
 // Error messages stay in the log for diagnosis, so a name in free text is not recognised there.
@@ -184,7 +184,7 @@ it('masks the phone and e-mail quoted by an unhandled error and drops database v
   expect([failed.status, failedInDatabase.status]).toEqual([500, 500]);
   expect(log).toContain('"statusCode":500');
   expect(log).toContain('Unhandled error');
-  expect(log).toContain('"message":"Guest [redacted] [redacted] [redacted] not found"');
+  expect(log).toContain('"message":"Guest [redacted] [address] [address] not found"');
   expect(log).toContain('"message":"Database error","code":"23505"');
   expectNoPrivateText();
 });
