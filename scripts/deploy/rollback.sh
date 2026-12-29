@@ -53,7 +53,7 @@ if [ "$stack_target" = production ] && ! check_proxy_settings "$tag"; then
   [ -n "$running_caddy" ] ||
     die "Caddy is not running and cannot start with these settings, so $stopped. Use a server that allows them (README, Production) or release without them."
   caddy_has_secret "$running_caddy" ||
-    die "the running Caddy was started by an earlier release without INTERNAL_API_SECRET and cannot be recreated here, so $stopped. Deploy the running release again to bring back its files, then roll back (README, Production)."
+    die "the running Caddy was started by an earlier release without INTERNAL_API_SECRET and cannot be recreated here, so $stopped. Use a server that allows its network setting (README, Production)."
   echo 'warning: Caddy keeps running with the settings it started with; only the application changes' >&2
   caddy=keep
 fi

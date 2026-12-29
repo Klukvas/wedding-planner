@@ -2,6 +2,10 @@
 # Builds or downloads a release, starts it on this machine, then checks it.
 # usage: scripts/deploy/deploy.sh [tag]     (tag: the commit being deployed by default)
 set -euo pipefail
+# The receiver puts the earlier release files back while this says ready, never once it says started.
+# Read before lib.sh, which drops the variable in production.
+release_marker=${RELEASE_MARKER:-}
+if [ -n "$release_marker" ]; then echo ready >"$release_marker"; fi
 source "$(dirname "$0")/lib.sh"
 require_release_entry
 
@@ -57,6 +61,8 @@ failed() {
   exit 1
 }
 
+# Nothing that runs has changed so far. From here on the files of this release stay.
+if [ -n "$release_marker" ]; then echo started >"$release_marker"; fi
 if [ -z "$current" ] || [ "$stack_target" = production ]; then
   trap failed EXIT
   trap 'exit 1' HUP INT TERM PIPE

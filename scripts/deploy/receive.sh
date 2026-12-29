@@ -86,12 +86,64 @@ install_archive() {
     [ ! -L "$path" ] || exit 1
     mkdir -p "$path"
   done
+  keep_earlier "$stage"
+  undo=installing
+  trap 'finish $?' EXIT
+  trap 'exit 1' HUP INT TERM PIPE
   while IFS= read -r -d '' path; do
     mv -T "$path" "${path#"$stage/"}"
   done < <(find "$stage" -type f -print0)
+  undo=release
 }
 
-if [ "$operation" = deploy ]; then install_archive; fi
+# A copy of each file the release replaces, with its mode, and the paths it adds.
+replaced=() added=() undo=
+keep_earlier() {
+  local stage=$1 path
+  while IFS= read -r -d '' path; do
+    path=${path#"$stage/"}
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      mkdir -p "$(dirname "$work/before/$path")"
+      cp -a "$path" "$work/before/$path"
+      replaced+=("$path")
+    else
+      added+=("$path")
+    fi
+  done < <(find "$stage" -type f -print0)
+}
+
+# The release's own scripts write ready to RELEASE_MARKER and started just before they change the
+# running stack. An older release writes nothing: its files stay, as they may already be running.
+not_started() {
+  [ "$undo" = installing ] || { [ "$undo" = release ] && [ "$(cat "$work/release" 2>/dev/null)" = ready ]; }
+}
+
+put_back() {
+  local path failed=0
+  for path in "${added[@]}"; do rm -f -- "$path" || failed=1; done
+  for path in "${replaced[@]}"; do mv -T -- "$work/before/$path" "$path" || failed=1; done
+  return "$failed"
+}
+
+# On the first deploy nothing was here, and the files stay as before.
+finish() {
+  local status=$1
+  trap '' HUP INT TERM PIPE
+  if [ "$status" != 0 ] && [ "${#replaced[@]}" -gt 0 ] && not_started; then
+    if put_back; then
+      echo 'The release stopped before it changed the running stack: the earlier files are back.' >&2 || true
+    else
+      echo 'error: the release stopped and some earlier files could not be put back: check the release files' >&2 || true
+    fi
+  fi
+  rm -rf "$work"
+  exit "$status"
+}
+
+if [ "$operation" = deploy ]; then
+  install_archive
+  export RELEASE_MARKER=$work/release
+fi
 if [ "$target" = production ]; then
   MANIFEST=$release_data scripts/deploy/production.sh "$operation" "$tag" "$address" "$repo" "$repo_id" </dev/null
 elif [ "$operation" = rollback ]; then

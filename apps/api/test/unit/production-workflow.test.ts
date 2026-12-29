@@ -282,6 +282,223 @@ describe('SSH handoff', { timeout: 30_000 }, () => {
   });
 });
 
+// Enough Docker for the real production.sh, deploy.sh and backup.sh to reach the start. REFUSE turns
+// down Caddy's setting, FAIL_PULL a download, FAIL_BACKUP the dump, FAIL_UP the start, NO_COMPOSE
+// the Compose plugin. KILL_ON_PULL
+// stops the release script and the receiver with TERM, as a stopped job or a closed session would.
+const stack = `#!/bin/bash
+BOX=$(dirname "$(dirname "$0")")
+source "$BOX/controls"
+echo "$*" >>"$BOX/docker.log"
+case "$*" in
+  'login '*) [ "$(cat)" = test-token ] ;;
+  'compose version') [ -z "$NO_COMPOSE" ] ;;
+  *' ps --all --quiet '*) echo "\${!#}" ;;
+  'pull --quiet '*)
+    if [ -n "$KILL_ON_PULL" ]; then kill -TERM "$PPID" $(ps -o ppid= -p "$PPID"); fi
+    [ -z "$FAIL_PULL" ] ;;
+  'image inspect --format '*)
+    if [[ "$*" == *'{{.Os}}'* ]]; then echo 'id linux/amd64'; else echo id; fi ;;
+  'inspect --format '*) echo id ;;
+  *' config --format json caddy')
+    printf '%s\\n' '{' '  "services": {' '    "caddy": {' '      "sysctls": {' \\
+      '        "net.ipv4.tcp_rmem": "4096 65536 262144"' '      }' '    }' '  }' '}' ;;
+  'run --rm --pull never --network '*)
+    if [[ -n "$REFUSE" && "$*" == *--sysctl* ]]; then echo 'docker: Error response from daemon: refused' >&2; exit 125; fi ;;
+  *' pg_dump '*) [ -z "$FAIL_BACKUP" ] ;;
+  *' up '*) [ -z "$FAIL_UP" ] ;;
+esac
+`;
+
+// Every path the runner may install, as listed in remote.sh.
+const shipped = [
+  'deploy/Caddyfile',
+  'deploy/Caddyfile.test',
+  'docker-compose.prod.yml',
+  'docker-compose.test.yml',
+  ...[
+    'deploy',
+    'lib',
+    'manifest',
+    'production',
+    'production-check',
+    'production-env',
+    'production-setup',
+    'rollback',
+    'setup-lib',
+    'test-stand',
+    'creem-setup',
+  ].map((name) => 'scripts/deploy/' + name + '.sh'),
+  'scripts/smoke/smoke.sh',
+  'scripts/backup/backup.sh',
+  'scripts/backup/restore.sh',
+];
+
+const standRun = {
+  TARGET: undefined,
+  GITHUB_SHA: release,
+  GITHUB_RUN_ID: '71',
+  GITHUB_RUN_ATTEMPT: '2',
+};
+const running = 'b'.repeat(40);
+
+describe('a release that stops before it starts', { timeout: 30_000 }, () => {
+  async function installed(target: 'production' | 'test', withCurrent = true) {
+    const box = await fixture();
+    if (target === 'production') {
+      expect((await box.run(box.answers)).ok).toBe(true);
+    } else {
+      await box.write(
+        '.env.production',
+        'COMPOSE_EXTRA_FILE=docker-compose.test.yml\nCOMPOSE_PROJECT_NAME=wedding-test\nSITE_ADDRESS=site.example\nWEB_ORIGIN=https://site.example\n',
+      );
+      await box.write(
+        'checkout/scripts/deploy/test-stand.sh',
+        '#!/bin/bash\nexec scripts/deploy/deploy.sh "$2"\n',
+        0o755,
+      );
+    }
+    await box.write('bin/docker', stack, 0o755);
+    if (withCurrent) {
+      await mkdir(box.path('var/releases'), { recursive: true });
+      const tag = target === 'production' ? running : 'r1';
+      await box.write('var/releases/current', tag);
+      await box.write('var/releases/' + tag + '.json', JSON.stringify(proof(tag)));
+    }
+    // Earlier files with their own modes. The rest of the list is not here yet.
+    await mkdir(box.path('deploy'));
+    await box.write('deploy/Caddyfile', 'earlier proxy', 0o604);
+    await box.write('docker-compose.prod.yml', 'earlier stack', 0o640);
+    await box.write('scripts/deploy/rollback.sh', 'earlier rollback', 0o750);
+    await box.write('docker.log', '');
+    const controls = (values: Record<string, string>) =>
+      box.write(
+        'controls',
+        Object.entries(values)
+          .map(([name, value]) => `${name}='${value}'`)
+          .join('\n'),
+      );
+    const files = () =>
+      Promise.all(
+        shipped.map(async (path) =>
+          existsSync(box.path(path))
+            ? [path, await box.read(path), (await stat(box.path(path))).mode & 0o7777]
+            : [path, null],
+        ),
+      );
+    const deploy = () => box.remote(target === 'production' ? {} : standRun);
+    return { ...box, controls, files, deploy };
+  }
+
+  const earlierFilesBack = async (box: Awaited<ReturnType<typeof installed>>) => {
+    const before = await box.files();
+    const result = await box.deploy();
+    expect(result.ok, result.output).toBe(false);
+    expect(await box.files()).toEqual(before);
+    expect(result.output).toContain('the earlier files are back');
+    expect(await box.read('docker.log')).not.toMatch(/ up /);
+    return result;
+  };
+
+  it.each(['production', 'test'] as const)(
+    'puts the earlier files back when the %s server refuses the setting, a download or the backup',
+    async (target) => {
+      for (const control of ['REFUSE', 'FAIL_PULL', 'FAIL_BACKUP']) {
+        const box = await installed(target);
+        await box.controls({ [control]: '1' });
+        await earlierFilesBack(box);
+        const calls = await box.read('docker.log');
+        if (control === 'FAIL_BACKUP') expect(calls).toContain(' pg_dump ');
+        else expect(calls).not.toContain(' pg_dump ');
+      }
+    },
+  );
+
+  it('puts them back when test-stand.sh stops before it runs deploy.sh', async () => {
+    const box = await installed('test');
+    const script = 'scripts/deploy/test-stand.sh';
+    await box.write('checkout/' + script, await readFile(fromRoot(script), 'utf8'), 0o755);
+    await box.controls({ NO_COMPOSE: '1' });
+    const result = await earlierFilesBack(box);
+    expect(result.output).toContain('Docker Compose plugin is not installed');
+  });
+
+  it('puts them back when the release is stopped by TERM before it starts', async () => {
+    const box = await installed('production');
+    await box.controls({ KILL_ON_PULL: '1' });
+    await earlierFilesBack(box);
+  });
+
+  it('puts them back when installing the files fails halfway', async () => {
+    const box = await installed('production');
+    await box.controls({ STOP: 'mv', AT: '/tree/docker-compose.prod.yml', SIGNAL: 'TERM' });
+    const before = await box.files();
+    const result = await box.remote();
+    expect(result.ok).toBe(false);
+    expect(await box.files()).toEqual(before);
+    expect(result.output).toContain('the earlier files are back');
+  });
+
+  it.each(['production', 'test'] as const)(
+    'keeps the files of the %s release once it has started',
+    async (target) => {
+      const box = await installed(target, false);
+      await box.controls({ FAIL_UP: '1' });
+      const result = await box.deploy();
+      expect(result.ok).toBe(false);
+      expect(await box.read('docker.log')).toMatch(/ up /);
+      expect(result.output).not.toContain('the earlier files are back');
+      for (const path of ['deploy/Caddyfile', 'deploy/Caddyfile.test', 'docker-compose.prod.yml'])
+        expect(await box.read(path)).toBe('from archive');
+    },
+  );
+
+  it('keeps the files of an older release that says nothing about its start', async () => {
+    const box = await installed('production');
+    await box.write('checkout/scripts/deploy/production.sh', '#!/bin/bash\nexit 1\n', 0o755);
+    const result = await box.remote();
+    expect(result.ok).toBe(false);
+    expect(result.output).not.toContain('the earlier files are back');
+    expect(await box.read('docker-compose.prod.yml')).toBe('from archive');
+    expect(await box.read('deploy/Caddyfile.test')).toBe('from archive');
+  });
+
+  it('leaves the files of a first deploy on an empty stand', async () => {
+    const box = await fixture();
+    const receiver = 'checkout/scripts/deploy/receive.sh';
+    await box.write(receiver, (await box.read(receiver)).replace(box.root, box.path('empty')));
+    await box.write('bin/docker', stack, 0o755);
+    await box.write('controls', "REFUSE='1'");
+    await box.write(
+      'checkout/scripts/deploy/test-stand.sh',
+      '#!/bin/bash\necho COMPOSE_EXTRA_FILE=docker-compose.test.yml >.env.production\nexec scripts/deploy/deploy.sh "$2"\n',
+      0o755,
+    );
+    const result = await box.remote({ TARGET: 'test', MANIFEST: '' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('refuses the network setting');
+    expect(await box.read('empty/docker-compose.prod.yml')).toBe('from archive');
+    expect(existsSync(box.path('empty/scripts/deploy/deploy.sh'))).toBe(true);
+  });
+
+  it('runs deploy.sh without a receiver and almost no environment as before', async () => {
+    const box = await installed('test', false);
+    for (const path of ['deploy/Caddyfile', 'deploy/Caddyfile.test', 'docker-compose.test.yml'])
+      await box.write(path, 'stand');
+    await cp(fromRoot('scripts/deploy/deploy.sh'), box.path('scripts/deploy/deploy.sh'));
+    await mkdir(box.path('scripts/smoke'));
+    await box.write('scripts/smoke/smoke.sh', '#!/bin/bash\nexit 0\n', 0o755);
+    await box.write(
+      'plain.sh',
+      `exec /usr/bin/env -i PATH=${box.path('bin')}:/usr/bin:/bin bash scripts/deploy/deploy.sh r2\n`,
+    );
+    const plain = await box.exec('plain.sh');
+    expect(plain.ok, plain.output).toBe(true);
+    expect(plain.output).toContain('Deployed r2');
+    expect(await box.read('var/releases/current')).toBe('r2\n');
+  });
+});
+
 type Node = string | { [key: string]: Node };
 
 /**

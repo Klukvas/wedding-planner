@@ -6,6 +6,8 @@
 # The settings are written once, to ENV_FILE (.env.production); later runs keep them.
 set +x
 set -euo pipefail
+# Until deploy.sh says it started, a failure here lets the receiver put the earlier files back.
+if [ -n "${RELEASE_MARKER:-}" ]; then echo ready >"$RELEASE_MARKER"; fi
 cd "$(dirname "$0")/../.."
 export ENV_FILE=${ENV_FILE:-$PWD/.env.production}
 

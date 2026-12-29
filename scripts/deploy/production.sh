@@ -3,6 +3,9 @@
 set +x
 set -euo pipefail
 umask 077
+# Until deploy.sh says it started, a failure here lets the receiver put the earlier files back.
+release_marker=${RELEASE_MARKER:-}
+if [ -n "$release_marker" ]; then echo ready >"$release_marker"; fi
 cd "$(dirname "$0")/../.."
 source scripts/deploy/lib.sh
 source scripts/deploy/manifest.sh
@@ -56,7 +59,7 @@ mkdir -p "$state"
 trap 'rm -f "$state/$tag.json.new"' EXIT
 printf '%s\n' "$proof" >"$state/$tag.json.new"
 export RELEASE_DIGESTS
-scripts/deploy/deploy.sh "$tag"
+RELEASE_MARKER=$release_marker scripts/deploy/deploy.sh "$tag"
 if [ -z "$current" ]; then
   scripts/backup/backup.sh >"$state/first-backup.log" 2>&1 ||
     die 'the release is live but its first backup failed. Check first-backup.log and retry backup.sh'
