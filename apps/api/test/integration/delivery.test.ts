@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EmailDelivery } from '../../src/modules/delivery/email-delivery.js';
 import { readFileMail } from '../../src/providers/mail/file.js';
-import { MAIL, type MailProvider } from '../../src/providers/mail/mail.js';
+import { MAIL, MailOutcomeUnknown, type MailProvider } from '../../src/providers/mail/mail.js';
 import { addHousehold, couple, linkOf, ok, openLink, type Fixture } from './fixtures.js';
 import { errorCode, startTestApp, type TestApp } from './harness.js';
 
@@ -225,6 +225,34 @@ describe('invitation e-mails', () => {
       `delivery:${logId}`,
     ]);
     spy.mockRestore();
+  });
+
+  it('fails unknown outcomes immediately and expires stale jobs before dispatch', async () => {
+    const { id } = await household('Алла', { email: 'unknown@example.test' });
+    await linkOf(f, id);
+    const delivery = t.app.get(EmailDelivery);
+    const send = vi
+      .spyOn(t.app.get<MailProvider>(MAIL), 'send')
+      .mockRejectedValue(new MailOutcomeUnknown());
+    try {
+      const unknown = await queuedRow(id);
+      const stale = await queuedRow(id, new Date(Date.now() - 86_400_000));
+      for (const [logId, errorCode] of [
+        [unknown, 'send_failed'],
+        [stale, 'expired'],
+      ] as const) {
+        await delivery.deliver(logId, { attempt: 1 });
+        await delivery.deliver(logId, { attempt: 2 });
+        expect(await t.db.deliveryLog.findUnique({ where: { id: logId } })).toMatchObject({
+          status: 'failed',
+          errorCode,
+        });
+      }
+      expect(send).toHaveBeenCalledTimes(1);
+      expect((await t.db.household.findUniqueOrThrow({ where: { id } })).sentAt).toBeNull();
+    } finally {
+      send.mockRestore();
+    }
   });
 
   it('records a refusal after the last attempt and recovers lost jobs', async () => {

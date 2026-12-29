@@ -30,7 +30,8 @@ import { HttpLlm } from './providers/llm/http.js';
 import { LLM } from './providers/llm/llm.js';
 import { FileMail } from './providers/mail/file.js';
 import { MAIL } from './providers/mail/mail.js';
-import { ResendMail } from './providers/mail/resend.js';
+import { BrevoMail } from './providers/mail/brevo.js';
+import { BrevoReceipts } from './providers/mail/brevo-receipts.js';
 import { SmtpMail } from './providers/mail/smtp.js';
 import { CreemPayments } from './providers/payments/creem.js';
 import { DisabledPayments } from './providers/payments/disabled.js';
@@ -92,10 +93,12 @@ const providers = [
   },
   {
     provide: MAIL,
-    inject: [CONFIG],
-    useFactory: ({ mail, brand }: AppConfig) => {
+    inject: [CONFIG, DB],
+    useFactory: ({ mail, brand }: AppConfig, db: Db) => {
       if (mail.driver === 'smtp') return new SmtpMail(mail.url, brand.mailFrom);
-      if (mail.driver === 'resend') return new ResendMail(mail.apiKey, brand.mailFrom);
+      if (mail.driver === 'brevo') {
+        return new BrevoReceipts(db, new BrevoMail(mail.apiKey, brand.mailFrom));
+      }
       return new FileMail(mail.dir, brand.mailFrom);
     },
   },

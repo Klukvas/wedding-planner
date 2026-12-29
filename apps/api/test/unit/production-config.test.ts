@@ -19,8 +19,8 @@ const live = {
   PAYMENTS_DRIVER: 'off',
   SUPPORT_EMAIL: 'help@wedding.example',
   MAIL_FROM: 'Mirtelia <mail@wedding.example>',
-  MAIL_DRIVER: 'resend',
-  RESEND_API_KEY: 'mail',
+  MAIL_DRIVER: 'brevo',
+  BREVO_API_KEY: 'mail',
   STORAGE_DRIVER: 's3',
   S3_BUCKET: 'photos',
   S3_ACCESS_KEY_ID: 'access',
@@ -91,13 +91,13 @@ describe('the production deployment', () => {
     30_000,
   );
 
-  it('starts on Resend and S3 without payment credentials or AI providers', () => {
+  it('starts on Brevo and S3 without payment credentials or AI providers', () => {
     expect(loadConfig(live)).toMatchObject({
       isProduction: true,
       cookieSecure: true,
       payments: { driver: 'off' },
       storage: { driver: 's3' },
-      mail: { driver: 'resend' },
+      mail: { driver: 'brevo' },
       features: { aiAssistant: false },
     });
   });
@@ -117,11 +117,12 @@ describe('the production deployment', () => {
     ['PAYMENTS_DRIVER', undefined],
     ['MAIL_DRIVER', 'file'],
     ['MAIL_DRIVER', 'smtp'],
+    ['MAIL_DRIVER', 'resend'],
     ['MAIL_DRIVER', undefined],
     ['MAIL_FROM', ''],
     ['MAIL_FROM', undefined],
     ['MAIL_FROM', 'private-marker'],
-    ['RESEND_API_KEY', ''],
+    ['BREVO_API_KEY', ''],
     ['SUPPORT_EMAIL', undefined],
     ['SUPPORT_EMAIL', ''],
     ['SUPPORT_EMAIL', 'private-marker'],
@@ -139,6 +140,33 @@ describe('the production deployment', () => {
     ['COOKIE_SECURE', '0'],
   ] as const)('rejects invalid %s (%s) before startup', (name, value) => {
     refused({ [name]: value }, name);
+  });
+
+  it('checks the effective sender and names only the offending setting', () => {
+    const address = 'mail@wedding.example';
+    const brand = 'A'.repeat(70);
+    for (const sender of [
+      address,
+      brand + ' <' + address + '>',
+      '"' + brand + '" <' + address + '>',
+    ]) {
+      expect(
+        loadConfig({ ...live, BRAND_NAME: brand, MAIL_FROM: sender, RESEND_API_KEY: 'ignored' })
+          .mail.driver,
+      ).toBe('brevo');
+    }
+    refused({ MAIL_FROM: address, BRAND_NAME: brand + 'a' }, 'BRAND_NAME');
+    for (const name of [
+      brand + 'a',
+      '""',
+      '"private-marker',
+      'a@site.example, B',
+      'A\nB',
+      'A <b>',
+    ]) {
+      refused({ MAIL_FROM: name + ' <' + address + '>' }, 'MAIL_FROM');
+    }
+    refused({ BREVO_API_KEY: undefined, RESEND_API_KEY: 'private-marker' }, 'BREVO_API_KEY');
   });
 
   it('requires explicit local storage and its own permission for restore rehearsals', () => {
@@ -214,6 +242,8 @@ describe('the production deployment', () => {
         FAKE_PAYMENTS_SECRET: 'f'.repeat(32),
         PAYMENTS_DRIVER: 'fake',
         MAIL_DRIVER: 'smtp',
+        BREVO_API_KEY: undefined,
+        RESEND_API_KEY: '',
         SMTP_URL: 'smtp://mailpit:1025',
       }),
     ).toMatchObject({

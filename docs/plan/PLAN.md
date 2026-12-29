@@ -35,7 +35,7 @@ Ownership rules (unlink, lapsed subscription, archive) are computed by `core/pol
 - Log serializer masks `/i/*`, `/t/*`, `/find/*` and unsubscribe paths. API request logs omit User-Agent and query strings. Free text and URLs mask formatted and percent-encoded phones, including IPv4-shaped numbers, accepted short national numbers and international numbers with at least seven digits after a plus. Keep addresses in a separate structured field.
 
 ### Providers (interface, local, real)
-`StorageProvider` (filesystem `var/storage` | S3), `MailProvider` (files in `var/mail` | Resend), `PaymentProvider` (fake with a local checkout page and signed webhooks | Creem), `LlmProvider` (deterministic fake | HTTP), `ImageProvider` (generated SVG/PNG placeholder | fal.ai), Sentry no-op without DSN. Selected by env, default local; the app starts with no secret set in dev and test. In production missing secrets fail startup.
+`StorageProvider` (filesystem `var/storage` | S3), `MailProvider` (files in `var/mail` | SMTP | Brevo), `PaymentProvider` (fake with a local checkout page and signed webhooks | Creem), `LlmProvider` (deterministic fake | HTTP), `ImageProvider` (generated SVG/PNG placeholder | fal.ai), Sentry no-op without DSN. Selected by env, default local; the app starts with no secret set in dev and test. In production missing secrets fail startup.
 
 ### Floor plan
 - Units are centimetres. Geometry in `core/floor`: seat positions are a pure function of element → `Seat[] {index, x, y, angle}`; the same function feeds Konva, SVG for PDF and "find your table".

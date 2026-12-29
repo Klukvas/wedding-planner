@@ -13,6 +13,7 @@ import { readFileMail } from '../../src/providers/mail/file.js';
 import {
   MAIL,
   MailRateLimited,
+  MailOutcomeUnknown,
   type MailMessage,
   type MailProvider,
 } from '../../src/providers/mail/mail.js';
@@ -121,9 +122,32 @@ describe('mail queue', () => {
   });
 
   it('honours the wait on direct sends too', async () => {
-    vi.spyOn(provider, 'send').mockRejectedValueOnce(new MailRateLimited(20));
+    const send = vi.spyOn(provider, 'send').mockRejectedValueOnce(new MailRateLimited(20));
     await t.app.get(Mailer).sendNow(letter('direct@example.test'));
     expect(await mails('direct@example.test')).toHaveLength(1);
+    const ids = send.mock.calls.map(([message]) => message.idempotencyKey);
+    expect(ids[0]).toBeTruthy();
+    expect(ids).toEqual([ids[0], ids[0]]);
+  });
+
+  it('propagates a long rate limit without sleeping or retrying', async () => {
+    const limit = new MailRateLimited(5001);
+    const send = vi.spyOn(provider, 'send').mockRejectedValue(limit);
+    await expect(t.app.get(Mailer).sendNow(letter('later@example.test'))).rejects.toBe(limit);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops a sealed job on an unknown outcome without using its retry budget', async () => {
+    const send = vi.spyOn(provider, 'send').mockRejectedValue(new MailOutcomeUnknown());
+    const add = vi.spyOn(t.app.get(Queues), 'add');
+    await t.app.get(Mailer).enqueue(letter('unknown@example.test'));
+    const id = await add.mock.results[0]!.value;
+    await vi.waitFor(
+      async () => expect(await t.redis.zscore('wp:mail:failed', id)).not.toBeNull(),
+      { timeout: 5000 },
+    );
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await t.redis.hget('wp:mail:' + id, 'atm')).toBe('1');
   });
 
   it('recovers a row whose job is retained as failed', async () => {
@@ -267,23 +291,26 @@ describe('digest', () => {
     await settle(f);
   });
 
-  it('retries with the body it first rendered', async () => {
-    const f = await wedding();
-    const { id } = await addHousehold(f, { name: 'Перші', guests: [{ firstName: 'Марк' }] });
-    await answerAll(f, id, at('2030-04-20', '10:00'));
-    const send = provider.send.bind(provider);
-    const tried: MailMessage[] = [];
-    vi.spyOn(provider, 'send').mockImplementation((message) => {
-      if (message.to !== f.email) return send(message);
-      tried.push(message);
-      return tried.length === 1 ? Promise.reject(new Error('down')) : send(message);
-    });
-    const digest = t.app.get(DigestService);
-    await digest.scan(at('2030-04-21', '09:00'));
-    await t.db.household.update({ where: { id }, data: { name: 'Другі' } });
-    await digest.scan(at('2030-04-21', '09:15'));
-    expect(tried).toHaveLength(2);
-    expect(tried[1]).toEqual(tried[0]);
-    await settle(f);
-  });
+  it.each([new Error('down'), new MailOutcomeUnknown()])(
+    'retries with the body it first rendered after %s',
+    async (failure) => {
+      const f = await wedding();
+      const { id } = await addHousehold(f, { name: 'Перші', guests: [{ firstName: 'Марк' }] });
+      await answerAll(f, id, at('2030-04-20', '10:00'));
+      const send = provider.send.bind(provider);
+      const tried: MailMessage[] = [];
+      vi.spyOn(provider, 'send').mockImplementation((message) => {
+        if (message.to !== f.email) return send(message);
+        tried.push(message);
+        return tried.length === 1 ? Promise.reject(failure) : send(message);
+      });
+      const digest = t.app.get(DigestService);
+      await digest.scan(at('2030-04-21', '09:00'));
+      await t.db.household.update({ where: { id }, data: { name: 'Другі' } });
+      await digest.scan(at('2030-04-21', '09:15'));
+      expect(tried).toHaveLength(2);
+      expect(tried[1]).toEqual(tried[0]);
+      await settle(f);
+    },
+  );
 });

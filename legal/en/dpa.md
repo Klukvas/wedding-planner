@@ -28,7 +28,7 @@ The Processor:
 
 ## 5. Security measures
 
-Hosting in the EU; encrypted connections; role-based access checked on every request; hashed passwords and invitation tokens; revocable links; separate permission for dietary data; dietary content kept out of change history; tokens masked in logs; rate limits; daily backups kept 30 days; export files with dietary data expire after 24 hours.
+Hosting in the EU; encrypted connections; role-based access checked on every request; hashed passwords and invitation tokens; revocable links; separate permission for dietary data; dietary content kept out of change history; tokens masked in application logs; rate limits; daily backups kept 30 days; export files with dietary data expire after 24 hours.
 
 ## 6. Subprocessors
 
@@ -39,11 +39,13 @@ The Controller gives general authorisation for those below. The Processor announ
 | Provider | Status | Region | Purpose |
 |---|---|---|---|
 | Hetzner Online GmbH | planned | EU (Germany or Finland) | hosting, database, file storage, backups |
-| Resend | planned | United States [to be confirmed] | e-mail delivery |
+| Brevo | planned | EU hosting, possible processing in India and the US | e-mail delivery |
 | Creem (merchant of record; also independent controller of payment data) | planned | [REGION TO BE CONFIRMED] | payments, taxes, receipts |
 | fal.ai | planned | United States [to be confirmed] | AI picture generation |
 | [LLM PROVIDER] | planned, not chosen | [REGION], may be outside the EU | AI design suggestions and texts |
 | Sentry | planned | EU region intended [to be confirmed] | error monitoring without request contents or cookies |
+
+Brevo rewrites HTML links, including personal invitation and sign-in links, for click tracking. Anonymous statistics retain these redirects. Brevo's logs and HTML previews have separate retention settings. [Counsel to verify the contracting entity against the contract or invoice, the [DPA appended to the terms](https://www.brevo.com/legal/termsofuse/), transfer safeguards for non-EU subprocessors, tracking and retention settings.]
 
 ## 7. Transfers
 

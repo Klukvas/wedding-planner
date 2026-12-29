@@ -8,6 +8,7 @@ import { REPORTER } from '../../src/infra/tokens.js';
 import { lockWedding } from '../../src/infra/transaction.js';
 import { formatDate, PrivacyMail } from '../../src/modules/privacy/privacy-mail.js';
 import { Retention } from '../../src/modules/privacy/retention.js';
+import { MailOutcomeUnknown } from '../../src/providers/mail/mail.js';
 import type { ErrorReporter } from '../../src/providers/sentry.js';
 import { addHousehold, couple, ok, type Fixture } from './fixtures.js';
 import { startTestApp, type TestApp } from './harness.js';
@@ -225,6 +226,34 @@ describe('two retention runs at once', () => {
 });
 
 describe('recording the notice', () => {
+  it('keeps uncertain notices pending with one alert per day and the original purge clock', async () => {
+    const w = await wedding(addDays(today, 10));
+    const mail = t.app.get(PrivacyMail);
+    const original = mail.sendNow.bind(mail);
+    const keys: string[] = [];
+    const send = vi.spyOn(mail, 'sendNow').mockImplementation(async (...args) => {
+      if (!args[2].includes(w.f.weddingId)) return original(...args);
+      keys.push(args[4]);
+      throw new MailOutcomeUnknown();
+    });
+    onTestFinished(() => send.mockRestore());
+    for (let i = 0; i < 6; i++) await run(noon(w.noticeOn));
+    expect(keys).toHaveLength(6);
+    expect(new Set(keys).size).toBe(1);
+    expect(await w.read()).toMatchObject({
+      retentionNoticeAt: null,
+      retentionNoticeTriedAt: noon(w.noticeOn),
+    });
+    expect(
+      await t.db.notificationLog.count({
+        where: { weddingId: w.f.weddingId, kind: 'retention_alert' },
+      }),
+    ).toBe(1);
+    await run(noon(w.purgeOn));
+    expect(await w.phone()).toBeNull();
+    expect((await w.read()).retentionNoticeAt).toBeNull();
+  });
+
   it('waits while another worker holds the letter, and records it once sent', async () => {
     const w = await wedding(addDays(today, 3));
     const lease = t.app.get(NotificationLease);

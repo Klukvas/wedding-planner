@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import { UnrecoverableError } from 'bullmq';
 import type { Locale } from '@wp/config/locales';
 import type { AppConfig } from '../config/env.js';
 import { JobRegistry } from '../infra/job-registry.js';
@@ -10,6 +11,7 @@ import { CONFIG } from '../infra/tokens.js';
 import {
   MAIL,
   MailRateLimited,
+  MailOutcomeUnknown,
   type MailMessage,
   type MailProvider,
 } from '../providers/mail/mail.js';
@@ -46,7 +48,12 @@ export class Mailer implements OnModuleInit {
   onModuleInit(): void {
     this.registry.register('mail', JOB, async (data) => {
       const message = this.sealer.open<MailMessage>((data as { sealed: string }).sealed);
-      return this.provider.send(message);
+      try {
+        return await this.provider.send(message);
+      } catch (error) {
+        if (error instanceof MailOutcomeUnknown) throw new UnrecoverableError(error.message);
+        throw error;
+      }
     });
   }
 
@@ -61,13 +68,19 @@ export class Mailer implements OnModuleInit {
 
   /** For callers that must know the message left, such as scheduled scans under a lease. */
   async sendNow(message: MailMessage): Promise<string> {
+    const keyed = { ...message, idempotencyKey: message.idempotencyKey ?? randomUUID() };
     // Scans send outside the queue and its limiter, so they honour the provider's wait here.
     for (let tries = 1; ; tries += 1) {
       try {
-        return (await this.provider.send(message)).id;
+        return (await this.provider.send(keyed)).id;
       } catch (error) {
-        if (!(error instanceof MailRateLimited) || tries >= DIRECT_TRIES) throw error;
-        await sleep(Math.min(error.retryAfterMs, DIRECT_WAIT_MS));
+        if (
+          !(error instanceof MailRateLimited) ||
+          error.retryAfterMs > DIRECT_WAIT_MS ||
+          tries >= DIRECT_TRIES
+        )
+          throw error;
+        await sleep(error.retryAfterMs);
       }
     }
   }

@@ -12,9 +12,19 @@ export interface MailMessage {
 
 /** The provider asks to come back later; nothing was sent. */
 export class MailRateLimited extends Error {
-  constructor(readonly retryAfterMs: number) {
-    super('Mail provider rate limit');
+  constructor(
+    readonly retryAfterMs: number,
+    message = 'Mail provider rate limit',
+  ) {
+    super(message);
     this.name = 'MailRateLimited';
+  }
+}
+
+export class MailOutcomeUnknown extends Error {
+  constructor(message = 'Mail outcome unknown') {
+    super(message);
+    this.name = 'MailOutcomeUnknown';
   }
 }
 

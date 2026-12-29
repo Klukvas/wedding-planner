@@ -97,14 +97,14 @@ collect_settings() {
   supply PAYMENTS_DRIVER off
   supply FEATURE_AI_ASSISTANT off
   supply FEATURE_ANNUAL_BILLING off
-  supply MAIL_DRIVER resend
+  supply MAIL_DRIVER brevo
   if [ -z "${settings[MAIL_FROM]:-}" ]; then
     # A bare address: the API puts the brand name in front of it.
-    ask MAIL_FROM 'Sender address on a verified Resend domain'
+    ask MAIL_FROM 'Sender address on a verified Brevo domain'
     email "${settings[MAIL_FROM]}" || invalid MAIL_FROM
   fi
   ask SUPPORT_EMAIL 'Support email shown to customers'
-  ask RESEND_API_KEY 'Resend API key for sending mail' private
+  ask BREVO_API_KEY 'Brevo API key for sending mail' private
   ask STORAGE_DRIVER 'File storage (Enter for s3, type fs for local files)' '' s3
   case ${settings[STORAGE_DRIVER]} in
     s3) ask_bucket S3_ Files ;;
@@ -138,28 +138,32 @@ write_candidate() {
   for name in "${pending[@]}"; do printf '%s=%s\n' "$name" "${settings[$name]}"; done
 }
 
-check_resend() {
-  local reply status body
-  reply=$(printf 'Authorization: Bearer %s\n' "${settings[RESEND_API_KEY]}" |
-    curl -q --silent --max-time 20 --header @- --write-out '\n%{http_code}' \
-      'https://api.resend.com/domains?limit=1' 2>/dev/null) ||
-    fail 'Resend did not answer. Check the network and retry.'
-  status=${reply##*$'\n'}
-  body=${reply%$'\n'*}
-  # Resend uses the same error name for send-only (401) and inactive (403).
+check_brevo() {
+  local status body address name
+  address=${settings[MAIL_FROM]//\"/}
+  name=${settings[BRAND_NAME]:-}
+  if [[ $address == *'<'* ]]; then
+    name=${address% <*}
+    address=${address#*<}
+    address=${address%>}
+  fi
+  # The validated key cannot contain quotes, backslashes or line breaks.
+  body=$(printf '%s\n%s\n' "$address" "${name//\"/}" | jq -Rsc '
+    split("\n") | {sender:{email:.[0],name:.[1]},to:[{email:"check@example.com"}],
+    subject:"Setup check",textContent:"Setup check",headers:{"X-Sib-Sandbox":"drop"}}
+    | del(.sender.name | select(. == "")) | @json') ||
+    fail 'Cannot build the Brevo sandbox request.'
+  status=$(printf 'header = "api-key: %s"\ndata = %s\n' "${settings[BREVO_API_KEY]}" "$body" |
+    curl -q --silent --max-time 20 --config - --request POST --header 'Content-Type: application/json' \
+      --output /dev/null --write-out '%{http_code}' 'https://api.brevo.com/v3/smtp/email' 2>/dev/null) ||
+    fail 'Brevo did not answer. Check the network and retry.'
   case "$status" in
-    200) jq -e '.data | type == "array"' <<<"$body" >/dev/null 2>&1 ||
-      fail 'Unexpected Resend response. Check the connection and retry.' ;;
-    401|403)
-      if jq -e '.name == "restricted_api_key"' <<<"$body" >/dev/null 2>&1; then
-        [ "$status" = 401 ] || fail 'RESEND_API_KEY is inactive. Activate or replace it in Resend.'
-        echo 'Resend accepted a send-only key.'
-      else
-        fail 'Resend refused RESEND_API_KEY. Check or replace it.'
-      fi ;;
-    400) fail 'Resend refused RESEND_API_KEY. Check or replace it.' ;;
-    429) fail 'Resend rate limit reached. Wait and retry.' ;;
-    *) fail 'Resend is unavailable. Check its status and retry.' ;;
+    201) echo 'Run brevo-test.cli.js and check the links before enabling real mail.' ;;
+    401) fail 'Brevo refused access. Check BREVO_API_KEY and authorised IPs.' ;;
+    402) fail 'Brevo refused the request. Check activation and credits.' ;;
+    400|403|406) fail 'Brevo refused the request. Check MAIL_FROM and BREVO_API_KEY.' ;;
+    429) fail 'Brevo rate limit reached. Wait and retry.' ;;
+    *) fail 'Unexpected Brevo response. Check the connection and retry.' ;;
   esac
 }
 
@@ -277,7 +281,7 @@ env -i PATH="$PATH" HOME=/root ENV_FILE="$file" docker compose --env-file "$file
   -f docker-compose.prod.yml config --quiet >/dev/null 2>&1 || fail 'check ENV_FILE and the production Compose file'
 timeout 10 getent hosts "${settings[SITE_ADDRESS]}" >/dev/null 2>&1 ||
   echo 'warning: SITE_ADDRESS did not resolve. Check DNS before deploying.' >&2
-check_resend
+check_brevo
 if [ "${settings[STORAGE_DRIVER]}" = s3 ]; then check_storage S3_; fi
 check_storage BACKUP_S3_
 echo 'Production settings and provider checks passed.'
