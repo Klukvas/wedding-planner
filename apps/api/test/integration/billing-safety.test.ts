@@ -22,7 +22,7 @@ import type { FakePayments } from '../../src/providers/payments/fake.js';
 import { PAYMENTS } from '../../src/providers/payments/payments.js';
 import { signBody } from '../../src/providers/payments/signature.js';
 import type { ErrorReporter } from '../../src/providers/sentry.js';
-import { couple, ok, type Fixture } from './fixtures.js';
+import { couple, ok, teammate, type Fixture } from './fixtures.js';
 import { errorCode, startTestApp, type Client, type Reply, type TestApp } from './harness.js';
 import { join as joinTeam, person, studio, weddingTeam, type Studio } from './studio-fixtures.js';
 
@@ -101,13 +101,21 @@ const slowProvider = (ms: number) => {
 
 describe('one open purchase per wedding', () => {
   it('opens one payment page for parallel clicks on a slow provider', async () => {
-    const f = await buyer();
     const spy = slowProvider(400);
-    const replies = await Promise.all([1, 2, 3, 4].map(() => checkout(f)));
-    expect(replies.map((r) => r.status)).toEqual([201, 201, 201, 201]);
-    expect(new Set(replies.map((r) => r.body.url)).size).toBe(1);
-    expect(spy).toHaveBeenCalledTimes(1);
-    expect(await t.db.payment.count({ where: { weddingId: f.weddingId } })).toBe(1);
+    // Both partners click, so that six clicks run at once (common/write-admission). Even so the
+    // first click sometimes finishes before the others start, so three weddings race together.
+    const race = async () => {
+      const f = await buyer();
+      const partners = [f.client, await teammate(t, f, 'couple')];
+      const replies = await Promise.all(
+        Array.from({ length: 8 }, (_, i) => checkout({ ...f, client: partners[i % 2]! })),
+      );
+      expect(replies.map((r) => r.status)).toEqual(Array(8).fill(201));
+      expect(new Set(replies.map((r) => r.body.url)).size).toBe(1);
+      expect(await t.db.payment.count({ where: { weddingId: f.weddingId } })).toBe(1);
+    };
+    await Promise.all([1, 2, 3].map(race));
+    expect(spy).toHaveBeenCalledTimes(3);
   });
 
   it('gives the partner the same page and lets them pay it', async () => {
@@ -327,15 +335,22 @@ describe('a subscription moved to a product we do not know', () => {
 
 describe('a studio with more than one subscription', () => {
   it('is prevented while the first page is open', async () => {
-    const s = await studio(t, null);
-    const first = await ok(studioCheckout(s, { planKey: 'studio_start' }), 201);
-    const second = await studioCheckout(s, { planKey: 'studio_pro' });
-    expect([second.status, details(second).reason]).toEqual([409, 'checkout_open']);
-    const clicks = await Promise.all(
-      [1, 2, 3, 4].map(() => studioCheckout(s, { planKey: 'studio_start' })),
-    );
-    expect(new Set(clicks.map((r) => r.body.url))).toEqual(new Set([first.url]));
-    expect(await pendingOf({ studioId: s.studioId })).toBe(1);
+    // Only the owner pays, and their clicks sometimes run one after another, so the first page
+    // is opened by parallel clicks on several new studios.
+    for (let round = 0; round < 4; round += 1) {
+      const s = await studio(t, null);
+      const clicks = () =>
+        Promise.all([1, 2, 3, 4].map(() => studioCheckout(s, { planKey: 'studio_start' })));
+      const opened = await clicks();
+      expect(opened.map((r) => r.status)).toEqual([201, 201, 201, 201]);
+      const first = opened[0]!.body;
+      expect(new Set(opened.map((r) => r.body.url))).toEqual(new Set([first.url]));
+      const second = await studioCheckout(s, { planKey: 'studio_pro' });
+      expect([second.status, details(second).reason]).toEqual([409, 'checkout_open']);
+      const again = await clicks();
+      expect(new Set(again.map((r) => r.body.url))).toEqual(new Set([first.url]));
+      expect(await pendingOf({ studioId: s.studioId })).toBe(1);
+    }
   });
 
   it('shows and cancels every one of them, and reports the surplus payment', async () => {

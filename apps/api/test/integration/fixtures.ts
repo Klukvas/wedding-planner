@@ -59,6 +59,25 @@ export async function couple(t: TestApp, email: string, input: object = wizardIn
   } satisfies Fixture;
 }
 
+let teammates = 0;
+/**
+ * The other partner, or a helper with the given sections. One person runs at most three writes
+ * at once (common/write-admission), so a race of more parallel writes needs several people.
+ */
+export async function teammate(
+  t: TestApp,
+  f: Fixture,
+  role: 'couple' | 'helper',
+  sections: string[] = [],
+): Promise<Client> {
+  teammates += 1;
+  const client = t.client({ ip: nextIp() });
+  const userId = await client.register(`teammate${teammates}@example.test`);
+  await verifyEmail(t, userId);
+  await t.db.weddingMember.create({ data: { weddingId: f.weddingId, userId, role, sections } });
+  return client;
+}
+
 export async function addHousehold(f: Fixture, input: object): Promise<HouseholdDto> {
   const household = await ok(f.client.post<HouseholdDto>(`${f.base}/households`, input), 201);
   return householdSchema.parse(household);

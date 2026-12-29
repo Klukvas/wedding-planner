@@ -56,6 +56,32 @@ async function editors(scene: Scene): Promise<Client[]> {
   return people;
 }
 
+/**
+ * Twelve new tables at once from four people on the four plans of a new wedding. Writes of one
+ * plan wait for each other on its row, so only the wedding lock keeps the plans of different
+ * events from counting the tables at the same time.
+ */
+async function tablesAtOnce(): Promise<{ scene: Scene; replies: Reply[] }> {
+  const scene = await createScene(t, { full: false });
+  const plans = [scene.base];
+  for (let i = 0; i < 3; i += 1) {
+    const eventId = await addEvent(t, scene.weddingId);
+    plans.push(`/weddings/${scene.weddingId}/events/${eventId}`);
+    await scene.client.request('PUT', `${plans.at(-1)}/floor`, {});
+  }
+  const people = await editors(scene);
+  const replies = await Promise.all(
+    Array.from({ length: 12 }, (_, i) =>
+      people[i % people.length]!.post(`${plans[i % plans.length]}/floor/elements`, {
+        type: i % 3 ? 'round' : 'rect',
+        x: 100 * i,
+        y: 100,
+      }),
+    ),
+  );
+  return { scene, replies };
+}
+
 describe('seating batch', () => {
   it('assigns, swaps and unassigns, refusing stale or taken seats', async () => {
     const scene = await createScene(t, { households: [3] });
@@ -363,37 +389,22 @@ describe('rules and autoseat', () => {
 
 describe('plan limits', () => {
   it('counts five tables per wedding under parallel requests', async () => {
-    const scene = await createScene(t, { full: false });
-    // Writes of one plan wait for each other on its row, so only the wedding lock keeps the
-    // plans of different events from counting the tables at the same time.
-    const plans = [scene.base];
-    for (let i = 0; i < 3; i += 1) {
-      const eventId = await addEvent(t, scene.weddingId);
-      plans.push(`/weddings/${scene.weddingId}/events/${eventId}`);
-      await scene.client.request('PUT', `${plans.at(-1)}/floor`, {});
+    // One race is sometimes won in order even without the wedding lock, so it runs three times.
+    for (let round = 0; round < 3; round += 1) {
+      const { scene, replies } = await tablesAtOnce();
+      expect(replies.filter((r) => r.status === 201)).toHaveLength(5);
+      expect(replies.filter((r) => errorCode(r) === 'plan_limit_reached')).toHaveLength(7);
+      // Other elements are not tables.
+      await addElement(scene, { type: 'stage' });
+      const { limits } = await payload(scene);
+      expect(limits).toEqual({
+        maxTables: 5,
+        tables: 5,
+        readOnlyElementIds: [],
+        seatingRules: false,
+        autoseat: false,
+      });
     }
-    const people = await editors(scene);
-    const replies = await Promise.all(
-      Array.from({ length: 12 }, (_, i) =>
-        people[i % people.length]!.post(`${plans[i % plans.length]}/floor/elements`, {
-          type: i % 3 ? 'round' : 'rect',
-          x: 100 * i,
-          y: 100,
-        }),
-      ),
-    );
-    expect(replies.filter((r) => r.status === 201)).toHaveLength(5);
-    expect(replies.filter((r) => errorCode(r) === 'plan_limit_reached')).toHaveLength(7);
-    // Other elements are not tables.
-    await addElement(scene, { type: 'stage' });
-    const { limits } = await payload(scene);
-    expect(limits).toEqual({
-      maxTables: 5,
-      tables: 5,
-      readOnlyElementIds: [],
-      seatingRules: false,
-      autoseat: false,
-    });
   });
 
   it('keeps rules and autoseat for the full plan', async () => {
