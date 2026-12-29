@@ -1,0 +1,48 @@
+{
+  "items": [
+    {
+      "id": "tran_Fixture000000000000002",
+      "object": "transaction",
+      "amount": 2500,
+      "amount_paid": 2500,
+      "currency": "USD",
+      "type": "invoice",
+      "tax_country": "UA",
+      "tax_amount": 0,
+      "status": "paid",
+      "refunded_amount": null,
+      "order": "ord_Fixture000000000000002",
+      "subscription": "sub_Fixture000000000000001",
+      "customer": "cust_Fixture000000000000002",
+      "description": "Subscription payment",
+      "period_start": 1798585094183,
+      "period_end": 1801263494183,
+      "created_at": 1798585096364,
+      "mode": "test"
+    },
+    {
+      "id": "tran_Fixture000000000000001",
+      "object": "transaction",
+      "amount": 3900,
+      "amount_paid": 3900,
+      "currency": "USD",
+      "type": "payment",
+      "tax_country": "UA",
+      "tax_amount": 0,
+      "status": "paid",
+      "refunded_amount": null,
+      "order": "ord_Fixture000000000000001",
+      "customer": "cust_Fixture000000000000001",
+      "description": "One-time payment",
+      "created_at": 1798585058099,
+      "mode": "test"
+    }
+  ],
+  "pagination": {
+    "total_records": 2,
+    "total_pages": 1,
+    "current_page": 1,
+    "next_page": null,
+    "prev_page": null
+  }
+}

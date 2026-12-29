@@ -1,0 +1,28 @@
+{
+  "items": [
+    {
+      "id": "tran_Fixture000000000000001",
+      "object": "transaction",
+      "amount": 3900,
+      "amount_paid": 3900,
+      "currency": "USD",
+      "type": "payment",
+      "tax_country": "UA",
+      "tax_amount": 0,
+      "status": "refunded",
+      "refunded_amount": 3900,
+      "order": "ord_Fixture000000000000001",
+      "customer": "cust_Fixture000000000000001",
+      "description": "One-time payment",
+      "created_at": 1798585058099,
+      "mode": "test"
+    }
+  ],
+  "pagination": {
+    "total_records": 7,
+    "total_pages": 4,
+    "current_page": 4,
+    "next_page": null,
+    "prev_page": 3
+  }
+}

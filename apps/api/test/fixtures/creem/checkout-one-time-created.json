@@ -1,0 +1,20 @@
+{
+  "id": "ch_Fixture000000000000001",
+  "object": "checkout",
+  "request_id": "00000000-0000-4000-8000-000000000002",
+  "product": "prod_Fixture000000000000001",
+  "units": 1,
+  "status": "pending",
+  "checkout_url": "redacted-link-6",
+  "success_url": "redacted-link-7",
+  "metadata": {
+    "userId": "00000000-0000-4000-8000-000000000003",
+    "planKey": "couple_full",
+    "currency": "USD",
+    "interval": "once",
+    "requestId": "00000000-0000-4000-8000-000000000002",
+    "weddingId": "00000000-0000-4000-8000-000000000004",
+    "amountMinor": "3900"
+  },
+  "mode": "test"
+}

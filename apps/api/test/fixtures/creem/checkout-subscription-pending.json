@@ -1,0 +1,19 @@
+{
+  "id": "ch_Fixture000000000000002",
+  "object": "checkout",
+  "request_id": "00000000-0000-4000-8000-000000000005",
+  "product": "prod_Fixture000000000000002",
+  "units": 1,
+  "success_url": "redacted-link-9",
+  "status": "pending",
+  "metadata": {
+    "userId": "00000000-0000-4000-8000-000000000006",
+    "planKey": "studio_start",
+    "currency": "USD",
+    "interval": "month",
+    "studioId": "00000000-0000-4000-8000-000000000007",
+    "requestId": "00000000-0000-4000-8000-000000000005",
+    "amountMinor": "2500"
+  },
+  "mode": "test"
+}
