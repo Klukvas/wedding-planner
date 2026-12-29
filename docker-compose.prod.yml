@@ -33,6 +33,8 @@ x-server: &server
   volumes:
     - storage:/data/storage
     - mail:/data/mail
+    # Error report counts, so a deploy or a crash loop does not hand out a fresh budget.
+    - reports:/data/reports
 
 x-build: &build
   context: .
@@ -155,6 +157,8 @@ services:
       FEATURE_STUDIO_BRANDING: ${FEATURE_STUDIO_BRANDING:-}
       FEATURE_AI_ASSISTANT: ${FEATURE_AI_ASSISTANT:-}
       FEATURE_ANNUAL_BILLING: ${FEATURE_ANNUAL_BILLING:-}
+    volumes:
+      - reports:/data/reports
     depends_on:
       api: { condition: service_healthy }
 
@@ -197,5 +201,6 @@ volumes:
   redis-data:
   storage:
   mail:
+  reports:
   caddy-data:
   caddy-config:
