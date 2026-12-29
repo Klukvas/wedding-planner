@@ -1,10 +1,12 @@
 import { readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { NextRequest } from 'next/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { negotiateLocale } from '../src/i18n/locale.js';
 import { loadMessages, NAMESPACES } from '../src/i18n/messages.js';
 import { browserIp, internalHeaders } from '../src/lib/security/forwarding.js';
 import { contentSecurityPolicy, isPrivatePath, pageHeaders } from '../src/lib/security/headers.js';
+import { proxy } from '../src/proxy.js';
 
 describe('page headers', () => {
   it.each(['/i/token', '/g/abc', '/g/abc/rsvp', '/find/slug', '/t/token', '/reset'])(
@@ -36,6 +38,93 @@ describe('page headers', () => {
     expect(contentSecurityPolicy({ nonce: 'a', isDev: false, https: false })).not.toContain(
       'upgrade-insecure',
     );
+  });
+});
+
+describe('counter policy', () => {
+  // The policy as it was before the counter existed: an unset key must not change one byte.
+  const before = (nonce: string, isDev: boolean, https: boolean) =>
+    [
+      "default-src 'self'",
+      `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ''}`,
+      isDev ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
+      "style-src-attr 'unsafe-inline'",
+      "img-src 'self' data: blob:",
+      "font-src 'self'",
+      `connect-src 'self'${isDev ? ' ws: wss:' : ''}`,
+      "worker-src 'self' blob:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "frame-ancestors 'none'",
+      ...(https ? ['upgrade-insecure-requests'] : []),
+    ].join('; ');
+
+  it('stays byte-identical without the counter', () => {
+    for (const isDev of [false, true]) {
+      for (const https of [false, true]) {
+        const expected = before('abc', isDev, https);
+        expect(contentSecurityPolicy({ nonce: 'abc', isDev, https })).toBe(expected);
+        expect(contentSecurityPolicy({ nonce: 'abc', isDev, https, counter: false })).toBe(
+          expected,
+        );
+      }
+    }
+  });
+
+  it('opens only script and connect sources to the counter', () => {
+    const csp = contentSecurityPolicy({ nonce: 'abc', isDev: false, https: true, counter: true });
+    expect(csp).toContain(
+      "script-src 'self' 'nonce-abc' 'strict-dynamic' https://in.metrilark.com;",
+    );
+    expect(csp).toContain("connect-src 'self' https://in.metrilark.com;");
+    expect(csp.match(/metrilark/g)).toHaveLength(2);
+  });
+});
+
+describe('counter in the proxy', () => {
+  const KEY = 'mlk_prod_pk_0123456789abcdefghjkmnpqrstvwxyz0';
+  afterEach(() => vi.unstubAllEnvs());
+
+  const request = (path: string, headers: Record<string, string> = {}) =>
+    proxy(new NextRequest(`https://wedding.example${path}`, { headers }));
+  // Next hands the rewritten request headers to rendering through these response headers.
+  const forwarded = (response: Response, name: string) =>
+    response.headers.get(`x-middleware-request-${name}`);
+  const on = () => {
+    vi.stubEnv('METRILARK_PROJECT_KEY', KEY);
+    vi.stubEnv('WEB_ORIGIN', 'https://wedding.example');
+  };
+
+  it('opens a public page of our host for the counter', () => {
+    on();
+    const response = request('/uk/pricing', { host: 'wedding.example' });
+    expect(forwarded(response, 'x-wp-counter')).toBe('1');
+    expect(response.headers.get('content-security-policy')).toContain('in.metrilark.com');
+  });
+
+  it.each([
+    ['a private page', '/login', {}],
+    ['a cabinet page', '/app/w/abc/guests', { cookie: 'wp_session=x' }],
+    ['another host', '/uk', { host: 'studio.wedding.example' }],
+    ['Do Not Track', '/uk', { dnt: '1' }],
+    ['Global Privacy Control', '/uk', { 'sec-gpc': '1' }],
+  ])('keeps the policy closed on %s, whatever the client claims', (_name, path, extra) => {
+    on();
+    const response = request(path, { host: 'wedding.example', 'x-wp-counter': '1', ...extra });
+    expect(forwarded(response, 'x-wp-counter')).toBeNull();
+    expect(response.headers.get('content-security-policy')).not.toContain('metrilark');
+  });
+
+  it('drops a spoofed header without a key, and before the API rewrite', () => {
+    vi.stubEnv('METRILARK_PROJECT_KEY', '');
+    const page = request('/uk', { host: 'wedding.example', 'x-wp-counter': '1' });
+    expect(forwarded(page, 'x-wp-counter')).toBeNull();
+    expect(page.headers.get('content-security-policy')).not.toContain('metrilark');
+    on();
+    const api = request('/api/health', { host: 'wedding.example', 'x-wp-counter': '1' });
+    expect(api.headers.get('x-middleware-rewrite')).toBeTruthy();
+    expect(forwarded(api, 'x-wp-counter')).toBeNull();
   });
 });
 

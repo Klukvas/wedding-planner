@@ -131,6 +131,27 @@ describe('production setup', { timeout: 15_000 }, () => {
     }
   });
 
+  it('accepts only an empty or production counter key and never prints it', async () => {
+    const box = await deployed();
+    const key = 'mlk_prod_pk_0123456789abcdefghjkmnpqrstvwxyz0';
+    for (const [value, ok] of [
+      ['', true],
+      [key, true],
+      [key.replace('prod', 'stg'), false],
+      [key.slice(0, -1), false],
+      [key + '0', false],
+      [key.toUpperCase(), false],
+      [key.replace(/.$/, 'u'), false],
+      ['mlk_prod_sk_0123456789abcdefghjkmnpqrstvwxyz0', false],
+    ] as const) {
+      await box.write(file, box.settings + 'METRILARK_PROJECT_KEY=' + value + '\n');
+      const result = await box.validate();
+      expect(result.ok, value).toBe(ok);
+      if (!ok) expect(result.output).toContain('METRILARK_PROJECT_KEY');
+      if (value) expect(result.output).not.toContain(value);
+    }
+  });
+
   it('allows only a bare address or one quoted brand and address for MAIL_FROM', async () => {
     const box = await deployed();
     const address = 'from@site.example';

@@ -30,6 +30,18 @@ describe('web startup', () => {
     }
   });
 
+  it('stops on a malformed counter key and never prints it', () => {
+    const key = 'mlk_prod_pk_0123456789abcdefghjkmnpqrstvwxyz0';
+    expect(startupProblems({ ...production, METRILARK_PROJECT_KEY: key })).toEqual([]);
+    expect(startupProblems({ ...production, METRILARK_PROJECT_KEY: '' })).toEqual([]);
+    for (const env of [production, { NODE_ENV: 'development' }]) {
+      const problems = startupProblems({ ...env, METRILARK_PROJECT_KEY: `${key}-typo` });
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain('METRILARK_PROJECT_KEY');
+      expect(problems[0]).not.toContain(key);
+    }
+  });
+
   it('never signs forwarded addresses with the development secret in production', () => {
     expect(() => internalHeaders('1.2.3.4', { NODE_ENV: 'production' })).toThrow(
       'INTERNAL_API_SECRET',

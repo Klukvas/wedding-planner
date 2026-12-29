@@ -1,3 +1,5 @@
+import { METRILARK_ORIGIN } from '../metrilark/config';
+
 /** Paths whose URL carries a secret or personal content: never indexed, never sent as referrer. */
 const PRIVATE_PATHS = /^\/(i|g|find|t|unsubscribe|consent|verify|reset|join)(\/|$)/;
 
@@ -13,18 +15,21 @@ export function contentSecurityPolicy(options: {
   nonce: string;
   isDev: boolean;
   https: boolean;
+  /** Opens the policy for the page counter; only the proxy decides, per request. */
+  counter?: boolean;
 }): string {
-  const { nonce, isDev, https } = options;
+  const { nonce, isDev, https, counter = false } = options;
+  const counterOrigin = counter ? ` ${METRILARK_ORIGIN}` : '';
   return [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ''}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${isDev ? " 'unsafe-eval'" : ''}${counterOrigin}`,
     // The dev server injects style tags without a nonce.
     isDev ? "style-src 'self' 'unsafe-inline'" : `style-src 'self' 'nonce-${nonce}'`,
     // Animation and canvas libraries position elements through style attributes.
     "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: blob:",
     "font-src 'self'",
-    `connect-src 'self'${isDev ? ' ws: wss:' : ''}`,
+    `connect-src 'self'${isDev ? ' ws: wss:' : ''}${counterOrigin}`,
     "worker-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

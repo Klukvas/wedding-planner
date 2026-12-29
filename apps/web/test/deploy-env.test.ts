@@ -11,6 +11,13 @@ describe('the production web image', () => {
     expect(web).toContain('SENTRY_DSN: ${SENTRY_DSN:-}');
   });
 
+  it('gets the counter key only when it runs, never at build or in the API and worker', () => {
+    expect(web).toContain('METRILARK_PROJECT_KEY: ${METRILARK_PROJECT_KEY:-}');
+    expect(compose.match(/METRILARK_PROJECT_KEY/g)).toHaveLength(2);
+    expect(compose.replace(web, '')).not.toContain('METRILARK');
+    expect(read('Dockerfile')).not.toContain('METRILARK');
+  });
+
   // Without it at build time no reporting code is put into the browser bundle.
   it('gets it when it is built too, and can do without', () => {
     expect(compose).toMatch(/x-build: &build[\s\S]*?args:[\s\S]*?SENTRY_DSN: \$\{SENTRY_DSN:-\}/);

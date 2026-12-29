@@ -137,6 +137,8 @@ services:
       BRAND_DOMAIN: ${BRAND_DOMAIN:-}
       SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
+      # Public counter key, read at start; never a build argument.
+      METRILARK_PROJECT_KEY: ${METRILARK_PROJECT_KEY:-}
       MAIL_FROM: ${MAIL_FROM:-}
       BRAND_TAGLINE_UK: ${BRAND_TAGLINE_UK:-}
       BRAND_TAGLINE_PL: ${BRAND_TAGLINE_PL:-}
