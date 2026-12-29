@@ -63,16 +63,21 @@ fi
 state=${state:-$PWD/var/releases}
 current=$(current_release "$state" "$target" allow-first)
 # A deploy only goes forward, a rollback only back or to the running release, so no migration is
-# ever skipped.
+# ever skipped. A refusal names the way to go on for this target.
 if [ -n "$current" ]; then
+  back='use rollback_to' ahead='use release' by_hand=': deploy on the server with test-stand.sh'
+  outside=' A running release from outside main is replaced on the server with test-stand.sh'
+  if [ "$target" = production ]; then
+    back='run the Production workflow with operation rollback' by_hand='' outside=''
+    ahead='run the Production workflow with operation deploy'
+  fi
   [[ $current =~ ^[0-9a-f]{40}$ ]] ||
-    { echo "error: the running release $current has no full SHA: deploy on the server with test-stand.sh" >&2; exit 1; }
+    { echo "error: the running release $current has no full SHA$by_hand" >&2; exit 1; }
   if [[ " $allowed " != *" $current "* ]]; then
-    outside='A running release from outside main is replaced on the server with test-stand.sh'
     if [ "$operation" = deploy ]; then
-      echo "error: $tag does not contain the running release $current. To go back, use rollback_to. $outside" >&2
+      echo "error: $tag does not contain the running release $current. To go back, $back.$outside" >&2
     else
-      echo "error: $tag is neither the running release $current nor older. To go forward, use release. $outside" >&2
+      echo "error: $tag is neither the running release $current nor older. To go forward, $ahead.$outside" >&2
     fi
     exit 1
   fi

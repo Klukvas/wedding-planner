@@ -2,7 +2,17 @@ import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
-import { github, proof, release, repository, runner, second } from './script-fixtures.js';
+import {
+  checks,
+  github,
+  legacyJobs,
+  proof,
+  pushJobs,
+  release,
+  repository,
+  runner,
+  second,
+} from './script-fixtures.js';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -84,14 +94,13 @@ describe('the proof of a release', { timeout: 30_000 }, () => {
     ['a failed stack job', { stack: { conclusion: 'failure' } }],
     ['a skipped stack job', { stack: { conclusion: 'skipped' } }],
     ['a stack job of another attempt', { stack: { run_attempt: 1 } }],
-    ['an old stand deployment', { names: ['images', 'deploy'] }],
+    ['an old stand deployment', { names: legacyJobs }],
   ])('refuses %s', async (_, change) => {
     const box = await fixture();
     await box.json('actions-runs-71-attempts-2', box.attempt(2, change.attempt));
-    const names = change.names ?? ['check (code)', 'images', 'stack'];
     await box.json('actions-runs-71-attempts-2-jobs', {
       jobs: box
-        .jobs(2, names)
+        .jobs(2, change.names)
         .map((job) => (job.name === 'stack' ? { ...job, ...change.stack } : job)),
     });
     const result = await box.select();
@@ -218,7 +227,6 @@ describe('a manual run of Check and deploy', { timeout: 30_000 }, () => {
     // Attempt n starts at minute 0 of day n, its own jobs a minute later. A job that a re-run did
     // not run again is listed under the new attempt as GitHub does: with its old start.
     const start = (n: number, minute = 0) => `2026-12-0${n}T00:0${minute}:00Z`;
-    const carried = (job: Job, from: number): Job => ({ ...job, started_at: start(from, 1) });
     // Each attempt concluded with success unless `attempts` says otherwise, keyed
     // "<run>/<attempt>". Every attempt has its own listing of jobs.
     async function ran(
@@ -251,14 +259,65 @@ describe('a manual run of Check and deploy', { timeout: 30_000 }, () => {
       }
       return box;
     }
+    // Attempt n of a push run as GitHub lists it: every job, also one whose `if:` was false or whose
+    // needs did not pass, as skipped. `set` gives a job another conclusion. `kept` names the jobs a
+    // re-run of the failed ones did not run again, with the attempt they ran in.
+    function listing(
+      old: boolean,
+      n: number,
+      set: Record<string, string> = {},
+      kept: Record<string, number> = {},
+    ): Job[] {
+      const jobs: Job[] = [];
+      const add = (name: string, otherwise: string) => {
+        const conclusion = set[name] ?? otherwise;
+        const from = kept[name];
+        jobs.push({
+          name,
+          conclusion,
+          run_attempt: n,
+          ...(from ? { started_at: start(from, 1) } : {}),
+        });
+        return conclusion === 'success';
+      };
+      const checked = checks.map((name) => add(name, 'success')).every(Boolean);
+      const built = add('images', checked ? 'success' : 'skipped');
+      if (!old) {
+        add('stack', built ? 'success' : 'skipped');
+        add('select', 'skipped');
+        add('deploy', 'skipped');
+      } else if (add('deploy', built ? 'success' : 'skipped')) {
+        for (const name of legacyJobs.slice(checks.length + 2)) add(name, 'success');
+      } else add('remove old images (${{ matrix.image }})', 'skipped');
+      return jobs;
+    }
+    // Today's deploy.yml and the old one, which deployed after images and cleaned up after deploy.
+    const today = (n: number, set?: Record<string, string>, kept?: Record<string, number>) =>
+      listing(false, n, set, kept);
+    const old = (n: number, set?: Record<string, string>, kept?: Record<string, number>) =>
+      listing(true, n, set, kept);
+    const from = (n: number, names: string[]) => Object.fromEntries(names.map((name) => [name, n]));
+    // The stack test failed and the re-run of the failed jobs ran it alone.
     const tested = [
-      { name: 'images', conclusion: 'success', run_attempt: 1 },
-      { name: 'stack', conclusion: 'failure', run_attempt: 1 },
-      { name: 'stack', conclusion: 'success', run_attempt: 2 },
+      ...today(1, { stack: 'failure' }),
+      ...today(2, {}, from(1, [...checks, 'images', 'select', 'deploy'])),
     ];
 
-    it('to a tested release without its proof and without handing on a manifest', async () => {
-      const box = await ran([{ id: 71, event: 'push' }], [tested]);
+    it('to a release tested in its first attempt, every job of the run listed', async () => {
+      const box = await ran([{ id: 71, event: 'push' }], [today(1)]);
+      const result = await box.select(rollback);
+      expect(result.ok, result.output).toBe(true);
+      expect(await box.read('summary')).toContain('built in [run 71]');
+      const calls = await box.read('calls');
+      expect(calls).toContain('actions/runs/71/attempts/1\n');
+      // Not the rule of the old workflow, which reads the jobs of each attempt.
+      expect(calls).not.toContain('/attempts/1/jobs');
+    });
+
+    it('after a re-run of the stack job alone, without its proof or a manifest', async () => {
+      const box = await ran([{ id: 71, event: 'push' }], [tested], {
+        '71/1': { conclusion: 'failure' },
+      });
       await box.json('actions-runs-71-artifacts', {
         artifacts: [{ ...box.artifact(), expired: true }],
       });
@@ -284,22 +343,13 @@ describe('a manual run of Check and deploy', { timeout: 30_000 }, () => {
       expect(deploy.output).toContain('has no unexpired proof');
     });
 
-    const images = { name: 'images', conclusion: 'success', run_attempt: 1 };
-    const deployed = { name: 'deploy', conclusion: 'success', run_attempt: 1 };
-    const at = (job: Job, n: number) => ({ ...job, run_attempt: n });
+    const built = [...checks, 'images'];
 
     it('to one made before manual releases: images and deploy, over all attempts', async () => {
       // The deploy failed and was run again alone: it put the images of attempt 1 on the site.
       const box = await ran(
         [{ id: 60, event: 'workflow_dispatch' }],
-        [
-          [
-            images,
-            { ...deployed, conclusion: 'failure' },
-            carried(at(images, 2), 1),
-            at(deployed, 2),
-          ],
-        ],
+        [[...old(1, { deploy: 'failure' }), ...old(2, {}, from(1, built))]],
         { '60/1': { conclusion: 'failure' } },
       );
       await box.json('actions-workflows-deploy.yml-runs-push', { workflow_runs: [] });
@@ -315,20 +365,12 @@ describe('a manual run of Check and deploy', { timeout: 30_000 }, () => {
     // As run 52440154809 lists them: e2e failed, so images and deploy were skipped; the re-run of
     // the failed jobs ran them, the checks that passed are listed again with their old start.
     it('to one whose second attempt built and deployed it after failed checks', async () => {
-      const check = { name: 'check (code)', conclusion: 'success', run_attempt: 1 };
-      const skipped = { conclusion: 'skipped' };
       const box = await ran(
         [{ id: 52, event: 'push' }],
         [
           [
-            check,
-            { ...check, name: 'check (e2e)', conclusion: 'failure' },
-            { ...images, ...skipped },
-            { ...deployed, ...skipped },
-            carried(at(check, 2), 1),
-            at({ ...check, name: 'check (e2e)' }, 2),
-            at(images, 2),
-            at(deployed, 2),
+            ...old(1, { 'check (e2e)': 'failure' }),
+            ...old(2, {}, from(1, ['check (code)', 'check (api)'])),
           ],
         ],
         { '52/1': { conclusion: 'failure' } },
@@ -339,14 +381,14 @@ describe('a manual run of Check and deploy', { timeout: 30_000 }, () => {
     });
 
     it.each<[string, Job[]]>([
+      ['a re-run of other jobs alone', [...old(1), ...old(2, {}, from(1, [...built, 'deploy']))]],
+      ['images built again and deployed', [...old(1, { deploy: 'failure' }), ...old(2)]],
       [
-        'a re-run of other jobs alone',
-        [images, deployed, carried(at(images, 2), 1), carried(at(deployed, 2), 1)],
+        'its deploy run again alone and failed',
+        [...old(1), ...old(2, { deploy: 'failure' }, from(1, built))],
       ],
-      [
-        'images built again and deployed',
-        [images, { ...deployed, conclusion: 'failure' }, at(images, 2), at(deployed, 2)],
-      ],
+      // Skipped jobs carry a start of their own attempt; they built nothing.
+      ['an attempt whose checks failed', [...old(1), ...old(2, { 'check (e2e)': 'failure' })]],
     ])('to one made before manual releases after %s', async (_, jobs) => {
       const box = await ran([{ id: 61, event: 'push' }], [jobs]);
       const result = await box.select(rollback);
@@ -356,29 +398,25 @@ describe('a manual run of Check and deploy', { timeout: 30_000 }, () => {
 
     // The tag then names bytes that never ran on the site.
     it.each<[string, Job[]]>([
-      [
-        'built again without a deploy',
-        [images, deployed, at(images, 2), at({ ...deployed, conclusion: 'failure' }, 2)],
-      ],
-      ['a failed build after it', [images, deployed, at({ ...images, conclusion: 'failure' }, 2)]],
-      [
-        'a cancelled build after it',
-        [
-          images,
-          deployed,
-          at({ ...images, conclusion: 'cancelled' }, 2),
-          at({ ...deployed, conclusion: 'skipped' }, 2),
-        ],
-      ],
+      ['built again without a deploy', [...old(1), ...old(2, { deploy: 'failure' })]],
+      ['a failed build after it', [...old(1), ...old(2, { images: 'failure' })]],
+      ['a cancelled build after it', [...old(1), ...old(2, { images: 'cancelled' })]],
       [
         'deployed later only from a build that was replaced',
         [
-          images,
-          { ...deployed, conclusion: 'failure' },
-          at(images, 2),
-          at({ ...deployed, conclusion: 'failure' }, 2),
-          carried(at(images, 3), 2),
-          at({ ...deployed, conclusion: 'cancelled' }, 3),
+          ...old(1, { deploy: 'failure' }),
+          ...old(2, { deploy: 'failure' }, from(1, checks)),
+          ...old(3, { deploy: 'cancelled' }, { ...from(1, checks), images: 2 }),
+        ],
+      ],
+      // Without a start a later images job may have built: it counts as a build.
+      [
+        'run again with a failed deploy, its images listed without a start',
+        [
+          ...old(1),
+          ...old(2, { deploy: 'failure' }, from(1, built)).map((job) =>
+            job.name === 'images' ? { ...job, started_at: undefined } : job,
+          ),
         ],
       ],
     ])('never to one made before manual releases that was %s', async (_, jobs) => {
@@ -394,7 +432,7 @@ describe('a manual run of Check and deploy', { timeout: 30_000 }, () => {
     ])('fails, not refuses, when reading %s of an old release fails', async (file, path) => {
       const box = await ran(
         [{ id: 63, event: 'push' }],
-        [[images, deployed, carried(at(images, 2), 1), at(deployed, 2)]],
+        [[...old(1, { deploy: 'failure' }), ...old(2, {}, from(1, built))]],
       );
       await rm(box.path('api/' + file));
       const result = await box.select(rollback);
@@ -408,14 +446,7 @@ describe('a manual run of Check and deploy', { timeout: 30_000 }, () => {
     it('never by a stack test whose attempt did not conclude with success', async () => {
       const box = await ran(
         [{ id: 71, event: 'push' }],
-        [
-          [
-            { name: 'images', conclusion: 'success', run_attempt: 1 },
-            { name: 'stack', conclusion: 'success', run_attempt: 1 },
-            { name: 'images', conclusion: 'success', run_attempt: 2 },
-            { name: 'stack', conclusion: 'failure', run_attempt: 2 },
-          ],
-        ],
+        [[...today(1), ...today(2, { stack: 'failure' })]],
         { '71/1': { conclusion: 'cancelled' }, '71/2': { conclusion: 'failure' } },
       );
       const result = await box.select(rollback);
@@ -424,21 +455,16 @@ describe('a manual run of Check and deploy', { timeout: 30_000 }, () => {
       expect(await box.read('calls')).toContain('actions/runs/71/attempts/1\n');
     });
 
+    // The images job found the proof of attempt 1: it built nothing and the stack job was skipped.
     it('still after a later re-run that built nothing', async () => {
       const box = await ran(
         [{ id: 71, event: 'push' }],
-        [
-          [
-            { name: 'images', conclusion: 'success', run_attempt: 1 },
-            { name: 'stack', conclusion: 'success', run_attempt: 1 },
-            { name: 'images', conclusion: 'success', run_attempt: 2 },
-            { name: 'stack', conclusion: 'skipped', run_attempt: 2 },
-          ],
-        ],
+        [[...today(1), ...today(2, { stack: 'skipped' })]],
       );
       const result = await box.select(rollback);
       expect(result.ok, result.output).toBe(true);
       expect(await box.read('summary')).toContain('built in [run 71]');
+      expect(await box.read('calls')).toContain('actions/runs/71/attempts/1\n');
     });
 
     it('to the newest run that qualifies, past one that does not', async () => {
@@ -447,7 +473,8 @@ describe('a manual run of Check and deploy', { timeout: 30_000 }, () => {
           { id: 60, event: 'push' },
           { id: 90, event: 'push' },
         ],
-        [tested, [{ name: 'images', conclusion: 'success', run_attempt: 1 }]],
+        [tested, today(1, { stack: 'failure' })],
+        { '90/1': { conclusion: 'failure' } },
       );
       const result = await box.select(rollback);
       expect(result.ok, result.output).toBe(true);
@@ -456,30 +483,12 @@ describe('a manual run of Check and deploy', { timeout: 30_000 }, () => {
     });
 
     it.each<[string, Job[]]>([
-      [
-        'a failed stack test',
-        [
-          { name: 'images', conclusion: 'success', run_attempt: 1 },
-          { name: 'stack', conclusion: 'failure', run_attempt: 1 },
-        ],
-      ],
-      [
-        'a skipped stack test',
-        [
-          { name: 'images', conclusion: 'success', run_attempt: 1 },
-          { name: 'stack', conclusion: 'skipped', run_attempt: 1 },
-        ],
-      ],
-      ['images alone', [{ name: 'images', conclusion: 'success', run_attempt: 1 }]],
-      ['a stack test without images', [{ name: 'stack', conclusion: 'success', run_attempt: 1 }]],
-      ['a deploy without images', [{ name: 'deploy', conclusion: 'success', run_attempt: 1 }]],
-      [
-        'a cancelled deploy',
-        [
-          { name: 'images', conclusion: 'success', run_attempt: 1 },
-          { name: 'deploy', conclusion: 'cancelled', run_attempt: 1 },
-        ],
-      ],
+      ['a failed stack test', today(1, { stack: 'failure' })],
+      ['a failed check, so images and stack skipped', today(1, { 'check (e2e)': 'failure' })],
+      ['a stack test without images', today(1, { images: 'skipped', stack: 'success' })],
+      ['an old build whose deploy failed', old(1, { deploy: 'failure' })],
+      ['an old deploy without images', old(1, { images: 'skipped', deploy: 'success' })],
+      ['an old cancelled deploy', old(1, { deploy: 'cancelled' })],
       ['no jobs', []],
     ])('never to a release with %s', async (_, jobs) => {
       const box = await ran([{ id: 71, event: 'push' }], [jobs]);
@@ -493,12 +502,12 @@ describe('a manual run of Check and deploy', { timeout: 30_000 }, () => {
       ['of this commit', release],
       ['of the head of main', second],
     ])('never on the strength of a manual run %s alone', async (_, head) => {
+      const skipped = ['check (${{ matrix.name }})', 'images', 'stack'];
       const box = await ran(
         [{ id: 84, event: 'workflow_dispatch', head_sha: head }],
         [
           [
-            { name: 'images', conclusion: 'skipped', run_attempt: 1 },
-            { name: 'stack', conclusion: 'skipped', run_attempt: 1 },
+            ...skipped.map((name) => ({ name, conclusion: 'skipped', run_attempt: 1 })),
             { name: 'select', conclusion: 'success', run_attempt: 1 },
             { name: 'deploy', conclusion: 'success', run_attempt: 1 },
           ],
@@ -541,10 +550,12 @@ describe('a second build of a tested commit', { timeout: 30_000 }, () => {
   });
 
   // Attempt 1 of push run 83 built `release` and passed the stack test, then its proof was
-  // deleted by hand. Attempt 2 re-runs all jobs.
-  async function deleted(stack: object = {}) {
+  // deleted by hand. The last attempt re-runs all jobs: its images job runs, the stack job after it
+  // is not listed yet. `between` attempts re-ran all jobs too and built nothing.
+  async function deleted(stack: object = {}, between = 0) {
     const box = await fixture();
-    const run = { ...box.run, id: 83, run_attempt: 2 };
+    const last = 2 + between;
+    const run = { ...box.run, id: 83, run_attempt: last };
     for (const key of [
       'actions-workflows-deploy.yml-runs-push',
       'actions-workflows-deploy.yml-runs',
@@ -560,10 +571,23 @@ describe('a second build of a tested commit', { timeout: 30_000 }, () => {
       run_attempt: n,
       ...fields,
     });
+    const skipped = { conclusion: 'skipped' };
+    const idle = (n: number) => [job('select', n, skipped), job('deploy', n, skipped)];
     await box.json('actions-runs-83-jobs', {
-      jobs: [job('images', 1), job('stack', 1, stack), job('images', 2, { conclusion: null })],
+      jobs: [
+        ...pushJobs.map((name) => job(name, 1, name === 'stack' ? stack : {})),
+        ...idle(1),
+        ...Array.from({ length: between }, (_, i) => [
+          ...[...checks, 'images'].map((name) => job(name, 2 + i)),
+          job('stack', 2 + i, skipped),
+          ...idle(2 + i),
+        ]).flat(),
+        ...checks.map((name) => job(name, last)),
+        job('images', last, { status: 'in_progress', conclusion: null }),
+        ...idle(last),
+      ],
     });
-    const again = { GITHUB_RUN_ID: '83', GITHUB_RUN_ATTEMPT: '2' };
+    const again = { GITHUB_RUN_ID: '83', GITHUB_RUN_ATTEMPT: String(last) };
     return { ...box, again };
   }
 
@@ -584,6 +608,14 @@ describe('a second build of a tested commit', { timeout: 30_000 }, () => {
     const rollback = await box.select({ RELEASE: '', ROLLBACK_TO: release });
     expect(rollback.ok, rollback.output).toBe(true);
     expect(await box.read('summary')).toContain('built in [run 83]');
+  });
+
+  it('is still skipped after a re-run between that built nothing and skipped the stack job', async () => {
+    const box = await deleted({}, 1);
+    const result = await box.build(box.again);
+    expect(result.ok, result.output).toBe(true);
+    expect(await box.output()).toBe('build=false\n');
+    expect(await box.read('summary')).toContain('passed the stack test in [attempt 1]');
   });
 
   it.each([

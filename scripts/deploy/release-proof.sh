@@ -148,6 +148,11 @@ legacy_release() {
 # needs no manifest, so an expired or deleted proof does not matter here. A manual run of today's
 # workflow never counts: its images and stack jobs are skipped, and the commit it puts on the site
 # is not its own. One of the old workflow built main and deployed it. Sets released_run.
+#
+# GitHub lists a job whose `if:` was false as completed and skipped, so every run of today's
+# workflow lists a deploy job and a stack job. Only a run without any stack job is one of the old
+# workflow. A run of today's workflow still under way may not list stack yet: the old rule then
+# refuses it, as no run of today's workflow passes both images and deploy.
 was_released() {
   local sha=$1 run runs jobs attempts attempt data
   released_run=
@@ -155,13 +160,13 @@ was_released() {
   while read -r run; do
     [ -n "$run" ] || continue
     jobs=$(api 'actions: read' "actions/runs/$run/jobs?filter=all&per_page=100" --paginate --slurp) || exit 1
-    # "legacy" and every attempt in order for a run with a deploy job, else the attempts whose stack
-    # job passed, newest first.
+    # "legacy" and every attempt in order for a run without a stack job, else the attempts whose
+    # stack job passed, newest first.
     attempts=$(jq -r --arg run "$run" '
       [.[].jobs[] | select((.run_id | tostring) == $run)] as $all
       | ($all | map(select(.status == "completed" and .conclusion == "success"))) as $done
       | if ($done | map(.name) | index("images")) == null then empty
-        elif ($all | map(.name) | index("deploy")) != null then
+        elif ($all | map(.name) | index("stack")) == null then
           "legacy " + ($all | map(.run_attempt) | unique | map(tostring)
             | map(select(test("^[1-9][0-9]*$"))) | join(" "))
         else $done[] | select(.name == "stack") | .run_attempt | tostring

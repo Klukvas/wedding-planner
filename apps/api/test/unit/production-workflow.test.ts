@@ -443,6 +443,62 @@ describe('SSH handoff', { timeout: 30_000 }, () => {
     expect(existsSync(box.path('docker-compose.prod.yml'))).toBe(false);
   });
 
+  // Second runs. Release is older than it, third newer and never deployed.
+  it.each([
+    ['test', 'use rollback_to', 'use release', 'test-stand.sh'],
+    [
+      'production',
+      'run the Production workflow with operation rollback',
+      'run the Production workflow with operation deploy',
+      '',
+    ],
+  ])(
+    'names the way on of the %s target when the direction is wrong',
+    async (target, back, ahead, hand) => {
+      const box = await stand();
+      await box.write('var/releases/current', second + '\n');
+      if (target === 'production') {
+        await box.write('.env.production', 'SITE_ADDRESS=site.example\n');
+        await mkdir(box.path('scripts/deploy'), { recursive: true });
+        await box.write('scripts/deploy/production-check.sh', '#!/bin/bash\nexit 0\n', 0o755);
+      }
+      const receiver = 'checkout/scripts/deploy/receive.sh';
+      await box.write(
+        'receive',
+        'source checkout/scripts/deploy/lib.sh --release-checks-only\n' +
+          (await box.read(receiver)),
+      );
+      const repo = target === 'production' ? ['owner/repo', '13'] : [];
+      for (const [operation, tag, allowed, message, way] of [
+        ['deploy', release, release, 'does not contain the running release ' + second, back],
+        ['rollback', third, third, 'neither the running release ' + second + ' nor older', ahead],
+      ]) {
+        const header = [
+          target,
+          operation,
+          tag,
+          'site.example',
+          'registry',
+          'owner',
+          ...repo,
+          '',
+          allowed,
+        ];
+        const result = await box.exec('-c', {}, [
+          `printf '%s\\n' ${header.map((line) => `'${line}'`).join(' ')} token | bash receive`,
+        ]);
+        expect(result.ok).toBe(false);
+        expect(result.output).toContain(
+          message + '. To go ' + (operation === 'deploy' ? 'back' : 'forward') + ', ' + way + '.',
+        );
+        if (hand)
+          expect(result.output).toContain('outside main is replaced on the server with ' + hand);
+        else expect(result.output).not.toMatch(/test-stand|rollback_to|use release/);
+      }
+      expect(existsSync(box.path('docker.log'))).toBe(false);
+    },
+  );
+
   it('refuses a malformed list of allowed releases on the server', async () => {
     const box = await stand();
     await box.write('var/releases/current', release + '\n');
