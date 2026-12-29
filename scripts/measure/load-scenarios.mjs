@@ -1,6 +1,7 @@
 // What container-memory.mjs sends in --scenario=uploads and --scenario=load. Every amount is an
 // option with a small default; a run that needs more asks for it.
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
@@ -135,6 +136,25 @@ async function worstInputs(sharp, ExcelJS) {
   };
 }
 
+const weddingInput = () => ({
+  partner1Name: 'Олена',
+  partner2Name: 'Тарас',
+  date: new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 10),
+  city: 'Львів',
+  locales: ['uk'],
+  defaultLocale: 'uk',
+  events: [{ kind: 'ceremony', startTime: '14:00' }],
+});
+
+/** A paid wedding of this account, as its API path. */
+async function paidWedding(api) {
+  const wedding = await api('POST', '/weddings', weddingInput());
+  const base = '/weddings/' + wedding.id;
+  const { url } = await api('POST', base + '/billing/checkout', {});
+  await api('POST', '/billing/fake/checkouts/' + url.split('/').pop() + '/complete');
+  return base;
+}
+
 async function uploader() {
   const account = client();
   const { api } = account;
@@ -142,18 +162,7 @@ async function uploader() {
   const password = secret();
   await api('POST', '/auth/register', { email, password, name: 'Олена', locale: 'uk' });
   await verify(email, api);
-  const wedding = await api('POST', '/weddings', {
-    partner1Name: 'Олена',
-    partner2Name: 'Тарас',
-    date: new Date(Date.now() + 200 * 86_400_000).toISOString().slice(0, 10),
-    city: 'Львів',
-    locales: ['uk'],
-    defaultLocale: 'uk',
-    events: [{ kind: 'ceremony', startTime: '14:00' }],
-  });
-  const base = '/weddings/' + wedding.id;
-  const { url } = await api('POST', base + '/billing/checkout', {});
-  await api('POST', '/billing/fake/checkouts/' + url.split('/').pop() + '/complete');
+  const base = await paidWedding(api);
   const vendor = await api('POST', base + '/budget/vendors', { name: 'Флорист' });
   return { account, base, vendorId: vendor.id, email, password };
 }
@@ -280,11 +289,9 @@ const ANONYMOUS = {
       async () => (await send({ path: '/api/v1/auth/login', headers: json, body })).key,
     );
   },
-  'page-large': (n) => {
-    const body = filler(count('large-bytes', 11e6));
-    const headers = { 'content-type': 'application/x-www-form-urlencoded' };
-    return together(n, async () => (await send({ path: '/en', headers, body })).key);
-  },
+  // A body no page takes, and a form sent before the page's scripts have loaded.
+  'page-large': (n) => pageBodies(n, 'text/plain'),
+  'page-form': (n) => pageBodies(n, 'application/x-www-form-urlencoded'),
   'json-objects': (n) => {
     const body = objectArray(count('json-bytes', 1024 * 1024 - 16));
     return together(
@@ -301,6 +308,12 @@ const ANONYMOUS = {
   // Failed sign-ins of one address for the address given as --target.
   'check-login': (n) => wrongLogins(n, option('target')),
 };
+
+function pageBodies(n, type) {
+  const body = filler(count('large-bytes', 11e6));
+  const headers = { 'content-type': type };
+  return together(n, async () => (await send({ path: '/en', headers, body })).key);
+}
 
 async function wrongLogins(n, email, headers = {}) {
   const answers = tally();
@@ -379,6 +392,7 @@ async function anonymous(name, total) {
 const CASE_SIZES = {
   'api-large': () => count('large-count', 20),
   'page-large': () => count('large-count', 20),
+  'page-form': () => count('large-count', 20),
   'json-objects': () => count('json-count', 20),
   'monitoring-many': () => count('monitoring-count', 50),
   slow: () => count('slow-count', 20),
@@ -426,17 +440,88 @@ async function honest(users, inputs) {
   return { codes: { [upload.key]: 1 }, ms: upload.ms, background: background.counts };
 }
 
-/** Worst previews one after another, while a signed-in visitor keeps logging in. */
+const sheetPreview = (user, file) =>
+  UPLOAD_KINDS.sheet(user, file).catch((e) => e.cause?.code ?? e.name);
+
+/** A list of random text, which packs almost as badly as a stored preview may. */
+function noiseList(bytes) {
+  const rows = [];
+  for (let size = 0; size < bytes; size += 1010) {
+    rows.push(Array.from({ length: 10 }, () => randomBytes(75).toString('base64')).join(','));
+  }
+  return new Blob([rows.join('\n')], { type: 'text/csv' });
+}
+
+/**
+ * Three weddings for each person, the most previews a person may keep. A couple keeps one active
+ * wedding, so the other two belong to a studio of the same person.
+ */
+async function previewSlots(fillers) {
+  for (let i = 0; i < fillers.length; i += 4) {
+    await Promise.all(
+      fillers.slice(i, i + 4).map(async (user) => {
+        if (user.weddings) return;
+        const studio = await paidStudio(user.account.api, 'studio_start');
+        user.weddings = [user.base, await studio.wedding(), await studio.wedding()];
+      }),
+    );
+  }
+  return fillers.flatMap((user) => user.weddings.map((base) => ({ ...user, base })));
+}
+
+/**
+ * Fills the store from many people, asks as one more person while it is full, then lets every
+ * row expire, removes them as the nightly sweep does and fills it again: does the table grow?
+ */
+async function fillStore(users, inputs) {
+  const fillers = users.slice(0, count('fill-accounts', 0));
+  const stranger = users.at(-1);
+  assert.ok(!fillers.includes(stranger), 'The second person must not fill the store');
+  const slots = await previewSlots(fillers);
+  const noise = noiseList(count('noise-bytes', 1_250_000));
+  const fillAll = async () => {
+    const answers = tally();
+    for (const slot of slots) answers.add(await sheetPreview(slot, noise));
+    return answers.counts;
+  };
+  const out = { slots: slots.length, noiseBytes: noise.size, filled: await fillAll() };
+  out.full = await previewStore();
+  out.secondPerson = await sheetPreview(stranger, inputs.sheet);
+  out.ownReplaced = await sheetPreview(slots[0], noise);
+  // The rows' half hour, without waiting for it; the delete is the one sweepPreviews runs.
+  await sql(`UPDATE "ImportPreview" SET "expiresAt" = now() - interval '1 second'`);
+  out.swept = await sql(`DELETE FROM "ImportPreview" WHERE "expiresAt" <= now()`);
+  out.afterSweep = await previewStore();
+  out.secondPersonAfterSweep = await sheetPreview(stranger, inputs.sheet);
+  await delay(count('vacuum-seconds', 90) * 1000);
+  out.afterWait = await previewStore();
+  out.vacuum = await sql(
+    `SELECT relname || ' ' || coalesce(last_autovacuum::text, 'never') FROM pg_stat_all_tables
+     WHERE relid IN ('"ImportPreview"'::regclass,
+       (SELECT reltoastrelid FROM pg_class WHERE oid = '"ImportPreview"'::regclass))`,
+  );
+  out.refilled = await fillAll();
+  out.afterRefill = await previewStore();
+  return out;
+}
+
+/**
+ * Worst previews one after another, while a signed-in visitor keeps logging in. With
+ * --fill-accounts=N the store is then filled and emptied as well (fillStore).
+ */
 async function previews(users, inputs) {
   const n = count('previews', 10);
   const accounts = users.slice(0, count('preview-accounts', 5));
   const redis = { start: await redisMemory(), max: 0 };
+  const store = { start: await previewStore(), maxDiskMiB: 0 };
   const canary = tally();
   let running = true;
   const watch = (async () => {
     while (running) {
       const used = await redisMemory();
       if (typeof used === 'number') redis.max = Math.max(redis.max, used);
+      const kept = await previewStore();
+      if (kept.diskMiB) store.maxDiskMiB = Math.max(store.maxDiskMiB, kept.diskMiB);
       await delay(1000);
     }
   })();
@@ -450,28 +535,45 @@ async function previews(users, inputs) {
   })();
   const answers = tally();
   for (let i = 0; i < n; i++) {
-    answers.add(
-      await UPLOAD_KINDS.sheet(accounts[i % accounts.length], inputs.sheet).catch(
-        (e) => e.cause?.code ?? e.name,
-      ),
-    );
+    answers.add(await sheetPreview(accounts[i % accounts.length], inputs.sheet));
   }
+  const fill = count('fill-accounts', 0) ? await fillStore(users, inputs) : undefined;
   running = false;
   await Promise.all([watch, login]);
   return {
     codes: answers.counts,
+    fill,
     canary: canary.counts,
     redis: { ...redis, end: await redisMemory() },
+    store: { ...store, end: await previewStore() },
   };
 }
 
-/** Previews kept by an earlier case would still fill the main Redis after its restart. */
-async function forgetPreviews() {
-  const redis = (...args) => docker('exec', project + '-redis-1', 'redis-cli', ...args);
+const sql = (query) =>
+  docker('exec', project + '-postgres-1', 'psql', '-U', 'wedding', '-d', 'wedding', '-Atc', query);
+
+/** Live previews, their packed bytes and the table with its TOAST and indexes on disk, in MiB. */
+async function previewStore() {
   try {
-    const keys = (await redis('--scan', '--pattern', 'import:*')).split('\n').filter(Boolean);
-    for (let i = 0; i < keys.length; i += 100) await redis('del', ...keys.slice(i, i + 100));
-    if (keys.length) console.log('removed', keys.length, 'stored previews');
+    const [rows, packed, disk] = (
+      await sql(`SELECT count(*) FILTER (WHERE "expiresAt" > now()),
+        coalesce(sum("size") FILTER (WHERE "expiresAt" > now()), 0),
+        pg_total_relation_size('"ImportPreview"') FROM "ImportPreview"`)
+    )
+      .split('|')
+      .map(Number);
+    const round = (n) => Math.round((n / 1048576) * 10) / 10;
+    return { rows, packedMiB: round(packed), diskMiB: round(disk) };
+  } catch {
+    return { down: true };
+  }
+}
+
+/** Previews kept by an earlier case would count against the store of the next one. */
+async function forgetPreviews() {
+  try {
+    const removed = await sql('DELETE FROM "ImportPreview"');
+    if (removed !== 'DELETE 0') console.log('stored previews:', removed);
   } catch (error) {
     console.log('could not remove stored previews:', error.message.split('\n')[0]);
   }
@@ -490,6 +592,17 @@ async function redisMemory() {
 const address = () =>
   '10.' + [...secret().slice(0, 6).match(/../g)].map((h) => parseInt(h, 16)).join('.');
 
+/** A paid studio of this account: its API path and a way to add weddings to it. */
+async function paidStudio(api, planKey) {
+  const studio = await api('POST', '/studios', { name: 'Майстерня ' + secret().slice(0, 6) });
+  const base = '/studios/' + studio.id;
+  const { url } = await api('POST', base + '/billing/checkout', { planKey });
+  await api('POST', '/billing/fake/checkouts/' + url.split('/').pop() + '/complete');
+  const wedding = async () =>
+    '/weddings/' + (await api('POST', base + '/weddings', weddingInput())).id;
+  return { base, wedding };
+}
+
 /** A studio owner on the plan that allows a logo. */
 async function studioOwner() {
   const account = client();
@@ -497,10 +610,7 @@ async function studioOwner() {
   const email = 'studio-' + secret().slice(0, 12) + '@example.test';
   await api('POST', '/auth/register', { email, password: secret(), name: 'Ірина', locale: 'uk' });
   await verify(email, api);
-  const studio = await api('POST', '/studios', { name: 'Майстерня ' + secret().slice(0, 6) });
-  const base = '/studios/' + studio.id;
-  const { url } = await api('POST', base + '/billing/checkout', { planKey: 'studio_brand' });
-  await api('POST', '/billing/fake/checkouts/' + url.split('/').pop() + '/complete');
+  const { base } = await paidStudio(api, 'studio_brand');
   return { account, base };
 }
 
