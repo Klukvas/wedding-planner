@@ -4,7 +4,7 @@
 import en from '../../../../messages/en/common.json';
 import pl from '../../../../messages/pl/common.json';
 import uk from '../../../../messages/uk/common.json';
-import { reportingEnabled } from '@/lib/reporting/enabled';
+import { report } from '@/lib/reporting/enabled';
 import '@/styles/fonts/cabinet.css';
 import './globals.css';
 
@@ -12,9 +12,7 @@ const WORDS = { uk, pl, en };
 
 export default function GlobalError({ error, retry }: { error: unknown; retry: () => void }) {
   // Loaded only when the server reports errors; the reporter drops repeats.
-  if (reportingEnabled()) {
-    void import('@/lib/reporting/browser').then(({ reportError }) => reportError(error));
-  }
+  report(error);
   const chosen = typeof document === 'undefined' ? 'uk' : document.documentElement.lang;
   const locale = chosen === 'pl' || chosen === 'en' ? chosen : 'uk';
   const words = WORDS[locale];
