@@ -294,7 +294,12 @@ describe('backup and restore', { timeout: 15_000 }, () => {
     const old = [`db-${stamp(31)}.1.dump.enc`, `journal-${stamp(31)}.1.jsonl`];
     const recent = [`db-${stamp(29)}.1.dump.enc`, `before-restore-${stamp(29)}.1.dump`];
     old.push(`before-restore-${stamp(40)}.1.dump`);
-    for (const name of [...old, ...recent]) await writeFile(join(box.backups, name), 'copy');
+    // A copied file gets a time of its own; an old time must not remove a recent copy either.
+    const then = new Date(Date.now() - 40 * 86_400_000);
+    for (const name of [...old, ...recent]) {
+      await writeFile(join(box.backups, name), 'copy');
+      await utimes(join(box.backups, name), then, then);
+    }
     expect((await box.run(BACKUP)).ok).toBe(true);
     const left = await box.list();
     for (const name of old) expect(left, name).not.toContain(name);

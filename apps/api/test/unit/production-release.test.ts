@@ -595,7 +595,7 @@ exec /usr/bin/mv "$@"
     expect(await box.read('docker.log')).not.toMatch(/ s3 rm |delete-object|delete-objects/);
   });
 
-  it('warns and tells the monitoring address when the bucket lock no longer protects the copies', async () => {
+  it('warns and tells the monitoring address when the bucket lock does not fit the promise', async () => {
     const box = await installed();
     expect((await box.run(release)).ok).toBe(true);
     await box.write('bin/curl', '#!/bin/bash\ncat >>pings\n', 0o755);
@@ -603,6 +603,9 @@ exec /usr/bin/mv "$@"
       ['Enabled:COMPLIANCE:27', false],
       ['Enabled:COMPLIANCE:29', false],
       ['Enabled:COMPLIANCE:26', true],
+      // Longer than setup accepts: copies would outlive the promised 30 days.
+      ['Enabled:COMPLIANCE:30', true],
+      ['Enabled:COMPLIANCE:365', true],
       ['Enabled:COMPLIANCE:1', true],
       ['Enabled:GOVERNANCE:27', true],
       ['Enabled:COMPLIANCE:None', true],

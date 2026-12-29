@@ -1,4 +1,7 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { request as httpRequest, Agent } from 'node:http';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   Controller,
   Get,
@@ -278,6 +281,17 @@ describe('a place goes back', () => {
     expect(multerStarts).toBe(0);
     take.mockRestore();
   });
+});
+
+// A bare Multer interceptor reads the whole body with no bound, so no route may use one directly.
+it('leaves Multer to boundedUpload() alone', () => {
+  const src = fileURLToPath(new URL('../../src', import.meta.url));
+  const multer =
+    /\b(File|Files|FileFields|AnyFiles|NoFiles)Interceptor\b|^import (?!type\b)[^;]*from ['"]multer['"]|require\(['"]multer['"]\)/m;
+  const found = readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .filter((name) => /\.[cm]?[jt]s$/.test(name) && name !== join('common', 'bounded-upload.ts'))
+    .filter((name) => multer.test(readFileSync(join(src, name), 'utf8')));
+  expect(found).toEqual([]);
 });
 
 it('serves the next request on the same connection after a refusal', async () => {
