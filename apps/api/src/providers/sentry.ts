@@ -8,6 +8,7 @@ import {
   describeError,
   isDatabaseError,
   isDatabaseErrorType,
+  stackBody,
 } from '../common/safe-error.js';
 import { reportInput } from './report-kind.js';
 
@@ -99,10 +100,36 @@ export function scrubEvent<T extends Sentry.ErrorEvent>(event: T, hint: Sentry.E
   delete event.message;
   const database = isDatabaseError(error);
   const { code } = describeError(error);
-  for (const value of event.exception?.values ?? []) {
+  const values = event.exception?.values ?? [];
+  for (const [index, value] of values.entries()) {
     value.value = database || isDatabaseErrorType(value.type ?? '') ? DATABASE_ERROR_MESSAGE : code;
+    const frames = value.stacktrace?.frames;
+    if (!frames) continue;
+    // The original error comes last, after its causes.
+    if (index === values.length - 1)
+      frames.splice(Math.max(0, frames.length - headerFrames(error)));
+    value.stacktrace!.frames = frames.filter(
+      (frame) => !frame.filename || CODE_FILE.test(frame.filename),
+    );
   }
   return event;
+}
+
+// The SDK parses the header of a stack too, and any message line with " at " in it becomes a
+// frame named after the rest of the line: a database address, a host with a port, plain words.
+// Code is an absolute path or a Node module; V8 writes the other two for native calls.
+const CODE_FILE = /^(?:\/|node:|<anonymous>$|index \d+$)/;
+
+/**
+ * How many frames the SDK took from the header (`Name: message`) of the error's own stack. The
+ * header comes first, so they are the innermost, last frames; this also drops a message line
+ * that imitates a real frame, which no rule on the frame can tell apart.
+ */
+function headerFrames(error: unknown): number {
+  if (!(error instanceof Error) || typeof error.stack !== 'string') return 0;
+  const body = stackBody(error.stack, error.message);
+  if (body === undefined) return 0;
+  return Sentry.defaultStackParser(error.stack.slice(0, error.stack.length - body.length)).length;
 }
 
 /** A no-op until a DSN is configured. No request data, cookies or bodies are ever attached. */
