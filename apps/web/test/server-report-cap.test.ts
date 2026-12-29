@@ -213,17 +213,29 @@ describe('the web server error report cap', () => {
     ]);
   });
 
-  it('keeps the bound in memory when the directory cannot be written', async () => {
+  it.each([
+    ['in the fallback under the temp directory', false, 'using the fallback'],
+    ['in memory when the fallback cannot be used either', true, 'in memory only'],
+  ])('keeps the bound %s when the directory cannot be written', async (_, noFallback, says) => {
     const blocker = join(dir, 'not-a-directory');
     writeFileSync(blocker, '');
     vi.stubEnv('REPORT_STATE_DIR', blocker);
+    // os.tmpdir() reads TMPDIR, so the fallback lands in this test's directory.
+    vi.stubEnv('TMPDIR', noFallback ? blocker : dir);
+    const errors: string[] = [];
+    vi.spyOn(console, 'error').mockImplementation((line: unknown) => {
+      errors.push(String(line));
+    });
     const onRequestError = await instrumentation();
     for (let i = 0; i < 10; i += 1) {
       await onRequestError(failure(), request, context('/[locale]/guests'));
     }
     await settle();
     expect(sentry.routes).toHaveLength(2);
-    expect(warnings.filter((w) => w.includes('in memory only'))).toHaveLength(1);
+    expect(errors.filter((e) => e.includes('Error report cap'))).toEqual([
+      expect.stringContaining(says),
+    ]);
+    expect(errors.join('\n')).not.toContain(dir);
   });
 
   it('never breaks the response when the gate itself fails', async () => {

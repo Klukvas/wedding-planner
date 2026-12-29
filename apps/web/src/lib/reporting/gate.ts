@@ -4,7 +4,7 @@
  * exactly while they are down and every render fails. Server code only.
  */
 import { LIMITS } from '@wp/config/limits';
-import { reportStateDir } from '@wp/config/runtime';
+import { reportFallbackDir, reportStateDir } from '@wp/config/runtime';
 import {
   decideReport,
   initialReportState,
@@ -42,6 +42,13 @@ const shared = (): Shared => {
 const print = (line: string) => {
   try {
     console.warn(line);
+  } catch {
+    // Logging must never become a second failure.
+  }
+};
+const printError = (line: string) => {
+  try {
+    console.error(line);
   } catch {
     // Logging must never become a second failure.
   }
@@ -85,9 +92,11 @@ async function createGate(): Promise<ReportGate> {
       ]);
       return createReportGate({
         directory: reportStateDir(process.env, tmpdir(), process.pid),
+        fallbackDirectory: reportFallbackDir(process.env, tmpdir(), process.pid),
         budget: 'web',
         limits: WEB_REPORT_LIMITS,
         log: print,
+        logError: printError,
       });
     } catch {
       warn('Error report cap: state file store unavailable, keeping the cap in memory only');

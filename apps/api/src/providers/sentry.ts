@@ -32,7 +32,9 @@ export class OperatorAlert extends Error {
 export interface ReportCap {
   budget: ReportBudget;
   directory: string;
-  logger: { warn(line: string): void };
+  /** Used when `directory` cannot be written, before the cap falls back to memory. */
+  fallbackDirectory?: string;
+  logger: { warn(line: string): void; error?(line: string): void };
   /** Tests that check every route raise them; everything else uses the shared numbers. */
   limits?: ReportGateLimits;
 }
@@ -112,9 +114,11 @@ export function createErrorReporter(
   if (!dsn) return { capture: () => undefined };
   const gate = createReportGate({
     directory: cap.directory,
+    fallbackDirectory: cap.fallbackDirectory,
     budget: cap.budget,
     limits: cap.limits ?? LIMITS.serverReports,
     log: (line) => cap.logger.warn(line),
+    logError: (line) => (cap.logger.error ? cap.logger.error(line) : cap.logger.warn(line)),
   });
   Sentry.init({
     dsn,

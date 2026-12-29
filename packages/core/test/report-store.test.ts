@@ -1,10 +1,12 @@
 import {
   chmodSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -37,6 +39,16 @@ const gate = (budget: ReportBudget = 'api', directory = dir) =>
   createReportGate({ directory, budget, limits, log: (l) => lines.push(l), now: () => clock });
 const sendKinds = (g: ReturnType<typeof gate>, count: number, prefix = 'K') =>
   Array.from({ length: count }, (_, i) => g.shouldSend({ kind: `${prefix}${i}` }));
+const withFallback = (directory: string, fallbackDirectory: string, errors: string[] = []) =>
+  createReportGate({
+    directory,
+    fallbackDirectory,
+    budget: 'api',
+    limits,
+    log: (l) => lines.push(l),
+    logError: (l) => errors.push(l),
+    now: () => clock,
+  });
 const stored = (budget = 'api') => JSON.parse(readFileSync(join(dir, `${budget}.json`), 'utf8'));
 
 describe('createReportGate', () => {
@@ -84,6 +96,81 @@ describe('createReportGate', () => {
     expect(lines.filter((l) => l.includes('not writable'))).toHaveLength(1);
     const missing = gate('web', join(dir, 'no', 'such'));
     expect(missing.shouldSend({ kind: 'A' })).toBe(true);
+  });
+
+  it.skipIf(asRoot)('continues the count from the fallback after a restart', () => {
+    const main = join(dir, 'main');
+    const fallback = join(dir, 'fallback');
+    mkdirSync(main, { mode: 0o500 });
+    const errors: string[] = [];
+    expect(sendKinds(withFallback(main, fallback, errors), 10).every(Boolean)).toBe(true);
+    expect(errors).toEqual([
+      '[api] Error report cap: state directory not usable (not writable, EACCES), using the fallback',
+    ]);
+    // A crash loop: each new process sees what the last ones sent.
+    expect(sendKinds(withFallback(main, fallback), 10, 'B').filter(Boolean)).toHaveLength(8);
+    expect(sendKinds(withFallback(main, fallback), 5, 'C').filter(Boolean)).toHaveLength(0);
+    expect(readdirSync(fallback)).toEqual(['api.json']);
+    expect(statSync(fallback).mode & 0o777).toBe(0o700);
+    chmodSync(main, 0o700);
+  });
+
+  it.skipIf(asRoot)('stays bounded in memory when neither directory is writable', () => {
+    const main = join(dir, 'main');
+    const fallback = join(dir, 'fallback');
+    mkdirSync(main, { mode: 0o500 });
+    mkdirSync(fallback, { mode: 0o500 });
+    const errors: string[] = [];
+    const g = withFallback(main, fallback, errors);
+    expect(sendKinds(g, 30).filter(Boolean)).toHaveLength(18);
+    expect(errors).toEqual([
+      '[api] Error report cap: state directory not usable (not writable, EACCES), using the fallback',
+      '[api] Error report cap: fallback state directory not usable (not writable, EACCES), keeping the cap in memory only',
+    ]);
+    expect(g.shouldSend({ kind: 'more' })).toBe(false);
+    expect(errors).toHaveLength(2);
+    for (const l of [...errors, ...lines]) expect(l).not.toContain(dir);
+    chmodSync(main, 0o700);
+    chmodSync(fallback, 0o700);
+  });
+
+  it.skipIf(asRoot)('tries the same directory only once', () => {
+    chmodSync(dir, 0o500);
+    const errors: string[] = [];
+    expect(sendKinds(withFallback(dir, `${dir}/`, errors), 20).filter(Boolean)).toHaveLength(18);
+    expect(errors).toEqual([
+      '[api] Error report cap: state directory not usable (not writable, EACCES), keeping the cap in memory only',
+    ]);
+  });
+
+  it.skipIf(asRoot)('never follows a link in the fallback place', () => {
+    const main = join(dir, 'main');
+    const elsewhere = join(dir, 'elsewhere');
+    mkdirSync(main, { mode: 0o500 });
+    mkdirSync(elsewhere);
+    // A directory link: the fallback is refused and the cap stays in memory.
+    const linked = join(dir, 'linked');
+    symlinkSync(elsewhere, linked);
+    const errors: string[] = [];
+    expect(sendKinds(withFallback(main, linked, errors), 20).filter(Boolean)).toHaveLength(18);
+    expect(errors).toEqual([
+      '[api] Error report cap: state directory not usable (not writable, EACCES; fallback a link), keeping the cap in memory only',
+    ]);
+    expect(readdirSync(elsewhere)).toEqual([]);
+
+    // A file link: never read through, and the write replaces the link, not its target.
+    const fallback = join(dir, 'fallback');
+    mkdirSync(fallback, { mode: 0o700 });
+    const target = join(elsewhere, 'full.json');
+    const full = withFallback(elsewhere, elsewhere);
+    sendKinds(full, 18);
+    writeFileSync(target, readFileSync(join(elsewhere, 'api.json')));
+    symlinkSync(target, join(fallback, 'api.json'));
+    const before = readFileSync(target, 'utf8');
+    expect(withFallback(main, fallback).shouldSend({ kind: 'A' })).toBe(true);
+    expect(readFileSync(target, 'utf8')).toBe(before);
+    expect(statSync(join(fallback, 'api.json')).isFile()).toBe(true);
+    chmodSync(main, 0o700);
   });
 
   it.skipIf(asRoot)('does not touch the disk for a dropped report', () => {
