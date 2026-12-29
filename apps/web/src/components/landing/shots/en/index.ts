@@ -1,15 +1,9 @@
 import rsvpAvif from './rsvp.avif';
 import rsvpWebp from './rsvp.webp';
-import hallAvif from './hall.avif';
-import hallWebp from './hall.webp';
-import hallPhoneAvif from './hall-phone.avif';
-import hallPhoneWebp from './hall-phone.webp';
 import guestsAvif from './guests.avif';
 import guestsWebp from './guests.webp';
 import guestsPhoneAvif from './guests-phone.avif';
 import guestsPhoneWebp from './guests-phone.webp';
-import overviewPhoneAvif from './overview-phone.avif';
-import overviewPhoneWebp from './overview-phone.webp';
 import studioAvif from './studio.avif';
 import studioWebp from './studio.webp';
 import studioPhoneAvif from './studio-phone.avif';
@@ -33,11 +27,8 @@ import photoCardWebp from './card-photo.webp';
 
 export const shots = {
   rsvp: { avif: rsvpAvif, webp: rsvpWebp },
-  hall: { avif: hallAvif, webp: hallWebp },
-  hallPhone: { avif: hallPhoneAvif, webp: hallPhoneWebp },
   guests: { avif: guestsAvif, webp: guestsWebp },
   guestsPhone: { avif: guestsPhoneAvif, webp: guestsPhoneWebp },
-  overviewPhone: { avif: overviewPhoneAvif, webp: overviewPhoneWebp },
   studio: { avif: studioAvif, webp: studioWebp },
   studioPhone: { avif: studioPhoneAvif, webp: studioPhoneWebp },
   cards: {

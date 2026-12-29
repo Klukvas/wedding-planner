@@ -1,0 +1,365 @@
+/*
+ * The landing hall plan. The look follows the editor (lib/floor/draw.ts, painter.ts); the motion
+ * runs only under [data-state='run'], so without a script the plan is simply finished.
+ *
+ * Text is sized in plan units per window width: --t for UI text, --n for table numbers, --wall
+ * for the wall stroke. Each step keeps the smallest text at about 11 CSS px, 10.5 at the least.
+ */
+.hall {
+  /*
+   * Under 360 px the plan is narrower still, so its text is larger in plan units, and it takes
+   * the page's 16 px side margins (.wrap) as well: at the plain width the longest caption would
+   * fill the whole dance floor.
+   */
+  --t: 58;
+  --n: 72;
+  --wall: 10;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Gets up gently, then a long settle into the chairs. */
+  --ease-glide: cubic-bezier(0.5, 0, 0.2, 1);
+
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-l);
+  background-color: var(--color-canvas);
+  background-image: radial-gradient(
+    circle at 1.5px 1.5px,
+    var(--color-canvas-dot) 1px,
+    transparent 1.5px
+  );
+  background-size: 16px 16px;
+  font-family: var(--font-ui);
+  user-select: none;
+}
+
+@media (width < 22.5rem) {
+  .hall {
+    width: calc(100% + 32px);
+    margin-inline: -16px;
+    border-inline-width: 0;
+    border-radius: 0;
+  }
+}
+
+@media (min-width: 22.5rem) {
+  .hall {
+    --t: 56;
+  }
+}
+
+@media (min-width: 30rem) {
+  .hall {
+    --t: 40;
+    --n: 52;
+    --wall: 8;
+  }
+}
+
+@media (min-width: 43.75rem) {
+  .hall {
+    --t: 28;
+    --n: 38;
+    --wall: 6;
+  }
+}
+
+@media (min-width: 56.25rem) {
+  .hall {
+    --t: 24;
+    --n: 34;
+    --wall: 5;
+  }
+}
+
+@media (min-width: 65rem) {
+  .hall {
+    --t: 20;
+    --n: 30;
+    --wall: 4;
+  }
+}
+
+/* Every moving node scales and slides around its own centre. */
+.fade,
+.settle,
+.land,
+.chipOut,
+.familyIn,
+.familyMove,
+.names {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+/* Text is centred on its point, as in the editor; the couple's names stand on their chairs. */
+.hall text {
+  dominant-baseline: central;
+}
+
+.floor,
+.danceFloor {
+  fill: var(--color-wall);
+}
+
+.grid,
+.boards {
+  fill: none;
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.grid {
+  stroke: var(--color-line-soft);
+}
+
+.boards {
+  stroke: var(--color-line);
+}
+
+/* Square caps close the corners where two walls meet. */
+.walls {
+  fill: none;
+  stroke: var(--color-text);
+  stroke-width: calc(var(--wall) * 1px);
+  stroke-linecap: square;
+}
+
+.stage {
+  fill: var(--color-surface-sunken);
+}
+
+.fixtureLine {
+  fill: none;
+}
+
+.stage,
+.fixtureLine {
+  stroke: var(--color-control);
+}
+
+.stage,
+.fixtureLine,
+.table {
+  stroke-width: 1.25px;
+  vector-effect: non-scaling-stroke;
+}
+
+.caption {
+  fill: var(--color-text-muted);
+  font-size: calc(var(--t) * 1px);
+  font-weight: 500;
+  text-anchor: middle;
+}
+
+/* Spaced capitals as in the editor, once there is room for the longest caption. */
+@media (min-width: 30rem) {
+  .caption {
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+}
+
+.table {
+  fill: var(--color-table);
+  stroke: var(--color-table-line);
+}
+
+.number,
+.numberSpan {
+  fill: var(--color-text);
+  font-family: var(--font-display);
+  font-size: calc(var(--n) * 1px);
+  font-variant-numeric: lining-nums;
+  font-weight: 500;
+}
+
+.number,
+.pair,
+.below,
+.couple {
+  text-anchor: middle;
+}
+
+.number {
+  transform: translateY(calc(var(--t) * -0.58px));
+}
+
+.count {
+  fill: var(--color-text-muted);
+  font-family: var(--font-ui);
+  font-size: calc(var(--t) * 1px);
+  font-variant-numeric: tabular-nums;
+}
+
+.below {
+  transform: translateY(calc(var(--n) * 0.44px));
+}
+
+.dots,
+.names,
+.chipScale > rect {
+  fill: var(--color-text);
+}
+
+/* Names fit only on wide windows, as the zoomed-out editor hides them. */
+.names {
+  display: none;
+  font-size: calc(var(--t) * 1px);
+}
+
+@media (min-width: 56.25rem) {
+  .names {
+    display: inline;
+  }
+}
+
+.couple text {
+  dominant-baseline: alphabetic;
+}
+
+.chipScale {
+  transform: scale(calc(var(--t) / 100));
+  transform-box: view-box;
+  transform-origin: 0 0;
+}
+
+.chipScale > text {
+  fill: var(--color-text-on-ink);
+  font-size: 100px;
+  font-weight: 500;
+  text-anchor: middle;
+}
+
+/* The family's label rides in with the four and is gone once they have sat down. */
+.chipOut,
+.clock {
+  opacity: 0;
+}
+
+/* Motion. Durations come from the design tokens; start times are custom properties (--d). */
+[data-state='run'] .clock {
+  animation: clock var(--end) linear both;
+}
+
+[data-state='run'] .walls > * {
+  stroke-dasharray: 1 1;
+  animation: wall var(--for) linear var(--d) both;
+}
+
+[data-state='run'] .fade {
+  animation: fade var(--for) ease-out var(--d) both;
+}
+
+[data-state='run'] .land {
+  animation: land var(--duration-standard) var(--ease-out) var(--d) both;
+}
+
+[data-state='run'] .settle {
+  animation: settle var(--duration-sheet) var(--ease-out) var(--d) both;
+}
+
+[data-state='run'] .count {
+  animation: count 350ms ease-out var(--d) both;
+}
+
+[data-state='run'] .names {
+  animation: fade 300ms ease-out var(--d) both;
+}
+
+[data-state='run'] .familyIn {
+  animation: family-in 400ms var(--ease-out) var(--d) both;
+}
+
+/* The calmest movement of the scene: one group, one long glide, no overshoot. */
+[data-state='run'] .familyMove {
+  animation: family-move 1200ms var(--ease-glide) var(--d) both;
+}
+
+[data-state='run'] .chipOut {
+  animation: chip-out 450ms ease-out var(--d) both;
+}
+
+[data-paused] .hall,
+[data-paused] .hall * {
+  animation-play-state: paused !important;
+}
+
+@keyframes clock {
+  from,
+  to {
+    opacity: 0;
+  }
+}
+
+/* Hidden until it starts, or a zero-length dash would leave a square dot at the corner. */
+@keyframes wall {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 1;
+  }
+  1% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes land {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.94);
+  }
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes count {
+  from {
+    fill-opacity: 0;
+  }
+}
+
+@keyframes family-in {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+}
+
+@keyframes family-move {
+  from {
+    transform: translateY(calc(var(--dy) * 1px));
+  }
+}
+
+@keyframes chip-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+/* Reduced motion and paper show the finished plan. */
+@media (prefers-reduced-motion: reduce), print {
+  .hall,
+  .hall * {
+    animation: none !important;
+  }
+}

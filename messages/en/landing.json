@@ -37,14 +37,30 @@
     "assistant": "Or describe the mood of the day in a few words. The helper suggests a palette, typefaces and wording, and paints a detail just for you.",
     "create": "Create your own invitation",
     "list": "Invitation designs, scroll sideways",
-    "preview": "“{name}” invitation design"
+    "preview": "“{name}” invitation design",
+    "prev": "Previous design",
+    "next": "Next design"
   },
   "hall": {
     "title": "Draw the hall to scale and seat everyone",
     "lead": "Set the dimensions, place tables, stage and dance floor. The chairs arrange themselves.",
-    "alt": "The hall editor: walls to scale, round tables with guest names and a list of people not yet seated",
-    "altPhone": "The hall plan on a phone: tables with guest names",
-    "caption": "The editor, filled with demo data.",
+    "drawing": {
+      "description": "A 16 × 11 m hall plan, drawn the way the editor draws it: a 6 × 2 m stage, a 5 × 4 m dance floor, the couple’s table for 6 and four round tables for 9. Guests take their seats, and the Smith family of four sits down together at table 5.",
+      "pause": "Pause",
+      "resume": "Continue",
+      "replay": "Replay",
+      "taken": "taken",
+      "free": "free",
+      "stage": "Stage",
+      "danceFloor": "Dance floor",
+      "family": "The Smith family",
+      "people": {
+        "one": "Tom Smith",
+        "two": "Kate Smith",
+        "three": "Leo Smith",
+        "four": "Isla Smith"
+      }
+    },
     "points": {
       "family": {
         "term": "A family in one move",
@@ -64,65 +80,65 @@
     "title": "One link per household",
     "lead": "Send it through Telegram, Viber or WhatsApp. Guests reply without signing up, and you see who is coming to each event and what the kitchen should cook.",
     "alt": "The guest list by household: replies for each event, meal and table number",
-    "altPhone": "The guest list on a phone: household cards with replies",
-    "caption": "The workspace, filled with demo data."
-  },
-  "paths": {
-    "title": "For the couple and for the planner",
-    "couple": {
-      "title": "You are getting married",
-      "lead": "One path from the date to the evening itself. The home screen shows what is left.",
-      "steps": {
-        "date": "Date, city and the events of the day",
-        "guests": "Guests by hand or from a spreadsheet",
-        "invite": "The invitation and sending the links",
-        "answers": "Replies, meals and deadlines",
-        "seat": "Seating and printing"
-      },
-      "alt": "The couple’s home screen: days to the wedding and a checklist of what is left",
-      "manual": "Seat guests by hand"
-    },
-    "studio": {
-      "title": "You run weddings",
-      "lead": "A studio workspace with every couple. The couples you invite get full access for free.",
-      "alt": "The studio workspace: weddings with replies, unseated guests and the next step",
-      "steps": {
-        "studio": "The studio and its team",
-        "couple": "A wedding and an invitation for the couple",
-        "halls": "Venue halls kept as templates",
-        "watch": "The state of every wedding in one list",
-        "brand": "Your brand on the couple’s pages"
-      },
-      "more": "More for planners"
+    "caption": "The workspace, filled with demo data.",
+    "reply": {
+      "family": "The Clarke family",
+      "detail": "3 of 3, 1 vegetarian meal"
     }
   },
-  "day": {
-    "title": "When the day comes",
+  "can": {
+    "title": "What you can do here",
+    "groups": {
+      "before": "For couples: getting ready",
+      "day": "On the day",
+      "planners": "For planners"
+    },
     "items": {
-      "print": {
-        "term": "Print",
-        "text": "The hall plan to scale, lists and place cards as PDF."
+      "invitations": {
+        "term": "Invitation site",
+        "text": "{count, plural, one {# design} other {# designs}} to choose from. Guests open it from a link and reply in English, Polish or Ukrainian."
       },
-      "finder": {
-        "term": "Find your table",
-        "text": "A guest scans the QR code at the door, types their name and sees their table."
+      "guests": {
+        "term": "Guest list",
+        "text": "Up to {guests, number} guests on any plan. Type them in or upload a CSV or Excel sheet."
+      },
+      "hall": {
+        "term": "Hall and tables",
+        "text": "Round, rectangular, banquet, T- and U-shaped tables, even in a room with cut corners or alcoves. Free for up to {tables, plural, one {# table} other {# tables}}."
       },
       "budget": {
         "term": "Budget and suppliers",
-        "text": "Amounts, deposits and payment dates beside everything else."
+        "text": "Amounts, deposits and due dates, with each supplier’s phone number alongside."
       },
       "timeline": {
         "term": "Day timeline",
-        "text": "Who and when, with a link you can send to your suppliers."
+        "text": "Who does what and when, with the addresses. Print it as a PDF."
+      },
+      "roles": {
+        "term": "Links for the team",
+        "text": "The host, the venue, the photographer and anyone else get their own link and see only what you choose: the schedule, addresses, phone numbers. The links close {days, plural, one {# day} other {# days}} after the last event."
+      },
+      "print": {
+        "term": "Print",
+        "text": "The hall plan to scale, the seating list, table and place cards and a summary for the kitchen, all as PDFs."
+      },
+      "finder": {
+        "term": "Find your table",
+        "text": "A guest scans the QR code, types their name and sees their table. It works from{before, plural, =1 { the day before} other { # days before}} each event, on the day itself and for{after, plural, =1 { a day} other { # days}} afterwards."
+      },
+      "studio": {
+        "term": "Studio workspace",
+        "text": "Every wedding in one list, which you can export as CSV. How many active weddings you can run depends on the plan, and a couple has the full plan while they work with you."
       }
     },
     "full": "Full plan",
-    "unavailable": "Full plan only · currently unavailable"
+    "unavailable": "Full plan only · currently unavailable",
+    "more": "More for planners"
   },
   "pricing": {
     "title": "Pricing",
     "free": "Couple, free",
-    "freeText": "Up to {guests, number} guests with their replies, the invitation site and seating for up to {tables, plural, one {# table} other {# tables}}.",
+    "freeText": "Up to {guests, number} guests with their replies, the invitation site and seating for up to {tables, plural, one {# table} other {# tables}}.",
     "full": "Couple, full plan",
     "fullText": "One payment: unlimited tables, PDF printing, seating rules and no watermark.",
     "studio": "Planner studio",
@@ -166,7 +182,7 @@
       "poweredBy": "No “powered by” line"
     },
     "currencyNote": "All prices are in US dollars.",
-    "activeNote": "An active wedding is one that is still ahead or at most {days, plural, one {# day} other {# days}} past. Older weddings are read-only.",
+    "activeNote": "An active wedding is one that is still ahead or at most {days, plural, one {# day} other {# days}} past. Older weddings are read-only.",
     "notForSale": "Not on sale yet",
     "noPrice": "Price unavailable",
     "closed": "Couples can plan their wedding for free. The full plan and studio subscriptions aren’t on sale yet.",
@@ -178,7 +194,7 @@
     "items": {
       "free": {
         "q": "What can we do for free?",
-        "a": "Keep a list of up to {guests, number} guests, send invitations and collect replies, and seat guests at {tables, plural, one {# table} other {# tables}}. The invitation page carries the service’s watermark."
+        "a": "Keep a list of up to {guests, number} guests, send invitations and collect replies, and seat guests at {tables, plural, one {# table} other {# tables}}. The invitation page carries the service’s watermark."
       },
       "guests": {
         "q": "Do guests need an account?",
@@ -198,7 +214,7 @@
       },
       "after": {
         "q": "What happens to the data afterwards?",
-        "a": "{months, plural, one {# month} other {# months}} after the date, guests’ contacts and dietary notes are deleted. We write to you beforehand so you can save them."
+        "a": "{months, plural, one {# month} other {# months}} after the date, guests’ contacts and dietary notes are deleted. We write to you beforehand so you can save them."
       },
       "pay": {
         "q": "Is the full plan a subscription?",
@@ -206,11 +222,11 @@
       },
       "lapse": {
         "q": "What if the studio subscription ends?",
-        "a": "The studio can only view them, while invitation sites, guest replies and table search keep working until {days, plural, one {# day} other {# days}} after the wedding date. The studio brand is replaced by a neutral one."
+        "a": "The studio can only view them, while invitation sites, guest replies and table search keep working until {days, plural, one {# day} other {# days}} after the wedding date. The studio brand is replaced by a neutral one."
       },
       "unlink": {
         "q": "Who keeps the wedding if we part ways?",
-        "a": "The couple, if they have joined it. A full plan they had through the studio stays theirs until the wedding date and {days, plural, one {# day} other {# days}} beyond it."
+        "a": "The couple, if they have joined it. A full plan they had through the studio stays theirs until the wedding date and {days, plural, one {# day} other {# days}} beyond it."
       }
     },
     "plannerClosed": "You can’t invite a planner yet. You can still invite your partner and helpers.",
@@ -229,7 +245,7 @@
     "cta": "Open a studio workspace",
     "plans": "Studio plans",
     "caption": "The studio workspace, filled with demo data.",
-    "altPhone": "The studio’s weddings on a phone",
+    "alt": "The studio workspace: weddings with replies, unseated guests and the next step",
     "end": "Start with your next wedding",
     "work": "How it works",
     "items": {

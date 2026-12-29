@@ -81,7 +81,7 @@ export default async function StudiosPage({ params }: Props) {
           <Screen
             shot={SHOTS[locale].studio}
             phone={SHOTS[locale].studioPhone}
-            alt={t('paths.studio.alt')}
+            alt={t('studios.alt')}
             frame="art"
             priority
             className="mx-auto max-md:max-w-80"

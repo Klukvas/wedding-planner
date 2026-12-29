@@ -11,7 +11,7 @@ const MOBILE = '(max-width: 899px)';
 
 /**
  * A capture of a real product screen. With `phone`, narrow windows get the phone screen instead
- * of a shrunken desktop one. Dimensions are set on every source so nothing jumps.
+ * of a shrunken desktop one. Every picture has its dimensions, so nothing jumps.
  */
 export function Screen({
   shot,
@@ -29,15 +29,19 @@ export function Screen({
   priority?: boolean;
   className?: string;
 }) {
-  const source = (image: StaticImageData, type: string, media?: string) => (
-    <source
-      type={type}
-      media={media}
-      srcSet={image.src}
-      width={image.width}
-      height={image.height}
-    />
-  );
+  // A source without a size takes the img's, so only a source of another shape carries one.
+  const source = (image: StaticImageData, type: string, media?: string) => {
+    const own = image.width !== shot.webp.width || image.height !== shot.webp.height;
+    return (
+      <source
+        type={type}
+        media={media}
+        srcSet={image.src}
+        width={own ? image.width : undefined}
+        height={own ? image.height : undefined}
+      />
+    );
+  };
   return (
     <div
       className={cx(

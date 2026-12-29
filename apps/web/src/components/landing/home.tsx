@@ -5,14 +5,18 @@ import { CORE_TEMPLATES, TEMPLATE_KEYS } from '@wp/core/contracts/site';
 import { ArrowRight } from 'lucide-react';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
+import { ResponseStatus } from '@/components/ui/badge';
 import { ButtonLink } from '@/components/ui/button';
 import { cx } from '@/components/ui/cx';
 import { sales } from '@/lib/server/sales';
+import { HallDrawing, HallLegend, type HallWords } from './hall-drawing';
 import css from './landing.module.css';
 import { H2, Lead, Section, TermList, type Term } from './parts';
+import { Play } from './play';
 import { sampleCard, SampleCard } from './sample-card';
-import { Screen } from './screen';
+import { Screen, type Shot } from './screen';
 import { SHOTS } from './shots';
+import { Slider } from './slider';
 import { features, freeLabel, pagePath, plan, priceLabel } from './site';
 
 const words = (locale: Locale) => getTranslations({ locale, namespace: 'landing' });
@@ -78,6 +82,15 @@ export async function Hero({ locale }: { locale: Locale }) {
   );
 }
 
+const Card = ({ shot, alt, name }: { shot: Shot; alt: string; name: string }) => (
+  <li>
+    <figure>
+      <Screen shot={shot} alt={alt} frame="card" />
+      <figcaption className="mt-3 font-display text-display-s">{name}</figcaption>
+    </figure>
+  </li>
+);
+
 export async function Invitations({ locale }: { locale: Locale }) {
   const [t, names] = await Promise.all([
     words(locale),
@@ -104,33 +117,49 @@ export async function Invitations({ locale }: { locale: Locale }) {
           </div>
         </div>
       </div>
-      <div className={cx(css.wrap, 'mt-10 max-md:px-0')}>
-        <ul className={css.shelf} tabIndex={0} aria-label={t('templates.list')}>
+      <div className="mt-10">
+        <Slider
+          id="invitation-cards"
+          label={t('templates.list')}
+          prev={t('templates.prev')}
+          next={t('templates.next')}
+        >
           {keys.map((key) => (
-            <li key={key}>
-              <figure>
-                <Screen
-                  shot={SHOTS[locale].cards[key]}
-                  alt={t('templates.preview', { name: names(key) })}
-                  frame="card"
-                />
-                <figcaption className="mt-3 font-display text-display-s">{names(key)}</figcaption>
-              </figure>
-            </li>
+            <Card
+              key={key}
+              shot={SHOTS[locale].cards[key]}
+              alt={t('templates.preview', { name: names(key) })}
+              name={names(key)}
+            />
           ))}
-        </ul>
+        </Slider>
       </div>
     </section>
   );
 }
 
+type Words = Awaited<ReturnType<typeof words>>;
+
+/** The couple comes from the sample invitation, so the card and the hall tell one story. */
+const hallWords = (t: Words): HallWords => ({
+  stage: t('hall.drawing.stage'),
+  danceFloor: t('hall.drawing.danceFloor'),
+  family: t('hall.drawing.family'),
+  couple: [t('sample.first'), t('sample.second')],
+  people: [
+    t('hall.drawing.people.one'),
+    t('hall.drawing.people.two'),
+    t('hall.drawing.people.three'),
+    t('hall.drawing.people.four'),
+  ],
+});
+
 export async function Hall({ locale }: { locale: Locale }) {
   const t = await words(locale);
-  const shots = SHOTS[locale];
   const { plans, full } = await sales();
   const paid = plan('couple_free', plans).features.seatingRules
     ? undefined
-    : t(full ? 'day.full' : 'day.unavailable');
+    : t(full ? 'can.full' : 'can.unavailable');
   const points: Term[] = [
     { key: 'family', term: t('hall.points.family.term'), text: t('hall.points.family.text') },
     {
@@ -155,25 +184,57 @@ export async function Hall({ locale }: { locale: Locale }) {
         <H2 id="hall-title">{t('hall.title')}</H2>
         <Lead>{t('hall.lead')}</Lead>
       </div>
-      <figure className="mt-10">
-        <Screen
-          shot={shots.hall}
-          phone={shots.hallPhone}
-          alt={t('hall.alt')}
-          frame="art"
-          className="mx-auto max-md:max-w-80"
-        />
-        <figcaption className="mt-3 text-caption text-text-muted max-md:text-center">
-          {t('hall.caption')}
-        </figcaption>
+      <figure className="mx-auto mt-10 max-w-240">
+        <Play
+          labels={{
+            pause: t('hall.drawing.pause'),
+            resume: t('hall.drawing.resume'),
+            replay: t('hall.drawing.replay'),
+          }}
+          aside={<HallLegend taken={t('hall.drawing.taken')} free={t('hall.drawing.free')} />}
+        >
+          <HallDrawing locale={locale} words={hallWords(t)} />
+        </Play>
+        <figcaption className="sr-only">{t('hall.drawing.description')}</figcaption>
       </figure>
       <TermList items={points} className="mt-10" />
     </Section>
   );
 }
 
+/** One household's answer arriving, the way it lands in the guest list. */
+function Reply({
+  family,
+  detail,
+  waiting,
+  yes,
+}: Record<'family' | 'detail' | 'waiting' | 'yes', string>) {
+  return (
+    <Play className="mt-8 max-w-md">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-y border-line-strong py-3">
+        <span className="text-body-touch font-medium">{family}</span>
+        <span className="flex items-center gap-3">
+          <span className={css.reply}>
+            <span className={css.waiting} aria-hidden="true">
+              <ResponseStatus state="waiting" label={waiting} />
+            </span>
+            <span className={css.answer}>
+              <ResponseStatus state="yes" label={yes} />
+            </span>
+          </span>
+          <span className="text-small text-text-muted tabular-nums">{detail}</span>
+        </span>
+      </div>
+      <span data-clock="" className={css.replyClock} aria-hidden="true" />
+    </Play>
+  );
+}
+
 export async function Guests({ locale }: { locale: Locale }) {
-  const t = await words(locale);
+  const [t, state] = await Promise.all([
+    words(locale),
+    getTranslations({ locale, namespace: 'common.response' }),
+  ]);
   const shots = SHOTS[locale];
   return (
     <Section labelledBy="guests-title">
@@ -181,6 +242,12 @@ export async function Guests({ locale }: { locale: Locale }) {
         <div>
           <H2 id="guests-title">{t('guests.title')}</H2>
           <Lead className="mt-5 max-w-md">{t('guests.lead')}</Lead>
+          <Reply
+            family={t('guests.reply.family')}
+            detail={t('guests.reply.detail')}
+            waiting={state('waiting')}
+            yes={state('yes')}
+          />
         </div>
         <figure className="min-w-0">
           <Screen
@@ -194,112 +261,6 @@ export async function Guests({ locale }: { locale: Locale }) {
             {t('guests.caption')}
           </figcaption>
         </figure>
-      </div>
-    </Section>
-  );
-}
-
-const COUPLE_STEPS = ['date', 'guests', 'invite', 'answers', 'seat'] as const;
-const STUDIO_STEPS = ['studio', 'couple', 'halls', 'watch'] as const;
-
-export async function Paths({ locale }: { locale: Locale }) {
-  const t = await words(locale);
-  const shots = SHOTS[locale];
-  const { full, studios, state } = await sales();
-  const column = 'flex min-w-0 flex-col';
-  const heading = 'font-display text-display-l';
-  const picture = 'mx-auto mt-10 w-full max-w-70 lg:mt-auto';
-  const studioSteps = [...STUDIO_STEPS, ...(features().studioBranding ? (['brand'] as const) : [])];
-  const steps = (labels: readonly string[]) => (
-    <ol className={cx(css.steps, 'mt-6 mb-6 border-t border-line')}>
-      {labels.map((label) => (
-        <li key={label} className="border-b border-line py-3 text-body-touch">
-          {label}
-        </li>
-      ))}
-    </ol>
-  );
-  return (
-    <Section id="couples" labelledBy="paths-title">
-      <H2 id="paths-title">{t('paths.title')}</H2>
-      <div className="mt-10 grid gap-14 border-t border-line-strong lg:grid-cols-2 lg:gap-0">
-        <div className={cx(column, 'pt-8 lg:border-r lg:border-line-strong lg:pr-14')}>
-          <h3 className={heading}>{t('paths.couple.title')}</h3>
-          <p className="mt-3 text-body-touch text-text-secondary">{t('paths.couple.lead')}</p>
-          {steps(
-            COUPLE_STEPS.map((step) =>
-              step === 'seat' && !full ? t('paths.couple.manual') : t(`paths.couple.steps.${step}`),
-            ),
-          )}
-          <ButtonLink
-            href="/register"
-            variant="secondary"
-            size="lg"
-            className="self-start lg:mb-10"
-          >
-            {t('start')}
-          </ButtonLink>
-          <Screen
-            shot={shots.overviewPhone}
-            alt={t('paths.couple.alt')}
-            frame="phone"
-            className={picture}
-          />
-        </div>
-        <div className={cx(column, 'pt-8 lg:pl-14')}>
-          <h3 className={heading}>{t('paths.studio.title')}</h3>
-          <p className="mt-3 text-body-touch text-text-secondary">
-            {t(
-              studios
-                ? 'paths.studio.lead'
-                : state === 'off'
-                  ? 'studios.closed'
-                  : 'studios.unknown',
-            )}
-          </p>
-          {steps(studioSteps.map((step) => t(`paths.studio.steps.${step}`)))}
-          <ButtonLink
-            href={pagePath(locale, 'studios')}
-            variant="secondary"
-            size="lg"
-            className="self-start lg:mb-10"
-          >
-            {t('paths.studio.more')}
-          </ButtonLink>
-          <Screen
-            shot={shots.studioPhone}
-            alt={t('paths.studio.alt')}
-            frame="phone"
-            className={picture}
-          />
-        </div>
-      </div>
-    </Section>
-  );
-}
-
-export async function TheDay({ locale }: { locale: Locale }) {
-  const t = await words(locale);
-  const on = features();
-  const { plans, full } = await sales();
-  const free = plan('couple_free', plans).features;
-  const item = (key: 'print' | 'finder' | 'budget' | 'timeline', included: boolean): Term => ({
-    key,
-    term: t(`day.items.${key}.term`),
-    text: t(`day.items.${key}.text`),
-    mark: included ? undefined : t(full ? 'day.full' : 'day.unavailable'),
-  });
-  const items = [
-    item('print', free.pdfExport),
-    item('finder', true),
-    ...(on.budget ? [item('budget', free.budget)] : []),
-    ...(on.timeline ? [item('timeline', free.timeline)] : []),
-  ];
-  return (
-    <Section tone="sunken" labelledBy="day-title">
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20">
-        <H2 id="day-title">{t('day.title')}</H2>
-        <TermList items={items} />
       </div>
     </Section>
   );
