@@ -23,13 +23,17 @@ import {
 } from '../src/components/landing/slider-state.js';
 import { soldPlans } from '../src/components/landing/sold.js';
 import enCommon from '../../../messages/en/common.json';
+import enInvitation from '../../../messages/en/invitation.json';
 import en from '../../../messages/en/landing.json';
 import plCommon from '../../../messages/pl/common.json';
+import plInvitation from '../../../messages/pl/invitation.json';
 import pl from '../../../messages/pl/landing.json';
 import ukCommon from '../../../messages/uk/common.json';
+import ukInvitation from '../../../messages/uk/invitation.json';
 import uk from '../../../messages/uk/landing.json';
 
 const messages = { uk, pl, en };
+const invitation = { uk: ukInvitation, pl: plInvitation, en: enInvitation };
 const common = { uk: ukCommon, pl: plCommon, en: enCommon };
 
 let reply: PricingDto | null = null;
@@ -67,7 +71,11 @@ vi.mock('next-intl/server', () => ({
   getTranslations: ({ locale, namespace }: { locale: Locale; namespace: string }) =>
     createTranslator({
       locale,
-      messages: { landing: messages[locale], common: common[locale] } as never,
+      messages: {
+        landing: messages[locale],
+        common: common[locale],
+        invitation: invitation[locale],
+      } as never,
       namespace: namespace as never,
     }),
 }));
