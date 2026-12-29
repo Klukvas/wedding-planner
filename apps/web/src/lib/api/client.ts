@@ -19,8 +19,10 @@ export interface ApiOptions {
 /**
  * A connection that died silently, as on a phone that changed networks, never answers, and a
  * busy dialog cannot be left until it does. Ordinary requests answer in well under a second and
- * today the web proxy gives up after 30 s, so 45 s cuts nothing that could still succeed and
- * leaves a slow mobile network room for the largest list.
+ * files are downloaded by links, not here, so 45 s leaves a slow mobile network room for the
+ * largest list. In production nothing between the browser and the API ends a slow answer sooner
+ * (Caddy sends /api straight on), so a request cut off here may still have been done; callers
+ * check what the server did. The kinds below that can rightly take longer have no limit.
  */
 export const ANSWER_LIMIT_MS = 45_000;
 

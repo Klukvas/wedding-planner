@@ -41,7 +41,8 @@ check_proxy() {
     done
     exit 1'
   create "$role" "$file" -p 127.0.0.1::443 -e SITE_ADDRESS=logs.test \
-    -e 'CADDY_TLS=tls internal' -e CADDY_ISSUER=internal -e GATE_BASIC=dGVzdDp0ZXN0
+    -e 'CADDY_TLS=tls internal' -e CADDY_ISSUER=internal -e GATE_BASIC=dGVzdDp0ZXN0 \
+    -e "INTERNAL_API_SECRET=$marker"
   docker start "$name-$role" >/dev/null
   port=$(docker port "$name-$role" 443/tcp)
   stage="$role requests and logs"
@@ -73,3 +74,5 @@ CONFIG
 
 run 2>/dev/null
 echo 'ok   Caddy production and stand access/error logs, negative control detected'
+stage=routes
+scripts/smoke/caddy-routes.sh

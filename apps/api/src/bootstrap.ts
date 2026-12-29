@@ -5,6 +5,7 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { pinoHttp } from 'pino-http';
 import { AppModule } from './app.module.js';
+import { bodyAdmission } from './common/body-admission.js';
 import { ErrorFilter } from './common/error.filter.js';
 import { createLogger, NestPinoLogger, serializeRequest, type Logger } from './common/logger.js';
 import { describeError } from './common/safe-error.js';
@@ -44,6 +45,8 @@ export function configureApp(app: NestExpressApplication, config: AppConfig, log
     }),
   );
   app.use(securityHeaders(config.cookieSecure));
+  // Before every parser, Nest's own form parser included: it is added later, at init.
+  app.use(bodyAdmission(config.internalApiSecret));
   app.useBodyParser('json', { limit: '1mb' });
   // Outside the prefix the web proxy forwards, so no browser can reach it.
   app.setGlobalPrefix('api/v1', {

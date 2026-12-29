@@ -5,9 +5,33 @@
 	on_demand_tls {
 		ask http://api:4000/api/v1/billing/tls-check
 	}
+	# HTTP/3 is not published (no UDP port), so it is not advertised either.
+	# A body may take ten minutes: a 10 MiB photo from a slow phone network still arrives.
+	servers {
+		protocols h1 h2
+		timeouts {
+			read_header 15s
+			read_body 10m
+			idle 2m
+		}
+	}
 	# Access and error logs keep only plain paths, up to the first token-bearing route.
 	# Drop ambiguous paths entirely: decoding or normalising them can reveal another route.
 	log default {
+		exclude http.log.error
+		format filter {
+			wrap json
+			fields {
+				request>uri regexp `(?i)^[^?]*(?:[^a-z0-9._~/?-]|//|/\.\.?/).*|(/(?:i|t|g|find|unsubscribe|consent|verify|reset|join|invite-links|timeline-shares|finder|guest|public/(?:weddings|brand|brand-logos)|checkouts?)/).*|\?.*` `${1}`
+				request>headers delete
+				resp_headers delete
+			}
+		}
+	}
+	# Once handle_errors exists, Caddy logs every error at debug level, so this one log keeps them.
+	log errors {
+		include http.log.error
+		level DEBUG
 		format filter {
 			wrap json
 			fields {
@@ -19,15 +43,134 @@
 	}
 }
 
+# The snippets from here to "web" are the same in Caddyfile.test, except that the stand also keeps the
+# mailbox password from the API (apps/api/test/unit/caddyfile.test.ts).
+
+# Every request to the API goes through here. The API trusts the client address only next to the
+# secret, so both are replaced, never passed on from the client. The secret is read when a request
+# is sent, which keeps it out of the configuration that the admin endpoint shows.
+(api_proxy) {
+	reverse_proxy api:4000 {
+		header_up X-Wp-Internal {env.INTERNAL_API_SECRET}
+		header_up X-Wp-Client-Ip {remote_host}
+		header_up -X-Wp-Counter
+		transport http {
+			# Shorter than the API's keep-alive, so a connection the API has closed is never reused.
+			keepalive 30s
+		}
+	}
+}
+
+# A time limit for reading a body. Only for a request that announces one: on HTTP/1.1 a limit set
+# while no body is expected would also cut a slow answer short. Other bodies keep read_body.
+(body_time) {
+	@sized header_regexp Content-Length ^0*[1-9]
+	request_body @sized {
+		read_timeout {args[0]}
+	}
+}
+
+# The API, straight from here: the web server would hold a copy of every body in memory.
+# Nested, so that the specific routes are always tried before the general one.
+(api) {
+	handle /api/* {
+		# The studio logo (brand.controller.ts): 2 MiB and the form around it.
+		@logo {
+			method PUT
+			path_regexp (?i)^/api/v1/studios/[^/]+/brand/logo/?$
+		}
+		# Photos, guest lists and contracts (site, import and budget controllers): 10 MiB and the
+		# form around it. The API takes a place for each one before reading it (bounded-upload.ts).
+		@upload {
+			method POST PUT
+			path_regexp (?i)^/api/v1/weddings/[^/]+/(?:site/media|guests/import/preview|budget/vendors/[^/]+/contract)/?$
+		}
+		handle @logo {
+			request_body {
+				max_size 3MiB
+			}
+			import body_time 10m
+			import api_proxy
+		}
+		handle @upload {
+			request_body {
+				max_size 11MiB
+			}
+			import body_time 10m
+			import api_proxy
+		}
+		# The API's own parser stops at the same size.
+		handle {
+			request_body {
+				max_size 1MiB
+			}
+			import body_time 60s
+			import api_proxy
+		}
+	}
+}
+
+# Errors of this proxy on /api look like the API's own (error.filter.ts), so the web client can
+# name them. Answers of the API itself pass through unchanged. Caddy records an error handled here
+# at debug level, which the "errors" log keeps.
+(api_errors) {
+	handle_errors 413 {
+		@api path /api/*
+		handle @api {
+			header Content-Type "application/json; charset=utf-8"
+			respond `{"error":{"code":"payload_too_large","message":"Request body is too large"}}` 413
+		}
+	}
+	handle_errors 502 503 504 {
+		@api path /api/*
+		handle @api {
+			header Content-Type "application/json; charset=utf-8"
+			header Retry-After 5
+			respond `{"error":{"code":"unavailable","message":"Service unavailable","details":{"retryAfter":5}}}` 503
+		}
+	}
+}
+
+# The web server takes no bodies except the browser's error reports (monitoring/route.ts, 16 KB).
+# It would hold a copy of each in memory, and no page reads one.
+(web) {
+	handle /monitoring {
+		request_body {
+			max_size 16KiB
+		}
+		import body_time 10s
+		import web_proxy
+	}
+	@body not method GET HEAD OPTIONS
+	handle @body {
+		header Allow "GET, HEAD, OPTIONS"
+		respond 405
+	}
+	handle {
+		request_body {
+			max_size 16KiB
+		}
+		import body_time 10s
+		import web_proxy
+	}
+}
+
+(web_proxy) {
+	reverse_proxy web:3000
+}
+
 # Caddy sets X-Forwarded-For to the address it sees and drops what the client sent.
-{$SITE_ADDRESS} {
-	{$CADDY_TLS}
+(site) {
 	log
 	encode zstd gzip
-	request_body {
-		max_size 12MB
-	}
-	reverse_proxy web:3000
+	import api
+	import web
+	import api_errors
+}
+
+{$SITE_ADDRESS} {
+	{$CADDY_TLS}
+	import site
 }
 
 # Studio subdomains: a certificate per name, on the first visit.
@@ -35,10 +178,5 @@ https:// {
 	tls {$CADDY_ISSUER} {
 		on_demand
 	}
-	log
-	encode zstd gzip
-	request_body {
-		max_size 12MB
-	}
-	reverse_proxy web:3000
+	import site
 }

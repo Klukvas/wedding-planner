@@ -1,4 +1,5 @@
 import { readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { NextRequest } from 'next/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,7 +7,7 @@ import { negotiateLocale } from '../src/i18n/locale.js';
 import { loadMessages, NAMESPACES } from '../src/i18n/messages.js';
 import { browserIp, internalHeaders } from '../src/lib/security/forwarding.js';
 import { contentSecurityPolicy, isPrivatePath, pageHeaders } from '../src/lib/security/headers.js';
-import { proxy } from '../src/proxy.js';
+import { config as proxyConfig, proxy } from '../src/proxy.js';
 
 describe('page headers', () => {
   it.each(['/i/token', '/g/abc', '/g/abc/rsvp', '/find/slug', '/t/token', '/reset'])(
@@ -147,6 +148,24 @@ describe('the internal report slot', () => {
     // Only the public prefix goes to the API, and the slot lives outside it.
     if (rewrite) expect(new URL(rewrite).pathname).toMatch(/^\/api\//);
     expect(rewrite ?? '').not.toMatch(/api\.internal:4000\/internal/i);
+  });
+});
+
+describe('proxy matcher', () => {
+  // Next's own compiler of the matcher, so the test sees what the server runs. It has no types.
+  const { getMiddlewareMatchers } = createRequire(import.meta.url)(
+    'next/dist/build/analysis/get-page-static-info.js',
+  ) as { getMiddlewareMatchers: (matcher: string[], config: object) => { regexp: string }[] };
+  const matches = (path: string) =>
+    getMiddlewareMatchers(proxyConfig.matcher, {}).some(({ regexp }) =>
+      new RegExp(regexp).test(path),
+    );
+
+  it('leaves error reports out, so their body is not copied on the way', () => {
+    expect(matches('/monitoring')).toBe(false);
+    for (const path of ['/uk', '/app/w/abc', '/api/v1/health', '/monitoringx', '/uk/monitoring']) {
+      expect(matches(path), path).toBe(true);
+    }
   });
 });
 

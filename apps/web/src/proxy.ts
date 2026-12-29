@@ -89,5 +89,6 @@ export function proxy(request: NextRequest): NextResponse {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|fonts/).*)'],
+  // Error reports need nothing from here, and Next copies the body of every request this sees.
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|fonts/|monitoring$).*)'],
 };
