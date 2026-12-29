@@ -51,7 +51,27 @@ export const LIMITS = {
   /**
    * Browser error reports passed on to Sentry per 24 hours, for the whole app. The plan has no
    * per-key limit, so this keeps a stranger from using up the quota that server errors need.
-   * The stand and production share that quota: together at most about 1,900 a month.
+   * The stand and production share that quota; with the stand up 7 days of a month, at most
+   * 30 x (32 + 8) = 1,200 of them a month (a window starts with its first report, so 32 windows
+   * can touch 31 days).
    */
   browserReportsPerDay: 30,
+
+  /**
+   * Server error reports per budget (api, worker, web, cli) per window, kept on local disk so the
+   * bound holds while Redis, the database or the API is down. The quota is about 5,000 events a
+   * month, shared by production and the stand (assumed up 7 days of a month). A day per
+   * environment: 18 x 4 + 6 alerts x 3 (not web) + 30 browser = 120; 32 windows can touch a
+   * 31-day month and 8 can touch 7 days: 120 x (32 + 8) = 4,800 at most, 3,840 for production.
+   * Repeats of known kinds may use only half, so a new kind still gets through while one floods;
+   * a kind is new once unseen for 7 days. Operator alerts have their own allowance.
+   */
+  serverReports: {
+    windowHours: 24,
+    perKindEveryMinutes: 60,
+    newKindAfterDays: 7,
+    kindsRemembered: 200,
+    ordinary: { total: 18, repeats: 9, firstPerKind: 2 },
+    alerts: { total: 6, repeats: 3, firstPerKind: 1 },
+  },
 } as const;
