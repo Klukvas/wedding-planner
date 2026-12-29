@@ -33,6 +33,11 @@ if [ -n "\${FAIL_AT:-}" ] && [[ "$*" == *$FAIL_AT* ]] && [ ! -e "$state/failed" 
   exit "\${FAIL_CODE:-1}"
 fi
 [ -z "\${SERVER_DIES:-}" ] || [ ! -e "$state/failed" ] || [[ "$*" != *psql* ]] || exit 2
+# As on a host that refuses Caddy's network setting: the throwaway container and every start fail.
+if [ -n "\${REFUSE:-}" ] && [[ "$*" == *' --sysctl '* || "$*" == *' up '* ]]; then
+  echo 'docker: Error response from daemon: open /proc/sys/net/ipv4/tcp_rmem: no such file or directory' >&2
+  exit 125
+fi
 # What the live database name holds, and whether the application runs.
 case "$*" in
   *'RENAME TO "wedding_replaced_'*) echo new >"$state/live"; touch "$state/replaced"; rm "$state/temporary" ;;
@@ -47,6 +52,9 @@ case "$*" in
   'image inspect '*) [[ " $IMAGES " == *" \${3##*:} "* ]] ;;
   'run --rm --entrypoint test '*) [[ " \${KNOWS_HELD:-} " == *" \${5##*:} "* ]] ;;
   *"datname = 'wedding_replaced_"*) [ ! -e "$state/replaced" ] || echo 1 ;;
+  *' config --format json caddy')
+    printf '%s\\n' '{' '  "services": {' '    "caddy": {' '      "sysctls": {' \\
+      '        "net.ipv4.tcp_rmem": "4096 65536 262144"' '      }' '    }' '  }' '}' ;;
   *_prisma_migrations*) echo t ;;
   *' df -Pk '*) printf 'Filesystem\\nx 1 1 %s 1%% /data\\n' "\${DB_FREE_KB:-99999999}" ;;
   *'psql'*) [ -z "\${QUERY_FAILS:-}" ] && echo "\${HELD_ROWS:-0}" ;;
@@ -587,6 +595,39 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
     expect(result.ok).toBe(false);
     expect(result.output).toContain('BACKUP_KEY_FILE');
     expect((await box.calls()).some((line) => line.includes(' stop '))).toBe(false);
+    expect(await box.world()).toEqual(untouched);
+  });
+
+  const probe =
+    'run --rm --pull never --network bridge --sysctl net.ipv4.tcp_rmem=4096 65536 262144 --entrypoint true wedding-planner-migrate:r2';
+
+  it('stops before anything when the host refuses the network setting of Caddy', async () => {
+    const box = await prepared();
+    const result = await box.restore({ REFUSE: '1' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('refuses the network setting of Caddy net.ipv4.tcp_rmem=');
+    expect(result.output).toContain('nothing was restored and nothing was stopped');
+    const calls = await box.calls();
+    expect(calls).toContain('tag=r2 ' + probe);
+    expect(calls.some((line) => / stop |CREATE DATABASE|pg_restore/.test(line))).toBe(false);
+    expect(await box.world()).toEqual(untouched);
+  });
+
+  it('checks the network setting of Caddy with the running release before it stops it', async () => {
+    const box = await prepared();
+    expect(await box.restore()).toMatchObject({ ok: true });
+    const calls = await box.calls();
+    const at = (text: string) => calls.findIndex((line) => line.includes(text));
+    expect(at(probe)).toBeGreaterThan(-1);
+    expect(at(probe)).toBeLessThan(at('replay.cli.js check'));
+    expect(await box.world()).toEqual(restored);
+  });
+
+  it('rehearses on a host that refuses the network setting of Caddy', async () => {
+    const box = await prepared();
+    const result = await box.restore({ REFUSE: '1', RESTORE_DB: 'drill' }, []);
+    expect(result).toMatchObject({ ok: true });
+    expect((await box.calls()).some((line) => / config | --sysctl /.test(line))).toBe(false);
     expect(await box.world()).toEqual(untouched);
   });
 

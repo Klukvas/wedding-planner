@@ -39,14 +39,14 @@ while True:
 sys.exit(0 if os.waitpid(pid, 0)[1] == 0 else 1)
 `;
 
-/** The lifecycle the README asks for: copies expire after 28 days, old versions a day later. */
+/** The lifecycle the README asks for: copies expire after 27 days, old versions a day later. */
 export const RULES = JSON.stringify({
   Rules: [
     {
       ID: 'backups',
       Status: 'Enabled',
       Filter: { Prefix: '' },
-      Expiration: { Days: 28 },
+      Expiration: { Days: 27 },
       NoncurrentVersionExpiration: { NoncurrentDays: 1 },
     },
     {

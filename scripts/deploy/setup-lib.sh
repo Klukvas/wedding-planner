@@ -115,7 +115,7 @@ UNIT
 
 # The rules of the backup bucket, checked at setup and every night. Both read the bucket's JSON
 # answer on stdin, print a number of days or return 1, and stop nothing: the caller decides.
-# Longer than 28 days, the lock alone would keep a copy past the promise of about 30 days.
+# Longer than 28 days, the lock alone would keep a copy past the promise of 30 days.
 bucket_lock_days() {
   jq -er '.ObjectLockConfiguration | select(.ObjectLockEnabled == "Enabled")
     | .Rule.DefaultRetention | select(.Mode == "COMPLIANCE") | .Days | numbers

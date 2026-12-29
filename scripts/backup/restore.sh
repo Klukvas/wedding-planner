@@ -47,6 +47,13 @@ key=$(env_value BACKUP_KEY_FILE)
 if [[ $dump == *.enc ]]; then
   [ -s "$key" ] || die "BACKUP_KEY_FILE is needed to read an encrypted dump; nothing was touched"
 fi
+# Starting the application again recreates Caddy from the present Compose file. On a host that
+# refuses its settings the site would stay down, so this is asked before anything is stopped. A
+# rehearsal never starts anything. The images of the release were found just above.
+if [ -z "$scratch" ]; then
+  check_proxy_settings "$IMAGE_TAG" ||
+    die 'nothing was restored and nothing was stopped. Use a server that allows this setting (README, Production) or release without it.'
+fi
 
 plain() {
   if [[ $1 == *.enc ]]; then

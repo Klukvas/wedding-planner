@@ -21,7 +21,7 @@ const lifecycle = (rule: object) =>
       {
         Status: 'Enabled',
         Filter: {},
-        Expiration: { Days: 28 },
+        Expiration: { Days: 27 },
         NoncurrentVersionExpiration: { NoncurrentDays: 1 },
         ...rule,
       },
@@ -410,10 +410,12 @@ describe('production setup', { timeout: 30_000 }, () => {
       expect(result.ok, String(days)).toBe(false);
       expect(result.output).toContain('default retention of 27 or 28 days');
     }
-    // The shortest and the longest lock that keep no copy past 29 days, and older forms of rule.
+    // The shortest and the longest lock that keep no copy past 29 days, and older forms of rule:
+    // 28 days is what the README asked for before.
     for (const env of [
       { LOCK: 'COMPLIANCE:27' },
-      { LOCK: 'COMPLIANCE:28' },
+      { LIFECYCLE: lifecycle({ Expiration: { Days: 28 } }) },
+      { LOCK: 'COMPLIANCE:28', LIFECYCLE: lifecycle({ Expiration: { Days: 28 } }) },
       { LIFECYCLE: lifecycle({ Filter: undefined }) },
       { LIFECYCLE: lifecycle({ Filter: undefined, Prefix: '' }) },
     ]) {

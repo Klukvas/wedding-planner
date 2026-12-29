@@ -686,7 +686,11 @@ exec /usr/bin/mv "$@"
       ['denied', true],
     ] as const) {
       await box.write('pings', '');
-      await box.controls({ LOCK: lock });
+      // A lock of 28 days goes with the rule of 28 days the README asked for before.
+      const earlier = lock.endsWith(':28')
+        ? { LIFECYCLE: RULES.replace('"Days":27', '"Days":28') }
+        : {};
+      await box.controls({ LOCK: lock, ...earlier });
       const result = await box.exec('scripts/backup/backup.sh');
       expect(result.ok, result.output).toBe(true);
       expect(result.output.includes('warning: '), lock).toBe(weak);
@@ -703,7 +707,7 @@ exec /usr/bin/mv "$@"
           ID: 'backups',
           Status: 'Enabled',
           Filter: { Prefix: '' },
-          Expiration: { Days: 28 },
+          Expiration: { Days: 27 },
           NoncurrentVersionExpiration: { NoncurrentDays: 1 },
           ...change,
         },
@@ -728,7 +732,18 @@ exec /usr/bin/mv "$@"
         { LIFECYCLE: rule({ Filter: undefined, Prefix: '' }) },
         null,
       ],
-      ['lock 28', { LOCK: 'Enabled:COMPLIANCE:28' }, null],
+      // What the README asked for before.
+      ['the earlier rule of 28 days', { LIFECYCLE: rule({ Expiration: { Days: 28 } }) }, null],
+      [
+        'lock 28',
+        { LOCK: 'Enabled:COMPLIANCE:28', LIFECYCLE: rule({ Expiration: { Days: 28 } }) },
+        null,
+      ],
+      [
+        'lock 28 with the README rule',
+        { LOCK: 'Enabled:COMPLIANCE:28' },
+        'rule of the backup bucket changed',
+      ],
       ['rule missing', { LIFECYCLE: 'none' }, 'has no lifecycle rule'],
       [
         'rule changed',

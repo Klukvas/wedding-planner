@@ -12,8 +12,8 @@ lock_production
 
 directory=
 keep=30
-# The bucket's lifecycle rule removes copies after about 30 days: 28 and then 1, each rounded up
-# to the next midnight UTC. It may be a day late; later than this it is not working.
+# The bucket's lifecycle rule removes copies in under 30 days: 27 and then 1, each rounded up to
+# the next midnight UTC. A late storage adds a day or two; later than this it is not working.
 overdue=32
 # Set when the backup succeeded but something needs a look: the monitoring address hears /fail.
 warned=
