@@ -19,9 +19,10 @@ import {
   payload,
   seatAt,
   seats,
+  signUp,
   type Scene,
 } from './floor-fixtures.js';
-import { errorCode, startTestApp, type Reply, type TestApp } from './harness.js';
+import { errorCode, startTestApp, type Client, type Reply, type TestApp } from './harness.js';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -33,6 +34,27 @@ const details = <T>(reply: Reply) => (reply.body as { error: { details: T } }).e
 
 const respond = (weddingId: string, eventId: string, guestId: string, status: 'declined') =>
   t.db.eventResponse.create({ data: { weddingId, eventId, guestId, status } });
+
+/**
+ * The couple, the other partner and two helpers. One person runs at most three writes at once
+ * (common/write-admission), so a race of many parallel writes needs several of them.
+ */
+async function editors(scene: Scene): Promise<Client[]> {
+  const people = [scene.client];
+  for (const role of ['couple', 'helper', 'helper'] as const) {
+    const other = await signUp(t);
+    await t.db.weddingMember.create({
+      data: {
+        weddingId: scene.weddingId,
+        userId: other.userId,
+        role,
+        sections: role === 'helper' ? ['seating'] : [],
+      },
+    });
+    people.push(other.client);
+  }
+  return people;
+}
 
 describe('seating batch', () => {
   it('assigns, swaps and unassigns, refusing stale or taken seats', async () => {
@@ -342,12 +364,18 @@ describe('rules and autoseat', () => {
 describe('plan limits', () => {
   it('counts five tables per wedding under parallel requests', async () => {
     const scene = await createScene(t, { full: false });
-    const eventId = await addEvent(t, scene.weddingId);
-    const second = `/weddings/${scene.weddingId}/events/${eventId}`;
-    await scene.client.request('PUT', `${second}/floor`, {});
+    // Writes of one plan wait for each other on its row, so only the wedding lock keeps the
+    // plans of different events from counting the tables at the same time.
+    const plans = [scene.base];
+    for (let i = 0; i < 3; i += 1) {
+      const eventId = await addEvent(t, scene.weddingId);
+      plans.push(`/weddings/${scene.weddingId}/events/${eventId}`);
+      await scene.client.request('PUT', `${plans.at(-1)}/floor`, {});
+    }
+    const people = await editors(scene);
     const replies = await Promise.all(
       Array.from({ length: 12 }, (_, i) =>
-        scene.client.post(`${i % 2 ? second : scene.base}/floor/elements`, {
+        people[i % people.length]!.post(`${plans[i % plans.length]}/floor/elements`, {
           type: i % 3 ? 'round' : 'rect',
           x: 100 * i,
           y: 100,
