@@ -1,7 +1,7 @@
 import type { LoggerService } from '@nestjs/common';
 import { maskUrl } from '@wp/core/mask';
 import { pino, type DestinationStream, type Logger } from 'pino';
-import { describeError, stackFrames } from './safe-error.js';
+import { describeError, maskText, stackFrames } from './safe-error.js';
 
 export type { Logger };
 
@@ -64,7 +64,7 @@ export function createLogger(level: string, destination?: DestinationStream): Lo
             if (error) return method.call(this, first, describeError(error).message);
           }
           for (const [i, arg] of args.entries()) {
-            if (typeof arg === 'string') args[i] = maskUrl(arg);
+            if (typeof arg === 'string') args[i] = maskText(arg);
           }
           method.apply(this, args);
         },
@@ -72,7 +72,7 @@ export function createLogger(level: string, destination?: DestinationStream): Lo
       redact: { paths: REDACTED, censor: '[redacted]' },
       serializers: {
         req: serializeRequest,
-        msg: (message: unknown) => (typeof message === 'string' ? maskUrl(message) : message),
+        msg: (message: unknown) => (typeof message === 'string' ? maskText(message) : message),
         err: describeError,
       },
     },
@@ -92,16 +92,16 @@ export class NestPinoLogger implements LoggerService {
       this.logger.error({ err }, 'Framework error');
       return;
     }
-    const context = typeof rest.at(-1) === 'string' ? maskUrl(rest.pop() as string) : undefined;
+    const context = typeof rest.at(-1) === 'string' ? maskText(rest.pop() as string) : undefined;
     const err = message instanceof Error ? message : undefined;
     const extra = rest.map((value) => {
       if (value instanceof Error) return describeError(value);
       if (typeof value !== 'string') return value;
-      return maskUrl(/\n\s+at /.test(value) ? stackFrames(value) : value);
+      return maskText(/\n\s+at /.test(value) ? stackFrames(value) : value);
     });
     this.logger[level](
       { context, err, extra: extra.length ? extra : undefined },
-      err ? 'Framework error' : maskUrl(String(message)),
+      err ? 'Framework error' : maskText(String(message)),
     );
   }
 
