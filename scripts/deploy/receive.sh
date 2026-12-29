@@ -14,7 +14,15 @@ if [ "$target" = production ]; then
   IFS= read -r repo_id
 fi
 IFS= read -r release_data
+IFS= read -r allowed
 IFS= read -r token
+# The full SHAs of the releases that may be running now, separated by single spaces.
+case $allowed in
+  *[!0-9a-f\ ]* | ' '* | *' ' | *'  '*) echo 'error: malformed list of allowed releases' >&2; exit 1 ;;
+esac
+for word in $allowed; do
+  [ "${#word}" = 40 ] || { echo 'error: malformed list of allowed releases' >&2; exit 1; }
+done
 directory=/opt/wedding-planner
 if [ "$target" = test ] && [ "$operation" = deploy ]; then mkdir -p "$directory"; fi
 cd "$directory"
@@ -54,6 +62,21 @@ if [ -f "$ENV_FILE" ]; then
 fi
 state=${state:-$PWD/var/releases}
 current=$(current_release "$state" "$target" allow-first)
+# A deploy only goes forward, a rollback only back or to the running release, so no migration is
+# ever skipped.
+if [ -n "$current" ]; then
+  [[ $current =~ ^[0-9a-f]{40}$ ]] ||
+    { echo "error: the running release $current has no full SHA: deploy on the server with test-stand.sh" >&2; exit 1; }
+  if [[ " $allowed " != *" $current "* ]]; then
+    outside='A running release from outside main is replaced on the server with test-stand.sh'
+    if [ "$operation" = deploy ]; then
+      echo "error: $tag does not contain the running release $current. To go back, use rollback_to. $outside" >&2
+    else
+      echo "error: $tag is neither the running release $current nor older. To go forward, use release. $outside" >&2
+    fi
+    exit 1
+  fi
+fi
 if [ "$target" = production ] && [ -n "$current" ]; then
   validate_manifest "$repo" "$repo_id" "$current" <"$state/$current.json" >/dev/null ||
     { echo 'error: check the manifest of the current release' >&2; exit 1; }
