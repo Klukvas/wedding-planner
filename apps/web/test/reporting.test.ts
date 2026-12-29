@@ -9,6 +9,7 @@ import { errorReport, parseDsn, scrubPath, sentryEvent } from '../src/lib/report
 // The app's own alias, pointed at the real modules.
 vi.mock('@/lib/reporting/send', () => import('../src/lib/reporting/send.js'));
 vi.mock('@/lib/reporting/slot', () => import('../src/lib/reporting/slot.js'));
+vi.mock('@/lib/reporting/gate', () => import('../src/lib/reporting/gate.js'));
 vi.mock('@/lib/reporting/enabled', () => import('../src/lib/reporting/enabled.js'));
 vi.mock('@/styles/fonts/cabinet.css', () => ({}));
 

@@ -1,5 +1,6 @@
 /** Takes error reports from the browser and passes on only what `sentryEvent` keeps. */
 import { webOrigin } from '@wp/config/runtime';
+import { logBrowserDrop } from '@/lib/reporting/gate';
 import { reportSlot } from '@/lib/reporting/slot';
 import { sendReport } from '@/lib/reporting/send';
 
@@ -31,8 +32,13 @@ export async function POST(request: Request): Promise<Response> {
   const name = text(body?.name);
   if (name === undefined) return reply(400);
   // Asked last, so junk never uses up the daily cap. Without a slot the report is dropped and
-  // the browser learns nothing about why.
-  if (!(await reportSlot())) return reply(204);
+  // the browser learns nothing about why; the log learns the reason, at most once a minute.
+  // Browser reports have their own cap, so they never touch the web server's budget.
+  const slot = await reportSlot();
+  if (slot !== 'granted') {
+    logBrowserDrop(slot);
+    return reply(204);
+  }
   await sendReport(
     {
       name,
