@@ -122,10 +122,13 @@ case $tool in
       *) exit 42 ;;
     esac ;;
   curl)
-    grep -qFx -f "$root/bearer" || exit 44
-    cat "$root/bearer" >&2
+    [[ "$*" == *"--config -"* && "$*" == *"--request POST"* && "$*" == *"--output /dev/null"* ]] || exit 43
+    IFS= read -r header
+    echo "$header" | cmp -s - "$root/api-header" || exit 44
+    sed 's/^data = //' | jq -er 'fromjson | select(.headers["X-Sib-Sandbox"] == "drop")' >"$root/probe"
+    cat "$root/api-header" >&2
     if [ "$TIMEOUT" ]; then exit 28; fi
-    if [ "$REPLY" ]; then printf '%s' "$REPLY"; else printf '{"data":[]}\n200'; fi ;;
+    if [ "$REPLY" ]; then printf '%s' "$REPLY"; else printf '201'; fi ;;
   systemctl) if [ "$1" = show ]; then echo tomorrow; fi ;;
   fallocate) touch "$3" ;;
   blkid) echo swap ;;
@@ -186,11 +189,11 @@ export async function server(dirs: string[]) {
   }
   await write('scripts/deploy/deploy.sh', '#!/bin/bash\necho "deploy $*"\n', 0o755);
   const marker = () => randomBytes(22).toString('hex');
-  const mail = 're_' + marker();
+  const mail = 'brevo-' + marker();
   const monitor = 'https://monitor.example/' + marker();
   const files = [marker(), marker() + '+/='];
   const backup = [marker(), marker()];
-  await write('bearer', 'Authorization: Bearer ' + mail);
+  await write('api-header', 'header = "api-key: ' + mail + '"\n');
   await write('files', files.join(':'));
   await write('backup', backup.join(':'));
   const answers = [

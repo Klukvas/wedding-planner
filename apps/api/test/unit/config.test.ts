@@ -15,8 +15,9 @@ const production = {
   CREEM_API_KEY: 'key',
   CREEM_WEBHOOK_SECRET: 'whsec',
   CREEM_API_BASE: 'https://api.creem.io/v1',
-  MAIL_DRIVER: 'resend',
-  RESEND_API_KEY: 'key',
+  MAIL_DRIVER: 'brevo',
+  MAIL_FROM: 'from@wedding.example',
+  BREVO_API_KEY: 'key',
 };
 
 const problems = (env: Record<string, string>): string[] => {
@@ -168,6 +169,10 @@ describe('configuration', () => {
   });
 
   it('requires the keys of a selected provider in every environment', () => {
+    expect(problems({ MAIL_DRIVER: 'resend' })).toEqual(['MAIL_DRIVER']);
+    expect(problems({ MAIL_DRIVER: 'brevo', MAIL_FROM: 'from@x.test' })).toEqual([
+      'BREVO_API_KEY is required with MAIL_DRIVER=brevo',
+    ]);
     expect(problems({ STORAGE_DRIVER: 's3' })).toHaveLength(2);
     expect(problems({ LLM_DRIVER: 'http' })).toHaveLength(3);
     expect(problems({ IMAGE_DRIVER: 'fal' })).toHaveLength(1);

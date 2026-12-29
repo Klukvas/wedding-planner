@@ -5,6 +5,7 @@ import { fromRoot } from '@wp/config/paths';
 import * as runtime from '@wp/config/runtime';
 import { parseKeyring, type Keyring } from '@wp/core/tokens';
 import { z } from 'zod';
+import { parseSender } from '../providers/mail/sender.js';
 
 const blank = (value: unknown) => (value === '' ? undefined : value);
 const optional = z.preprocess(blank, z.string().optional());
@@ -37,10 +38,10 @@ const schema = z.object({
   S3_SECRET_ACCESS_KEY: optional,
   S3_FORCE_PATH_STYLE: flag,
 
-  MAIL_DRIVER: choice(['file', 'smtp', 'resend'], 'file'),
+  MAIL_DRIVER: choice(['file', 'smtp', 'brevo'], 'file'),
   MAIL_DIR: withDefault('var/mail'),
   SMTP_URL: optional,
-  RESEND_API_KEY: optional,
+  BREVO_API_KEY: z.preprocess(blank, z.string().trim().optional()),
   MAIL_RATE_PER_SECOND: z.preprocess(blank, z.coerce.number().int().min(1).default(4)),
 
   LLM_DRIVER: choice(['fake', 'http'], 'fake'),
@@ -96,7 +97,7 @@ export interface AppConfig {
   mail:
     | { driver: 'file'; dir: string }
     | { driver: 'smtp'; url: string }
-    | { driver: 'resend'; apiKey: string };
+    | { driver: 'brevo'; apiKey: string };
   /** Queued mail per second, kept under the provider's cap. */
   mailRatePerSecond: number;
   llm:
@@ -152,10 +153,9 @@ function checkDeployment(source: NodeJS.ProcessEnv, features: Features, problems
   if (source.PAYMENTS_DRIVER !== 'off' && source.PAYMENTS_DRIVER !== 'creem') {
     problems.push('PAYMENTS_DRIVER');
   }
-  if (source.MAIL_DRIVER !== 'resend') problems.push('MAIL_DRIVER');
+  if (source.MAIL_DRIVER !== 'brevo') problems.push('MAIL_DRIVER');
   if (!z.email().safeParse(source.SUPPORT_EMAIL).success) problems.push('SUPPORT_EMAIL');
-  const sender = source.MAIL_FROM?.replace(/^[^<>\r\n]+<([^<>]+)>$/, '$1');
-  if (!z.email().safeParse(sender).success) problems.push('MAIL_FROM');
+  if (!source.MAIL_FROM) problems.push('MAIL_FROM');
   if (!source.STORAGE_DRIVER) problems.push('STORAGE_DRIVER');
   if (source.STORAGE_DRIVER === 'fs' && source.ALLOW_LOCAL_STORAGE !== 'true') {
     problems.push('ALLOW_LOCAL_STORAGE');
@@ -314,8 +314,8 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   const mail: AppConfig['mail'] =
     env.MAIL_DRIVER === 'smtp'
       ? { driver: 'smtp', url: need('SMTP_URL', 'with MAIL_DRIVER=smtp') }
-      : env.MAIL_DRIVER === 'resend'
-        ? { driver: 'resend', apiKey: need('RESEND_API_KEY', 'with MAIL_DRIVER=resend') }
+      : env.MAIL_DRIVER === 'brevo'
+        ? { driver: 'brevo', apiKey: need('BREVO_API_KEY', 'with MAIL_DRIVER=brevo') }
         : { driver: 'file', dir: fromRoot(env.MAIL_DIR) };
 
   const llm: AppConfig['llm'] =
@@ -368,13 +368,25 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   }
 
   if (strict) checkDeployment(source, features, problems);
+  const brand = getBrand(source);
+  if (mail.driver === 'brevo') {
+    try {
+      parseSender(brand.mailFrom);
+    } catch {
+      const setting =
+        !source.MAIL_FROM?.includes('<') && [...brand.name].length > 70
+          ? 'BRAND_NAME'
+          : 'MAIL_FROM';
+      if (!problems.includes(setting)) problems.push(setting);
+    }
+  }
   if (problems.length > 0) throw new ConfigError(problems);
 
   return {
     env: env.NODE_ENV,
     isProduction: production,
     logLevel: env.LOG_LEVEL,
-    brand: getBrand(source),
+    brand,
     features,
     webOrigin: webOrigin(source, strict),
     extraOrigins: (env.EXTRA_ORIGINS ?? '')

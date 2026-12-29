@@ -1,8 +1,9 @@
 import { notificationPreferencesSchema, unsubscribeSchema } from '@wp/core/contracts/notifications';
 import { resolveLocal, toDbDate } from '@wp/core/time';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DigestService } from '../../src/modules/notifications/digest.service.js';
 import { PaymentNoticeService } from '../../src/modules/notifications/payments.service.js';
+import { MAIL, MailOutcomeUnknown, type MailProvider } from '../../src/providers/mail/mail.js';
 import { readFileMail, type StoredMail } from '../../src/providers/mail/file.js';
 import {
   addHousehold,
@@ -201,6 +202,28 @@ describe('vendor payment notices', () => {
     expect(sent[0]!.text).toContain('Флорист');
     expect(sent[0]!.text).toContain(`/app/w/${f.weddingId}/budget`);
     expect(sent[0]!.subject).not.toBe(sent[1]!.subject);
+  });
+
+  it('retains the same unconfirmed payment notice across scans', async () => {
+    const f = await wedding();
+    const paymentRow = await payment(f, '2030-06-15', new Date('2030-01-10T12:00:00Z'));
+    const spy = vi
+      .spyOn(t.app.get<MailProvider>(MAIL), 'send')
+      .mockRejectedValue(new MailOutcomeUnknown());
+    try {
+      await payments.scan(at('2030-06-12', '10:00'));
+      await payments.scan(at('2030-06-13', '10:00'));
+      const keys = spy.mock.calls.map(([m]) => m.idempotencyKey);
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).toContain('payment:' + paymentRow.id + ':');
+      expect(keys[1]).toBe(keys[0]);
+      expect(await t.db.notificationLog.findUnique({ where: { key: keys[0] } })).toMatchObject({
+        status: 'pending',
+        attempts: 2,
+      });
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('skips paid, cancelled and late-entered payments, and respects the switch', async () => {

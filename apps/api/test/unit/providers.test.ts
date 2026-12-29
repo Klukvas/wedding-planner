@@ -9,7 +9,8 @@ import { FalImage } from '../../src/providers/image/fal.js';
 import { FakeLlm } from '../../src/providers/llm/fake.js';
 import { HttpLlm, type HttpLlmOptions } from '../../src/providers/llm/http.js';
 import { designOutputSchema } from '../../src/modules/ai/design.js';
-import { ResendMail } from '../../src/providers/mail/resend.js';
+import { BrevoMail, BrevoRefusal } from '../../src/providers/mail/brevo.js';
+import { MailOutcomeUnknown, MailRateLimited } from '../../src/providers/mail/mail.js';
 import { CreemPayments } from '../../src/providers/payments/creem.js';
 import { signBody } from '../../src/providers/payments/signature.js';
 import { FsStorage } from '../../src/providers/storage/fs.js';
@@ -254,23 +255,159 @@ describe('real payment and mail clients', () => {
     expect(() => provider.parseWebhook(Buffer.from(`${body} `), headers)).toThrow();
     expect(() => provider.parseWebhook(body, {})).toThrow();
   });
-
-  it('passes the idempotency key to the mail provider', async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json({ id: 'mail_1' }));
-    const mail = new ResendMail('key', 'from@x.test', fetcher);
-    await mail.send({ to: 'a@x.test', subject: 's', html: 'h', text: 't', idempotencyKey: 'k1' });
-    expect(fetcher.mock.calls[0]![1]!.headers).toMatchObject({ 'Idempotency-Key': 'k1' });
-  });
 });
 
-describe('mail provider limits', () => {
-  it('tells the caller how long to wait after a 429', async () => {
-    const fetcher = vi.fn<typeof fetch>(
-      async () => new Response('{}', { status: 429, headers: { 'retry-after': '2' } }),
+describe('Brevo mail', () => {
+  const letter = {
+    to: 'private@x.test',
+    subject: 's',
+    html: '<a>unsubscribe</a>',
+    text: 'unsubscribe',
+  };
+  const secret = 'private-api-key';
+  const failure = 'private message ' + secret + ' ' + letter.to;
+  const provider = (fetcher: typeof fetch) =>
+    new BrevoMail(secret, '"Our Brand" <from@x.test>', fetcher);
+
+  it('sends one UUID inside the JSON headers and keeps visible unsubscribe links', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json({ messageId: '<m@x.test>' }, 201));
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const uuid = 'b63dec1f-0292-4d8d-a661-918fea477fb5';
+    try {
+      expect(
+        await provider(fetcher).send({
+          ...letter,
+          idempotencyKey: uuid,
+          replyTo: 'help@x.test',
+          headers: { 'list-unsubscribe': 'u', 'List-Unsubscribe-Post': 'p', 'X-Test': 'ok' },
+        }),
+      ).toEqual({ id: '<m@x.test>' });
+      expect(timeout).toHaveBeenCalledWith(15_000);
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      const [url, init] = fetcher.mock.calls[0]!;
+      expect(url).toBe('https://api.brevo.com/v3/smtp/email');
+      expect(init).toMatchObject({
+        method: 'POST',
+        redirect: 'error',
+        signal: timeout.mock.results[0]!.value,
+      });
+      expect(init!.headers).toEqual({ 'api-key': secret, 'Content-Type': 'application/json' });
+      expect(JSON.parse(String(init!.body))).toEqual({
+        sender: { email: 'from@x.test', name: 'Our Brand' },
+        to: [{ email: letter.to, removeTrackingPixel: true }],
+        subject: letter.subject,
+        htmlContent: letter.html,
+        textContent: letter.text,
+        replyTo: { email: 'help@x.test' },
+        headers: { idempotencyKey: uuid, 'X-Test': 'ok' },
+      });
+    } finally {
+      timeout.mockRestore();
+    }
+  });
+
+  it.each([
+    [400, 'invalid_parameter', BrevoRefusal, 'invalid_parameter'],
+    [401, 'unauthorized', BrevoRefusal, 'authorised IP'],
+    [402, 'not_enough_credits', BrevoRefusal, 'activation or credits'],
+    [403, 'permission_denied', BrevoRefusal, 'permission_denied'],
+    [406, 'missing_parameter', BrevoRefusal, 'missing_parameter'],
+    [429, 'duplicate_parameter', MailOutcomeUnknown, 'duplicate_parameter'],
+    [500, 'duplicate_parameter', MailOutcomeUnknown, 'duplicate_parameter'],
+    [400, 'duplicate_request', Error, 'duplicate_request'],
+    [503, 'invalid_parameter', Error, 'invalid_parameter'],
+    [500, failure, Error, 'HTTP 500'],
+  ] as const)('sanitises HTTP %s (%s)', async (status, code, kind, hint) => {
+    const error = await provider(async () => json({ code, message: failure }, status))
+      .send(letter)
+      .catch((e: Error) => e);
+    expect(error.constructor).toBe(kind);
+    expect(error).toMatchObject({ message: expect.stringContaining(hint) });
+    expect(String(error)).toContain(String(status));
+    expect(String(error) + JSON.stringify(error)).not.toMatch(/private/);
+    expect(error).not.toHaveProperty('cause');
+  });
+
+  it.each([
+    'ENOTFOUND',
+    'EAI_AGAIN',
+    'ECONNREFUSED',
+    'UND_ERR_CONNECT_TIMEOUT',
+    'ECONNRESET',
+    'ETIMEDOUT',
+    'UND_ERR_SOCKET',
+  ])('discards transport details for %s', async (code) => {
+    const error = await provider(async () => {
+      throw new TypeError(failure, { cause: { code, message: failure } });
+    })
+      .send(letter)
+      .catch((e: Error) => e);
+    expect(error.constructor).toBe(
+      ['ECONNRESET', 'ETIMEDOUT', 'UND_ERR_SOCKET'].includes(code) ? Error : BrevoRefusal,
     );
-    const mail = new ResendMail('key', 'from@x.test', fetcher);
-    const sent = mail.send({ to: 'a@x.test', subject: 's', html: 'h', text: 't' });
-    await expect(sent).rejects.toMatchObject({ name: 'MailRateLimited', retryAfterMs: 2000 });
+    expect(String(error) + JSON.stringify(error)).not.toContain('private');
+    expect(error).not.toHaveProperty('cause');
+  });
+
+  it.each([
+    [undefined, 1000],
+    ['bad', 1000],
+    ['0', 1000],
+    ['2', 2000],
+    ['99999', 900000],
+  ] as const)(
+    'uses the relative reset header %s with fallback and cap',
+    async (reset, retryAfterMs) => {
+      const headers = new Headers({ 'retry-after': '44' });
+      if (reset) headers.set('x-sib-ratelimit-reset', reset);
+      const result = provider(async () => new Response(failure, { status: 429, headers })).send(
+        letter,
+      );
+      await expect(result).rejects.toBeInstanceOf(MailRateLimited);
+      await expect(result).rejects.toMatchObject({ retryAfterMs, message: 'Brevo HTTP 429' });
+    },
+  );
+
+  it.each(['<201798300811.5787683@relay.domain.com>', `<${'a'.repeat(191)}@x.test>`])(
+    'accepts a bracketed message id up to 200 characters (%s)',
+    async (messageId) => {
+      const mail = provider(async () => json({ messageId }, 201));
+      await expect(mail.send(letter)).resolves.toEqual({ id: messageId });
+    },
+  );
+
+  it.each([
+    [200, '<id@x.test>'],
+    [202, '<id@x.test>'],
+    [201, undefined],
+    [201, 1],
+    [201, ' '],
+    [201, '<>'],
+    [201, '<a> b'],
+    [201, '<id>'],
+    [201, 'id@x.test'],
+    [201, '<id@@x.test>'],
+    [201, `<id-${secret}@x.test>`],
+    [201, `<${letter.to}>`],
+    [201, `<id-${letter.to.toUpperCase()}.example>`],
+    [201, '<id\u001b[31m@x.test>'],
+    [201, '<id\u0000@x.test>'],
+    [201, `<${'a'.repeat(192)}@x.test>`],
+  ] as const)(
+    'treats an unconfirmed HTTP %s response as ambiguous (case %#)',
+    async (status, messageId) => {
+      const result = provider(async () => json({ messageId }, status)).send(letter);
+      await expect(result).rejects.toMatchObject({
+        constructor: Error,
+        message: 'Brevo HTTP ' + status,
+      });
+    },
+  );
+
+  it('does not expose malformed JSON', async () => {
+    await expect(
+      provider(async () => new Response(failure, { status: 201 })).send(letter),
+    ).rejects.toThrow(/^Brevo HTTP 201$/);
   });
 });
 

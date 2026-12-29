@@ -25,7 +25,7 @@ type Build = (
   unsubscribeUrl: string,
 ) => RenderedEmail;
 
-/** Longer than the provider remembers an idempotency key. */
+/** Keep the first rendering across scheduled scans. */
 const SNAPSHOT_SECONDS = 2 * 86_400;
 
 @Injectable()
@@ -107,8 +107,7 @@ export class TeamMail {
   }
 
   /**
-   * The provider rejects a key that comes back with another body, so the first rendering is
-   * what every retry sends. Encrypted: it names guests.
+   * Retries reuse the first rendering. Encrypt it because it names guests.
    */
   private async snapshot(key: string, render: () => RenderedEmail): Promise<RenderedEmail> {
     const slot = `wp:mail-snapshot:${key}`;

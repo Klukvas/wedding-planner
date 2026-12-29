@@ -56,7 +56,7 @@ read_settings() {
         invalid "$name (stand settings are not allowed)" ;;
       COMPOSE_PROJECT_NAME|DEPLOY_TARGET|SITE_ADDRESS|WEB_ORIGIN|BRAND_NAME|BRAND_DOMAIN|MAIL_FROM|SUPPORT_EMAIL|\
       POSTGRES_PASSWORD|APP_SECRET|INTERNAL_API_SECRET|INVITE_TOKEN_SECRET|COOKIE_SECURE|\
-      MAIL_DRIVER|RESEND_API_KEY|STORAGE_DRIVER|ALLOW_LOCAL_STORAGE|S3_*|BACKUP_*|\
+      MAIL_DRIVER|BREVO_API_KEY|RESEND_API_KEY|STORAGE_DRIVER|ALLOW_LOCAL_STORAGE|S3_*|BACKUP_*|\
       PAYMENTS_DRIVER|CREEM_*|FEATURE_*|LLM_*|IMAGE_DRIVER|FAL_*|SENTRY_DSN|METRILARK_PROJECT_KEY|\
       HTTP_PORT|HTTPS_PORT|IMAGE_PREFIX|RELEASE_DIR|RESTORE_DB|LOG_LEVEL|MAIL_RATE_PER_SECOND) ;;
       *) invalid 'ENV_FILE (unknown setting)' ;;
@@ -92,8 +92,12 @@ email() {
 display_name='[a-zA-Z0-9]+([ -][a-zA-Z0-9]+)*'
 
 sender() {
-  local branded="^\"$display_name <([^<>]+)>\"\$"
-  if [[ $1 =~ $branded ]]; then email "${BASH_REMATCH[2]}"; else email "$1"; fi
+  local branded="^\"($display_name) <([^<>]+)>\"\$"
+  if [[ $1 =~ $branded ]]; then
+    (( ${#BASH_REMATCH[1]} <= 70 )) && email "${BASH_REMATCH[3]}"
+  else
+    email "$1"
+  fi
 }
 
 # Empty or left out means the default name. A name with a space is quoted, as in MAIL_FROM.
@@ -124,7 +128,7 @@ check_ports_format() {
 check_settings() {
   local name other
   required COMPOSE_PROJECT_NAME SITE_ADDRESS WEB_ORIGIN BRAND_DOMAIN SUPPORT_EMAIL MAIL_FROM \
-    RESEND_API_KEY BACKUP_KEY_FILE BACKUP_PING_URL FEATURE_AI_ASSISTANT
+    BREVO_API_KEY BACKUP_KEY_FILE BACKUP_PING_URL FEATURE_AI_ASSISTANT
   [ "${settings[COMPOSE_PROJECT_NAME]}" = wedding-prod ] || invalid COMPOSE_PROJECT_NAME
   case ${settings[IMAGE_PREFIX]:-} in
     ''|wedding-planner|"$IMAGE_PREFIX") ;;
@@ -136,7 +140,12 @@ check_settings() {
   [ "${settings[BRAND_DOMAIN]}" = "${settings[SITE_ADDRESS]}" ] || invalid BRAND_DOMAIN
   email "${settings[SUPPORT_EMAIL]}" || invalid SUPPORT_EMAIL
   sender "${settings[MAIL_FROM]}" || invalid MAIL_FROM
-  [ "${settings[MAIL_DRIVER]:-}" = resend ] || invalid MAIL_DRIVER
+  if [[ ${settings[MAIL_FROM]} != *'<'* ]]; then
+    local brand=${settings[BRAND_NAME]:-}
+    brand=${brand//\"/}
+    (( ${#brand} <= 70 )) || invalid BRAND_NAME
+  fi
+  [ "${settings[MAIL_DRIVER]:-}" = brevo ] || invalid MAIL_DRIVER
   [[ ${settings[COOKIE_SECURE]-true} =~ ^(true|1)$ ]] || invalid COOKIE_SECURE
   [[ ${settings[BACKUP_PING_URL]} =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?/.+ ]] || invalid BACKUP_PING_URL
   if [ -n "${settings[SENTRY_DSN]:-}" ]; then

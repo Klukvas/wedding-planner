@@ -28,7 +28,7 @@ Podmiot przetwarzający:
 
 ## 5. Środki bezpieczeństwa
 
-Hosting w UE; szyfrowane połączenia; kontrola roli przy każdym żądaniu; hasła i tokeny zaproszeń w postaci skrótów; możliwość unieważnienia linków; osobne uprawnienie do informacji o diecie; ich treść nie trafia do historii zmian; tokeny maskowane w logach; limity żądań; codzienne kopie przechowywane 30 dni; eksporty z informacjami o diecie ważne 24 godziny.
+Hosting w UE; szyfrowane połączenia; kontrola roli przy każdym żądaniu; hasła i tokeny zaproszeń w postaci skrótów; możliwość unieważnienia linków; osobne uprawnienie do informacji o diecie; ich treść nie trafia do historii zmian; tokeny maskowane w logach aplikacji; limity żądań; codzienne kopie przechowywane 30 dni; eksporty z informacjami o diecie ważne 24 godziny.
 
 ## 6. Podprocesorzy
 
@@ -39,11 +39,13 @@ Administrator wyraża ogólną zgodę na poniższych. O dodaniu lub zmianie Podm
 | Dostawca | Status | Region | Cel |
 |---|---|---|---|
 | Hetzner Online GmbH | planowany | UE (Niemcy lub Finlandia) | hosting, baza danych, pliki, kopie zapasowe |
-| Resend | planowany | USA [do potwierdzenia] | wysyłka e-maili |
+| Brevo | planowany | hosting w UE, możliwe przetwarzanie w Indiach i USA | wysyłka e-maili |
 | Creem (merchant of record; dla danych płatniczych także odrębny administrator) | planowany | [REGION TO BE CONFIRMED] | płatności, podatki, potwierdzenia |
 | fal.ai | planowany | USA [do potwierdzenia] | generowanie grafik AI |
 | [LLM PROVIDER] | planowany, niewybrany | [REGION], możliwe poza UE | propozycje projektu i teksty |
 | Sentry | planowany | zamierzony region UE [do potwierdzenia] | monitorowanie błędów bez treści żądań i cookie |
+
+Brevo zmienia adresy linków w HTML, w tym osobistych zaproszeń i linków do logowania, aby śledzić kliknięcia. Anonimizacja statystyk zachowuje przekierowania. Logi i podglądy HTML w Brevo mają odrębne ustawienia przechowywania. [Do weryfikacji przez prawnika pozostają strona umowy według umowy lub faktury, [DPA załączona do warunków](https://www.brevo.com/legal/termsofuse/), zabezpieczenia transferów do podprocesorów spoza UE oraz ustawienia śledzenia i przechowywania danych.]
 
 ## 7. Przekazywanie danych
 

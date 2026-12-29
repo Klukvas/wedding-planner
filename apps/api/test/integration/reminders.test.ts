@@ -3,7 +3,7 @@ import { resolveLocal, toDbDate } from '@wp/core/time';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { RemindersService } from '../../src/modules/reminders/reminders.service.js';
 import { readFileMail } from '../../src/providers/mail/file.js';
-import { MAIL, type MailProvider } from '../../src/providers/mail/mail.js';
+import { MAIL, MailOutcomeUnknown, type MailProvider } from '../../src/providers/mail/mail.js';
 import { addHousehold, couple, linkOf, ok, type Fixture } from './fixtures.js';
 import { startTestApp, type TestApp } from './harness.js';
 
@@ -163,6 +163,33 @@ describe('who is reminded', () => {
     const board = reminderBoardSchema.parse(await ok(f.client.get(`${f.base}/reminders`)));
     expect(board.households.map((h) => h.reason)).toEqual(['email_failed']);
     await settle(f);
+  });
+
+  it('keeps the same reminder and deadline keys across uncertain scans, up to five claims', async () => {
+    const f = await wedding('2030-09-20');
+    const address = 'uncertain@example.test';
+    const id = await invited(f, 'Ірина', { email: address });
+    const spy = vi
+      .spyOn(t.app.get<MailProvider>(MAIL), 'send')
+      .mockRejectedValue(new MailOutcomeUnknown());
+    try {
+      for (let i = 0; i < 6; i++) await reminders.scan(at('2030-09-06', `1${i}:00`));
+      for (const to of [address, f.email]) {
+        const keys = spy.mock.calls.filter(([m]) => m.to === to).map(([m]) => m.idempotencyKey);
+        expect(keys).toHaveLength(5);
+        expect(new Set(keys).size).toBe(1);
+        expect(await t.db.notificationLog.findUnique({ where: { key: keys[0] } })).toMatchObject({
+          status: 'pending',
+          attempts: 5,
+        });
+      }
+      expect(await reminderRows(id)).toMatchObject([
+        { status: 'failed', errorCode: 'send_failed' },
+      ]);
+    } finally {
+      spy.mockRestore();
+      await settle(f);
+    }
   });
 
   it('writes nothing to the couple who switched deadline mail off', async () => {

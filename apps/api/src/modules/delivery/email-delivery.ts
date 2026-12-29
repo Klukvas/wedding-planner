@@ -12,7 +12,7 @@ import { NotificationLease } from '../../infra/notification-lease.js';
 import { Queues } from '../../infra/queues.js';
 import { CONFIG, DB, LOGGER } from '../../infra/tokens.js';
 import { Mailer } from '../../mail/mailer.js';
-import { MailRateLimited } from '../../providers/mail/mail.js';
+import { MailOutcomeUnknown, MailRateLimited } from '../../providers/mail/mail.js';
 import { InvitesService } from '../invites/invites.service.js';
 import { activeToken, householdMessage, openDeadline } from './household-mail.js';
 import { readSite } from '../site/stored.js';
@@ -22,7 +22,7 @@ export const DELIVERY_ATTEMPTS = 5;
 /** Shorter than the job's backoff in total, so a retry can take over after a crash. */
 const LEASE_SECONDS = 30;
 const RECOVER_AFTER_MINUTES = 10;
-/** The provider forgets an idempotency key after a day: resending later could duplicate. */
+/** Stop dispatching stale invitations even if a delayed job beats the recovery scan. */
 const GIVE_UP_AFTER_HOURS = 24;
 
 @Injectable()
@@ -79,6 +79,9 @@ export class EmailDelivery implements OnModuleInit {
     const key = `delivery:${id}`;
     const claimed = await this.db.notificationLog.findUnique({ where: { key } });
     if (claimed?.status !== 'sent') {
+      if (Date.now() - log.createdAt.getTime() >= GIVE_UP_AFTER_HOURS * 3_600_000) {
+        return void (await this.fail(id, 'expired'));
+      }
       const token = activeToken(household.inviteTokens);
       const url = token && this.invites.linkFor(token);
       const { email } = household;
@@ -114,6 +117,7 @@ export class EmailDelivery implements OnModuleInit {
         // Somebody else holds the lease; try again later instead of claiming success.
         if (!sent) throw new Error('Delivery is already in progress');
       } catch (error) {
+        if (error instanceof MailOutcomeUnknown) return void (await this.fail(id, 'send_failed'));
         const later = error instanceof MailRateLimited;
         if (!later && attempt >= DELIVERY_ATTEMPTS) await this.fail(id, 'send_failed');
         throw error;
@@ -141,7 +145,7 @@ export class EmailDelivery implements OnModuleInit {
       where: {
         channel: 'email',
         status: 'queued',
-        createdAt: { lt: new Date(now.getTime() - GIVE_UP_AFTER_HOURS * 3_600_000) },
+        createdAt: { lte: new Date(now.getTime() - GIVE_UP_AFTER_HOURS * 3_600_000) },
       },
       data: { status: 'failed', errorCode: 'expired' },
     });

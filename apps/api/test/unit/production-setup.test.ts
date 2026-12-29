@@ -1,4 +1,5 @@
-import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { readFileSync, existsSync } from 'node:fs';
 import { chmod, cp, readdir, rename, rm, stat, symlink } from 'node:fs/promises';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -33,6 +34,47 @@ const deployed = async () => {
   return { ...box, setup, settings: await box.read(file) };
 };
 
+// Exercise the actual probe even on hosts without Linux installer tools or Bash 4 maps.
+it.each(['201', '200', '401', '402', '429'])(
+  'sends only a sandbox probe and checks HTTP %s',
+  (status) => {
+    const script = readFileSync(fromRoot('scripts/deploy/production-setup.sh'), 'utf8');
+    const probe = script.match(/^check_brevo\(\) \{[\s\S]*?^\}/m)![0];
+    const secret = 'private-test-key';
+    const result = spawnSync(
+      'bash',
+      [
+        '-ec',
+        `
+    set -uo pipefail
+    MAIL_FROM=0 BRAND_NAME=1 BREVO_API_KEY=2
+    settings=('"Test Sender <from@site.example>"' 'Unused' '')
+    IFS= read -r 'settings[2]'
+    fail() { echo "$1" >&2; exit 1; }
+    curl() {
+      [[ "$*" != *"\${settings[2]}"* && "$*" == *"--config -"* && "$*" == *"--request POST"* ]] || exit 41
+      IFS= read -r header
+      expected=$(printf 'header = "api-key: %s"' "\${settings[2]}")
+      [[ "$header" == "$expected" ]] || exit 42
+      sed 's/^data = //' | jq -e 'fromjson | .headers["X-Sib-Sandbox"] == "drop"
+        and .sender == {email:"from@site.example",name:"Test Sender"}' >/dev/null || exit 43
+      echo "$header" >&2
+      printf '%s' "$STATUS"
+    }
+    ${probe}
+    check_brevo
+  `,
+      ],
+      { env: { PATH: process.env.PATH, STATUS: status }, input: secret + '\n', encoding: 'utf8' },
+    );
+    const output = result.stdout + result.stderr;
+    expect(output).not.toContain(secret);
+    expect(output).not.toContain('from@site.example');
+    expect(result.status, output).toBe(status === '201' ? 0 : 1);
+    expect(output).toMatch(status === '201' ? /brevo-test.cli/ : /Unexpected|refused|rate limit/);
+  },
+);
+
 describe('production setup', { timeout: 30_000 }, () => {
   it('creates independent secrets, checks both buckets and schedules backups without deploying', async () => {
     const box = await deployed();
@@ -42,7 +84,7 @@ describe('production setup', { timeout: 30_000 }, () => {
       'IMAGE_PREFIX=ghcr.io/klukvas/wedding-planner-production',
       'FEATURE_AI_ASSISTANT=off',
       'FEATURE_ANNUAL_BILLING=off',
-      'MAIL_DRIVER=resend',
+      'MAIL_DRIVER=brevo',
       // A bare address: the API puts the brand name in front of it.
       'MAIL_FROM=from@site.example',
       'STORAGE_DRIVER=s3',
@@ -63,8 +105,11 @@ describe('production setup', { timeout: 30_000 }, () => {
     expect(box.setup.output.match(/\[hidden\]/g)).toHaveLength(6);
     expect(box.setup.output).toContain('Check DNS');
     const before = await box.read('calls');
-    expect(before).not.toMatch(/ up | build |systemctl start .*service|POST/);
-    expect(before).toContain('https://api.resend.com/domains');
+    expect(before).not.toMatch(/ up | build |systemctl start .*service/);
+    expect(before).toContain('https://api.brevo.com/v3/smtp/email');
+    const request = JSON.parse(await box.read('probe'));
+    expect(request.sender).toEqual({ email: 'from@site.example' });
+    expect(request.headers).toEqual({ 'X-Sib-Sandbox': 'drop' });
     const calls = (text: string) => before.split('\n').filter((call) => call.includes(text));
     for (const bucket of ['files-bucket', 'backup-bucket'])
       expect(before).toContain('list-objects-v2 --bucket ' + bucket);
@@ -94,13 +139,13 @@ describe('production setup', { timeout: 30_000 }, () => {
     expect((await box.validate()).ok).toBe(true);
     expect(await box.read('calls')).toBe(before);
     const check = await box.check({
-      REPLY: '{"name":"restricted_api_key"}\n401',
+      REPLY: '201',
       DOCKER_HOST: 'inherited',
       BACKUP_S3_BUCKET: 'wrong',
       COMPOSE_EXTRA_FILE: 'docker-compose.test.yml',
     });
     expect(check.ok, check.output).toBe(true);
-    expect(check.output).toContain('send-only');
+    expect(check.output).toContain('brevo-test.cli.js');
     const after = await box.read('calls');
     expect(after.slice(before.length)).not.toMatch(/systemctl|install |mv |swapon/);
     const output = box.setup.output + check.output + after + (await box.read('argv'));
@@ -177,15 +222,25 @@ describe('production setup', { timeout: 30_000 }, () => {
   it('allows only a bare address or one quoted brand and address for MAIL_FROM', async () => {
     const box = await deployed();
     const address = 'from@site.example';
-    for (const sender of [address, `"Our Brand <${address}>"`]) {
+    for (const sender of [
+      address,
+      `"Our Brand <${address}>"`,
+      `"${'A'.repeat(70)} <${address}>"`,
+    ]) {
       const content = box.settings.replace(/^MAIL_FROM=.*$/m, 'MAIL_FROM=' + sender);
       await box.write(file, content);
       expect((await box.validate()).ok).toBe(true);
       expect((await box.run()).ok).toBe(true);
       expect(await box.read(file)).toBe(content);
+      expect(JSON.parse(await box.read('probe')).sender).toEqual(
+        sender === address
+          ? { email: address }
+          : { email: address, name: sender.slice(1, sender.indexOf(' <')) },
+      );
     }
     for (const sender of [
       `"${address}"`,
+      `"${'A'.repeat(71)} <${address}>"`,
       `Brand <${address}>`,
       `'Brand <${address}>'`,
       `" <${address}>"`,
@@ -205,10 +260,20 @@ describe('production setup', { timeout: 30_000 }, () => {
     const box = await deployed();
     expect(box.settings).not.toContain('BRAND_NAME');
     const named = (line: string) => box.write(file, box.settings + line + '\n');
+    for (const brand of ['', '"Our Brand"']) {
+      await named('BRAND_NAME=' + brand);
+      expect((await box.check()).ok).toBe(true);
+      expect(JSON.parse(await box.read('probe')).sender).toEqual({
+        email: 'from@site.example',
+        ...(brand && { name: 'Our Brand' }),
+      });
+    }
     for (const line of [
       'BRAND_NAME=',
       'BRAND_NAME=Mirtelia',
       'BRAND_NAME=Our-Brand',
+      'BRAND_NAME=' + 'A'.repeat(70),
+      'RESEND_API_KEY=',
       'BRAND_NAME="Our Brand"',
     ]) {
       await named(line);
@@ -216,6 +281,7 @@ describe('production setup', { timeout: 30_000 }, () => {
     }
     for (const line of [
       'BRAND_NAME=Our Brand',
+      'BRAND_NAME=' + 'A'.repeat(71),
       'BRAND_NAME="Our "Brand""',
       "BRAND_NAME='Mirtelia'",
       'BRAND_NAME="$NAME"',
@@ -243,7 +309,7 @@ describe('production setup', { timeout: 30_000 }, () => {
     expect(await box.read('proc/swaps')).toContain('/swapfile');
     await box.write('etc/fstab', '');
     await box.write('proc/swaps', '');
-    await box.write(file, box.settings.replace(/^RESEND_API_KEY=.*$/m, 'RESEND_API_KEY='));
+    await box.write(file, box.settings.replace(/^BREVO_API_KEY=.*$/m, 'BREVO_API_KEY='));
     const repaired = await box.run([box.answers[3]!]);
     expect(repaired.ok, repaired.output).toBe(true);
     expect(repaired.output.match(/\[hidden\]/g)).toHaveLength(1);
@@ -347,11 +413,13 @@ describe('production setup', { timeout: 30_000 }, () => {
   });
 
   it.each([
-    [{ REPLY: '{"name":"restricted_api_key"}\n403' }, 'inactive'],
-    [{ REPLY: '{"name":"validation_error"}\n400' }, 'refused'],
-    [{ REPLY: '{"name":"validation_error"}\n401' }, 'refused'],
-    [{ REPLY: '{"name":"suspended_api_key"}\n403' }, 'refused'],
-    [{ REPLY: '{}\n429' }, 'rate limit'],
+    [{ REPLY: '200' }, 'Unexpected Brevo response'],
+    [{ REPLY: '202' }, 'Unexpected Brevo response'],
+    [{ REPLY: '400' }, 'refused'],
+    [{ REPLY: '401' }, 'authorised IPs'],
+    [{ REPLY: '402' }, 'activation and credits'],
+    [{ REPLY: '403' }, 'refused'],
+    [{ REPLY: '429' }, 'rate limit'],
     [{ TIMEOUT: '1' }, 'network'],
     [{ DENIED: 'files' }, 'S3_BUCKET'],
     [{ DENIED: 'backup' }, 'BACKUP_S3_BUCKET'],
@@ -484,7 +552,7 @@ describe('production setup', { timeout: 30_000 }, () => {
       [box.answers[14]!, box.answers[9]!],
       ['https://site.example', 'http://site.example'],
       ['help@site.example', 'invalid'],
-      ['MAIL_DRIVER=resend', 'MAIL_DRIVER=file'],
+      ['MAIL_DRIVER=brevo', 'MAIL_DRIVER=file'],
       ['ghcr.io/klukvas/wedding-planner-production', 'ghcr.io/klukvas/wedding-planner'],
     ] as const) {
       await box.write(file, box.settings.replace(from, to));
