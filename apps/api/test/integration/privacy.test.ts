@@ -42,6 +42,23 @@ const run = (now = new Date()) => t.app.get(DeletionService).executeDue(now);
 const journal = () => t.app.get(DeletionJournal);
 const emailOf = (userId: string) =>
   t.db.user.findUniqueOrThrow({ where: { id: userId } }).then((u) => u.email);
+/** A guest list waiting to be imported holds names and contacts too. */
+const previewIn = (who: { client: Client }, weddingId: string) =>
+  ok(who.client.post(`/weddings/${weddingId}/guests/import/preview`, { text: 'Ліна Гай +1' }));
+const previews = (where: { weddingId?: string; userId?: string }) =>
+  t.db.importPreview.count({ where });
+/** For a wedding that no longer takes new ones through the API. */
+const storedPreview = (weddingId: string, userId: string) =>
+  t.db.importPreview.create({
+    data: {
+      id: crypto.randomUUID(),
+      weddingId,
+      userId,
+      data: Buffer.from('x'),
+      size: 1,
+      expiresAt: later(1),
+    },
+  });
 
 /** A household with every kind of personal data and one stored file. */
 async function populate(f: Fixture) {
@@ -418,8 +435,11 @@ describe('deleting a wedding', () => {
     await ok(deleteWedding(f), 201);
     await run(later(29));
     expect(await storage.exists(key)).toBe(true);
+    await previewIn(f, f.weddingId);
+    expect(await previews({ weddingId: f.weddingId })).toBe(1);
     await run(later(31));
     expect(await t.db.wedding.count({ where: { id: f.weddingId } })).toBe(0);
+    expect(await previews({ weddingId: f.weddingId })).toBe(0);
     expect(await t.db.guest.count({ where: { weddingId: f.weddingId } })).toBe(0);
     expect(await t.db.guestSession.count({ where: { weddingId: f.weddingId } })).toBe(0);
     expect(await t.db.dayContact.count({ where: { weddingId: f.weddingId } })).toBe(0);
@@ -472,9 +492,13 @@ describe('deleting an account', () => {
     const partner = await person(t, 'partner');
     const me = { client: f.client, userId: f.userId, email: await emailOf(f.userId) };
     await joinTeam(t, me, weddingTeam(f.weddingId), partner, { kind: 'couple' });
+    await previewIn(partner, f.weddingId);
+    await previewIn(f, f.weddingId);
     await ok(deleteAccount(partner.client), 201);
     await run(later(31));
     expect(await t.db.user.count({ where: { id: partner.userId } })).toBe(0);
+    expect(await previews({ userId: partner.userId })).toBe(0);
+    expect(await previews({ userId: f.userId })).toBe(1);
     expect(await t.db.wedding.count({ where: { id: f.weddingId } })).toBe(1);
     expect(await t.db.teamInvite.count({ where: { email: partner.email } })).toBe(0);
   });
@@ -555,7 +579,9 @@ describe('retention', () => {
     await retention.run(later(12));
     expect(await t.db.dietaryNote.count({ where: { guestId } })).toBe(1);
 
+    await storedPreview(weddingId, f.userId);
     await retention.run(later(15));
+    expect(await previews({ weddingId })).toBe(0);
     const remaining = await t.db.dayContact.findMany({ where: { weddingId } });
     expect(remaining.map((c) => c.name).sort()).toEqual(['Later', 'Manual', 'Vendor']);
     expect(await t.db.deletionRequest.count({ where: { weddingId, kind: 'day_contact' } })).toBe(1);
@@ -646,9 +672,13 @@ describe('after a restore', () => {
       },
     });
 
+    // A backup never holds previews, but one made since must not survive the replay either.
+    await storedPreview(gone.weddingId, kept.userId);
+
     const result = await t.app.get(Replay).run();
     expect(result.executed).toBeGreaterThanOrEqual(3);
     expect(await t.db.wedding.count({ where: { id: gone.weddingId } })).toBe(0);
+    expect(await previews({ weddingId: gone.weddingId })).toBe(0);
     expect(await t.db.guest.count({ where: { id: erased.guestId } })).toBe(0);
     expect(
       await t.db.dietaryNote.findUniqueOrThrow({ where: { guestId: withdrawn.guestId } }),

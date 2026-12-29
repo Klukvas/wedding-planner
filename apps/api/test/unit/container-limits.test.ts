@@ -31,6 +31,16 @@ describe('container memory in MiB', () => {
     );
   });
 
+  it('stops Redis well below its ceiling, refusing writes instead of evicting jobs', () => {
+    const compose = readFileSync(fromRoot('docker-compose.prod.yml'), 'utf8');
+    const redis = compose.split(/^ {2}redis:\n/m)[1]!.split(/^ {2}\w/m)[0]!;
+    const command = [...redis.matchAll(/^ {6}- (.+)$/gm)].map((match) => match[1]!);
+    const option = (name: string) => command[command.indexOf(`--${name}`) + 1];
+    expect(command[0]).toBe('redis-server');
+    expect([option('maxmemory'), option('maxmemory-policy')]).toEqual(['32mb', 'noeviction']);
+    expect(ceilings('prod').redis).toBeGreaterThanOrEqual(2 * 32);
+  });
+
   it('adds only the mailbox ceiling to the test stand', () => {
     expect(ceilings('test')).toEqual({ mailpit: 96 });
   });

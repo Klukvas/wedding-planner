@@ -9,6 +9,7 @@ import { GuestsService } from './guests.service.js';
 import { HistoryService } from './history.service.js';
 import { HouseholdsService } from './households.service.js';
 import { ImportController } from './import.controller.js';
+import { ImportStore } from './import-store.js';
 import { ImportService } from './import.service.js';
 
 @Module({
@@ -22,6 +23,7 @@ import { ImportService } from './import.service.js';
     HistoryService,
     HouseholdsService,
     ImportService,
+    ImportStore,
   ],
   exports: [DietExports, GuestsService],
 })

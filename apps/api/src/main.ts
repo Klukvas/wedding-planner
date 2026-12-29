@@ -3,10 +3,12 @@ import type { Server } from 'node:http';
 import { loadRootEnv } from '@wp/config/paths';
 import { seedPlans } from '@wp/db/seed';
 import type { Db } from '@wp/db';
+import type { Redis } from 'ioredis';
 import { createApp } from './bootstrap.js';
 import { createLogger } from './common/logger.js';
 import { loadConfig } from './config/env.js';
-import { DB } from './infra/tokens.js';
+import { DB, REDIS } from './infra/tokens.js';
+import { dropLegacyPreviews } from './modules/guests/import-store.js';
 
 loadRootEnv();
 const config = loadConfig();
@@ -23,3 +25,5 @@ server.headersTimeout = 20_000;
 server.keepAliveTimeout = 35_000;
 await app.listen(config.apiPort, host);
 logger.info({ port: config.apiPort, host }, 'API is listening');
+// Left by releases that kept previews in Redis. Not awaited: the start must not depend on it.
+void dropLegacyPreviews(app.get<Redis>(REDIS), logger);

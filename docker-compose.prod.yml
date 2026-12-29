@@ -61,8 +61,16 @@ services:
     <<: *image
     mem_limit: 64m
     image: redis:7.4.12-alpine
-    # noeviction: the job queues must never lose entries.
-    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
+    # noeviction: the job queues must never lose entries. At the ceiling writes are refused and
+    # reads go on, well below the container's limit, so Redis is never killed for memory.
+    command:
+      - redis-server
+      - --appendonly
+      - 'yes'
+      - --maxmemory
+      - 32mb
+      - --maxmemory-policy
+      - noeviction
     volumes:
       - redis-data:/data
     healthcheck:

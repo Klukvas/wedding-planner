@@ -65,6 +65,7 @@ model Wedding {
   payments       Payment[]
   activity       ActivityLog[]
   notifications  NotificationLog[]
+  imports        ImportPreview[]
 
   @@index([date])
 }
