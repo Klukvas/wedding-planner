@@ -53,6 +53,9 @@ case "$*" in
     if [[ "$*" == *'{{.Os}}'* ]]; then echo 'id linux/amd64'; else echo id; fi ;;
   'inspect --format '*) if [ "$4" = "$WRONG" ]; then echo bad; else echo id; fi ;;
   *' logs '*) echo private ;;
+  *' config --format json caddy')
+    printf '%s\\n' '{' '  "services": {' '    "caddy": {' '      "sysctls": {' \\
+      '        "net.ipv4.tcp_rmem": "4096 65536 262144"' '      }' '    }' '  }' '}' ;;
 esac
 `;
 
@@ -215,7 +218,7 @@ describe('SSH handoff', { timeout: 30_000 }, () => {
     expect(result.ok, result.output).toBe(true);
     const calls = await box.read('docker.log');
     expect(calls).toContain(' pull --quiet\n');
-    expect(calls).not.toMatch(/--pull never|@sha256:/);
+    expect(calls).not.toMatch(/ up [^\n]*--pull never|@sha256:/);
   });
 
   it.each(['releases/current', 'backups/db-old.dump', 'secrets/backup.key'])(
