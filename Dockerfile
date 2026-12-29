@@ -46,8 +46,10 @@ COPY --from=build /app/apps/api/dist apps/api/dist
 COPY messages messages
 # The PDF documents embed the fonts of the site.
 COPY apps/web/src/fonts apps/web/src/fonts
-# Volumes mounted here take this ownership when first created.
-RUN mkdir -p /data/storage /data/mail && chown -R 1000:1000 /data
+# Volumes mounted here take this ownership and mode when first created. The error report cap
+# refuses a state directory that others may write to.
+RUN mkdir -p /data/storage /data/mail /data/reports && chown -R 1000:1000 /data \
+    && chmod 700 /data/reports
 
 FROM ${NODE_IMAGE} AS api
 ENV NODE_ENV=production WP_SKIP_DOTENV=1
@@ -88,7 +90,9 @@ COPY --from=build /app/apps/web/.next/static apps/web/.next/static
 COPY --from=build /app/apps/web/public apps/web/public
 # Read at run time by path, which file tracing does not see.
 COPY --from=build /app/apps/web/src/templates/og/fonts apps/web/src/templates/og/fonts
-RUN mkdir -p apps/web/.next/cache && chown -R 1000:1000 apps/web/.next/cache
+# /data/reports holds the error report counts, the only volume of the web server.
+RUN mkdir -p apps/web/.next/cache /data/reports \
+    && chown -R 1000:1000 apps/web/.next/cache /data/reports && chmod 700 /data/reports
 USER 1000:1000
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 \
