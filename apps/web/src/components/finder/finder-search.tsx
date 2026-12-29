@@ -114,7 +114,12 @@ export function FinderSearch({
 
   return (
     <div className="grid grid-cols-1 gap-6">
-      <form noValidate onSubmit={(e) => void search(e)} className="grid grid-cols-1 gap-3">
+      <form
+        noValidate
+        onSubmit={(e) => void search(e)}
+        method="post"
+        className="grid grid-cols-1 gap-3"
+      >
         <Field
           label={t('query')}
           hint={t('queryHint', { count: minLetters })}

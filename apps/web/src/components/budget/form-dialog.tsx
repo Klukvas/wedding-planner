@@ -45,7 +45,7 @@ export function FormDialog({
   };
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()} title={title}>
-      <form noValidate onSubmit={submit} className="grid grid-cols-1 gap-4">
+      <form noValidate onSubmit={submit} method="post" className="grid grid-cols-1 gap-4">
         {children}
         {error ? <InlineError>{error}</InlineError> : null}
         <div className="mt-2 flex flex-col-reverse gap-2 md:flex-row md:items-center md:justify-end">

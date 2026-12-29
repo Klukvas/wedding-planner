@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the shipped Caddyfiles against fake upstreams on a private network: which upstream gets a
-# request, the body limits, the headers the API trusts and the error answers on /api.
+# request, the body limits, the headers the API trusts, the error answers on /api and forms sent
+# before a page's scripts have loaded.
 # caddy-logs.sh calls it, so CI runs it with the other Caddy checks. Answers stay out of the output:
 # they carry the generated secret.
 set -euo pipefail
@@ -172,7 +173,7 @@ check_sizes() {
 check_web() {
   local base=$1 method
   for method in POST PUT PATCH DELETE; do
-    hit -X "$method" --data '{}' "$base/en"
+    hit -X "$method" -H 'Content-Type: application/json' --data '{}' "$base/en"
     check "web refuses $method" [ "$status" = 405 ]
     check 'and names the methods it takes' [ "$(header_of allow)" = 'GET, HEAD, OPTIONS' ]
   done
@@ -185,6 +186,76 @@ check_web() {
     check 'the mailbox takes its own requests' reached web /mail/api/v1/read
     hit -X POST --data '{}' "$base/mail/api/v1/read"
     check 'the mailbox still asks for its password' [ "$status" = 401 ]
+  fi
+}
+
+# A form the browser sent itself, before the page's scripts loaded. Its fields carry the marker.
+form() { hit --data-urlencode "email=$mark@example.test" --data-urlencode "password=$mark" "$@"; }
+
+# reloaded <page>: 303 back to the page, nothing passed on and no field in the address.
+reloaded() {
+  [ "$status" = 303 ] && [ "$(header_of location)" = "$1" ] && [ -z "$seen" ] && [ "$size" = 0 ]
+}
+kept_off() { [ "$status" != 303 ] && [ -z "$(header_of location)" ] && [ -z "$seen" ]; }
+
+check_forms() {
+  local base=$1 page target
+  for page in '/login?next=%2Fapp' "/g/$token/rsvp" "/i/$token" /; do
+    form "$base$page"
+    check "a form sent to $page loads the page again" reloaded "$page"
+  done
+  hit -F "email=$mark@example.test" -F "password=$mark" "$base/login"
+  check 'a multipart form too' reloaded /login
+  form -H 'Host: evil.test' "$base/login"
+  check 'a forged Host stays on this site' reloaded /login
+  form --http1.1 --request-target 'https://evil.test/login' "$base/login"
+  check 'an absolute target stays on this site' reloaded /login
+  for target in //evil.test/login '/\evil.test/login' /%2F%2Fevil.test /%5Cevil.test /login//x \
+    '/login?next=\evil.test'; do
+    form --path-as-is --request-target "$target" "$base/login"
+    check "a form sent to $target is not redirected" kept_off
+  done
+  form -X PUT "$base/login"
+  check 'a form with PUT is refused' [ "$status" = 405 ]
+  hit "$base/login"
+  check 'the page itself is served, not redirected' reached web /login
+}
+
+# answers <curl version flag> <body file>: the status and new connections of a form and the request
+# after it, on one curl run.
+answers() {
+  local base=https://$host:$port
+  curl --silent --insecure --max-time 30 --resolve "$host:$port:127.0.0.1" "$1" -H 'Expect:' \
+    -o /dev/null -w '%{http_code} %{num_connects} ' --data-binary @"$2" "$base/login" \
+    --next --silent --insecure --max-time 30 --resolve "$host:$port:127.0.0.1" "$1" \
+    -o /dev/null -w '%{http_code} %{num_connects}' "$base/login" 2>/dev/null || true
+}
+
+# A body that is never read leaves the connection usable, or closes it cleanly, also past a form.
+check_unread() {
+  local version bytes expected
+  for version in --http1.1 --http2; do
+    for bytes in $KiB $((2 * MiB)); do
+      { printf 'x='; head -c "$bytes" /dev/zero | tr '\0' a; } >"$work/form"
+      # HTTP/1.1 drops the connection after a large unread body; the next request opens another.
+      expected='303 1 200 0'
+      [ "$version" = --http1.1 ] && [ "$bytes" -gt $KiB ] && expected='303 1 200 1'
+      check "an unread body of $bytes bytes over ${version#--}" \
+        [ "$(answers "$version" "$work/form")" = "$expected" ]
+    done
+  done
+}
+
+# Neither the fields nor the token reach the access or error log.
+logged() { grep -q -- "$1" "$work/log"; }
+unlogged() { ! logged "$1"; }
+
+check_form_logs() {
+  docker logs "$name-$role" >"$work/log" 2>&1
+  check 'the log holds no form field' unlogged "$mark"
+  check 'the log holds no token' unlogged "$token"
+  if [ "$role" = production ]; then
+    check 'the redirect is logged' logged '"status":303'
   fi
 }
 
@@ -232,8 +303,11 @@ check_proxy() {
     check_paths "https://$server:$port"
     check_sizes "https://$server:$port"
     check_web "https://$server:$port"
+    check_forms "https://$server:$port"
   done
   server=$host
+  check_unread
+  check_form_logs
   check_slow
   check_down
   check_secret
@@ -243,6 +317,8 @@ check_proxy() {
 run() {
   image=$(awk '$1 == "image:" && $2 ~ /^caddy:/ {print $2}' docker-compose.prod.yml)
   secret=$(openssl rand -hex 24)
+  mark=$(openssl rand -hex 8)
+  token=$(openssl rand -hex 12)
   docker network create "$name" >"$work/network"
   upstreams
   docker start "$name-api" "$name-web" >/dev/null
@@ -251,4 +327,4 @@ run() {
 }
 
 run
-echo 'ok   Caddy production and stand routes, body limits, trusted headers and API errors'
+echo 'ok   Caddy production and stand routes, body limits, trusted headers, API errors and forms'

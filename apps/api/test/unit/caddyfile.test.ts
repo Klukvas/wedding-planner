@@ -136,6 +136,37 @@ describe('the routes of uploads', () => {
   });
 });
 
+describe('a form sent before the page has its scripts', () => {
+  const web = snippet(production, 'web');
+  const form = block(web, '@form {');
+  const uri = new RegExp(form.match(/vars_regexp \{http\.request\.uri\} (\S+)\n/)![1]!);
+
+  it('loads the page again with GET, on this site', () => {
+    expect(form).toContain('\t\tmethod POST\n');
+    // Relative: the Host header, which the client chooses, never becomes part of the address.
+    expect(block(web, 'handle @form {')).toMatch(
+      /^handle @form \{\n\t\tredir \{http\.request\.uri\} 303\n\t\}\n?$/,
+    );
+    expect(web.indexOf('handle @form {')).toBeLessThan(web.indexOf('handle @body {'));
+  });
+
+  it.each(['/', '/login', '/login?next=%2Fapp', '/g/AbC-9_x/rsvp', '/i/AbC-9_x', '/uk/'])(
+    'takes %s',
+    (path) => expect(uri.test(path)).toBe(true),
+  );
+
+  it.each([
+    '//evil.test/login',
+    '/\\evil.test',
+    '/%2F%2Fevil.test',
+    '/%5Cevil.test',
+    '/login//x',
+    'https://evil.test/login',
+    '/login?next=\\evil.test',
+    '/login\r\nLocation: //evil.test',
+  ])('leaves %j to the refusal', (path) => expect(uri.test(path)).toBe(false));
+});
+
 describe('the API server', () => {
   const main = readFileSync(fromRoot('apps/api/src/main.ts'), 'utf8');
   const bootstrap = readFileSync(fromRoot('apps/api/src/bootstrap.ts'), 'utf8');
