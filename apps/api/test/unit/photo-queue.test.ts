@@ -11,6 +11,7 @@ import { heavyWork, WorkQueue } from '../../src/infra/heavy-work.js';
 import { DB, LOGGER } from '../../src/infra/tokens.js';
 import { ContractsService } from '../../src/modules/budget/contracts.service.js';
 import { readUpload } from '../../src/modules/guests/import-files.js';
+import { ImportStore, pack } from '../../src/modules/guests/import-store.js';
 import { encodePicture, SiteMedia } from '../../src/modules/site/media.service.js';
 import { BrandService } from '../../src/modules/studios/brand.service.js';
 import { STORAGE } from '../../src/providers/storage/storage.js';
@@ -92,6 +93,35 @@ describe('photo processing', () => {
     await expect(saved).resolves.toBe('saved');
     hold.open();
     await other;
+  });
+
+  it('gives one owner two places, running or waiting, and others theirs', async () => {
+    const queue = new WorkQueue();
+    const hold = gate();
+    const busy = [queue.run(() => hold.wait), queue.run(() => hold.wait)];
+    const mine = [
+      queue.run(() => hold.wait, undefined, 'a'),
+      queue.run(() => hold.wait, undefined, 'a'),
+    ];
+    await expect(queue.run(() => hold.wait, undefined, 'a')).rejects.toMatchObject({
+      status: 429,
+      code: 'rate_limited',
+      details: { retryAfter: 5 },
+    });
+    const theirs = queue.run(async () => 'b', undefined, 'b');
+    hold.open();
+    await Promise.all([...busy, ...mine]);
+    await expect(theirs).resolves.toBe('b');
+    // The places come back once the work is done, also after a failure.
+    await expect(
+      queue.run(() => Promise.reject(new Error('parse')), undefined, 'a'),
+    ).rejects.toThrow('parse');
+    await expect(
+      Promise.all([
+        queue.run(async () => 1, undefined, 'a'),
+        queue.run(async () => 2, undefined, 'a'),
+      ]),
+    ).resolves.toEqual([1, 2]);
   });
 
   it('skips an already aborted photo and an abort during handoff', async () => {
@@ -203,6 +233,12 @@ describe('the heavy work of every upload waits in one queue', () => {
     book.addWorksheet('a').getCell('A1').value = 'name';
     const data = Buffer.from(await book.xlsx.writeBuffer());
     await takesAPlace(() => readUpload(data));
+  });
+
+  it('for a stored guest list preview', async () => {
+    const data = await pack({ source: 'text', encoding: null, text: 'Ярина Коваль' });
+    const store = new ImportStore({ $queryRaw: async () => [{ data }] } as never);
+    await takesAPlace(() => store.read({ weddingId: 'w', userId: 'u' }, 'p'));
   });
 
   it('for a studio logo', async () => {

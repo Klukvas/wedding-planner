@@ -1,7 +1,7 @@
 /**
  * Previews of a guest list wait in an UNLOGGED Postgres table, packed with gzip, until they are
- * committed or expire. They used to sit in the main Redis without a bound, next to the queues,
- * the sign-in limits and the sessions.
+ * committed or expire. They used to sit in the main Redis without a bound, next to the queues
+ * and the sign-in limits. Sessions are in Postgres.
  */
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -12,6 +12,7 @@ import { AppError } from '@wp/core/errors';
 import type { Db } from '@wp/db';
 import type { Redis } from 'ioredis';
 import type { Logger } from '../../common/logger.js';
+import { heavyWork } from '../../infra/heavy-work.js';
 import { DB } from '../../infra/tokens.js';
 import { transact, type Tx } from '../../infra/transaction.js';
 
@@ -42,6 +43,8 @@ export const PREVIEW_LIMITS_TOKEN = Symbol('PREVIEW_LIMITS');
 const RETRY_AFTER_SECONDS = 60;
 /** Serializes admission across every API process; no other advisory lock uses this number. */
 const ADMISSION_LOCK = 72_291_001;
+/** With the person's id, serializes one person's admissions; the two-key form is its own space. */
+const PERSON_LOCK = 72_291_002;
 
 const gzipAsync = promisify(gzip);
 const gunzipAsync = promisify(gunzip);
@@ -107,7 +110,9 @@ export class ImportStore {
   }
 
   private async admit(tx: Tx, { weddingId, userId }: PreviewOwner, id: string, data: Buffer) {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADMISSION_LOCK})`;
+    // The person's own rows go first, under their own lock: a running commit can hold one of
+    // them, and only this person should wait for it, not everyone behind the lock for all.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${PERSON_LOCK}::int, hashtext(${userId}))`;
     await tx.$executeRaw`
       DELETE FROM "ImportPreview"
       WHERE "userId" = ${userId} AND ("weddingId" = ${weddingId} OR "expiresAt" <= now())`;
@@ -115,6 +120,7 @@ export class ImportStore {
       DELETE FROM "ImportPreview" WHERE "id" IN (
         SELECT "id" FROM "ImportPreview" WHERE "userId" = ${userId}
         ORDER BY "createdAt" DESC, "id" DESC OFFSET ${this.limits.perUser - 1})`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ADMISSION_LOCK})`;
     const [{ used }] = await tx.$queryRaw<[{ used: number }]>`
       SELECT coalesce(sum("size"), 0)::int AS "used" FROM "ImportPreview"
       WHERE "expiresAt" > now()`;
@@ -138,7 +144,7 @@ export class ImportStore {
       WHERE "id" = ${id} AND "weddingId" = ${weddingId} AND "userId" = ${userId}
         AND "expiresAt" > now()
       RETURNING "data"`;
-    return rows[0] ? unpack<T>(rows[0].data, this.limits) : null;
+    return this.unpacked<T>(rows[0], userId);
   }
 
   async read<T>({ weddingId, userId }: PreviewOwner, id: string): Promise<T | null> {
@@ -146,7 +152,13 @@ export class ImportStore {
       SELECT "data" FROM "ImportPreview"
       WHERE "id" = ${id} AND "weddingId" = ${weddingId} AND "userId" = ${userId}
         AND "expiresAt" > now()`;
-    return rows[0] ? unpack<T>(rows[0].data, this.limits) : null;
+    return this.unpacked<T>(rows[0], userId);
+  }
+
+  /** Up to 16 MiB of JSON: it waits its turn like the first parse, after the query is done. */
+  private async unpacked<T>(row: DataRow | undefined, userId: string): Promise<T | null> {
+    if (!row) return null;
+    return heavyWork(() => unpack<T>(row.data, this.limits), undefined, userId);
   }
 
   /**
