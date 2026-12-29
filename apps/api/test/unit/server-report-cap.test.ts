@@ -9,6 +9,7 @@ import { gunzipSync } from 'node:zlib';
 import { LIMITS } from '@wp/config/limits';
 import { createReportGate } from '@wp/core/report-store';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { NotificationLease } from '../../src/infra/notification-lease.js';
 import { BillingAlerts } from '../../src/modules/billing/alerts.js';
 import { reportInput } from '../../src/providers/report-kind.js';
 import { OperatorAlert } from '../../src/providers/sentry.js';
@@ -246,7 +247,13 @@ describe('payment alert kinds', () => {
   const captured: unknown[] = [];
   const quiet = { error: () => undefined } as never;
   const fakeDb = { $transaction: (work: (tx: unknown) => unknown) => work({}) } as never;
-  const alerts = new BillingAlerts(fakeDb, quiet, { capture: (e) => captured.push(e) });
+  const alerts = new BillingAlerts(
+    fakeDb,
+    quiet,
+    { capture: (e) => captured.push(e) },
+    { name: 'fake' },
+    new NotificationLease(fakeDb),
+  );
 
   function refundAlert() {
     alerts.raise('Refund r_1 failed');

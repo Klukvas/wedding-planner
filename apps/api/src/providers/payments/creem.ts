@@ -1,6 +1,8 @@
 import { modeOfBase, type PaymentMode } from './mode.js';
+import { providerId } from './payments.js';
 import { parseSignedEvent } from './signature.js';
 import type {
+  ChargeFilter,
   CheckoutRequest,
   CheckoutSession,
   PaymentProvider,
@@ -23,9 +25,9 @@ const PAGE_SIZE = 100;
 const MAX_PAGES = 200;
 
 /**
- * Client per the reference at docs.creem.io (docs/plan/evidence/creem-api.md). The shapes are
- * the documented ones: no purchase, renewal or refund has been run in test mode yet. The mode
- * follows the base URL, so a test key and a live key never share one configuration.
+ * Client per the reference at docs.creem.io (docs/plan/evidence/creem-api.md). Test-mode captures
+ * cover purchases, plan changes and refunds. Webhook shapes and renewals still follow the
+ * documentation. The base URL keeps test and live configurations separate.
  */
 export class CreemPayments implements PaymentProvider {
   readonly name = 'creem';
@@ -63,8 +65,9 @@ export class CreemPayments implements PaymentProvider {
       customer: request.customerEmail ? { email: request.customerEmail } : undefined,
       metadata: request.metadata,
     });
-    if (!json.id || !json.checkout_url) throw new Error('Payment provider returned no checkout');
-    return { checkoutId: json.id, url: json.checkout_url };
+    const checkoutId = providerId.safeParse(json.id).data;
+    if (!checkoutId || !json.checkout_url) throw new Error('Payment provider returned no checkout');
+    return { checkoutId, url: json.checkout_url };
   }
 
   parseWebhook(rawBody: Buffer, headers: Record<string, unknown>): ProviderEvent {
@@ -76,6 +79,24 @@ export class CreemPayments implements PaymentProvider {
       mode: 'scheduled',
       onExecute: 'cancel',
     });
+  }
+
+  getSubscription(id: string): Promise<Record<string, unknown>> {
+    return this.call('GET', `/subscriptions?subscription_id=${encodeURIComponent(id)}`);
+  }
+
+  cancelImmediately(id: string): Promise<Record<string, unknown>> {
+    return this.call('POST', `/subscriptions/${encodeURIComponent(id)}/cancel`, {
+      mode: 'immediate',
+    });
+  }
+
+  transactionPage(filter: ChargeFilter, page: number): Promise<unknown> {
+    const query = new URLSearchParams(filter);
+    return this.call(
+      'GET',
+      `/transactions/search?${query}&page_number=${page}&page_size=${PAGE_SIZE}`,
+    );
   }
 
   async changeSubscription(subscriptionId: string, productId: string): Promise<void> {
@@ -135,9 +156,5 @@ export class CreemPayments implements PaymentProvider {
 
   listSubscriptions(): Promise<Record<string, unknown>[]> {
     return this.pages('/subscriptions/search', PAGE_SIZE * MAX_PAGES);
-  }
-
-  listTransactions(limit: number): Promise<Record<string, unknown>[]> {
-    return this.pages('/transactions/search', limit);
   }
 }

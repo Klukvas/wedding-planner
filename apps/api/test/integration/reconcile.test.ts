@@ -6,7 +6,7 @@ import { CronRegistry } from '../../src/infra/cron-registry.js';
 import { LOGGER, REPORTER } from '../../src/infra/tokens.js';
 import { Reconciliation } from '../../src/modules/billing/reconcile.js';
 import { fakeProductId, type FakePayments } from '../../src/providers/payments/fake.js';
-import { PAYMENTS } from '../../src/providers/payments/payments.js';
+import { PAYMENTS, type PaymentProvider } from '../../src/providers/payments/payments.js';
 import type { ErrorReporter } from '../../src/providers/sentry.js';
 import { couple, ok, type Fixture } from './fixtures.js';
 import { startTestApp, type Client, type Reply, type TestApp } from './harness.js';
@@ -49,9 +49,9 @@ async function bought() {
 
 /** The provider's transaction list with some more made up for the test. */
 function moreTransactions(...extra: Record<string, unknown>[]) {
-  const list = fake.listTransactions.bind(fake);
-  vi.spyOn(fake, 'listTransactions').mockImplementation(async (limit) => [
-    ...(await list(limit)),
+  const list = fake.transactions.bind(fake);
+  vi.spyOn(fake, 'transactions').mockImplementation(async () => [
+    ...(await list()).filter((row) => !extra.some((change) => change.id === row.id)),
     ...extra,
   ]);
 }
@@ -98,9 +98,9 @@ describe('a failing stage', () => {
 
   it('names every stage that failed', async () => {
     vi.spyOn(fake, 'listSubscriptions').mockRejectedValue(new Error('down'));
-    vi.spyOn(fake, 'listTransactions').mockRejectedValue(new Error('down'));
+    vi.spyOn(fake, 'transactions').mockRejectedValue(new Error('down'));
     await expect(reconcile()).rejects.toThrow(
-      'Reconciliation stages failed: subscriptions, reversals',
+      'Reconciliation stages failed: subscriptions, refunded, partialRefund, chargeback',
     );
   });
 });
@@ -218,6 +218,11 @@ describe('a legacy UAH payment', () => {
       currency: 'UAH',
       mode: 'test',
     };
+    vi.spyOn(fake, 'getCheckout').mockResolvedValue({
+      id: opened.providerCheckoutId,
+      status: 'completed',
+      order: { id: order, transaction: transaction.id },
+    });
     moreTransactions({ ...transaction, status: 'partialRefund', refunded_amount: 33300 });
     await reconcile();
     expect(await paymentOf(requestId)).toMatchObject({
@@ -279,186 +284,240 @@ describe('a renewal transaction', () => {
   });
 });
 
-describe('a partial refund that reconciliation recorded before its webhook', () => {
-  const deliver = async (type: string, object: object) => {
-    const { rawBody, headers } = fake.sign(type, object);
-    await ok(
+it('finds the oldest refund on page eleven without an order lookup', async () => {
+  const { requestId, f } = await bought();
+  const payment = await paymentOf(requestId);
+  const newest = Array.from({ length: 1000 }, (_, i) => ({ id: 'newer_' + i, status: 'refunded' }));
+  const old = {
+    id: payment.providerTransactionId!,
+    order: payment.providerPaymentId,
+    status: 'refunded',
+    amount_paid: payment.amountMinor,
+    refunded_amount: payment.amountMinor,
+  };
+  const read = vi
+    .spyOn(t.app.get<PaymentProvider>(PAYMENTS), 'transactionPage')
+    .mockImplementation(async (filter, n) => {
+      const rows = 'status' in filter && filter.status === 'refunded' ? [...newest, old] : [];
+      const total_pages = Math.ceil(rows.length / 100);
+      return {
+        items: rows.slice((n - 1) * 100, n * 100),
+        pagination: {
+          current_page: n,
+          total_pages,
+          total_records: rows.length,
+          prev_page: n - 1 || null,
+          next_page: n < total_pages ? n + 1 : null,
+        },
+      };
+    });
+  await reconcile();
+  expect(read).toHaveBeenCalledWith({ status: 'refunded' }, 11);
+  expect(read).toHaveBeenCalledTimes(13);
+  expect(await planOf(f)).toBe('couple_free');
+});
+
+it('fails a malformed status pass but still finds a lost dispute and a partial refund', async () => {
+  const a = await bought();
+  const b = await bought();
+  await emit(a.f.client, { type: 'dispute.created', requestId: a.requestId, deliver: false });
+  await emit(b.f.client, {
+    type: 'refund.created',
+    requestId: b.requestId,
+    refundAmountMinor: 500,
+    deliver: false,
+  });
+  const page = fake.transactionPage.bind(fake);
+  vi.spyOn(fake, 'transactionPage').mockImplementation(async (filter, n) => {
+    const answer = await page(filter, n);
+    if ('status' in filter && filter.status === 'refunded') answer.pagination.current_page = 2;
+    return answer;
+  });
+  await expect(reconcile()).rejects.toThrow('Reconciliation stages failed: refunded');
+  expect((await paymentOf(a.requestId)).status).toBe('disputed');
+  expect(await paymentOf(b.requestId)).toMatchObject({ status: 'paid', refundedAmountMinor: 500 });
+});
+
+it('atomically records two simultaneous halves and ignores reversed or repeated delivery', async () => {
+  const { f, requestId } = await bought();
+  const { amountMinor, id, providerPaymentId } = await paymentOf(requestId);
+  const half = { type: 'refund.created', requestId, refundAmountMinor: amountMinor / 2 };
+  const events = await Promise.all(
+    ['one', 'two'].map((eventId) => fake.emit({ ...half, eventId })),
+  );
+  const totals = events.map(
+    ({ rawBody }) => JSON.parse(rawBody.toString()).object.transaction.refunded_amount,
+  );
+  expect(totals.sort()).toEqual([amountMinor / 2, amountMinor]);
+  const page = await fake.transactionPage({ order_id: providerPaymentId! }, 1);
+  expect(page.items).toMatchObject([{ status: 'refunded', refunded_amount: amountMinor }]);
+  const reversed = events.sort(
+    (a, b) =>
+      JSON.parse(b.rawBody.toString()).object.transaction.refunded_amount -
+      JSON.parse(a.rawBody.toString()).object.transaction.refunded_amount,
+  );
+  const deliver = async ({ rawBody, headers }: (typeof events)[number]) =>
+    ok(
       t.client({ origin: null }).request('POST', '/billing/webhooks/fake', rawBody.toString(), {
         ...headers,
         'content-type': 'application/json',
       }) as Promise<Reply>,
     );
-  };
+  await Promise.all([deliver(reversed[0]!), deliver(reversed[1]!), reconcile()]);
+  await deliver(reversed[1]!);
+  expect(await planOf(f)).toBe('couple_free');
+  expect(await recorded(id, 'billing.refunded')).toBe(1);
+  expect(await recorded(id, 'billing.partially_refunded')).toBe(0);
+});
 
-  /** A purchase, its transaction as the provider lists it, and a refund webhook of it. */
-  async function setUp() {
+it('reports unreadable subscriptions once without quoting provider data', async () => {
+  const capture = vi.spyOn(t.app.get<ErrorReporter>(REPORTER), 'capture');
+  vi.spyOn(fake, 'listSubscriptions').mockResolvedValue([
+    { status: 'active' },
+    { id: 'sub_invalid', status: '2000 EUR' },
+  ]);
+  await reconcile();
+  await reconcile();
+  expect(capture.mock.calls.map(([e]) => (e as Error).message)).toEqual([
+    'Unreadable subscription in reconciliation',
+    'Unknown status for subscription sub_invalid',
+  ]);
+});
+
+it('rotates through unresolved checkouts with tied dates and finds an orderless reversal', async () => {
+  const { requestId } = await bought();
+  const old = await paymentOf(requestId);
+  const now = new Date();
+  await t.db.payment.update({
+    where: { id: old.id },
+    data: { providerTransactionId: null, createdAt: new Date(+now - 86_400_000) },
+  });
+  await t.db.payment.createMany({
+    data: Array.from({ length: 400 }, (_, i) => ({
+      provider: 'fake',
+      requestId: 'stuck_' + i,
+      providerCheckoutId: 'ch_stuck_' + i,
+      providerPaymentId: 'ord_stuck_' + i,
+      createdAt: now,
+      status: 'paid' as const,
+      planKey: 'couple_full',
+      interval: 'once' as const,
+      amountMinor: 3900,
+      currency: 'USD' as const,
+    })),
+  });
+  const checkout = fake.getCheckout.bind(fake);
+  const tried = new Set<string>();
+  const read = vi.spyOn(fake, 'getCheckout').mockImplementation(async (id) => {
+    tried.add(id);
+    return id.startsWith('ch_stuck_') ? { id, status: 'pending' } : checkout(id);
+  });
+  moreTransactions({
+    id: old.providerTransactionId,
+    order: null,
+    status: 'refunded',
+    amount_paid: old.amountMinor,
+    refunded_amount: old.amountMinor,
+  });
+  for (let day = 0; day < 3; day++) {
+    read.mockClear();
+    await t.app.get(Reconciliation).run(new Date(+now + day * 86_400_000));
+    expect(read.mock.calls.length).toBeLessThanOrEqual(200);
+  }
+  expect((await paymentOf(requestId)).status).toBe('refunded');
+  expect(tried.size).toBe(401);
+  read.mockClear();
+  await t.app.get(Reconciliation).run(new Date(+now + 3 * 86_400_000));
+  expect(read).toHaveBeenCalledTimes(200);
+});
+
+describe('refunds without running totals around the daily scan', () => {
+  async function setup() {
     const { f, requestId } = await bought();
     const payment = await paymentOf(requestId);
-    const paid = payment.paidAmountMinor ?? payment.amountMinor;
-    const currency = payment.paidCurrency ?? payment.currency;
-    const order = `ord_fake_${requestId}`;
-    const transaction = {
-      id: `tran_${requestId}`,
-      order,
-      amount: paid,
-      amount_paid: paid,
-      currency,
-      mode: 'test',
-    };
-    const listed = (refunded: number, status = 'partialRefund') => {
-      vi.restoreAllMocks();
-      moreTransactions({ ...transaction, status, refunded_amount: refunded });
-    };
-    // The two shapes of a webhook that states no running total.
-    const shapes = {
-      id: transaction.id,
-      paid: { id: transaction.id, order, amount_paid: paid, currency },
-    };
-    const refund = (id: string, amount: number, shape: keyof typeof shapes) =>
-      deliver('refund.created', {
-        id: `${id}_${requestId}`,
+    const paid = payment.paidAmountMinor!;
+    const part = Math.floor(paid / 2);
+    const currency = payment.paidCurrency!;
+    const order = payment.providerPaymentId!;
+    const id = payment.providerTransactionId!;
+    const transaction = { id, order, amount_paid: paid, currency };
+    const giveBack = (refundAmountMinor: number) =>
+      fake.emit({ type: 'refund.created', requestId, refundAmountMinor });
+    const signal = async (name: string, amount: number, shape: 'id' | 'paid' | 'bare') => {
+      const { rawBody, headers } = fake.sign('refund.created', {
+        id: name + '_' + requestId,
         refund_amount: amount,
         refund_currency: currency,
-        order,
-        transaction: shapes[shape],
-        metadata: { requestId },
+        ...(shape === 'bare'
+          ? {}
+          : { order, transaction: shape === 'id' ? id : transaction, metadata: { requestId } }),
       });
-    return { f, requestId, paid, order, currency, listed, refund };
+      await ok(
+        t.client({ origin: null }).request('POST', '/billing/webhooks/fake', rawBody.toString(), {
+          ...headers,
+          'content-type': 'application/json',
+        }) as Promise<Reply>,
+      );
+    };
+    const check = async (amount: number) => {
+      expect(await paymentOf(requestId)).toMatchObject({
+        status: amount === paid ? 'refunded' : 'paid',
+        refundedAmountMinor: amount,
+      });
+      expect(await planOf(f)).toBe(amount === paid ? 'couple_free' : 'couple_full');
+      expect(await recorded(payment.id, 'billing.partially_refunded')).toBe(1);
+      expect(await recorded(payment.id, 'billing.refunded')).toBe(amount === paid ? 1 : 0);
+    };
+    return { paid, part, giveBack, signal, check };
   }
 
-  const doubtsOf = (capture: { mock: { calls: unknown[][] } }) =>
-    capture.mock.calls
-      .map(([error]) => String((error as Error).message))
-      .filter((message) => message.startsWith('Refunds of payment'));
-
   it.each(['id', 'paid'] as const)(
-    'is not counted twice when the late webhook has a transaction by %s',
+    'keeps a scanned half through late and repeated %s copies',
     async (shape) => {
-      const { f, requestId, paid, listed, refund } = await setUp();
-      const part = Math.floor(paid / 2);
-      listed(part);
+      const { giveBack, part, paid, signal, check } = await setup();
+      await giveBack(part);
       await reconcile();
-      expect(await paymentOf(requestId)).toMatchObject({
-        status: 'paid',
-        refundedAmountMinor: part,
-      });
-
-      await refund('ref_1', part, shape);
-      expect(await paymentOf(requestId)).toMatchObject({
-        status: 'paid',
-        refundedAmountMinor: part,
-      });
-      expect(await planOf(f)).toBe('couple_full');
-    },
-  );
-
-  it.each(['id', 'paid'] as const)(
-    'still takes the plan once two refunds with a transaction by %s add up to all of it',
-    async (shape) => {
-      const { f, requestId, paid, listed, refund } = await setUp();
-      const part = Math.floor(paid / 2);
-      await refund('ref_1', part, shape);
-      listed(part);
-      await reconcile();
-      expect(await paymentOf(requestId)).toMatchObject({
-        status: 'paid',
-        refundedAmountMinor: part,
-      });
-
-      await refund('ref_2', paid - part, shape);
-      expect(await paymentOf(requestId)).toMatchObject({
-        status: 'refunded',
-        refundedAmountMinor: paid,
-      });
-      expect(await planOf(f)).toBe('couple_free');
-    },
-  );
-
-  it.each(['id', 'paid'] as const)(
-    'keeps the plan and alerts once when a refund with a transaction by %s may complete the stored sum',
-    async (shape) => {
-      const { f, requestId, paid, order, listed, refund } = await setUp();
-      const { id } = await paymentOf(requestId);
-      const part = Math.floor(paid / 2);
-      // Refund A reaches us only through reconciliation; its webhook was lost.
-      listed(part);
-      await reconcile();
+      await check(part);
       const capture = vi.spyOn(t.app.get<ErrorReporter>(REPORTER), 'capture');
-
-      // Refund B states no running total: nothing tells whether the stored sum is B itself.
-      await refund('ref_2', paid - part, shape);
-      expect(await paymentOf(requestId)).toMatchObject({
-        status: 'paid',
-        refundedAmountMinor: part,
-      });
-      expect(await planOf(f)).toBe('couple_full');
-      expect(doubtsOf(capture)).toEqual([
-        `Refunds of payment ${id} may add up to all of it; plan kept, check order ${order}`,
-      ]);
-
-      // The provider now lists the transaction as refunded: the next run takes the plan.
-      listed(paid, 'refunded');
+      for (let i = 0; i < 3; i++) {
+        await signal('ref_1', part, shape);
+        await check(part);
+      }
+      // The second refund is not yet visible in the provider's search.
+      await signal('ref_2', paid - part, shape);
+      await check(part);
+      expect(capture).not.toHaveBeenCalled();
+      await giveBack(paid - part);
       await reconcile();
-      expect(await paymentOf(requestId)).toMatchObject({
-        status: 'refunded',
-        refundedAmountMinor: paid,
-      });
-      expect(await planOf(f)).toBe('couple_free');
+      await check(paid);
     },
   );
 
   it.each(['id', 'paid'] as const)(
-    'never takes the plan when a stored half with a transaction by %s is sent again',
+    'settles two %s halves with a scan in between',
     async (shape) => {
-      const { f, requestId, paid, listed, refund } = await setUp();
-      const part = Math.floor(paid / 2);
-      listed(part);
+      const { giveBack, part, paid, signal, check } = await setup();
+      await giveBack(part);
+      await signal('ref_1', part, shape);
       await reconcile();
-      const capture = vi.spyOn(t.app.get<ErrorReporter>(REPORTER), 'capture');
-
-      await refund('ref_1', part, shape);
-      const doubts = doubtsOf(capture).length;
-      // Resent copies give the same sum and raise no further doubt.
-      await refund('ref_1', part, shape);
-      await refund('ref_1', part, shape);
-      expect(await paymentOf(requestId)).toMatchObject({
-        status: 'paid',
-        refundedAmountMinor: part,
-      });
-      expect(await planOf(f)).toBe('couple_full');
-      expect(doubtsOf(capture)).toHaveLength(doubts);
+      await check(part);
+      await giveBack(paid - part);
+      await signal('ref_2', paid - part, shape);
+      await check(paid);
     },
   );
 
-  it('leaves a resent copy whose first copy changed nothing to the next run', async () => {
-    const { f, requestId, paid, currency, listed, refund } = await setUp();
-    const part = Math.floor(paid / 2);
-    // Refund A, the larger half, reaches us only through reconciliation.
-    listed(paid - part);
+  it('settles a resent unmatched second half on the next scan', async () => {
+    const { giveBack, part, paid, signal, check } = await setup();
+    await giveBack(paid - part);
     await reconcile();
-    // The first copy of refund B names no purchase; its resent copy does.
-    await deliver('refund.created', {
-      id: `ref_2_${requestId}`,
-      refund_amount: part,
-      refund_currency: currency,
-    });
+    await signal('ref_2', part, 'bare');
     const capture = vi.spyOn(t.app.get<ErrorReporter>(REPORTER), 'capture');
-    await refund('ref_2', part, 'paid');
-    // Known limit: no row says the first copy did nothing, and the stored sum could hold it.
-    expect(await paymentOf(requestId)).toMatchObject({
-      status: 'paid',
-      refundedAmountMinor: paid - part,
-    });
-    expect(await planOf(f)).toBe('couple_full');
-    expect(doubtsOf(capture)).toEqual([]);
-
-    // The running total settles it.
-    listed(paid, 'refunded');
+    await signal('ref_2', part, 'paid');
+    await check(paid - part);
+    expect(capture).not.toHaveBeenCalled();
+    await giveBack(part);
     await reconcile();
-    expect(await paymentOf(requestId)).toMatchObject({
-      status: 'refunded',
-      refundedAmountMinor: paid,
-    });
-    expect(await planOf(f)).toBe('couple_free');
+    await check(paid);
   });
 });

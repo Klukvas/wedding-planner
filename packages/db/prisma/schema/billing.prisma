@@ -106,6 +106,8 @@ model Payment {
   requestId          String        @unique
   providerCheckoutId String?
   providerPaymentId  String?
+  /// The checkout's own charge. A proration can share its order.
+  providerTransactionId String?
   paidAt             DateTime?     @db.Timestamptz(3)
   /// What the provider says it charged; amountMinor and currency stay what was ordered.
   paidAmountMinor    Int?
@@ -119,6 +121,7 @@ model Payment {
   updatedAt          DateTime      @updatedAt @db.Timestamptz(3)
 
   @@unique([provider, providerCheckoutId])
+  @@unique([provider, providerTransactionId])
   @@index([weddingId, status])
   @@index([studioId])
 }

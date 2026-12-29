@@ -1,6 +1,10 @@
 import type { BillingInterval, PlanKey, PriceCurrency } from '@wp/config/plans';
 import { AppError } from '@wp/core/errors';
+import { z } from 'zod';
 import type { PaymentMode } from './mode.js';
+
+// A blank reference must never become a permanent purchase id or link unrelated charges.
+export const providerId = z.string().max(200).regex(/\S/);
 
 export interface CheckoutRequest {
   /** Our Payment.requestId, echoed back by the provider. */
@@ -27,6 +31,10 @@ export interface ProviderEvent {
   object: Record<string, unknown>;
 }
 
+export type ReversalStatus = 'refunded' | 'partialRefund' | 'chargeback';
+export type ChargeFilter =
+  { customer_id: string } | { order_id: string } | { status: ReversalStatus };
+
 export interface PaymentProvider {
   readonly name: 'fake' | 'creem' | 'off';
   /** Which events it may accept; null when sales are off. */
@@ -39,10 +47,11 @@ export interface PaymentProvider {
   /** Moves the subscription to another product; the outcome arrives as a webhook. */
   changeSubscription(subscriptionId: string, productId: string): Promise<void>;
   customerPortalUrl(customerId: string): Promise<string>;
-  /** The three reads below serve the daily reconciliation. */
+  getSubscription(subscriptionId: string): Promise<Record<string, unknown>>;
+  cancelImmediately(subscriptionId: string): Promise<Record<string, unknown>>;
+  transactionPage(filter: ChargeFilter, page: number): Promise<unknown>;
   getCheckout(checkoutId: string): Promise<Record<string, unknown> | null>;
   listSubscriptions(): Promise<Record<string, unknown>[]>;
-  listTransactions(limit: number): Promise<Record<string, unknown>[]>;
 }
 
 export const salesDisabled = () =>
