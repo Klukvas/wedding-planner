@@ -160,6 +160,39 @@ check_paths() {
   check 'pages go to web' reached web /en
 }
 
+# The web server's own call for a report slot (browser-reports.controller.ts) lives outside /api/
+# and is refused when it carries a client address. So no spelling of it may reach the API as that
+# path, and whatever does reach the API carries the address Caddy sets.
+slot_paths=(/internal/browser-reports /Internal/Browser-Reports/ /api/../internal/browser-reports
+  /api/%2e%2e/internal/browser-reports /api/%2E%2E/internal/browser-reports
+  /api//../internal/browser-reports //internal/browser-reports /API/../internal/browser-reports
+  /api/v1/../../internal/browser-reports /api/..%2finternal/browser-reports
+  /api/v1/%2e%2e/%2e%2e/internal/browser-reports '/internal/browser-reports#/../../api/v1/me')
+
+not_the_slot() {
+  local up ip uri
+  IFS='|' read -r up _ ip _ _ uri <<<"$seen"
+  [ "$up" = api ] || return 0
+  [ -n "$ip" ] && [ "$ip" != 203.0.113.9 ] || return 1
+  # Express matches without case, query or a trailing slash.
+  uri=$(printf '%s' "${uri%%\?*}" | tr '[:upper:]' '[:lower:]')
+  [ "${uri%/}" != /internal/browser-reports ]
+}
+
+check_internal() {
+  local base=$1 path method body
+  local -a bodies=('-H Content-Type:application/json --data-binary {}' '' '--data-urlencode x=1')
+  for path in "${slot_paths[@]}"; do
+    for method in GET POST; do
+      for body in "${bodies[@]}"; do
+        # shellcheck disable=SC2086 # the body arguments are split on purpose
+        hit --path-as-is --request-target "$path" -X "$method" $body "${forged[@]}" "$base/"
+        check "$method ${body:-without a body} to $path never reaches the slot" not_the_slot
+      done
+    done
+  done
+}
+
 # send <method> <bytes> <url>
 send() {
   head -c "$2" /dev/zero >"$work/sent"
@@ -333,6 +366,7 @@ check_proxy() {
   for server in $host $studio; do
     check_headers "https://$server:$port"
     check_paths "https://$server:$port"
+    check_internal "https://$server:$port"
     check_sizes "https://$server:$port"
     check_web "https://$server:$port"
     check_forms "https://$server:$port"
