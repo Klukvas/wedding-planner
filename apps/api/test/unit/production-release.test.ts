@@ -45,6 +45,15 @@ case "$*" in
   version) [ -z "$NO_DOCKER" ]; exit ;;
   *' config --format json caddy') [ -z "$NO_CONFIG" ] && cat "$BOX/config.json"; exit ;;
   *' ps --status running --quiet caddy') if [ -z "$CADDY_DOWN" ]; then echo caddy; fi; exit 0 ;;
+  # Whether the running Caddy has INTERNAL_API_SECRET, as caddy-env says: "old" was started before
+  # it had one, "gone" cannot be read.
+  'inspect --format {{range .Config.Env}}'*' caddy')
+    case $(cat "$BOX/caddy-env" 2>/dev/null) in
+      old) ;;
+      gone) echo 'Error response from daemon: No such container: caddy' >&2; exit 1 ;;
+      *) echo yes ;;
+    esac
+    exit 0 ;;
   'run --rm --pull never --network '*)
     if [ "$NO_START" ]; then echo 'docker: Error response from daemon: no space left on device.' >&2; exit 125; fi
     if [[ $REFUSE && "$*" == *"--sysctl $REFUSE="* ]]; then
@@ -1288,7 +1297,45 @@ describe('a server that refuses the network setting of Caddy', { timeout: 30_000
     expect(log).toContain(`${release} compose`);
     expect(log).toMatch(/ up -d --wait --no-build --pull never --no-deps api worker web\n/);
     expect(log).not.toContain('force-recreate caddy');
+    expect(log).toContain(
+      `${release} inspect --format {{range .Config.Env}}{{if eq (index (split . "=") 0) "INTERNAL_API_SECRET"}}yes{{end}}{{end}} caddy\n`,
+    );
     expect(await box.pointers()).toEqual([release, second]);
+  });
+
+  it.each([
+    [
+      'was started without INTERNAL_API_SECRET',
+      'old',
+      'the running Caddy was started by an earlier release without INTERNAL_API_SECRET',
+    ],
+    ['cannot be read', 'gone', 'Docker cannot say which settings the running Caddy has'],
+  ])('refuses a production rollback behind a Caddy that %s', async (_case, caddy, message) => {
+    const box = await rolling();
+    await box.write('caddy-env', caddy);
+    const result = await box.run(release, 'rollback', refused);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain(message);
+    expect(result.output).toContain('the rollback stopped before changing anything');
+    expect(result.output).not.toContain('No such container');
+    expect(await box.read('docker.log')).not.toMatch(untouched);
+    expect(await box.pointers()).toEqual([second, release]);
+    expect(existsSync(box.path(state + `failed-${release}.log`))).toBe(false);
+  });
+
+  it('recovers a failed production rollback with the running Caddy kept', async () => {
+    const box = await rolling();
+    const result = await box.run(release, 'rollback', { ...refused, FAIL_SMOKE: release });
+    expect(result.ok).toBe(false);
+    expect(await box.pointers()).toEqual([second, release]);
+    expect(await box.read('running')).toBe(second + '\n');
+    expect(existsSync(box.path(state + 'recovery-failed'))).toBe(false);
+    const log = await box.read('docker.log');
+    expect(log).not.toContain('force-recreate caddy');
+    expect(log.match(/ inspect --format \{\{range \.Config\.Env\}\}/g)).toHaveLength(2);
+    expect(await box.read(state + `failed-${release}.log`)).toContain(
+      'Caddy keeps running with the settings it started with',
+    );
   });
 
   it('refuses a production rollback that cannot start Caddy before it changes anything', async () => {

@@ -31,12 +31,29 @@ Accept each (accept.cli) or refund it at the provider first: see README. Nothing
 fi
 
 export IMAGE_TAG=$tag
+stopped='the rollback stopped before changing anything'
+if [ "${2:-}" = recover ]; then stopped='the recovery stopped: check the server'; fi
+
+# A Caddy started before it was given INTERNAL_API_SECRET also runs the Caddyfile of that time, and
+# the smoke check of this release fails behind it. Only names are compared, no value leaves Docker.
+caddy_has_secret() {
+  local found
+  found=$(docker inspect --format \
+    '{{range .Config.Env}}{{if eq (index (split . "=") 0) "INTERNAL_API_SECRET"}}yes{{end}}{{end}}' \
+    "$1" 2>/dev/null) ||
+    die "Docker cannot say which settings the running Caddy has, so $stopped. Check Docker and retry."
+  [[ $found =~ ^(yes)+$ ]]
+}
+
 # Production recreates Caddy from the present Compose file. Where the host refuses its settings, a
 # running Caddy keeps those it started with: the stand's rollback never touches it either.
 caddy=recreate
 if [ "$stack_target" = production ] && ! check_proxy_settings "$tag"; then
-  [ -n "$(compose ps --status running --quiet caddy)" ] ||
-    die 'Caddy is not running and cannot start with these settings, so the rollback stopped before changing anything. Use a server that allows them (README, Production) or release without them.'
+  running_caddy=$(compose ps --status running --quiet caddy || true)
+  [ -n "$running_caddy" ] ||
+    die "Caddy is not running and cannot start with these settings, so $stopped. Use a server that allows them (README, Production) or release without them."
+  caddy_has_secret "$running_caddy" ||
+    die "the running Caddy was started by an earlier release without INTERNAL_API_SECRET and cannot be recreated here, so $stopped. Deploy the running release again to bring back its files, then roll back (README, Production)."
   echo 'warning: Caddy keeps running with the settings it started with; only the application changes' >&2
   caddy=keep
 fi
