@@ -16,6 +16,42 @@ export interface ApiOptions {
   keepalive?: boolean;
 }
 
+/**
+ * A connection that died silently, as on a phone that changed networks, never answers, and a
+ * busy dialog cannot be left until it does. Ordinary requests answer in well under a second and
+ * today the web proxy gives up after 30 s, so 45 s cuts nothing that could still succeed and
+ * leaves a slow mobile network room for the largest list.
+ */
+export const ANSWER_LIMIT_MS = 45_000;
+
+/** Sending a file, importing a guest list or reissuing every link can rightly take longer. */
+const LONG = [/\/guests\/import\//, /[?&]reissueLinks=true/];
+
+const limitFor = (path: string, body: unknown) =>
+  body instanceof FormData || LONG.some((pattern) => pattern.test(path)) ? null : ANSWER_LIMIT_MS;
+
+/** The caller's signal joined with a timer, telling the timer's expiry apart from the caller's. */
+function deadline(ms: number | null, signal?: AbortSignal) {
+  if (ms === null) return { signal, expired: () => false, clear: () => {} };
+  const controller = new AbortController();
+  let expired = false;
+  const timer = setTimeout(() => {
+    expired = true;
+    controller.abort();
+  }, ms);
+  const forward = () => controller.abort(signal?.reason);
+  if (signal?.aborted) forward();
+  else signal?.addEventListener('abort', forward, { once: true });
+  return {
+    signal: controller.signal,
+    expired: () => expired,
+    clear: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', forward);
+    },
+  };
+}
+
 function readCookie(name: string): string | undefined {
   for (const pair of document.cookie.split('; ')) {
     const [key, ...value] = pair.split('=');
@@ -33,19 +69,24 @@ export async function api<T = void>(path: string, options: ApiOptions = {}): Pro
   const isForm = body instanceof FormData;
   if (body !== undefined && !isForm) headers['content-type'] = 'application/json';
 
-  let response: Response;
+  const limit = deadline(limitFor(path, body), signal);
   try {
-    response = await fetch(`/api/v1${path}`, {
+    const response = await fetch(`/api/v1${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
-      signal,
+      signal: limit.signal,
       keepalive,
       credentials: 'same-origin',
     });
+    // The limit covers the body too: an answer can stall halfway.
+    return await readReply<T>(response);
   } catch (error) {
     if (signal?.aborted) throw error;
+    // Out of time is the same as no answer, so callers check what the server did.
+    if (error instanceof ApiError && !limit.expired()) throw error;
     throw new ApiError('network', 0);
+  } finally {
+    limit.clear();
   }
-  return readReply<T>(response);
 }
