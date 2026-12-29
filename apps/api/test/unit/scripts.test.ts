@@ -159,6 +159,8 @@ async function sandbox(settings: string[] = [], release: string | null = 'r2') {
 const ROLLBACK = 'scripts/deploy/rollback.sh';
 const composeCalls = (calls: string[]) => calls.filter((line) => line.includes(' compose '));
 const BACKUP = 'scripts/backup/backup.sh';
+/** The @form matcher of deploy/Caddyfile. */
+const PAGE_FORM = /^(?:application\/x-www-form-urlencoded|multipart\/form-data)\s*(?:;|$)/i;
 const RESTORE = 'scripts/backup/restore.sh';
 
 describe('payment smoke checks', { timeout: 15_000 }, () => {
@@ -191,14 +193,17 @@ describe('payment smoke checks', { timeout: 15_000 }, () => {
         response.end('{"error":{"code":"unauthenticated"}}');
         return;
       }
-      // A body over the API's limit, and a body to a page, are refused.
+      // A body over the API's limit is refused.
       if (request.method === 'POST' && path === '/api/v1/health') {
         request.resume();
         response.statusCode = 413;
         response.end('{"error":{"code":"payload_too_large"}}');
         return;
       }
-      if (request.method === 'POST' && path === '/en') response.statusCode = 405;
+      // As Caddy answers a page: a form goes back to it, any other body is refused.
+      if (request.method === 'POST' && path === '/en') {
+        response.statusCode = PAGE_FORM.test(request.headers['content-type'] ?? '') ? 303 : 405;
+      }
       if (path === '/app') response.statusCode = 307;
       if (path === '/api/v1/auth/me') response.statusCode = 401;
       response.end('{"status":"ok"}');
