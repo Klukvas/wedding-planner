@@ -25,9 +25,12 @@ it('refuses every provider operation even if called directly', async () => {
     () => provider.cancelSubscription('sub'),
     () => provider.changeSubscription('sub', 'product'),
     () => provider.customerPortalUrl('customer'),
+    () => provider.getSubscription('sub'),
+    () => provider.cancelImmediately('sub'),
+    () => provider.transactionPage({ customer_id: 'cust' }, 1),
     () => provider.getCheckout('checkout'),
     () => provider.listSubscriptions(),
-    () => provider.listTransactions(10),
+    () => provider.transactionPage({ status: 'refunded' }, 1),
   ]) {
     await expect(call()).rejects.toMatchObject({
       code: 'feature_unavailable',

@@ -8,11 +8,7 @@ import { createLogger } from '../../src/common/logger.js';
 import { CronRegistry } from '../../src/infra/cron-registry.js';
 import { BillingAlerts } from '../../src/modules/billing/alerts.js';
 import { PaymentEffects } from '../../src/modules/billing/effects.js';
-import {
-  checkoutObject,
-  reversalObject,
-  subscriptionObject,
-} from '../../src/modules/billing/objects.js';
+import { checkoutObject, subscriptionObject } from '../../src/modules/billing/objects.js';
 import { PaymentWebhooks } from '../../src/modules/billing/payment-webhooks.js';
 import { Reconciliation } from '../../src/modules/billing/reconcile.js';
 import { DisabledPayments } from '../../src/providers/payments/disabled.js';
@@ -79,7 +75,7 @@ it('starts the production API and worker without payment keys and keeps daily cl
   const reads = [
     vi.spyOn(provider, 'getCheckout'),
     vi.spyOn(provider, 'listSubscriptions'),
-    vi.spyOn(provider, 'listTransactions'),
+    vi.spyOn(provider, 'transactionPage'),
   ];
   const now = new Date();
   const receivedAt = new Date(now.getTime() - 91 * 86_400_000);
@@ -262,12 +258,19 @@ describe('sales off with previous provider settings and purchases', () => {
     const object = { id: held.providerCheckoutId, request_id: reference };
     const event = { type: 'checkout.completed', id: 'event', occurredAt: now, object };
     const sub = subscriptionObject.parse({ id: 'sub' });
-    const reversal = reversalObject.parse({ checkout: object });
     for (const call of [
       () => effects.apply(event, t.db, alert, defer),
+      () =>
+        effects.apply(
+          { ...event, type: 'refund.created', object: { checkout: object } },
+          t.db,
+          alert,
+          defer,
+        ),
       () => effects.checkoutCompleted(checkoutObject.parse(object), now, t.db, alert, defer),
       () => effects.subscriptionChanged(sub, 'active', now, t.db, alert, defer),
-      () => effects.reversed(reversal, 'refund', t.db, alert, defer),
+      () => effects.checkCharge(held),
+      () => effects.recoverCharge(held),
       () => effects.accept(reference, t.db),
     ]) {
       await expect(call()).rejects.toMatchObject(disabled);

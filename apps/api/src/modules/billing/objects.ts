@@ -4,15 +4,14 @@
  */
 import { PLAN_KEYS } from '@wp/config/plans';
 import { z } from 'zod';
+import { providerId as id } from '../../providers/payments/payments.js';
 
 const text = z.string().min(1).max(200);
+const optionalId = id.optional().catch(undefined);
 
 /** A related object arrives either expanded or as its id. */
-const reference = z
-  .union([text, z.looseObject({ id: text })])
-  .transform((value) => (typeof value === 'string' ? value : value.id))
-  .optional()
-  .catch(undefined);
+export const providerReference = z.union([id, z.object({ id }).transform((v) => v.id)]);
+const reference = providerReference.optional().catch(undefined);
 
 const label = text.optional().catch(undefined);
 /** Whether the provider handled this in test or live mode; only the value it reports. */
@@ -38,15 +37,15 @@ const metadata = z
   .optional()
   .catch(undefined)
   .transform((value) => ({
-    requestId: typeof value?.requestId === 'string' ? value.requestId : undefined,
-    studioId: typeof value?.studioId === 'string' ? value.studioId : undefined,
-    weddingId: typeof value?.weddingId === 'string' ? value.weddingId : undefined,
-    userId: typeof value?.userId === 'string' ? value.userId : undefined,
+    requestId: optionalId.parse(value?.requestId),
+    studioId: optionalId.parse(value?.studioId),
+    weddingId: optionalId.parse(value?.weddingId),
+    userId: optionalId.parse(value?.userId),
     order: ordered.safeParse(value).data,
   }));
 
 export const subscriptionObject = z.looseObject({
-  id: text,
+  id,
   product: reference,
   customer: reference,
   status: text.optional().catch(undefined),
@@ -61,8 +60,9 @@ export type SubscriptionObject = z.output<typeof subscriptionObject>;
 /** The order with the money on it; an unexpanded one arrives as its id alone. */
 const order = z
   .union([
-    text.transform((id) => ({
+    id.transform((id) => ({
       id,
+      transaction: undefined,
       amount: undefined,
       currency: undefined,
       amount_due: undefined,
@@ -71,7 +71,8 @@ const order = z
       tax_amount: undefined,
     })),
     z.looseObject({
-      id: text.optional().catch(undefined),
+      id: optionalId,
+      transaction: reference,
       amount,
       currency: text.optional().catch(undefined),
       amount_due: amount,
@@ -89,14 +90,14 @@ export type OrderObject = NonNullable<z.output<typeof order>>;
  * (`subscriptionId`, `checkoutId`), so an unexpanded one is never taken for a whole one.
  */
 const related = <T extends z.ZodType<{ id: string }>>(object: T) =>
-  z.union([text, object]).optional().catch(undefined);
+  z.union([id, object]).optional().catch(undefined);
 const split = <T extends { id: string }>(value: string | T | undefined) =>
   typeof value === 'string' ? { object: undefined, id: value } : { object: value, id: value?.id };
 
 export const checkoutObject = z
   .looseObject({
-    id: text,
-    request_id: text.optional().catch(undefined),
+    id,
+    request_id: optionalId,
     status: text.optional().catch(undefined),
     product: reference,
     order,
@@ -111,8 +112,9 @@ export const checkoutObject = z
 export type CheckoutObject = z.output<typeof checkoutObject>;
 
 const transaction = z.looseObject({
-  id: text.optional().catch(undefined),
+  id: optionalId,
   order: reference,
+  subscription: reference,
   status: text.optional().catch(undefined),
   amount,
   amount_paid: amount,
@@ -120,24 +122,9 @@ const transaction = z.looseObject({
   currency: label,
   mode,
 });
-export type TransactionObject = z.output<typeof transaction>;
 export const transactionObject = transaction;
-
-/** A transaction that arrives as its id alone tells its id and nothing about the money. */
 const reversedTransaction = z
-  .union([
-    text.transform((id) => ({
-      id,
-      order: undefined,
-      status: undefined,
-      amount: undefined,
-      amount_paid: undefined,
-      refunded_amount: undefined,
-      currency: undefined,
-      mode: undefined,
-    })),
-    transaction,
-  ])
+  .union([id.transform((id) => transaction.parse({ id })), transaction])
   .optional()
   .catch(undefined);
 
@@ -147,14 +134,12 @@ const reversedTransaction = z
  */
 export const reversalObject = z
   .looseObject({
-    id: label,
+    id: optionalId,
     refund_amount: amount,
     refund_currency: label,
     transaction: reversedTransaction,
     order: reference,
-    checkout: related(
-      z.looseObject({ id: text, request_id: text.optional().catch(undefined), metadata }),
-    ),
+    checkout: related(z.looseObject({ id, request_id: optionalId, metadata })),
     subscription: reference,
     metadata,
     mode,
@@ -167,7 +152,7 @@ export type ReversalObject = z.output<typeof reversalObject>;
 
 /** A product as the provider sells it; `price` is in minor units of `currency`. */
 export const productObject = z.looseObject({
-  id: text,
+  id,
   price: amount,
   currency: label,
   billing_type: label,

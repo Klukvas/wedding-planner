@@ -6,7 +6,7 @@ import { Plans } from '../../src/infra/plans.js';
 import { subscriptionIsActive } from '../../src/modules/billing/effects.js';
 import { Reconciliation } from '../../src/modules/billing/reconcile.js';
 import type { FakePayments, SignedWebhook } from '../../src/providers/payments/fake.js';
-import { PAYMENTS } from '../../src/providers/payments/payments.js';
+import { PAYMENTS, type PaymentProvider } from '../../src/providers/payments/payments.js';
 import { couple, ok } from './fixtures.js';
 import { startTestApp, type Reply, type TestApp } from './harness.js';
 import { studio, type Studio } from './studio-fixtures.js';
@@ -32,16 +32,29 @@ const send = async ({ rawBody, headers }: SignedWebhook) => {
 };
 
 const paymentOf = (requestId: string) => t.db.payment.findUniqueOrThrow({ where: { requestId } });
+const checkouts = new Map<string, Record<string, unknown>>();
 
 /** The events the provider can send about one purchase; `second` places them in its history. */
 async function eventsOf(requestId: string, studioId?: string) {
   const payment = await paymentOf(requestId);
   const base = Date.now() - 60_000;
   const at = (second: number) => new Date(base + second * 1000);
-  const order = { id: `ord_${requestId}`, currency: payment.currency };
+  const order = {
+    id: `ord_${requestId}`,
+    transaction: `tran_${requestId}`,
+    currency: payment.currency,
+  };
+  // The original events omit the transaction. Only a checkout read identifies it.
+  const id = payment.providerCheckoutId!;
+  checkouts.set(id, { id, status: 'completed', order });
+  vi.spyOn(fake, 'getCheckout').mockImplementation(async (key) => checkouts.get(key) ?? null);
   const subscription = studioId
     ? {
         id: `sub_${requestId}`,
+        mode: 'test',
+        customer: `cust_${requestId}`,
+        last_transaction_id: order.transaction,
+        updated_at: new Date(base - DAY).toISOString(),
         product: payment.providerProductId,
         status: 'active',
         current_period_end_date: new Date(base + 30 * DAY).toISOString(),
@@ -64,7 +77,7 @@ async function eventsOf(requestId: string, studioId?: string) {
         request_id: requestId,
         status: 'completed',
         product: { id: payment.providerProductId },
-        order: { ...order, ...money },
+        order: { id: order.id, currency: order.currency, ...money },
         subscription: sub,
         metadata: { requestId },
       },
@@ -74,7 +87,16 @@ async function eventsOf(requestId: string, studioId?: string) {
   const full = { amount: payment.amountMinor };
   return {
     subscription,
-    orderId: order.id,
+    returned: {
+      id: order.transaction,
+      order: order.id,
+      status: 'refunded',
+      customer: subscription?.customer,
+      amount_paid: payment.amountMinor,
+      refunded_amount: payment.amountMinor,
+      amount: payment.amountMinor,
+      subscription: subscription?.id,
+    },
     amountMinor: payment.amountMinor,
     completed,
     full,
@@ -123,6 +145,7 @@ describe('events out of order', () => {
     const { s, requestId, events } = await studioPurchase();
     await send(events.completed(events.discounted));
     const cancel = vi.spyOn(fake, 'cancelSubscription').mockRejectedValue(new Error('down'));
+    vi.spyOn(fake, 'transactions').mockResolvedValue([events.returned]);
     await send(events.refund(5));
     expect(await blockers(s)).toEqual(['subscription']);
     // A late event of the provider settles nothing.
@@ -153,8 +176,12 @@ describe('events out of order', () => {
     const cancel = vi.spyOn(fake, 'cancelSubscription').mockResolvedValue();
     if (!early) await send(events.ofSubscription('active', 1));
     await send(events.refund(5));
+    expect((await paymentOf(requestId)).status).toBe('pending');
     await send(events.completed(events.discounted));
     if (early) await send(events.ofSubscription('active', 1));
+    expect((await paymentOf(requestId)).status).toBe('held');
+    vi.spyOn(fake, 'transactions').mockResolvedValue([events.returned]);
+    await reconcile();
     expect(await active(s)).toBe(false);
     expect(await paymentOf(requestId)).toMatchObject({
       status: 'refunded',
@@ -263,7 +290,6 @@ const COUPLE_STORIES: Story[] = [
   {
     name: 'refunded',
     events: (e) => [e.completed(e.full), e.refund(5)],
-    judging: 1,
     refunded: true,
   },
   {
@@ -316,6 +342,16 @@ async function play(story: Story, audience: 'studio' | 'couple', seed?: number) 
     return (await t.app.get(Plans).forWedding(purchase.f.weddingId)).source === 'purchase';
   };
 
+  vi.spyOn(fake, 'transactions').mockResolvedValue(story.refunded ? [events.returned] : []);
+  let ended = false;
+  if (events.subscription) {
+    const provider = t.app.get<PaymentProvider>(PAYMENTS);
+    vi.spyOn(provider, 'getSubscription').mockResolvedValue(events.subscription);
+    vi.spyOn(provider, 'cancelImmediately').mockImplementation(async () => {
+      ended = true;
+      return { ...events.subscription, status: 'canceled' };
+    });
+  }
   const early: number[] = [];
   for (const [step, index] of order.entries()) {
     await send(webhooks[index]!);
@@ -325,17 +361,16 @@ async function play(story: Story, audience: 'studio' | 'couple', seed?: number) 
 
   const truth = events.subscription && {
     ...events.subscription,
-    status: story.finally ?? (stopped ? 'scheduled_cancel' : 'active'),
+    status: story.finally ?? (ended ? 'canceled' : stopped ? 'scheduled_cancel' : 'active'),
   };
   vi.spyOn(fake, 'listSubscriptions').mockResolvedValue(truth ? [truth] : []);
-  vi.spyOn(fake, 'listTransactions').mockResolvedValue(
-    story.refunded
-      ? [{ order: events.orderId, status: 'refunded', amount: events.amountMinor }]
-      : [],
-  );
   await reconcile();
 
   const payment = await paymentOf(requestId);
+  if (story.refunded) {
+    expect(payment.status).toBe('refunded');
+    expect(await granted()).toBe(false);
+  }
   const rows =
     'studioId' in payment && payment.studioId
       ? await t.db.studioSubscription.findMany({ where: { studioId: payment.studioId } })

@@ -1,4 +1,4 @@
-/** How much of a payment has gone back, as the provider's events tell it. */
+/** How much of a payment has gone back, as shown in the provider's transaction record. */
 import type { CheckoutDto, StudioBillingDto, WeddingBillingDto } from '@wp/core/contracts/billing';
 import type { Payment } from '@wp/db';
 import {
@@ -8,12 +8,14 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
   type MockInstance,
 } from 'vitest';
 import { REPORTER } from '../../src/infra/tokens.js';
 import type { Tx } from '../../src/infra/transaction.js';
 import { PaymentEffects } from '../../src/modules/billing/effects.js';
+import { Reconciliation } from '../../src/modules/billing/reconcile.js';
 import type { FakePayments } from '../../src/providers/payments/fake.js';
 import { PAYMENTS } from '../../src/providers/payments/payments.js';
 import type { ErrorReporter } from '../../src/providers/sentry.js';
@@ -55,21 +57,57 @@ const deliver = async (type: string, object: object, eventId?: string) => {
   );
 };
 
-async function bought(): Promise<Bought> {
+async function bought(held = false, sparse = false) {
   serial += 1;
   const f = await couple(t, `refunds${serial}@example.test`);
   const { requestId } = await ok(f.client.post<CheckoutDto>(`${f.base}/billing/checkout`, {}), 201);
   const payment = await t.db.payment.findUniqueOrThrow({ where: { requestId } });
   const order = `ord_${requestId}`;
-  await deliver('checkout.completed', {
+  const id = 'tran_' + requestId;
+  const checkout = {
     id: payment.providerCheckoutId,
     request_id: requestId,
     status: 'completed',
     product: { id: payment.providerProductId },
-    order: { id: order, amount: PRICE, amount_paid: CHARGED, tax_amount: 897, currency: 'USD' },
+    order: {
+      id: order,
+      transaction: sparse ? undefined : id,
+      amount: PRICE,
+      amount_paid: CHARGED,
+      tax_amount: 897,
+      currency: 'USD',
+      discount_amount: held ? 100 : undefined,
+    },
     metadata: { requestId },
-  });
-  return { f, requestId, order };
+  };
+  await deliver('checkout.completed', checkout);
+  if (sparse) {
+    const read = vi.spyOn(fake, 'getCheckout').mockResolvedValue({
+      ...checkout,
+      order: { ...checkout.order, transaction: id },
+    });
+    onTestFinished(() => read.mockRestore());
+  }
+  const list = vi.spyOn(fake, 'transactions');
+  onTestFinished(() => list.mockRestore());
+  const record = (refunded_amount: number, changes: object = {}) => {
+    const status =
+      refunded_amount >= CHARGED ? 'refunded' : refunded_amount ? 'partialRefund' : 'paid';
+    const row = {
+      id,
+      order,
+      status,
+      currency: 'USD',
+      amount_paid: CHARGED,
+      refunded_amount,
+      ...changes,
+    };
+    list.mockResolvedValue([row]);
+    return row;
+  };
+  record(0);
+  const signal = (eventId?: string) => deliver('refund.created', { transaction: id }, eventId);
+  return { f, requestId, order, id, record, signal, list, checkout: payment.providerCheckoutId };
 }
 
 /** A refund or dispute of the purchase's order, with the given facts. */
@@ -79,40 +117,6 @@ const reversal = (
   eventId?: string,
   type = 'refund.created',
 ) => deliver(type, { order, metadata: { requestId }, ...object }, eventId);
-
-/**
- * `total` is what the transaction says has gone back altogether; `now` is this refund, in
- * `currency` (none when null).
- */
-function refund(
-  b: Bought,
-  { now, total, currency = 'USD' }: { now: number; total?: number; currency?: string | null },
-  eventId?: string,
-) {
-  const { requestId, order } = b;
-  serial += 1;
-  return reversal(
-    b,
-    {
-      id: `ref_${serial}`,
-      refund_amount: now,
-      ...(currency === null ? {} : { refund_currency: currency }),
-      ...(total === undefined
-        ? {}
-        : {
-            transaction: {
-              id: `tran_${requestId}`,
-              order,
-              status: total >= CHARGED ? 'refunded' : 'partialRefund',
-              amount: PRICE,
-              amount_paid: CHARGED,
-              refunded_amount: total,
-            },
-          }),
-    },
-    eventId,
-  );
-}
 
 const seen = async ({ f }: Bought) => {
   const billing = await ok(f.client.get<WeddingBillingDto>(`${f.base}/billing`));
@@ -125,263 +129,11 @@ const recorded = async ({ requestId }: Pick<Bought, 'requestId'>, action: string
   return t.db.activityLog.count({ where: { entityId: id, action } });
 };
 
-describe('the refunded sum', () => {
-  it('is nothing until money goes back', async () => {
-    expect((await seen(await bought())).refunded).toBeNull();
-  });
-
-  it('is shown after a partial refund, and the purchase stays', async () => {
-    const b = await bought();
-    await refund(b, { now: 1_200, total: 1_200 });
-    expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(1_200), plan: 'couple_full' });
-  });
-
-  it('follows the total of the transaction, whatever order the events come in', async () => {
-    const b = await bought();
-    await refund(b, { now: 500, total: 1_700 });
-    await refund(b, { now: 1_200, total: 1_200 });
-    expect((await seen(b)).refunded).toEqual(sum(1_700));
-  });
-
-  it('adds refunds that bring no total, each event once', async () => {
-    const b = await bought();
-    await refund(b, { now: 400 }, `evt_a_${b.requestId}`);
-    await refund(b, { now: 400 }, `evt_a_${b.requestId}`);
-    await refund(b, { now: 200 }, `evt_b_${b.requestId}`);
-    expect((await seen(b)).refunded).toEqual(sum(600));
-  });
-
-  it('never exceeds what was paid', async () => {
-    const b = await bought();
-    await refund(b, { now: 5_000 });
-    await refund(b, { now: 5_000 });
-    expect((await seen(b)).refunded).toEqual(sum(CHARGED));
-  });
-
-  it('is the whole charge, tax included, after a full refund', async () => {
-    const b = await bought();
-    await refund(b, { now: 1_200, total: 1_200 });
-    await refund(b, { now: CHARGED - 1_200, total: CHARGED });
-    expect(await seen(b)).toEqual({
-      status: 'refunded',
-      refunded: sum(CHARGED),
-      plan: 'couple_free',
-    });
-  });
-
-  it('leaves out money returned for another charge', async () => {
-    const b = await bought();
-    await refund({ ...b, order: `${b.order}_renewal` }, { now: 1_200 });
-    expect((await seen(b)).refunded).toBeNull();
-  });
-});
-
-describe('one refund', () => {
-  const once = (b: Bought, eventId: string) =>
-    reversal(
-      b,
-      { id: `ref_once_${b.requestId}`, refund_amount: 400, refund_currency: 'USD' },
-      eventId,
-    );
-
-  it('is counted once when the provider sends it again under another event id', async () => {
-    const b = await bought();
-    await once(b, `evt_a_${b.requestId}`);
-    await once(b, `evt_b_${b.requestId}`);
-    expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(400), plan: 'couple_full' });
-  });
-
-  it('is counted once when two copies arrive at the same time', async () => {
-    const b = await bought();
-    await Promise.all([once(b, `evt_a_${b.requestId}`), once(b, `evt_b_${b.requestId}`)]);
-    expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(400), plan: 'couple_full' });
-  });
-});
-
-describe('a refund sent again under a new event id', () => {
-  const HALF = 2_398;
-  /** A refund in our currency that names the purchase, or nothing at all when `bare`. */
-  const copy = (b: Bought, id: string, now: number, eventId: string, bare = false) => {
-    const object = { id: `${id}_${b.requestId}`, refund_amount: now, refund_currency: 'USD' };
-    return bare ? deliver('refund.created', object, eventId) : reversal(b, object, eventId);
-  };
-
-  it('is added up when its first copy found no purchase', async () => {
-    const b = await bought();
-    await copy(b, 'ref_a', HALF, `evt_a_${b.requestId}`);
-    // The first copy of the second half names nothing, so it changes nothing.
-    await copy(b, 'ref_b', CHARGED - HALF, `evt_b1_${b.requestId}`, true);
-    expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(HALF), plan: 'couple_full' });
-    expect(raised().join()).toContain('A charge with no purchase was refunded');
-
-    await copy(b, 'ref_b', CHARGED - HALF, `evt_b2_${b.requestId}`);
-    expect(await seen(b)).toEqual({
-      status: 'refunded',
-      refunded: sum(CHARGED),
-      plan: 'couple_free',
-    });
-    expect(await recorded(b, 'billing.refunded')).toBe(1);
-  });
-
-  it('never takes the plan when one half is sent again and again', async () => {
-    const b = await bought();
-    for (const n of [1, 2, 3]) await copy(b, 'ref_half', HALF, `evt_${n}_${b.requestId}`);
-    expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(HALF), plan: 'couple_full' });
-    expect(await recorded(b, 'billing.partially_refunded')).toBe(1);
-    expect(raised().join()).not.toContain('may add up');
-  });
-
-  it('never takes the plan when copies of one half arrive at the same time', async () => {
-    const b = await bought();
-    await Promise.all([1, 2, 3].map((n) => copy(b, 'ref_half', HALF, `evt_${n}_${b.requestId}`)));
-    expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(HALF), plan: 'couple_full' });
-    expect(await recorded(b, 'billing.partially_refunded')).toBe(1);
-  });
-
-  it('two different halves at the same time take the plan, recorded once', async () => {
-    const b = await bought();
-    await Promise.all([
-      copy(b, 'ref_x', HALF, `evt_x_${b.requestId}`),
-      copy(b, 'ref_y', CHARGED - HALF, `evt_y_${b.requestId}`),
-    ]);
-    expect(await seen(b)).toEqual({
-      status: 'refunded',
-      refunded: sum(CHARGED),
-      plan: 'couple_free',
-    });
-    expect(await recorded(b, 'billing.refunded')).toBe(1);
-    expect(await recorded(b, 'billing.partially_refunded')).toBe(1);
-  });
-});
-
-describe('a refund that cannot be compared with what was paid', () => {
-  it('keeps the plan and tells the operator when its currency is not given', async () => {
-    const b = await bought();
-    await refund(b, { now: CHARGED, currency: null });
-    expect(await seen(b)).toEqual({ status: 'paid', refunded: null, plan: 'couple_full' });
-    expect(raised().join()).toContain('cannot be compared');
-  });
-
-  it('keeps the plan when it is in another currency and the transaction is not given', async () => {
-    const b = await bought();
-    await refund(b, { now: 9_000, currency: 'EUR' });
-    expect(await seen(b)).toEqual({ status: 'paid', refunded: null, plan: 'couple_full' });
-    expect(raised().join()).toContain('cannot be compared');
-  });
-
-  it('keeps the plan when the transaction is only an id and the currency is not given', async () => {
-    const b = await bought();
-    await reversal(b, {
-      id: `ref_id_${b.requestId}`,
-      refund_amount: CHARGED,
-      transaction: 'tran_x',
-    });
-    expect(await seen(b)).toEqual({ status: 'paid', refunded: null, plan: 'couple_full' });
-    expect(raised().join()).toContain('cannot be compared');
-  });
-});
-
-describe("a refund in the buyer's currency", () => {
-  /** The buyer paid 44.00 EUR for our 47.97 USD; the transaction states no running total. */
-  const inEuro = (b: Bought, now: number) =>
-    reversal(b, {
-      id: `ref_eur_${now}_${b.requestId}`,
-      refund_amount: now,
-      refund_currency: 'EUR',
-      transaction: {
-        id: `tran_${b.requestId}`,
-        order: b.order,
-        amount_paid: 4_400,
-        currency: 'EUR',
-      },
-    });
-
-  it('keeps the same share of our sum, and takes the plan once it all went back', async () => {
-    const b = await bought();
-    await inEuro(b, 1_000);
-    // 47.97 × 10 / 44, rounded down.
-    expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(1_090), plan: 'couple_full' });
-    await inEuro(b, 3_400);
-    // The two shares fall a cent short by rounding alone: full, so all that was paid is shown.
-    expect(await seen(b)).toEqual({
-      status: 'refunded',
-      refunded: sum(CHARGED),
-      plan: 'couple_free',
-    });
-    expect(raised().join()).not.toContain('cannot be compared');
-  });
-});
-
-describe("refunds in the buyer's currency added up", () => {
-  it('leave one unit of rounding to each converted share', async () => {
-    const b = await bought();
-    const part = (now: number) =>
-      reversal(b, {
-        id: `ref_part_${now}_${b.requestId}`,
-        refund_amount: now,
-        refund_currency: 'EUR',
-        transaction: {
-          id: `tran_${b.requestId}`,
-          order: b.order,
-          amount_paid: 4_400,
-          currency: 'EUR',
-        },
-      });
-    await part(1_000);
-    await part(1_007);
-    // 1090 + 1097 so far; the last share, 2608, brings 4795: two short by rounding alone.
-    expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(2_187), plan: 'couple_full' });
-    await part(2_393);
-    expect(await seen(b)).toEqual({
-      status: 'refunded',
-      refunded: sum(CHARGED),
-      plan: 'couple_free',
-    });
-  });
-});
-
-describe('a refund that names the checkout by its id alone', () => {
-  it('finds the purchase', async () => {
-    const b = await bought();
-    const { providerCheckoutId } = await t.db.payment.findUniqueOrThrow({
-      where: { requestId: b.requestId },
-    });
-    await deliver('refund.created', {
-      id: `ref_checkout_${b.requestId}`,
-      refund_amount: CHARGED,
-      refund_currency: 'USD',
-      checkout: providerCheckoutId,
-    });
-    expect(await seen(b)).toMatchObject({ status: 'refunded', plan: 'couple_free' });
-  });
-});
-
-describe('a transaction given as its id alone', () => {
-  it('adds a refund in our currency, and takes the plan once it all went back', async () => {
-    const b = await bought();
-    const byId = (now: number) =>
-      reversal(b, {
-        id: `ref_${now}_${b.requestId}`,
-        refund_amount: now,
-        refund_currency: 'USD',
-        transaction: `tran_${b.requestId}`,
-      });
-    await byId(1_000);
-    expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(1_000), plan: 'couple_full' });
-    await byId(CHARGED - 1_000);
-    expect(await seen(b)).toEqual({
-      status: 'refunded',
-      refunded: sum(CHARGED),
-      plan: 'couple_free',
-    });
-  });
-});
-
 describe('money returned for a renewal of a studio subscription', () => {
   const DAY = 86_400_000;
 
   /** A paid studio subscription, or a held one when its order charged only `charged`. */
-  async function subscribed(charged?: number) {
+  async function subscribed(charged?: number, sparse = false) {
     const s = await studio(t, null);
     const { requestId } = await ok(
       s.client.post<CheckoutDto>(`${s.base}/billing/checkout`, { planKey: 'studio_start' }),
@@ -394,7 +146,13 @@ describe('money returned for a renewal of a studio subscription', () => {
       request_id: requestId,
       status: 'completed',
       product: { id: payment.providerProductId },
-      order: { id: order, amount: charged ?? payment.amountMinor, currency: 'USD' },
+      order: {
+        id: order,
+        transaction: sparse ? undefined : `tran_${requestId}`,
+        amount: charged ?? payment.amountMinor,
+        amount_paid: sparse ? undefined : (charged ?? payment.amountMinor),
+        currency: 'USD',
+      },
       subscription: {
         id: `sub_${requestId}`,
         product: payment.providerProductId,
@@ -404,7 +162,24 @@ describe('money returned for a renewal of a studio subscription', () => {
       },
       metadata: { requestId },
     });
-    // A renewal carries the purchase's checkout and metadata; only its order is its own.
+    const charge = {
+      id: 'tran_' + requestId,
+      order,
+      status: 'paid',
+      amount_paid: charged ?? payment.amountMinor,
+      refunded_amount: null,
+    };
+    if (sparse) {
+      const read = vi.spyOn(fake, 'getCheckout').mockResolvedValue({
+        id: payment.providerCheckoutId,
+        status: 'completed',
+        order: { id: order, transaction: charge.id, amount_paid: charge.amount_paid },
+      });
+      onTestFinished(() => read.mockRestore());
+    }
+    const list = vi.spyOn(fake, 'transactions').mockResolvedValue([charge]);
+    onTestFinished(() => list.mockRestore());
+    // A renewal can carry the purchase's checkout and metadata with only its order to tell it apart.
     const renewal = (type: string, extra: object = {}) =>
       reversal(
         { requestId, order: `${order}_r1` },
@@ -417,7 +192,7 @@ describe('money returned for a renewal of a studio subscription', () => {
         undefined,
         type,
       );
-    return { s, requestId, order, payment, amount: payment.amountMinor, renewal };
+    return { s, requestId, order, payment, amount: payment.amountMinor, renewal, charge, list };
   }
 
   const state = async (s: Studio, requestId: string) => {
@@ -431,7 +206,7 @@ describe('money returned for a renewal of a studio subscription', () => {
   };
 
   it('leaves the purchase paid and the subscription running after a refund', async () => {
-    const { s, requestId, amount, renewal } = await subscribed();
+    const { s, requestId, amount, renewal } = await subscribed(undefined, true);
     await renewal('refund.created', {
       refund_amount: amount,
       refund_currency: 'USD',
@@ -448,15 +223,40 @@ describe('money returned for a renewal of a studio subscription', () => {
     expect(raised().join()).toContain('A charge other than the purchase was refunded');
   });
 
-  it('leaves the purchase paid and the subscription running after a dispute', async () => {
-    const { s, requestId, renewal } = await subscribed();
-    await renewal('dispute.created');
-    expect(await state(s, requestId)).toEqual({ status: 'paid', refunded: null, active: true });
-    expect(raised().join()).toContain('A charge other than the purchase was disputed');
+  it.each(['refund', 'dispute'])('alerts on a renewal %s of a held purchase', async (kind) => {
+    const { s, requestId, renewal } = await subscribed(100);
+    await renewal(kind + '.created', { transaction: 'tran_r1_' + requestId });
+    await renewal(kind + '.created');
+    expect(await state(s, requestId)).toEqual({ status: 'held', refunded: null, active: false });
+    expect(raised().filter((m) => m.includes('A charge other than the purchase'))).toHaveLength(2);
   });
 
-  /** A refund or dispute that names the purchase's checkout but no order: either charge. */
-  const untold = (payment: Payment, type: string, extra: object = {}) =>
+  it.each(['order alone', 'transaction and order'])(
+    'leaves the purchase paid and the subscription running after a dispute with %s',
+    async (shape) => {
+      const sparse = shape === 'order alone';
+      const { s, requestId, renewal } = await subscribed(undefined, sparse);
+      await renewal('dispute.created', sparse ? {} : { transaction: 'tran_r1_' + requestId });
+      expect(await state(s, requestId)).toEqual({ status: 'paid', refunded: null, active: true });
+      expect(raised().join()).toContain('A charge other than the purchase was disputed');
+    },
+  );
+
+  it('uses an expanded order only when the event omits the transaction id', async () => {
+    const { payment, requestId, charge, s } = await subscribed();
+    const checkout = payment.providerCheckoutId;
+    const order = { id: 'ord_renewal' };
+    await deliver('dispute.created', { checkout, transaction: { order } });
+    expect(raised()).toEqual([
+      `A charge other than the purchase was disputed: payment ${payment.id}, order ord_renewal`,
+    ]);
+    alerts.mockClear();
+    await deliver('dispute.created', { checkout, order, transaction: charge.id });
+    expect(raised()).toEqual([]);
+    expect(await state(s, requestId)).toEqual({ status: 'paid', refunded: null, active: true });
+  });
+
+  const untold = (payment: Payment, type: string, extra: object) =>
     deliver(type, {
       id: `${type}_untold_${payment.requestId}`,
       checkout: { id: payment.providerCheckoutId, request_id: payment.requestId },
@@ -464,70 +264,43 @@ describe('money returned for a renewal of a studio subscription', () => {
       ...extra,
     });
 
-  it.each([
-    ['refund.created', 'refunded'],
-    ['dispute.created', 'disputed'],
-  ])('changes nothing and says so when the charge of a %s cannot be told', async (type, taken) => {
-    const { s, requestId, payment, amount } = await subscribed();
-    await untold(payment, type, { refund_amount: amount, refund_currency: 'USD' });
-    expect(await state(s, requestId)).toEqual({ status: 'paid', refunded: null, active: true });
-    const message = raised().find((text) => text.startsWith('Cannot tell'));
-    expect(message).toBe(
-      `Cannot tell which charge was ${taken}: payment ${payment.id}, order unknown; ` +
-        `nothing was changed, check it at the provider`,
-    );
-    expect(raised().join()).not.toContain('A charge other than the purchase');
-  });
-
-  it.each([
-    ['refund.created', 'refunded'],
-    ['dispute.created', 'disputed'],
-  ])(
-    'asks to check a held subscription when the charge of a %s cannot be told',
-    async (type, taken) => {
-      const { requestId, payment } = await subscribed(100);
-      const held = await t.db.payment.findUniqueOrThrow({ where: { requestId } });
-      expect(held.status).toBe('held');
-      const before = await t.db.studioSubscription.findFirstOrThrow({
-        where: { purchaseRequestId: requestId },
-      });
-      await untold(payment, type, { refund_amount: 100, refund_currency: 'USD' });
-      expect(await t.db.payment.findUniqueOrThrow({ where: { requestId } })).toEqual(held);
-      expect(
-        await t.db.studioSubscription.findFirstOrThrow({ where: { purchaseRequestId: requestId } }),
-      ).toEqual(before);
-      expect(raised().find((text) => text.startsWith('Cannot tell'))).toBe(
-        `Cannot tell which charge was ${taken}: payment ${payment.id}, order unknown; ` +
-          `nothing was changed, check it at the provider; ` +
-          `it is held: check whether its subscription is still charged`,
-      );
+  it.each(['refund.created', 'dispute.created'])(
+    'checks the purchase for %s without an order or transaction, including held purchases',
+    async (type) => {
+      for (const charged of [undefined, 100]) {
+        const { payment, requestId, amount, list } = await subscribed(charged);
+        const purchase = () => t.db.payment.findUniqueOrThrow({ where: { requestId } });
+        const subscription = () =>
+          t.db.studioSubscription.findFirstOrThrow({
+            where: { purchaseRequestId: requestId },
+          });
+        const before = await purchase();
+        const sub = await subscription();
+        expect(before.status).toBe(charged ? 'held' : 'paid');
+        alerts.mockClear();
+        list.mockClear();
+        await untold(payment, type, { refund_amount: charged ?? amount, refund_currency: 'USD' });
+        expect(list).toHaveBeenCalledOnce();
+        expect(await purchase()).toEqual(before);
+        expect(await subscription()).toEqual(sub);
+        expect(raised()).toEqual([]);
+      }
     },
   );
 
-  it('adds a refund whose first copy could not be told once a copy names the order', async () => {
-    const { requestId, order, payment } = await subscribed();
-    const paid = payment.paidAmountMinor ?? payment.amountMinor;
-    const half = Math.floor(paid / 2);
-    const named = (id: string, now: number) =>
-      reversal(
-        { requestId, order },
-        { id: `${id}_${requestId}`, refund_amount: now, refund_currency: 'USD' },
-      );
-    await named('ref_first', half);
-    await untold(payment, 'refund.created', {
-      id: `ref_second_${requestId}`,
-      refund_amount: paid - half,
-      refund_currency: 'USD',
-    });
-    expect(await t.db.payment.findUniqueOrThrow({ where: { requestId } })).toMatchObject({
-      status: 'paid',
-      refundedAmountMinor: half,
-    });
-    await named('ref_second', paid - half);
-    expect(await t.db.payment.findUniqueOrThrow({ where: { requestId } })).toMatchObject({
-      status: 'refunded',
-      refundedAmountMinor: paid,
-    });
+  it('settles a second half when a later copy names the order and the record catches up', async () => {
+    const b = await subscribed();
+    const { requestId, payment, amount, list, charge } = b;
+    const half = Math.floor(amount / 2);
+    const first = { id: 'ref_first_' + requestId, refund_amount: half, refund_currency: 'USD' };
+    const second = { ...first, id: 'ref_second_' + requestId, refund_amount: amount - half };
+    list.mockResolvedValue([{ ...charge, status: 'partialRefund', refunded_amount: half }]);
+    await reversal(b, first);
+    await untold(payment, 'refund.created', second);
+    expect(await state(b.s, requestId)).toMatchObject({ status: 'paid', refunded: half });
+    list.mockResolvedValue([{ ...charge, status: 'refunded', refunded_amount: amount }]);
+    await reversal(b, second);
+    expect(await state(b.s, requestId)).toMatchObject({ status: 'refunded', refunded: amount });
   });
 });
 
@@ -547,5 +320,473 @@ describe('two events for a payment whose wedding has just gone', () => {
         t.db.$queryRaw`SELECT 1 FROM "Payment" WHERE "id" = ${read.id} FOR UPDATE NOWAIT`,
       ).rejects.toThrow();
     });
+  });
+});
+
+const daily = () => t.app.get(Reconciliation).run(new Date());
+
+it('shows partial money once, then the full amount including tax despite stale copies', async () => {
+  const b = await bought();
+  expect((await seen(b)).refunded).toBeNull();
+  b.record(1200);
+  await Promise.all([b.signal(), b.signal()]);
+  expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(1200), plan: 'couple_full' });
+  b.record(500);
+  await b.signal();
+  expect(await recorded(b, 'billing.partially_refunded')).toBe(1);
+  expect((await seen(b)).refunded).toEqual(sum(1200));
+  b.record(5000);
+  await deliver('refund.created', { checkout: b.checkout });
+  await b.signal();
+  expect(await seen(b)).toEqual({
+    status: 'refunded',
+    refunded: sum(CHARGED),
+    plan: 'couple_free',
+  });
+  expect(await recorded(b, 'billing.refunded')).toBe(1);
+});
+
+it('reports a positive refund smaller than one local minor unit once', async () => {
+  const b = await bought();
+  b.record(1, { amount_paid: 5000, currency: 'EUR' });
+  await b.signal();
+  await daily();
+  const payment = await t.db.payment.findUniqueOrThrow({ where: { requestId: b.requestId } });
+  expect(raised()).toEqual(['Cannot convert partial refund for payment ' + payment.id]);
+  expect(await seen(b)).toEqual({ status: 'paid', refunded: null, plan: 'couple_full' });
+});
+
+it('converts the cumulative share once from the buyer’s currency', async () => {
+  const b = await bought();
+  const euro = { amount_paid: 4400, currency: 'EUR' };
+  b.record(1000, euro);
+  await b.signal();
+  expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(1090), plan: 'couple_full' });
+  b.record(4399, euro);
+  await b.signal();
+  expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(4795), plan: 'couple_full' });
+  b.record(4400, { ...euro, status: 'refunded' });
+  await b.signal();
+  expect(await seen(b)).toEqual({
+    status: 'refunded',
+    refunded: sum(CHARGED),
+    plan: 'couple_free',
+  });
+});
+
+it('alerts when no payment can be found and checks a later copy by request id', async () => {
+  const b = await bought();
+  b.record(CHARGED);
+  await deliver('refund.created', { id: 'ref_lost' });
+  expect(raised().join()).toContain('A charge with no purchase was refunded');
+  expect((await seen(b)).plan).toBe('couple_full');
+  await deliver('refund.created', { id: 'ref_lost', metadata: { requestId: b.requestId } });
+  expect((await seen(b)).plan).toBe('couple_free');
+});
+
+it.each(['offline', 'paid', 'unreadable', 'wrong order'])(
+  'recovers a committed webhook when the transaction search is %s',
+  async (state) => {
+    const b = await bought();
+    const eventId = 'evt_' + b.requestId;
+    const committed: boolean[] = [];
+    if (state === 'offline')
+      b.list.mockImplementation(async () => {
+        const event = await t.db.webhookEvent.findFirst({ where: { eventId } });
+        committed.push(event?.processedAt instanceof Date);
+        throw new Error('down');
+      });
+    if (state === 'unreadable') b.record(CHARGED, { amount_paid: null });
+    if (state === 'wrong order') {
+      const row = b.record(CHARGED);
+      const page = vi.spyOn(fake, 'transactionPage').mockResolvedValue({
+        items: [{ ...row, order: 'other' }],
+        pagination: {
+          current_page: 1,
+          prev_page: null,
+          next_page: null,
+          total_pages: 1,
+          total_records: 1,
+        },
+      });
+      onTestFinished(() => page.mockRestore());
+    }
+    const signal = () =>
+      deliver(
+        'refund.created',
+        {
+          transaction: {
+            id: b.id,
+            status: 'refunded',
+            amount_paid: CHARGED,
+            refunded_amount: CHARGED,
+          },
+        },
+        eventId,
+      );
+    await signal();
+    await b.signal();
+    if (state === 'offline') expect(committed).toEqual([true, true]);
+    expect(raised()).toHaveLength(state === 'paid' ? 0 : 1);
+    expect(await seen(b)).toEqual({ status: 'paid', refunded: null, plan: 'couple_full' });
+    if (state === 'wrong order') vi.mocked(fake.transactionPage).mockRestore();
+    b.record(CHARGED);
+    await signal();
+    expect((await seen(b)).status).toBe('paid');
+    await daily();
+    expect((await seen(b)).status).toBe('refunded');
+    expect(await recorded(b, 'billing.refunded')).toBe(1);
+  },
+);
+
+it('grows a partial refund after a dispute without restoring access or repeating activity', async () => {
+  const b = await bought();
+  b.record(0, { status: 'chargedBack' });
+  await b.signal();
+  for (const amount of [1000, 1500, 1200]) {
+    b.record(amount);
+    await Promise.all([b.signal(), daily()]);
+    expect(await seen(b)).toEqual({
+      status: 'disputed',
+      refunded: sum(amount === 1000 ? 1000 : 1500),
+      plan: 'couple_free',
+    });
+  }
+  b.record(0, { status: 'chargeback' });
+  await daily();
+  expect(await recorded(b, 'billing.disputed')).toBe(1);
+  expect(await recorded(b, 'billing.partially_refunded')).toBe(2);
+  expect((await seen(b)).refunded).toEqual(sum(1500));
+});
+
+it('records a chargeback once even with the full amount returned, and never reopens a refund', async () => {
+  const b = await bought();
+  b.record(CHARGED, { status: 'chargedBack' });
+  await Promise.all([b.signal(), daily()]);
+  await deliver('dispute.created', { order: b.order });
+  expect(await seen(b)).toEqual({ status: 'disputed', refunded: null, plan: 'couple_free' });
+  expect(await recorded(b, 'billing.disputed')).toBe(1);
+  b.record(CHARGED);
+  await Promise.all([b.signal(), daily()]);
+  b.record(CHARGED, { status: 'chargeback' });
+  await daily();
+  expect((await seen(b)).status).toBe('refunded');
+  expect(await recorded(b, 'billing.refunded')).toBe(1);
+});
+
+it.each([PRICE, CHARGED])(
+  'recovers checkout before an early refund of %i with tax',
+  async (amount) => {
+    const f = await couple(t, 'early-' + amount + '@example.test');
+    const { requestId } = await ok(
+      f.client.post<CheckoutDto>(f.base + '/billing/checkout', {}),
+      201,
+    );
+    const payment = await t.db.payment.findUniqueOrThrow({ where: { requestId } });
+    const order = 'ord_' + requestId;
+    const id = 'tran_' + requestId;
+    const full = amount === CHARGED;
+    const list = vi.spyOn(fake, 'transactions').mockResolvedValue([
+      {
+        id,
+        order,
+        currency: 'USD',
+        amount_paid: CHARGED,
+        refunded_amount: amount,
+        status: full ? 'refunded' : 'partialRefund',
+      },
+    ]);
+    const checkout = {
+      id: payment.providerCheckoutId!,
+      status: 'completed',
+      request_id: requestId,
+      order: {
+        id: order,
+        transaction: id,
+        amount: PRICE,
+        amount_paid: CHARGED,
+        tax_amount: 897,
+        currency: 'USD',
+      },
+    };
+    const read = vi.spyOn(fake, 'getCheckout').mockResolvedValue(checkout);
+    onTestFinished(() => {
+      read.mockRestore();
+      list.mockRestore();
+    });
+    await reversal({ requestId, order }, { transaction: { id, status: 'refunded' } });
+    expect(await t.db.payment.findUniqueOrThrow({ where: { requestId } })).toEqual(payment);
+    expect(read).not.toHaveBeenCalled();
+    await daily();
+    await deliver('checkout.completed', checkout);
+    const b = { f, requestId, order };
+    expect(await seen(b)).toEqual({
+      status: full ? 'refunded' : 'paid',
+      refunded: sum(amount),
+      plan: full ? 'couple_free' : 'couple_full',
+    });
+    expect(await recorded(b, 'billing.paid')).toBe(1);
+  },
+);
+
+it.each(['accept', 'refund'])('serializes accept.cli and a refund with %s first', async (first) => {
+  const b = await bought(true);
+  b.record(CHARGED);
+  // Both calls must have read "held" before the first one releases the wedding lock.
+  const effects = t.app.get(PaymentEffects) as unknown as {
+    lockOwner(payment: Payment, tx: Tx): Promise<Payment | null>;
+  };
+  const lock = effects.lockOwner.bind(effects);
+  let locked!: () => void, waiting!: () => void;
+  const acquired = new Promise<void>((resolve) => {
+    locked = resolve;
+  });
+  const second = new Promise<void>((resolve) => {
+    waiting = resolve;
+  });
+  const spy = vi
+    .spyOn(effects, 'lockOwner')
+    .mockImplementationOnce(async (payment, tx) => {
+      const current = await lock(payment, tx);
+      locked();
+      await second;
+      return current;
+    })
+    .mockImplementationOnce((payment, tx) => {
+      waiting();
+      return lock(payment, tx);
+    });
+  onTestFinished(() => spy.mockRestore());
+  const accept = () => t.app.get(Reconciliation).accept(b.requestId);
+  const result = async () =>
+    accept().then(
+      () => 'accepted',
+      (e) => e.code,
+    );
+  const accepting = first === 'accept' ? result() : acquired.then(result);
+  const reversing = first === 'refund' ? b.signal() : acquired.then(() => b.signal());
+  const [outcome] = await Promise.all([accepting, reversing]);
+  expect(outcome).toBe(first === 'accept' ? 'accepted' : 'conflict');
+  expect((await seen(b)).status).toBe('refunded');
+  expect(await recorded(b, 'billing.refunded')).toBe(1);
+  expect(await recorded(b, 'billing.accepted')).toBe(first === 'accept' ? 1 : 0);
+  await expect(accept()).rejects.toMatchObject({ code: 'conflict' });
+});
+
+it('ignores a partial answer that arrives after daily settlement', async () => {
+  const b = await bought();
+  const part = b.record(1200);
+  let resume!: () => void;
+  const paused = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  b.list.mockImplementationOnce(async () => {
+    await paused;
+    return [part];
+  });
+  const delayed = b.signal();
+  await vi.waitFor(() => expect(b.list).toHaveBeenCalledOnce());
+  b.record(CHARGED);
+  await daily();
+  resume();
+  await delayed;
+  expect(await seen(b)).toEqual({
+    status: 'refunded',
+    refunded: sum(CHARGED),
+    plan: 'couple_free',
+  });
+  expect(await recorded(b, 'billing.partially_refunded')).toBe(0);
+});
+
+describe('refund signals after a checkout without a transaction id', () => {
+  const buy = () => bought(false, true);
+  const paid = (amount: number | null) => ({
+    status: 'paid',
+    refunded: amount === null ? null : sum(amount),
+    plan: 'couple_full',
+  });
+  const full = { status: 'refunded', refunded: sum(CHARGED), plan: 'couple_free' };
+  const half = 2398;
+
+  it.each(['stale copy', 'full refund'])(
+    'shows the partial total and tax through a %s',
+    async (next) => {
+      const b = await buy();
+      expect((await seen(b)).refunded).toBeNull();
+      const refund = (now: number, total: number) => {
+        const transaction = b.record(total, { amount: PRICE });
+        return reversal(b, {
+          id: 'ref_' + now,
+          refund_amount: now,
+          refund_currency: 'USD',
+          transaction,
+        });
+      };
+      await refund(1200, 1200);
+      expect(await seen(b)).toEqual(paid(1200));
+      if (next === 'stale copy') {
+        await refund(500, 1700);
+        await refund(1200, 1200);
+        expect(await seen(b)).toEqual(paid(1700));
+      } else {
+        await refund(CHARGED - 1200, CHARGED);
+        expect(await seen(b)).toEqual(full);
+      }
+    },
+  );
+
+  it('follows separate refunds without totals, a duplicate event and an overpayment', async () => {
+    const b = await buy();
+    const signal = (id: string, now: number, eventId?: string) =>
+      reversal(b, { id, refund_amount: now, refund_currency: 'USD' }, eventId);
+    b.record(400);
+    await signal('ref_a', 400, 'evt_a_' + b.requestId);
+    await signal('ref_copy', 400, 'evt_a_' + b.requestId);
+    b.record(600);
+    await signal('ref_b', 200, 'evt_b_' + b.requestId);
+    expect(await seen(b)).toEqual(paid(600));
+    b.record(5000);
+    await signal('ref_c', 5000);
+    await signal('ref_d', 5000);
+    expect(await seen(b)).toEqual(full);
+  });
+
+  it('leaves out money returned on a different order', async () => {
+    const b = await buy();
+    await reversal(
+      { ...b, order: b.order + '_renewal' },
+      {
+        id: 'ref_else',
+        refund_amount: 1200,
+        refund_currency: 'USD',
+      },
+    );
+    expect(await seen(b)).toEqual(paid(null));
+    expect(raised().join()).toContain('A charge other than the purchase was refunded');
+  });
+
+  it.each([
+    [400, 2, false],
+    [400, 2, true],
+    [half, 3, false],
+    [half, 3, true],
+  ] as const)(
+    'counts %i once across %i event ids (concurrent=%s)',
+    async (amount, count, concurrent) => {
+      const b = await buy();
+      b.record(amount);
+      const copy = (n: number) =>
+        reversal(
+          b,
+          {
+            id: 'ref_once_' + b.requestId,
+            refund_amount: amount,
+            refund_currency: 'USD',
+          },
+          'evt_' + n + b.requestId,
+        );
+      const copies = Array.from({ length: count }, (_, i) => i);
+      if (concurrent) await Promise.all(copies.map(copy));
+      else for (const n of copies) await copy(n);
+      expect(await seen(b)).toEqual(paid(amount));
+      expect(await recorded(b, 'billing.partially_refunded')).toBe(1);
+      expect(raised()).toEqual([]);
+    },
+  );
+
+  it('finds the second half on redelivery after a copy that named no purchase', async () => {
+    const b = await buy();
+    b.record(half);
+    await reversal(b, { id: 'ref_a', refund_amount: half, refund_currency: 'USD' });
+    const second = { id: 'ref_b', refund_amount: CHARGED - half, refund_currency: 'USD' };
+    b.record(CHARGED);
+    await deliver('refund.created', second);
+    expect(await seen(b)).toEqual(paid(half));
+    expect(raised().join()).toContain('A charge with no purchase was refunded');
+    await reversal(b, second);
+    expect(await seen(b)).toEqual(full);
+    expect(await recorded(b, 'billing.refunded')).toBe(1);
+  });
+
+  it('records both steps when simultaneous halves see successive transaction totals', async () => {
+    const b = await buy();
+    const first = b.record(half);
+    const last = b.record(CHARGED);
+    b.list.mockResolvedValueOnce([first]).mockImplementationOnce(async () => {
+      await vi.waitFor(async () => expect(await recorded(b, 'billing.partially_refunded')).toBe(1));
+      return [last];
+    });
+    await Promise.all([
+      reversal(b, { id: 'ref_x', refund_amount: half, refund_currency: 'USD' }),
+      reversal(b, { id: 'ref_y', refund_amount: CHARGED - half, refund_currency: 'USD' }),
+    ]);
+    expect(await seen(b)).toEqual(full);
+    expect(await recorded(b, 'billing.partially_refunded')).toBe(1);
+    expect(await recorded(b, 'billing.refunded')).toBe(1);
+  });
+
+  it.each([
+    { refund_amount: CHARGED },
+    { refund_amount: 9000, refund_currency: 'EUR' },
+    { refund_amount: CHARGED, transaction: 'tran_x' },
+    { refund_currency: 'USD' },
+    {},
+  ])('keeps a paid transaction for an incomplete or foreign signal %j', async (signal) => {
+    const b = await buy();
+    await reversal(b, { id: 'ref_sparse', ...signal });
+    expect(await seen(b)).toEqual(paid(null));
+    expect(b.list).toHaveBeenCalled();
+  });
+
+  it.each([
+    [1000, 3400],
+    [1000, 1007, 2393],
+  ])('converts the cumulative euro refund starting at %i then %i', async (...parts: number[]) => {
+    const b = await buy();
+    const transaction = { id: b.id, order: b.order, amount_paid: 4400, currency: 'EUR' };
+    let total = 0;
+    for (const now of parts) {
+      total += now;
+      b.record(total, { ...transaction, status: total === 4400 ? 'refunded' : 'partialRefund' });
+      await reversal(b, {
+        id: 'ref_eur_' + now,
+        refund_amount: now,
+        refund_currency: 'EUR',
+        transaction,
+      });
+      if (total === 1000) expect(await seen(b)).toEqual(paid(1090));
+      if (total === 2007) expect(await seen(b)).toEqual(paid(2188));
+    }
+    expect(await seen(b)).toEqual(full);
+    expect(raised()).toEqual([]);
+  });
+
+  it('finds the whole refund by checkout id alone', async () => {
+    const b = await buy();
+    b.record(CHARGED);
+    await deliver('refund.created', {
+      id: 'ref_checkout_' + b.requestId,
+      refund_amount: CHARGED,
+      refund_currency: 'USD',
+      checkout: b.checkout,
+    });
+    expect(await seen(b)).toEqual(full);
+  });
+
+  it('finds both refunds with an unexpanded transaction', async () => {
+    const b = await buy();
+    const byId = (now: number) =>
+      reversal(b, {
+        id: 'ref_' + now,
+        refund_amount: now,
+        refund_currency: 'USD',
+        transaction: b.id,
+      });
+    b.record(1000);
+    await byId(1000);
+    expect(await seen(b)).toEqual(paid(1000));
+    b.record(CHARGED);
+    await byId(CHARGED - 1000);
+    expect(await seen(b)).toEqual(full);
   });
 });

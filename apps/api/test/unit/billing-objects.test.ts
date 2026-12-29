@@ -34,6 +34,47 @@ const transaction = {
 const checkout = { id: 'ch_1', request_id: 'req_1', metadata, mode: 'test' };
 
 describe('provider objects', () => {
+  it.each(['', '  \t\n'])('treats blank identifiers %j as absent in both forms', (blank) => {
+    expect(checkoutObject.safeParse({ id: blank }).success).toBe(false);
+    expect(subscriptionObject.safeParse({ id: blank }).success).toBe(false);
+    for (const ref of [blank, { id: blank }]) {
+      const page = checkoutObject.parse({
+        ...checkout,
+        request_id: blank,
+        metadata: { requestId: blank },
+        subscription: ref,
+        order: { id: blank, transaction: ref },
+      });
+      expect(page.request_id).toBeUndefined();
+      expect(page.metadata.requestId).toBeUndefined();
+      expect(page.subscriptionId).toBeUndefined();
+      expect(page.order?.id).toBeUndefined();
+      expect(page.order?.transaction).toBeUndefined();
+      expect(checkoutObject.parse({ ...checkout, order: ref }).order?.id).toBeUndefined();
+      expect(subscriptionObject.parse({ ...subscription, customer: ref }).customer).toBeUndefined();
+      const reversal = reversalObject.parse({
+        id: blank,
+        transaction: ref,
+        checkout: ref,
+        order: ref,
+        subscription: ref,
+      });
+      expect(reversal.id).toBeUndefined();
+      expect(reversal.transaction?.id).toBeUndefined();
+      expect(reversal.checkoutId).toBeUndefined();
+      expect(reversal.order).toBeUndefined();
+      expect(reversal.subscription).toBeUndefined();
+      const nested = reversalObject.parse({
+        checkout: { ...checkout, request_id: blank },
+        transaction: { ...transaction, id: blank, order: ref, subscription: ref },
+      });
+      expect(nested.checkout?.request_id).toBeUndefined();
+      expect(nested.transaction?.id).toBeUndefined();
+      expect(nested.transaction?.order).toBeUndefined();
+      expect(nested.transaction?.subscription).toBeUndefined();
+    }
+  });
+
   it('reads a checkout with its subscription expanded or as an id', () => {
     const nested = checkoutObject.parse({
       ...checkout,

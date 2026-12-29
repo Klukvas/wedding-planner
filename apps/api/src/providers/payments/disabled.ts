@@ -11,9 +11,11 @@ export class DisabledPayments implements PaymentProvider {
   readonly cancelSubscription = refuse;
   readonly changeSubscription = refuse;
   readonly customerPortalUrl = refuse;
+  readonly getSubscription = refuse;
+  readonly cancelImmediately = refuse;
+  readonly transactionPage = refuse;
   readonly getCheckout = refuse;
   readonly listSubscriptions = refuse;
-  readonly listTransactions = refuse;
 
   parseWebhook(): never {
     throw new AppError('not_found');

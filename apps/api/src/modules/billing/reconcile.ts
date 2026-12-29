@@ -6,19 +6,22 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { SUBSCRIPTION_STATUSES } from '@wp/core/entitlements';
 import type { Db, Payment } from '@wp/db';
+import type { Redis } from 'ioredis';
 import type { Logger } from '../../common/logger.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
 import { NotificationLease } from '../../infra/notification-lease.js';
-import { DB, LOGGER } from '../../infra/tokens.js';
-import { PAYMENTS, requireSales, type PaymentProvider } from '../../providers/payments/payments.js';
+import { DB, LOGGER, REDIS } from '../../infra/tokens.js';
+import { readCharges } from '../../providers/payments/charges.js';
+import {
+  PAYMENTS,
+  requireSales,
+  type PaymentProvider,
+  type ReversalStatus,
+} from '../../providers/payments/payments.js';
 import { BillingAlerts } from './alerts.js';
 import { PaymentEffects } from './effects.js';
-import {
-  checkoutObject,
-  reversalObject,
-  subscriptionObject,
-  transactionObject,
-} from './objects.js';
+import { checkoutObject, providerReference, subscriptionObject } from './objects.js';
+import { SubscriptionRefunds } from './subscription-refunds.js';
 
 /** A checkout nobody finished for this long is given up. */
 const PENDING_DAYS = 7;
@@ -26,16 +29,19 @@ const PENDING_DAYS = 7;
 const RECHECK_DAYS = 30;
 /** Event contents are only for looking into problems; the ids in them are not kept longer. */
 const PAYLOAD_DAYS = 90;
-const TRANSACTIONS_READ = 1000;
+const CHARGE_DAYS = 90;
+const MISSING_CHARGES_PER_RUN = 200;
 const DAY_MS = 86_400_000;
 
 @Injectable()
 export class Reconciliation implements OnModuleInit {
   constructor(
     @Inject(DB) private readonly db: Db,
+    @Inject(REDIS) private readonly redis: Redis,
     @Inject(PAYMENTS) private readonly provider: PaymentProvider,
     @Inject(LOGGER) private readonly logger: Logger,
     private readonly effects: PaymentEffects,
+    private readonly refunds: SubscriptionRefunds,
     private readonly alerts: BillingAlerts,
     private readonly lease: NotificationLease,
     private readonly cron: CronRegistry,
@@ -63,7 +69,12 @@ export class Reconciliation implements OnModuleInit {
       stages.push(
         ['checkouts', () => this.checkouts(now)],
         ['subscriptions', () => this.subscriptions()],
-        ['reversals', () => this.reversals()],
+        ['charges', () => this.missingCharges(new Date(now.getTime() - CHARGE_DAYS * DAY_MS))],
+        ['alerts', () => this.reversalAlerts(now)],
+        ['refunded', () => this.reversals('refunded')],
+        ['partialRefund', () => this.reversals('partialRefund')],
+        ['chargeback', () => this.reversals('chargeback')],
+        ['refunds', () => this.refunds.daily(this.effects, now)],
       );
     }
     const failed: string[] = [];
@@ -101,7 +112,7 @@ export class Reconciliation implements OnModuleInit {
   }
 
   /** One bad record must not keep the others from being checked. */
-  private async each<T>(items: readonly T[], work: (item: T) => Promise<void>): Promise<void> {
+  private async each<T>(items: readonly T[], work: (item: T) => Promise<unknown>): Promise<void> {
     for (const item of items) {
       try {
         await work(item);
@@ -157,9 +168,17 @@ export class Reconciliation implements OnModuleInit {
     const list = await this.provider.listSubscriptions();
     await this.each(list, async (raw) => {
       const parsed = subscriptionObject.safeParse(raw);
-      if (!parsed.success) return;
+      if (!parsed.success)
+        return this.alerts.tell(
+          'subscription-unreadable',
+          'Unreadable subscription in reconciliation',
+        );
       const status = SUBSCRIPTION_STATUSES.find((s) => s === parsed.data.status);
-      if (!status) return;
+      if (!status)
+        return this.alerts.tell(
+          `subscription-status:${parsed.data.id}`,
+          `Unknown status for subscription ${parsed.data.id}`,
+        );
       await this.alerts.transaction(async (tx, alert, defer) => {
         await this.effects.subscriptionChanged(parsed.data, status, read, tx, alert, defer, {
           authoritative: true,
@@ -172,36 +191,82 @@ export class Reconciliation implements OnModuleInit {
     });
   }
 
-  /**
-   * Refunds and disputes whose webhook was lost. A partial refund only records its sum; the
-   * same answer read again changes nothing. A transaction whose order is no purchase's own,
-   * such as a renewal, is left alone: a subscription follows its own state.
-   */
-  private async reversals(): Promise<void> {
-    const list = await this.provider.listTransactions(TRANSACTIONS_READ);
-    await this.each(list, async (raw) => {
-      const parsed = transactionObject.safeParse(raw);
-      if (!parsed.success) return;
-      const { status, order } = parsed.data;
-      const kind =
-        status === 'refunded' || status === 'partialRefund'
-          ? 'refund'
-          : status === 'chargedBack' || status === 'chargeback'
-            ? 'dispute'
-            : null;
-      if (!kind || !order) return;
-      const applies = await this.db.payment.findFirst({
+  /** A listed refund can omit its order, leaving only the transaction id to match. */
+  private async missingCharges(since: Date): Promise<void> {
+    // New purchases join behind those waiting. A row can leave the queue between runs,
+    // so resume by its stable position rather than by the number of rows already tried.
+    const key = `billing:missing-charges:${this.provider.name}`;
+    const page = (cursor?: string | null) =>
+      this.db.payment.findMany({
         where: {
           provider: this.provider.name,
-          providerPaymentId: order,
-          status: kind === 'refund' ? { not: 'refunded' } : { in: ['paid', 'held'] },
+          providerCheckoutId: { not: null },
+          OR: [
+            { providerPaymentId: { not: null }, providerTransactionId: null },
+            { providerPaymentId: null, status: { in: ['paid', 'held', 'disputed', 'refunded'] } },
+          ],
+          createdAt: { gte: since },
         },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        cursor: cursor ? { id: cursor } : undefined,
+        // The cursor can still be eligible. Look past it and the batch to detect the end.
+        take: MISSING_CHARGES_PER_RUN + 2,
       });
-      if (!applies) return;
-      const reversal = reversalObject.parse({ transaction: parsed.data, order });
-      await this.alerts.transaction((tx, alert, defer) =>
-        this.effects.reversed(reversal, kind, tx, alert, defer),
-      );
+    const cursor = await this.redis.get(key);
+    let payments = await page(cursor);
+    if (payments[0]?.id === cursor) payments.shift();
+    if (cursor && !payments.length) payments = await page();
+    const batch = payments.slice(0, MISSING_CHARGES_PER_RUN);
+    await this.each(batch, (payment) => this.effects.recoverCharge(payment));
+    if (payments.length > batch.length)
+      await this.redis.set(key, batch.at(-1)!.id, 'EX', (CHARGE_DAYS * DAY_MS) / 1000);
+    else if (cursor) await this.redis.del(key);
+  }
+
+  /** A crash can leave a committed reversal without a notification lease. */
+  private async reversalAlerts(now: Date) {
+    const recent = await this.db.payment.findMany({
+      where: {
+        provider: this.provider.name,
+        studioId: { not: null },
+        OR: [{ refundDue: null }, { refundDue: 'duplicate' }],
+        status: { in: ['refunded', 'disputed'] },
+        updatedAt: { gte: new Date(now.getTime() - RECHECK_DAYS * DAY_MS) },
+      },
+      select: { id: true, status: true },
+    });
+    await this.each(recent, async ({ id, status }) => {
+      if (status === 'disputed')
+        await this.alerts.tell(
+          `disputed:${id}`,
+          `A subscription charge was disputed: payment ${id}`,
+        );
+      else
+        await this.alerts.tell(
+          `refunded:${id}`,
+          `A subscription charge was refunded: payment ${id}`,
+        );
+    });
+  }
+
+  private async reversals(status: ReversalStatus) {
+    const provider = this.provider.name;
+    const rows = await readCharges(this.provider, { status });
+    await this.each(rows, async (row) => {
+      const providerTransactionId = row.id;
+      let payment = await this.db.payment.findUnique({
+        where: { provider_providerTransactionId: { provider, providerTransactionId } },
+      });
+      // The early fill is bounded. A listed reversal must also reach orders outside that batch.
+      const order = providerReference.safeParse(row.order).data;
+      if (!payment && order)
+        payment = await this.db.payment.findFirst({
+          where: { provider, providerPaymentId: order, providerTransactionId: null },
+        });
+      // A legacy refund still needs its purchase id before the subscription can end.
+      if (payment?.status === 'refunded' && !payment.providerTransactionId)
+        await this.effects.recoverCharge(payment);
+      else if (payment) await this.effects.checkCharge(payment, row);
     });
   }
 }

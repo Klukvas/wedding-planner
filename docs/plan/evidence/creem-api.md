@@ -11,4 +11,21 @@
 - `POST /subscriptions/{id}/cancel`, `/upgrade`; portal `POST /customers/billing`; `GET /subscriptions/search` (`status`, `page_number`, `page_size`, in the current OpenAPI spec) and `GET /transactions/search` for reconciliation.
 - One currency per product, only USD and EUR. So the couple plan has one USD product ($39) for every language; the old UAH and PLN prices stay in the database for past payments and are not offered.
 
-**Not yet seen on a real account:** every shape above comes from the docs and samples. The test-mode run (couple purchase, studio purchase and renewal, plan change, cancellation, partial and full refund) should record real payloads to replace the doc-based fixtures, in particular `GET /products/{id}` of a one-time product, live `mode`, `refund_currency`, `transaction.currency`, `refunded_amount` and the order id of a renewal refund.
+## Observed on 2026-12-30 in test mode
+
+The [40 sanitized API responses](../../../apps/api/test/fixtures/creem/README.md) cover five purchases, seven transactions and three subscriptions. The setup script and product check ran in Linux. No provider webhook was delivered. Local signature and redelivery checks used a reconstructed envelope.
+
+- The four products were active and priced in USD. The one-time product reported `once`, the others `every-month`. Typed objects reported `test`. Pagination, portal and refund acknowledgements omitted mode.
+- Creem rejected `127.0.0.1` in `success_url` with HTTP 400 and accepted `localhost`. Checkout lookup echoed the request id and metadata. A decline left the order pending. A completed checkout expanded the order, product, customer and subscription. All five completed checkouts included `order.transaction`, `order.amount_paid` and `order.currency`. The declined checkout included `amount` and `amount_due` without `amount_paid`.
+- Both searches accepted page size 100. With size 2, subscription search returned two pages and transaction search four, ending with `next_page: null`. All twelve search responses included `current_page`, `total_pages`, `total_records`, `prev_page` and `next_page`. The first page had a null previous page. Both links were null on the six single-page responses. Subscription search expanded product, customer and last transaction. Transaction search returned reference ids.
+- Start → Pro charged $30 under the original $25 order with a different transaction id. Pro → Start immediately refunded the $30. The upgrade reply and the next read had identical `updated_at` but different `last_transaction_id`. The transaction list distinguishes paid charges from refunded ones.
+- Brand → Start returned 7000 of 9500. After another 2500, `refunded_amount` reached 9500 and `partialRefund` became `refunded`. The refund API had acknowledged the request as `pending` with `transaction_id`, `amount` and `currency`.
+- Two reads showed the refunded subscription still active with a next charge, once after a direct $25 refund and once after returning the balance on Brand. Separate immediate cancellation returned `canceled`. Ordinary period-end cancellation returned `scheduled_cancel` with no next charge. The portal opened.
+- Both $39 purchases were refunded in full. The German order included $6.23 VAT. Both German and Ukrainian buyers paid in USD.
+- Transaction search by `order_id` returned exactly the charges of that order. The `status` filter accepted `refunded`, `partialRefund`, `chargeback` and `chargedBack`. An empty result is one page with `total_records: 0` and `total_pages: 0`.
+
+Refunded transactions kept their original list positions. A webhook triggers a lookup by order. Daily reconciliation reads every page for each status (`refunded`, `partialRefund`, `chargeback`). For a refunded studio purchase the app checks the customer’s full transaction history and waits for Creem to confirm cancellation before removing the plan. A recent subscription update can defer the check until the next daily run, up to one day.
+
+## Still unverified
+
+Actual webhook delivery, expansion of nested references and event fields including `mode` and `refund_currency` remain unverified. The run did not cover renewal and its refund, natural expiry, foreign currency, a partial refund of a couple purchase, discounts, tax exemption or live mode.

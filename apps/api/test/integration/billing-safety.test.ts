@@ -280,8 +280,10 @@ describe('the money of an order', () => {
     const s = await studio(t, null);
     const dto = await ok(studioCheckout(s, { planKey: 'studio_brand' }), 201);
     const { providerProductId } = await paymentOf(dto.requestId);
+    // The provider must know the subscription before it can accept a cancellation.
+    await fake.completeCheckout(pageId(dto));
     const subscription = {
-      id: `sub_cheap_${dto.requestId}`,
+      id: `sub_fake_${dto.requestId}`,
       product: providerProductId,
       status: 'active',
       current_period_end_date: new Date(Date.now() + 30 * DAY).toISOString(),

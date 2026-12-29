@@ -12,3 +12,8 @@
 | cdn.playwright.dev | reachable |
 | CPU / RAM / disk | 4 cores / 15 GB / 60 GB free |
 | Git remote | `origin` = github.com/Klukvas/wedding-planner (public); `main` holds the first commit only |
+
+## Local Creem checkout (2026-12-30, test mode)
+
+Use `WEB_ORIGIN=http://localhost:3000` with the actual web port. Creem accepted
+`localhost` and rejected `127.0.0.1` in the checkout `success_url` with HTTP 400.

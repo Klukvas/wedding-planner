@@ -9,7 +9,7 @@ import type {
   WeddingBillingDto,
 } from '@wp/core/contracts/billing';
 import { seedPlans } from '@wp/db/seed';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { fakeProductId, type FakePayments } from '../../src/providers/payments/fake.js';
 import { PAYMENTS } from '../../src/providers/payments/payments.js';
 import { couple, ok } from './fixtures.js';
@@ -141,21 +141,30 @@ describe('a UAH checkout opened before only dollars were sold', () => {
       },
     ]);
 
+    const transaction = {
+      id: `tran_${requestId}`,
+      order,
+      status: 'refunded',
+      currency: 'UAH',
+      amount: UAH_PRICE,
+      amount_paid: UAH_PRICE,
+      refunded_amount: UAH_PRICE,
+    };
+    const list = vi.spyOn(fake, 'transactions').mockResolvedValue([transaction]);
+    onTestFinished(() => list.mockRestore());
+    const read = vi.spyOn(fake, 'getCheckout').mockResolvedValue({
+      id: opened.providerCheckoutId,
+      status: 'completed',
+      order: { id: order, transaction: transaction.id },
+    });
+    onTestFinished(() => read.mockRestore());
     await deliver('refund.created', {
       id: `ref_${requestId}`,
       refund_amount: UAH_PRICE,
       refund_currency: 'UAH',
       order,
       metadata: { requestId },
-      transaction: {
-        id: `tran_${requestId}`,
-        order,
-        status: 'refunded',
-        currency: 'UAH',
-        amount: UAH_PRICE,
-        amount_paid: UAH_PRICE,
-        refunded_amount: UAH_PRICE,
-      },
+      transaction,
     });
     const refunded = await billingOf();
     expect(refunded.plan.key).toBe('couple_free');

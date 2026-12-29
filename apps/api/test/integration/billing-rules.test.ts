@@ -88,13 +88,30 @@ async function paid(requestId: string, order: object, extra: object = {}) {
   });
 }
 
-const refund = (requestId: string) =>
-  deliver('refund.created', {
+const refund = async (requestId: string, dispute = false) => {
+  const read = vi.spyOn(fake, 'getCheckout').mockResolvedValueOnce({
+    id: await pageOf(requestId),
+    status: 'completed',
+    order: { id: 'ord_' + requestId, transaction: 'tran_' + requestId },
+  });
+  onTestFinished(() => read.mockRestore());
+  const charges = vi.spyOn(fake, 'transactions').mockResolvedValue([
+    {
+      id: 'tran_' + requestId,
+      order: 'ord_' + requestId,
+      amount_paid: 100,
+      refunded_amount: 100,
+      status: dispute ? 'chargeback' : 'refunded',
+    },
+  ]);
+  onTestFinished(() => charges.mockRestore());
+  return deliver(dispute ? 'dispute.created' : 'refund.created', {
     id: `ref_${requestId}`,
     refund_amount: 10_000_000,
     refund_currency: 'USD',
     order: `ord_${requestId}`,
   });
+};
 
 describe('the money rule', () => {
   const full = { amount: PRICE, currency: 'USD' };
@@ -231,11 +248,12 @@ describe('a subscription whose first payment is held', () => {
     expect(await blockers(s)).toEqual(['subscription']);
   });
 
-  it('is closed by a refund, here and at the provider', async () => {
+  it.each(['refund', 'dispute'])('is closed by a %s, here and at the provider', async (kind) => {
     const { s, requestId, subscription } = await heldStudio();
     const cancel = vi.spyOn(fake, 'cancelSubscription').mockResolvedValue();
     onTestFinished(() => cancel.mockRestore());
-    await refund(requestId);
+    await refund(requestId, kind === 'dispute');
+    expect((await paymentOf(requestId)).status).toBe(kind === 'dispute' ? 'disputed' : 'refunded');
     expect(cancel).toHaveBeenCalledWith(subscription.id);
     // Until the provider confirms, a late event must not bring it back.
     await deliver('subscription.paid', subscription);
@@ -247,13 +265,19 @@ describe('a subscription whose first payment is held', () => {
   });
 
   it('asks the operator to cancel what the provider would not', async () => {
-    const { requestId } = await heldStudio();
+    const { requestId, subscription } = await heldStudio();
     const cancel = vi.spyOn(fake, 'cancelSubscription').mockRejectedValue(new Error('down'));
     onTestFinished(() => cancel.mockRestore());
     alerts.mockClear();
     await refund(requestId);
     expect((await paymentOf(requestId)).status).toBe('refunded');
     expect(raised().join()).toContain('by hand');
+    const list = vi.spyOn(fake, 'listSubscriptions').mockResolvedValue([subscription]);
+    onTestFinished(() => list.mockRestore());
+    for (let i = 0; i < 2; i++) await t.app.get(Reconciliation).run(new Date());
+    expect(cancel).toHaveBeenCalledTimes(3);
+    expect(raised().filter((m) => m.includes('by hand'))).toHaveLength(1);
+    expect(raised().filter((m) => m.includes('still charged'))).toHaveLength(1);
   });
 });
 
@@ -367,7 +391,11 @@ describe('reconciliation', () => {
     const { s, requestId, subscription } = await heldStudio();
     const cancel = vi.spyOn(fake, 'cancelSubscription').mockResolvedValue();
     const list = vi.spyOn(fake, 'listSubscriptions').mockResolvedValue([subscription]);
+    const immediate = vi.spyOn(fake, 'cancelImmediately');
+    const charges = vi.spyOn(fake, 'transactionPage');
     onTestFinished(() => {
+      charges.mockRestore();
+      immediate.mockRestore();
       cancel.mockRestore();
       list.mockRestore();
     });
@@ -376,6 +404,9 @@ describe('reconciliation', () => {
     await t.app.get(Reconciliation).run(new Date());
     expect((await studioBilling(s)).subscriptions).toEqual([]);
     expect(raised().join()).toContain('still charged');
+    expect(cancel).toHaveBeenCalledWith(subscription.id);
+    expect(immediate).not.toHaveBeenCalled();
+    expect(charges.mock.calls.some(([filter]) => 'customer_id' in filter)).toBe(false);
   });
 });
 
