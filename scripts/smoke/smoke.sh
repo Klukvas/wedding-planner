@@ -70,7 +70,10 @@ refused=$(request -X POST -H 'content-type: application/json' --data-binary @"$l
   -w '\n%{http_code}' "$base/api/v1/health" || true)
 check 'a large body is refused' 413 "${refused##*$'\n'}"
 check 'in the shape of an API error' yes "$(contains "$refused" payload_too_large)"
-check 'pages take no bodies' 405 "$(status -X POST --data '{}' "$base/en")"
+# Not a form: Caddy sends a form back to its page with 303. Any other body gets 405 from Caddy
+# itself, whichever release runs behind it.
+check 'pages take no bodies' 405 \
+  "$(status -X POST -H 'content-type: application/json' --data '{}' "$base/en")"
 webhook=(-X POST -H 'content-type: application/json' -H 'creem-signature: 0' --data '{}')
 if [ "$driver" = off ]; then
   for provider in fake creem; do

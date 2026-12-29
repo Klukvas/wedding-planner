@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the shipped Caddyfiles against fake upstreams on a private network: which upstream gets a
-# request, the body limits, the headers the API trusts, the error answers on /api and forms sent
-# before a page's scripts have loaded.
+# request, the body limits, the headers the API trusts, the error answers on /api, forms sent
+# before a page's scripts have loaded and the smoke check of a deploy.
 # caddy-logs.sh calls it, so CI runs it with the other Caddy checks. Answers stay out of the output:
 # they carry the generated secret.
 set -euo pipefail
@@ -38,16 +38,36 @@ container() {
   docker cp "$file" "$name-$role:/etc/caddy/Caddyfile"
 }
 
+# What smoke.sh asks of the application behind the proxy. Health reads the body, as the API's
+# parser does: Caddy's limit only shows on a body that is read.
+api_answers=$(cat <<'ANSWERS'
+	header Content-Security-Policy "default-src 'none'"
+	respond /api/v1/health `{"status":"ok"}{http.request.body}`
+	respond /api/v1/billing/prices `{"plans":[{"key":"couple_full","prices":[]}]}`
+	respond /api/v1/auth/me 401
+	respond /api/v1/billing/webhooks/* `{"error":{"code":"unauthenticated"}}` 401
+ANSWERS
+)
+web_answers=$(cat <<'ANSWERS'
+	header Content-Security-Policy "default-src 'self'"
+	header Strict-Transport-Security max-age=63072000
+	redir /app /login 307
+ANSWERS
+)
+
 # Each upstream names itself and what it was sent in X-Seen, and returns the body it read.
 upstreams() {
-  local role
+  local role answers
   for role in api web; do
+    answers=$api_answers
+    [ "$role" = api ] || answers=$web_answers
     cat >"$work/$role.conf" <<CONFIG
 {
 	admin off
 }
 :4000, :3000, :8025 {
 	header X-Seen "$role|{header.X-Wp-Internal}|{header.X-Wp-Client-Ip}|{header.X-Wp-Counter}|{header.Authorization}|{http.request.uri}"
+$answers
 	respond "{http.request.body}"
 }
 CONFIG
@@ -268,6 +288,18 @@ check_slow() {
   check 'a slow body is cut off' [ "${status:-000}" != 200 ]
 }
 
+# The smoke check of every deploy and rollback, through this proxy: its page checks are answered
+# by Caddy, so only a real one shows them. Its FAIL lines name the check, never an answer.
+smoke_passes() {
+  local gate=
+  [ "$role" = production ] || gate=GATE_PASSWORD=test
+  docker cp "$name-$role:/data/caddy/pki/authorities/local/root.crt" "$work/root.crt"
+  printf '%s\n' COMPOSE_EXTRA_FILE=docker-compose.test.yml "WEB_ORIGIN=https://$host:$port" \
+    "SMOKE_CACERT=$work/root.crt" "SMOKE_RESOLVE=$host:$port:127.0.0.1" $gate >"$work/smoke.env"
+  env -i PATH="$PATH" HOME="$HOME" ENV_FILE="$work/smoke.env" scripts/smoke/smoke.sh \
+    >"$work/smoke.out" 2>&1 || { grep '^FAIL' "$work/smoke.out" >&2; return 1; }
+}
+
 check_down() {
   local base=https://$host:$port
   docker stop "$name-api" >/dev/null
@@ -309,6 +341,7 @@ check_proxy() {
   check_unread
   check_form_logs
   check_slow
+  check 'the deploy smoke check passes' smoke_passes
   check_down
   check_secret
   docker rm -f "$name-$role" >/dev/null
@@ -327,4 +360,4 @@ run() {
 }
 
 run
-echo 'ok   Caddy production and stand routes, body limits, trusted headers, API errors and forms'
+echo 'ok   Caddy production and stand routes, body limits, trusted headers, API errors, forms and smoke'
