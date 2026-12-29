@@ -18,6 +18,7 @@ import { randomPublicId } from '@wp/core/tokens';
 import type { Db, DbClient, Wedding } from '@wp/db';
 import type { z } from 'zod';
 import { ActivityLog } from '../../infra/activity-log.js';
+import { heavyWork } from '../../infra/heavy-work.js';
 import { DB } from '../../infra/tokens.js';
 import { lockWedding, transact } from '../../infra/transaction.js';
 import { userActor } from './actor.js';
@@ -54,6 +55,10 @@ function parseStored(stored: Stored, wedding: Wedding, choice: Choice) {
   };
   return { ...mapRows(stored.rows, shape, country, bounds), shape };
 }
+
+/** A long list takes a while to parse, so it waits its turn; never inside a transaction. */
+const parseQueued = (owner: PreviewOwner, stored: Stored, wedding: Wedding, choice: Choice) =>
+  heavyWork(async () => parseStored(stored, wedding, choice), undefined, owner.userId);
 
 const existingNames = (db: DbClient, weddingId: string) =>
   db.guest.findMany({
@@ -110,9 +115,10 @@ export class ImportService {
     input: z.output<typeof importPreviewSchema>,
   ): Promise<ImportPreviewDto> {
     const { wedding } = caller.context;
-    const { stored, importId } = await this.source(ownerOf(caller), file, input);
+    const owner = ownerOf(caller);
+    const { stored, importId } = await this.source(owner, file, input);
 
-    const { households, issues, shape } = parseStored(stored, wedding, input);
+    const { households, issues, shape } = await parseQueued(owner, stored, wedding, input);
     const duplicates = findDuplicates(households, await existingNames(this.db, wedding.id));
     const rows = stored.source === 'text' ? [] : stored.rows;
     const width = Math.max(0, ...rows.map((row) => row.length));
@@ -164,7 +170,7 @@ export class ImportService {
     // Unpacked and parsed before the wedding is locked: the data under one id never changes, and
     // the claim below decides whether this commit may use it.
     const stored = await this.store.read<Stored>(owner, input.importId);
-    const parsed = stored && parseStored(stored, wedding, input);
+    const parsed = stored && (await parseQueued(owner, stored, wedding, input));
 
     return transact(
       this.db,

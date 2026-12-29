@@ -225,6 +225,60 @@ describe('the store for everyone', () => {
   });
 });
 
+describe('the table', () => {
+  it('is UNLOGGED in the migrated database, so backups and replicas never carry previews', async () => {
+    const [{ persistence }] = await t.db.$queryRaw<[{ persistence: string }]>`
+      SELECT relpersistence::text AS persistence FROM pg_class WHERE relname = 'ImportPreview'`;
+    expect(persistence).toBe('u');
+  });
+});
+
+describe('a commit holding a preview', () => {
+  const waitingOnLocks = async () => {
+    const [{ n }] = await t.db.$queryRaw<[{ n: number }]>`
+      SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+    return n;
+  };
+
+  it("saves other people's previews while the same person waits for it", async () => {
+    const other = await helper('store-waiting@example.test');
+    const held = await previewText('Ольга Савчук');
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const holding = new Promise<void>((resolve) => (locked = resolve));
+    // Stands in for a long commit: it has claimed the row and not finished yet.
+    const commit = t.db
+      .$transaction(
+        async (tx) => {
+          await tx.$executeRaw`DELETE FROM "ImportPreview" WHERE "id" = ${held.importId}`;
+          locked();
+          await released;
+          throw new Error('rolled back');
+        },
+        { timeout: 20_000 },
+      )
+      .catch(() => undefined);
+    await holding;
+    const mine = previewText('Олег Савчук');
+    for (let i = 0; i < 200 && (await waitingOnLocks()) === 0; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(await waitingOnLocks()).toBeGreaterThan(0);
+
+    const started = Date.now();
+    const theirs = await previewText('Марта Савчук', other);
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(await rowOf(theirs.importId)).not.toBeNull();
+
+    release();
+    await commit;
+    expect((await mine).summary.guests).toBe(1);
+    expect(await t.db.importPreview.count({ where: { userId: f.userId } })).toBe(1);
+  });
+});
+
 describe('the sizes', () => {
   it('stores an ordinary list of 150 guests in under 64 KiB', async () => {
     const load = <T>(name: string) =>
