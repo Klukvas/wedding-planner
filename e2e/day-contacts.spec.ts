@@ -182,6 +182,7 @@ test('a paid couple copies a vendor, updates the number and assigns the contact'
   await expect(dialog.getByLabel('Компанія', { exact: true })).toHaveValue('');
   await expect(event).toHaveValue(chosen.id);
   await dialog.getByRole('button', { name: /Марта.*Новий кадр/ }).click();
+  await expect(dialog.getByRole('button', { name: 'Вибрати інший' })).toBeFocused();
   await dialog.getByLabel('Компанія', { exact: true }).fill('Студія');
   const copy = page.waitForRequest(
     (req) => req.method() === 'POST' && req.url().endsWith(contacts),
