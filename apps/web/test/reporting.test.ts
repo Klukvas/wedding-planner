@@ -8,6 +8,7 @@ import { errorReport, parseDsn, scrubPath, sentryEvent } from '../src/lib/report
 
 // The app's own alias, pointed at the real modules.
 vi.mock('@/lib/reporting/send', () => import('../src/lib/reporting/send.js'));
+vi.mock('@/lib/reporting/slot', () => import('../src/lib/reporting/slot.js'));
 vi.mock('@/lib/reporting/enabled', () => import('../src/lib/reporting/enabled.js'));
 vi.mock('@/styles/fonts/cabinet.css', () => ({}));
 
@@ -205,10 +206,16 @@ describe('delivery to a local receiver', () => {
   let server: Server;
   let dsn: string;
   const received: Received[] = [];
-  const saved = { dsn: process.env.SENTRY_DSN, origin: process.env.WEB_ORIGIN };
+  const saved = {
+    dsn: process.env.SENTRY_DSN,
+    origin: process.env.WEB_ORIGIN,
+    api: process.env.API_INTERNAL_URL,
+  };
 
   beforeAll(async () => {
     server = createServer((request, response) => {
+      // Stands in for the API too: every browser report gets its daily slot here.
+      if (request.url === '/internal/browser-reports') return void response.writeHead(204).end();
       const chunks: Buffer[] = [];
       request.on('data', (chunk: Buffer) => chunks.push(chunk));
       request.on('end', () => {
@@ -221,9 +228,15 @@ describe('delivery to a local receiver', () => {
       });
     });
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-    dsn = `http://public@127.0.0.1:${(server.address() as AddressInfo).port}/1`;
+    const port = (server.address() as AddressInfo).port;
+    dsn = `http://public@127.0.0.1:${port}/1`;
+    process.env.API_INTERNAL_URL = `http://127.0.0.1:${port}`;
   });
-  afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  afterAll(async () => {
+    if (saved.api === undefined) delete process.env.API_INTERNAL_URL;
+    else process.env.API_INTERNAL_URL = saved.api;
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
   beforeEach(() => {
     received.length = 0;
     process.env.WEB_ORIGIN = ORIGIN;

@@ -19,17 +19,22 @@ export function browserIp(forwardedFor: string | null, trustedHops: number): str
   return chain[Math.max(0, chain.length - Math.max(1, trustedHops))] ?? 'unknown';
 }
 
+/** The secret the API trusts the web server by; the development one outside production. */
+export function internalSecret(env: Env = process.env): string {
+  // Without the real secret the API would see every visitor as one address.
+  if (env.NODE_ENV === 'production' && !env.INTERNAL_API_SECRET) {
+    throw new Error('INTERNAL_API_SECRET is required in production');
+  }
+  return env.INTERNAL_API_SECRET || DEV_INTERNAL_API_SECRET;
+}
+
 /** Headers that let the API trust the client address. Always overwrite incoming values. */
 export function internalHeaders(
   forwardedFor: string | null,
   env: Env = process.env,
 ): Record<string, string> {
-  // Without the real secret the API would see every visitor as one address.
-  if (env.NODE_ENV === 'production' && !env.INTERNAL_API_SECRET) {
-    throw new Error('INTERNAL_API_SECRET is required in production');
-  }
   return {
-    [INTERNAL_AUTH_HEADER]: env.INTERNAL_API_SECRET || DEV_INTERNAL_API_SECRET,
+    [INTERNAL_AUTH_HEADER]: internalSecret(env),
     [INTERNAL_IP_HEADER]: browserIp(forwardedFor, Number(env.TRUSTED_PROXY_HOPS || 1)),
   };
 }

@@ -10,6 +10,7 @@ import { GuestsModule } from './guests/guests.module.js';
 import { HallsModule } from './halls/halls.module.js';
 import { HealthModule } from './health/health.module.js';
 import { InvitesModule } from './invites/invites.module.js';
+import { MonitoringModule } from './monitoring/monitoring.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { PrintModule } from './print/print.module.js';
 import { PrivacyModule } from './privacy/privacy.module.js';
@@ -36,6 +37,7 @@ export const FEATURE_MODULES = [
   HallsModule,
   HealthModule,
   InvitesModule,
+  MonitoringModule,
   NotificationsModule,
   PrintModule,
   PrivacyModule,

@@ -128,6 +128,28 @@ describe('counter in the proxy', () => {
   });
 });
 
+describe('the internal report slot', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([
+    '/internal/browser-reports',
+    '/api/../internal/browser-reports',
+    '/api/%2e%2e/internal/browser-reports',
+    '/api/%2E%2E/internal/browser-reports',
+    '/api//../internal/browser-reports',
+    '//internal/browser-reports',
+    '/API/../internal/browser-reports',
+    '/Internal/Browser-Reports',
+  ])('is never reached through the proxy: %s', (path) => {
+    vi.stubEnv('API_INTERNAL_URL', 'http://api.internal:4000');
+    const response = proxy(new NextRequest(`https://wedding.example${path}`));
+    const rewrite = response.headers.get('x-middleware-rewrite');
+    // Only the public prefix goes to the API, and the slot lives outside it.
+    if (rewrite) expect(new URL(rewrite).pathname).toMatch(/^\/api\//);
+    expect(rewrite ?? '').not.toMatch(/api\.internal:4000\/internal/i);
+  });
+});
+
 describe('client address', () => {
   it('counts trusted proxies from the right', () => {
     expect(browserIp('6.6.6.6, 203.0.113.9', 1)).toBe('203.0.113.9');
