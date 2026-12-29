@@ -165,6 +165,8 @@ check_resend() {
 
 # A fixed name shaped like a backup: reruns add versions of one object, which the lifecycle rule removes.
 probe=db-00000000T000000Z.setup-check
+# A copy must outlast the nightly ones that replace it; backup.sh warns below the same number.
+lock_days=27
 
 check_storage() (
   local prefix=$1 bucket sample errors
@@ -201,9 +203,11 @@ check_storage() (
       answer={}
     fi
     lock=$(jq -er '.ObjectLockConfiguration | select(.ObjectLockEnabled == "Enabled")
-      | .Rule.DefaultRetention | select(.Mode == "COMPLIANCE") | .Days | numbers | select(. >= 1)' \
+      | .Rule.DefaultRetention | select(.Mode == "COMPLIANCE") | .Days | numbers | select(. >= 1 and . == floor)' \
       <<<"$answer" 2>/dev/null) ||
       fail "${prefix}BUCKET: needs Object Lock in compliance mode with a default retention in days. It is chosen when the bucket is created (see README, Hetzner)"
+    [ "$lock" -ge "$lock_days" ] ||
+      fail "${prefix}BUCKET: the default retention of its compliance lock is shorter than $lock_days days. Set at least $lock_days days (see README, Hetzner)"
     if ! answer=$(aws s3api get-bucket-lifecycle-configuration --bucket "$bucket" --output json </dev/null); then
       [ "$(code)" = NoSuchLifecycleConfiguration ] || problem 'lifecycle check'
       answer={}

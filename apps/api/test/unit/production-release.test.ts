@@ -76,6 +76,11 @@ case "$*" in
       echo 'Not synced: error' >&2
     fi
     printf '{"by":"%s"}\\n' "$IMAGE_TAG" ;;
+  *amazon/aws-cli:*get-object-lock-configuration*)
+    if [ "$LOCK" = fail ]; then exit 254; fi
+    # The three queried fields, a compliance lock of 27 days unless the test says otherwise.
+    IFS=: read -r enabled mode days <<<"\${LOCK:-Enabled:COMPLIANCE:27}"
+    printf '%s\\t%s\\t%s\\n' "$enabled" "$mode" "$days" ;;
   *amazon/aws-cli:*list-object-versions*)
     if [ "$LISTED" = fail ]; then exit 254; fi
     for date in $LISTED; do echo "$date"; done ;;
@@ -575,8 +580,8 @@ exec /usr/bin/mv "$@"
     for (const [listed, late] of [
       ['', false],
       ['None', false],
-      [`${ago(1)} ${ago(30)}`, false],
-      [`${ago(1)} ${ago(32)}`, true],
+      [`${ago(1)} ${ago(31)}`, false],
+      [`${ago(1)} ${ago(33)}`, true],
       ['unreadable', true],
       ['fail', true],
     ] as const) {
@@ -588,6 +593,32 @@ exec /usr/bin/mv "$@"
       expect((await box.read('pings')).trim().endsWith('/fail"'), listed).toBe(late);
     }
     expect(await box.read('docker.log')).not.toMatch(/ s3 rm |delete-object|delete-objects/);
+  });
+
+  it('warns and tells the monitoring address when the bucket lock no longer protects the copies', async () => {
+    const box = await installed();
+    expect((await box.run(release)).ok).toBe(true);
+    await box.write('bin/curl', '#!/bin/bash\ncat >>pings\n', 0o755);
+    for (const [lock, weak] of [
+      ['Enabled:COMPLIANCE:27', false],
+      ['Enabled:COMPLIANCE:29', false],
+      ['Enabled:COMPLIANCE:26', true],
+      ['Enabled:COMPLIANCE:1', true],
+      ['Enabled:GOVERNANCE:27', true],
+      ['Enabled:COMPLIANCE:None', true],
+      ['None:None:None', true],
+      ['unreadable', true],
+      ['fail', true],
+    ] as const) {
+      await box.write('pings', '');
+      await box.controls({ LOCK: lock });
+      const result = await box.exec('scripts/backup/backup.sh');
+      expect(result.ok, result.output).toBe(true);
+      expect(result.output.includes('warning: '), lock).toBe(weak);
+      expect(result.output).not.toMatch(/backup-bucket|backup\.example/);
+      expect((await box.read('pings')).trim().endsWith('/fail"'), lock).toBe(weak);
+    }
+    expect(await box.read('docker.log')).toContain('get-object-lock-configuration');
   });
 
   it('reports the first backup failure separately, leaving the confirmed site live', async () => {

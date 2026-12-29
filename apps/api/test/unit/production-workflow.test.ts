@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { cp, mkdir, rm } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm } from 'node:fs/promises';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
 import { proof, release, runner, services } from './script-fixtures.js';
@@ -220,5 +220,58 @@ describe('SSH handoff', { timeout: 15_000 }, () => {
     expect((await box.remote({ ...env, ROLLBACK_TO: release, MANIFEST: '' })).ok).toBe(true);
     expect(await box.read('rollback')).toBe(release + '\n');
     expect(existsSync(box.path('checkout/release.json'))).toBe(false);
+  });
+});
+
+type Node = string | { [key: string]: Node };
+
+/**
+ * Reads the block mappings of a workflow; lists and block scalars stay unread. No YAML parser is
+ * installed, and the permissions of a job need nothing more.
+ */
+function mappings(text: string): Node {
+  const lines = text
+    .split('\n')
+    .map((line) => line.replace(/\s+#.*$/, '').replace(/^\s*#.*$/, ''))
+    .filter((line) => line.trim() !== '')
+    .map((line) => ({ indent: line.length - line.trimStart().length, text: line.trim() }));
+  let at = 0;
+  const scalar = (value: string): Node => {
+    const flow = value.match(/^\{(.*)\}$/);
+    if (!flow) return value.replace(/^(['"])(.*)\1$/, '$2');
+    const entries = flow[1]!.split(',').filter((entry) => entry.trim() !== '');
+    return Object.fromEntries(entries.map((entry) => entry.split(':').map((part) => part.trim())));
+  };
+  const block = (indent: number): Node => {
+    const map: { [key: string]: Node } = {};
+    while (at < lines.length && lines[at]!.indent >= indent) {
+      const line = lines[at++]!;
+      const pair = line.text.match(/^([\w-]+):(?:\s+(.*))?$/);
+      if (line.indent > indent || !pair) continue;
+      const next = lines[at];
+      const nested = !pair[2] && next && next.indent > indent && !next.text.startsWith('-');
+      map[pair[1]!] = nested ? block(next.indent) : scalar(pair[2] ?? '');
+    }
+    return map;
+  };
+  return block(0);
+}
+
+describe('production workflow', () => {
+  const job = (text: string) =>
+    ((mappings(text) as Record<string, Node>).jobs as Record<string, Node>).production as Record<
+      string,
+      Node
+    >;
+  const readOnly = { contents: 'read', packages: 'read' };
+
+  it('gives the job whose token reaches the server only contents and packages read', async () => {
+    const text = await readFile(fromRoot('.github/workflows/production.yml'), 'utf8');
+    expect(job(text).environment).toBe('production');
+    expect(job(text).permissions).toEqual(readOnly);
+    // The reader notices a right added back and a shorthand in place of the list.
+    const widened = text.replace(/( +)packages: read\n/, '$1packages: read\n$1actions: read\n');
+    expect(job(widened).permissions).not.toEqual(readOnly);
+    expect(job('jobs:\n  production:\n    permissions: write-all\n').permissions).toBe('write-all');
   });
 });

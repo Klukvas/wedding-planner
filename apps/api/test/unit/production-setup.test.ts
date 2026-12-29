@@ -335,6 +335,9 @@ describe('production setup', { timeout: 15_000 }, () => {
     [{ S3_FAIL: 'get-bucket-versioning' }, 'versioning check'],
     [{ LOCK: 'none' }, 'compliance mode'],
     [{ LOCK: 'GOVERNANCE:27' }, 'compliance mode'],
+    [{ LOCK: 'COMPLIANCE:1' }, 'Set at least 27 days'],
+    [{ LOCK: 'COMPLIANCE:26' }, 'Set at least 27 days'],
+    [{ LOCK: 'COMPLIANCE:27.5' }, 'compliance mode'],
     [{ LOCK: 'COMPLIANCE:30' }, 'within 29 days'],
     [{ S3_FAIL: 'get-object-lock' }, 'lock check'],
     [{ LIFECYCLE: 'none' }, 'within 29 days'],
@@ -375,8 +378,15 @@ describe('production setup', { timeout: 15_000 }, () => {
       expect(result.output).toContain('BACKUP_S3_BUCKET');
       expect(result.output).not.toContain('backup-bucket');
     }
-    // The longest that still keeps no copy past 29 days, and a rule written in the older form.
+    // A copy may not be destroyed before the nightly ones that replace it exist.
+    for (const days of [1, 26]) {
+      const result = await box.check({ LOCK: `COMPLIANCE:${days}` });
+      expect(result.ok, String(days)).toBe(false);
+      expect(result.output).toContain('shorter than 27 days. Set at least 27 days');
+    }
+    // The shortest and the longest lock that keep no copy past 29 days, and an older form of rule.
     for (const env of [
+      { LOCK: 'COMPLIANCE:27' },
       { LOCK: 'COMPLIANCE:29' },
       { LIFECYCLE: lifecycle({ Filter: undefined, Prefix: '' }) },
     ]) {
