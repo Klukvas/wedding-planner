@@ -55,6 +55,11 @@ and all waiters are occupied gets HTTP 429 with a 30-second retry interval.
 Disconnects remove waiters. An active encode releases its slot after both
 encoders settle, including on failure or cancellation.
 
+Since then the bound comes before the body is read (`apps/api/src/common/bounded-upload.ts`):
+16 uploads of any kind are received at once per API process, 2 per user, and the next gets 429
+with a 10-second retry interval. Photos, contract pictures and spreadsheets are then processed
+two at a time (`apps/api/src/infra/heavy-work.ts`). The two sections below measure that code.
+
 The first full trial with the queue and starting ceilings reached 1,027 MiB
 in the API, sampled 365.2 MiB of swap and reached 1,098 MiB in the worker.
 It completed but missed the headroom target. Two shorter tuning trials skipped
@@ -148,13 +153,13 @@ the queue and cannot recreate the historical baseline.
 
 # Parallel uploads and large bodies, 29 December 2026
 
-**The API holds; web, Caddy and Redis do not.** With the bounded upload interceptor, 100
-parallel uploads of the worst input of each kind never restarted the API. The same bursts
-restarted the API built from the code before the change 6 times. Through Caddy, 100 parallel
-bodies of about 10 MB OOM-kill web (384 MiB) and Caddy (128 MiB) in both versions. Most of
-these uploads never reach the API. Anonymous 11 MB bodies to `/api` brought web down at 32
-parallel requests in two runs and at 48 in one. The worst spreadsheet previews also OOM-kill
-Redis (64 MiB). This change does not fix web, Caddy or Redis. They are open risks.
+**The API held; web, Caddy and Redis did not.** With the bounded upload interceptor, bursts of
+parallel uploads of the largest allowed input of each kind never restarted the API. The same
+bursts restarted the API built from the code before that change 6 times in one run. Through
+Caddy, bursts of large bodies OOM-killed web and Caddy in both versions, most of them before
+they reached the API, and large anonymous bodies to `/api` did the same without signing in.
+Spreadsheet previews OOM-killed Redis. These three were left open here; the next section closes
+them.
 
 ## Setup
 
@@ -165,120 +170,29 @@ VM. Node 22.22.0, Next 16.5.3. Images were built from this checkout (`measure`).
 comparison, the `api` image was built from a copy of the same tree with the W1 files restored
 from `c2c7300` (`before`). The other three images are identical.
 
-One run takes about six minutes. It starts a fresh stack, waits 20 s, runs the bursts and
-removes the stack and its volumes. Each burst sends 100 requests at once and waits 5 s
-before the next. "One" sends all 100 from one account. "Many" spreads them over 20 accounts,
-5 each. "Direct" runs the client in a container on the stack's network and goes straight
-to `api:4000`, which shows the API's own bound. "Caddy" goes from the host through
-`https://localhost:18446`, Caddy and web, as a browser does.
+Each run starts a fresh stack, waits 20 s, sends bursts of parallel uploads with a pause
+between them and removes the stack and its volumes. "One" sends a burst from one account,
+"many" spreads it over several. "Direct" runs the client in a container on the stack's network
+and goes straight to `api:4000`, which shows the API's own bound. "Caddy" goes from the host
+through `https://localhost:18446`, Caddy and web, as a browser did then. The inputs were the
+largest photo, contract picture and spreadsheet the limits allow.
 
-| Input | Bytes | Shape |
-| --- | ---: | --- |
-| Photo | 10,485,759 | JPEG 10000×6000 (60 MP, the photo limit), padded to 10 MiB minus one byte |
-| Contract | 9,525,434 | PNG 8000×6250 (50 MP, the contract limit) |
-| Spreadsheet | 838,493 | 2,001 rows × 60 cells, 3,275,250 characters of text (limit 4,000,000), unpacks to 40,750,572 bytes (limit 41,943,040) |
+## Results
 
-## Response codes
-
-Two runs of the new code and one of the code before. A dropped connection (`ECONNRESET`,
-`EPIPE`, `UND_ERR_SOCKET`) counts as "reset".
-
-| Burst | Before | After, run 1 | After, run 2 |
-| --- | --- | --- | --- |
-| Direct photo, one | 18 × 200, 82 × 429 | 2 × 200, 98 × 429 | 2 × 200, 98 × 429 |
-| Direct photo, many | 18 × 200, 82 × 429 | 16 × 200, 84 × 429 | 16 × 200, 84 × 429 |
-| Direct contract, one | 40 × 429, 60 reset | 2 × 200, 98 × 429 | 2 × 200, 98 × 429 |
-| Direct contract, many | 5 × 429, 95 reset | 16 × 200, 84 × 429 | 16 × 200, 84 × 429 |
-| Direct sheet, one | 100 reset | 2 × 200, 98 × 429 | 2 × 200, 98 × 429 |
-| Direct sheet, many | 100 reset | 14 × 200, 84 × 429, 2 × 500 | 17 × 200, 82 × 429, 1 × 500 |
-| Caddy photo, one | 100 × 502 | 100 × 502 | 100 × 502 |
-| Caddy photo, many | 100 × 502 | 98 × 502, 2 reset | 100 × 502 |
-| Caddy contract, one | 100 reset | 2 × 200, 95 × 502, 3 × 429 | 100 × 502 |
-| Caddy contract, many | 100 reset | 100 reset | 2 × 200, 98 × 502 |
-| Caddy sheet, one | 1 × 200, 99 × 500 | 2 × 200, 98 × 429 | 98 × 429, 2 × 500 |
-| Caddy sheet, many | 97 × 500, 3 × 502 | 1 × 200, 83 × 429, 15 × 500, 1 × 503 | 84 × 429, 16 × 500 |
-
-Every 429 from the new code carries `retryAfter` and `Retry-After: 10`. The old photo queue
-admitted 2 photos and kept 16 waiting. The other 82 bodies had already been read into memory
-before the queue refused them. The 500 and 503 answers to spreadsheets in the new runs come
-from Redis being OOM-killed under the stored previews (below). In the old run they come from
-the API itself dying.
-
-## Memory and restarts
-
-Highest `memory.current` of each container during a burst, in MiB, sampled every 200 ms.
-This includes page cache: file storage writes the stored pictures through it.
-
-| Burst | API before | API after 1 / 2 | Web before | Web after 1 / 2 | Caddy before | Caddy after 1 / 2 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Idle | 244 | 238 / 300 | 87 | 97 / 67 | 54 | 45 / 32 |
-| Direct photo, one | 1186 | 477 / 496 | 92 | 76 / 68 | 32 | 46 / 40 |
-| Direct photo, many | 1209 | 766 / 765 | 109 | 85 / 90 | 22 | 46 / 40 |
-| Direct contract, one | 1184 | 682 / 679 | 120 | 77 / 69 | 21 | 39 / 36 |
-| Direct contract, many | 1184 | 1131 / 1100 | 104 | 77 / 83 | 25 | 39 / 36 |
-| Direct sheet, one | 1184 | 1118 / 1094 | 105 | 77 / 72 | 21 | 36 / 27 |
-| Direct sheet, many | 1184 | 1184 / 1184 | 74 | 107 / 104 | 19 | 36 / 26 |
-| Caddy photo, one | 571 | 673 / 715 | 415 | 385 / 401 | 285 | 235 / 194 |
-| Caddy photo, many | 363 | 648 / 487 | 399 | 387 / 389 | 197 | 129 / 265 |
-| Caddy contract, one | 399 | 532 / 487 | 401 | 390 / 389 | 132 | 286 / 308 |
-| Caddy contract, many | 396 | 510 / 596 | 392 | 385 / 387 | 128 | 137 / 299 |
-| Caddy sheet, one | 1184 | 641 / 730 | 384 | 384 / 134 | 130 | 130 / 109 |
-| Caddy sheet, many | 1184 | 721 / 990 | 384 | 375 / 168 | 141 | 108 / 105 |
-
-| Whole run | Before | After 1 | After 2 |
-| --- | ---: | ---: | ---: |
-| API starts (1 = no restart) | 7 | 1 | 1 |
-| Web starts | 5 | 5 | 5 |
-| Caddy starts | 4 | 3 | 2 |
-| Redis starts | 1 | 9 | 17 |
-| OOM events of the project | 19 | 35 | 54 |
-| API `memory.peak` | 1216 | 1184 | 1184 |
-| API highest Docker stats reading, without inactive file cache | 1184 | 1013 | 1007 |
-| Web `memory.peak` | 415 | 393 | 424 |
-| Caddy `memory.peak` | 383 | 286 | 348 |
-
-Web, Caddy and Redis readings above their limits are socket and kernel memory charged to the
-cgroup while it is being OOM-killed. The API after the change reached its cgroup limit during
-the parallel spreadsheet bursts. The kernel then reclaimed page cache, and Docker stats never
-showed more than 1,013 MiB without it. It was never killed. About 170 MiB of headroom is less
-than "well under" the limit. Fewer places (8 instead of 16) would save up to 80 MiB of bodies
-and 8 previews in flight. That is a decision for the plan, not taken here.
-
-## Anonymous large bodies through web
-
-`POST /api/v1/auth/login` with an 11,000,000-byte JSON body and no session, from the host
-through Caddy, more requests at a time until something fails. Caddy allows bodies up to
-12 MB. Next's `/api` rewrite reads each body before the API answers 413.
-
-| Parallel | Before | After, run 1 | After, run 2 | Web memory, run 2 (MiB) |
-| ---: | --- | --- | --- | ---: |
-| 2 | 2 × 413 | 2 × 413 | 2 × 413 | 156 |
-| 4 | 4 × 413 | 4 × 413 | 4 × 413 | 156 |
-| 8 | 8 × 413 | 8 × 413 | 8 × 413 | 159 |
-| 12 | 12 × 413 | 12 × 413 | 12 × 413 | 202 |
-| 16 | 16 × 413 | 16 × 413 | 16 × 413 | 258 |
-| 24 | 24 × 413 | 24 × 413 | 24 × 413 | 332 |
-| 32 | 32 × 502, web restarted | 5 × 413, 27 × 502, web restarted | 32 × 413 | 385 |
-| 48 | — | — | 48 reset | 389 |
-
-Run 2 started from a web server that had recovered to 156 MiB. It shows about 7 MiB per
-parallel body until the 384 MiB limit. In the other two runs, web was still near its limit
-after the upload bursts. Without signing in, 32 parallel bodies took web down in two runs of
-three, and 48 in the third. A3 sends this back to the dispatcher. Every upload is exposed the
-same way, because the body passes through Caddy and web before the API can count it.
-
-## Open risks found here
-
-1. Web copies every `/api` body. At 24 to 48 parallel bodies of 10 to 12 MB, signed in or
-   not, it is OOM-killed and restarts, and Caddy with it at 100. The API limit cannot help,
-   because the bodies die before they reach it.
-2. Redis runs with `--maxmemory-policy noeviction` but no `--maxmemory`, under a 64 MiB
-   cgroup limit. Two previews of the worst spreadsheet grew it from 6 to 45 MiB, and it did
-   not shrink: each preview is kept for an hour. By that arithmetic three or four previews
-   within an hour would be enough, even one after another; only parallel ones were tried.
-   The append-only file then reloads the same keys, and Redis restarted 17 times in run 2,
-   with status `restarting` at the end. Sessions, rate limits and queues share it.
-3. API headroom with the worst inputs is about 170 MiB (see above).
+- **API.** After the change it was never restarted. Each account had two uploads received at a
+  time, sixteen in all, and every other request got 429 with `retryAfter` and `Retry-After: 10`.
+  Before, it was OOM-killed and restarted 6 times; bodies were read into memory before the old
+  photo queue could refuse them. During parallel spreadsheets it reached its cgroup limit with
+  page cache (file storage writes through it); the kernel reclaimed cache, and Docker stats never
+  showed more than 1,013 MiB without it, against 1,184 MiB. About 170 MiB of headroom is less
+  than "well under" the limit.
+- **Web and Caddy.** Through Caddy, web was OOM-killed in both versions: its `/api` rewrite read
+  every body before the API could answer, signed in or not. Caddy was OOM-killed with it, by the
+  kernel buffers of the upload connections. Readings above their limits are socket and kernel
+  memory charged to the cgroup while it is being OOM-killed.
+- **Redis.** The previews of the worst spreadsheet filled it to its container limit within the
+  hour they were kept. The append-only file then reloaded the same keys, and Redis restarted 17
+  times in one run, still `restarting` at the end. Sessions, rate limits and queues share it.
 
 ## Reproduction
 
@@ -301,3 +215,128 @@ commit does not build: the image then lacks the built workspace packages. Copy t
 tree without `node_modules` and `.git` instead. Samples every 200 ms can miss short spikes.
 The VM is shared with the host, so treat these as orders of magnitude for a 4 GB server, not
 exact sizes.
+
+# Load at launch: bounded bodies, previews and Redis, 29 December 2026
+
+**No container goes down.** Under the loads that OOM-killed web, Caddy and Redis on the code
+before this change (`11f402d`), no container of this branch was OOM-killed or restarted, in any
+case. Other visitors kept being served, sign-in kept working, and refused requests get an answer
+with a code instead of a dropped connection. One case misses the response line; see "What was
+missed". The launch rehearsal runs to its end within its budget, the smoke check included.
+
+## What is bounded, and where
+
+| Where | Bound |
+| --- | --- |
+| Caddy, `deploy/Caddyfile` | `/api/*` goes straight to the API, so web never holds an API body. Bodies up to 3 MiB for a logo, 11 MiB for an upload, 1 MiB for any other API request. Slow bodies end after 60 s on `/api`, 10 s on pages and `/monitoring`, 10 minutes for uploads. Caddy sets the client address and the internal secret on every API request, replacing what the client sent. |
+| Caddy, pages | Pages take no body. A form posted before the page's scripts have loaded is sent back to its page with 303; any other body gets 405. Neither is read. `/monitoring` takes 16 KiB. |
+| Caddy container, `docker-compose.prod.yml` | `GOMEMLIMIT: 96MiB`. `net.ipv4.tcp_rmem` is capped at 256 KiB per connection, because bytes sent and not read yet wait in kernel buffers charged to the container. |
+| API, `apps/api/src/common/body-admission.ts` | A declared length above 1 MiB gets 413 at once. Bodies above 64 KiB or without a length: at most 4 parsed at once and 2 per client address; the others get 503 `unavailable` with Retry-After. A body other than an upload still arriving after 50 s is cut, and Caddy answers 503. Server timeouts in `apps/api/src/main.ts`: request 660 s, headers 20 s, keep-alive 35 s. |
+| API, `apps/api/src/common/bounded-upload.ts` | 16 uploads received at once, 2 per user, counted before the body is read; the next gets 429 with Retry-After: 10. |
+| Import previews, `apps/api/src/modules/guests/import-store.ts` | An unlogged PostgreSQL table instead of the main Redis, left out of the dump. Packed with gzip; at most 1 MiB packed and 16 MiB unpacked per preview, 30 minutes, one per user and wedding, 3 per user, 64 MiB packed for all. A full store answers 503 `unavailable` to a new preview; replacing one's own still works. The retention job removes expired rows; erasing a wedding or an account removes its previews. |
+| Main Redis, `docker-compose.prod.yml` | `--maxmemory 32mb` with `noeviction` under the 64 MiB container limit: at the ceiling writes are refused, reads go on, and Redis is not killed. Old `import:*` keys are removed once at API start. |
+
+## Before and after
+
+The same load on both builds, through Caddy, every case after a restart of the services and
+20 s of idle, with a probe asking for `/api/v1/health` and `/en` every 250 ms on a new TLS
+connection. "Before" is `11f402d`, "after" this branch. Most "after" cases ran before the branch
+was rebased on `a9ba09d` (payments), which does not touch these paths; previews, parallel photos
+from many accounts and the launch rehearsal ran after it, and the photos gave the same answers
+with 0 OOM. Memory in MiB:
+web and the API as the highest `memory.current` and `memory.stat anon`, Caddy as `memory.peak`,
+Redis as the memory it reports as used. The cases are large bodies to the API and to pages,
+forms, large JSON, browser error reports, slow bodies, a slow honest upload among slow bodies,
+parallel uploads of every kind from one and from many accounts, and spreadsheet previews.
+
+| What | Before | After |
+| --- | --- | --- |
+| OOM kills and restarts | Caddy in every case of large bodies and of photos or contracts, web with photos, Redis 13 times under previews | none in any case |
+| Web memory under large bodies | up to 180 MiB above idle, and up to its 384 MiB limit with uploads | at most 26 MiB above idle (highest 113), from probe page renders: no body reaches it |
+| Caddy `memory.peak` | up to 198, OOM-killed at its 128 MiB limit | 20–86 |
+| API anon, highest | 538 | 729, in parallel photos from many accounts (limit 1,184) |
+| Main Redis under previews | from 1.9 to its limit, killed and restarted | 2.0 → highest 2.3 → 2.1 |
+| Probe health p95 | about 1.0–1.4 s with dropped connections during uploads; 503 while Redis was down | 9–546 ms, no errors |
+| Probe page p95 | up to 2.3 s; dropped connections during uploads | 36–604 ms, no errors, except large JSON (below) |
+| Sign-in during previews | 15 of 26 failed with 503 | 39 of 39 |
+| Refused requests | dropped connections, through web | 413 `payload_too_large`, 405 for page bodies, 303 for forms, 429 `rate_limited` and 503 `unavailable` with Retry-After |
+| Slow bodies | `/api` and pages open until the client gave up | `/api` 503 after 50 s, pages 405 at once |
+| An honest 10 MiB photo at 256 kbit/s among slow bodies | 408 after 310 s | 200 after 333 s |
+| Uploads at their limits, one account / many | no photo or contract stored | two at a time per account, 16 in all; the rest 429 |
+
+The highest probe readings during uploads were single samples: health 546 ms and a page 604 ms
+in parallel photos from one account, from 8 probe requests while that case ran, above the
+500 ms line for health. Over HTTP/1.1, up to a tenth of the large bodies refused early end in a
+reset instead of the answer, because the client is still sending when the server closes; over
+HTTP/2 the stream ends cleanly. Web grew from 95 to 130 MiB during the previews case, over
+minutes of probe page renders while no body reached it, and returned to 95 after it.
+
+## Previews and the store
+
+Worst-case previews one after another, then the store filled by many people up to its 64 MiB:
+
+- Every preview within the limits got 200. When the store was full, it held 70 previews,
+  63.9 MiB packed and 68.1 MiB on disk with TOAST and indexes. Further previews and a new person
+  got 503 `unavailable`; a person replacing their own preview got 200.
+- After every row had expired and was removed as the retention job does, the table kept its
+  69.1 MiB on disk, and a new person got 200 again. Autovacuum then ran on the table and its
+  TOAST. A second fill reached 63.3 MiB packed and 69.8 MiB on disk: the freed space is used
+  again, and the table does not grow by a second fill.
+- PostgreSQL reached 220 MiB of its 256 MiB limit while the store was full, of which 177 MiB
+  page cache, which the kernel takes back first, and 35 MiB anon. Idle it holds 47 MiB. The API
+  reached 501 MiB anon (idle 261). The main Redis did not change by more than 0.3 MiB.
+
+## What was missed
+
+While many large JSON bodies arrive, for about two seconds a page can take up to about 2 s
+(page p95 1.5 and 1.9 s in two runs; health p95 at most 145 ms). More than four of those bodies
+are parsed one after another, though never more than four at once, and the API's anon memory
+rose to about 460 MiB, a little below the 516 MiB before the change. No container is near its limit then. This
+was accepted: a tighter bound would also refuse ordinary large saves.
+
+## The launch rehearsal on this code
+
+One complete run of the rehearsal in the first section (`RUNS=1`), with the images of this
+branch after the rebase. Every photo burst was saved and checked (16 photos in 13.1 s), all packs
+had their 37 pages (one pack 1.58 s, two 1.56 s, with photos and pages 2.00 s, with the backup
+as well 3.30 s), and the backup, the recovery, the populated migration and all 16 smoke checks
+passed. No OOM event and no swap; one start per container including the backup and migration
+one-offs, and every container ended with 0 restarts, exit code 0 and its production limit.
+
+| Check | MiB including reserve | Limit MiB |
+| --- | ---: | ---: |
+| Permanent production ceilings | 3,456 + 640 = 4,096 | 4,096 |
+| Largest simultaneous sample | 2,288 + 640 = 2,928 | 3,814.7 |
+
+Every peak plus 25 % stays under its ceiling, the worker's only just: 1,151 MiB during the packs
+with photos, of which up to about 460 MiB page cache and shared memory, is 1,439 of its 1,440 MiB
+with the margin. An earlier run of the same code peaked at 1,066 MiB with two parallel packs
+(1,141 in this run), and 28 December gave 760–784 MiB. The API peaked at 882 MiB (1,103 of
+1,184). The largest sample came during the packs with photos and the backup.
+
+## Scope
+
+Docker Desktop on macOS 27.2.1, arm64, Engine 24.0.6, Compose 2.21.0, LinuxKit 6.3.13, cgroup v2,
+5 CPUs, 10,202 MiB in the VM, shared with other projects. Images built from this checkout.
+Not measured: amd64, a 4 GB server, its kernel's buffer sizes and reclaim, HTTP/2 from a real
+browser for every case, traffic from many addresses at once, remote S3 storage. Samples every
+200 ms can miss short spikes; a single run per case, so the response times are orders of
+magnitude, not exact.
+
+## Reproduction
+
+From the root, with Docker Desktop and the workspace dependencies. `--scenario=load` runs the
+cases of `scripts/measure/load-scenarios.mjs`, each after a restart; amounts are options with
+small defaults.
+
+```sh
+df -h /
+WP_SLOT=5 node --import tsx scripts/measure/container-memory.mjs --scenario=load --build --tag=after
+WP_SLOT=5 node --import tsx scripts/measure/container-memory.mjs --scenario=load --tag=after \
+  --cases=previews --fill-accounts=25 --accounts=26
+docker image rm wp-hard-qa-{api,worker,web,migrate}:after
+```
+
+With `--fill-accounts=N` the `previews` case also fills the store from N people, each with a
+wedding of their own and two of a studio, asks as one more person while it is full, expires and
+removes the rows and fills it again. It needs `--accounts` above N.
