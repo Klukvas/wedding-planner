@@ -59,6 +59,7 @@ case "$*" in
     esac
     echo "{\\"by\\":\\"$IMAGE_TAG\\"}" ;;
   *'reconcile.cli.js'*) [ -z "\${RECONCILE_FAILS:-}" ] ;;
+  *get-object-lock-configuration*) printf 'Enabled\\tCOMPLIANCE\\t27\\n' ;;
 esac
 status=$?
 # Interrupted while this step runs: Ctrl+C reaches the whole process group, kill the script only.
@@ -297,6 +298,33 @@ describe('backup and restore', () => {
     expect((await box.run(BACKUP)).ok).toBe(true);
     const left = await box.list();
     for (const name of old) expect(left, name).not.toContain(name);
+    for (const name of recent) expect(left, name).toContain(name);
+  });
+
+  // After a rollback to a release that cannot read the journal, every nightly run fails.
+  it('prunes after failed runs too, keeping the newest dump that has its journal', async () => {
+    const box = await sandbox();
+    const stamp = (days: number) =>
+      new Date(Date.now() - days * 86_400_000).toISOString().replace(/[-:]|\.\d+/g, '');
+    const kept = [`db-${stamp(40)}.1.dump.enc`, `journal-${stamp(40)}.1.jsonl`];
+    const old = [`db-${stamp(50)}.1.dump.enc`, `journal-${stamp(50)}.1.jsonl`];
+    // Newer, but without a journal it cannot be restored.
+    old.push(`db-${stamp(35)}.1.dump.enc`, `before-restore-${stamp(40)}.1.dump`);
+    for (const name of [...kept, ...old]) await writeFile(join(box.backups, name), 'copy');
+    const then = new Date(Date.now() - 40 * 86_400_000);
+    for (const name of kept) await utimes(join(box.backups, name), then, then);
+    const failures: Record<string, string>[] = [{ DUMP_FAILS: '1' }, { NOT_SYNCED: '1' }];
+    for (const env of failures) {
+      expect((await box.run(BACKUP, [], env)).ok).toBe(false);
+      const left = await box.list();
+      for (const name of old) expect(left, name).not.toContain(name);
+      for (const name of kept) expect(left, name).toContain(name);
+    }
+    const recent = [`db-${stamp(10)}.1.dump`, `journal-${stamp(10)}.1.jsonl`];
+    for (const name of recent) await writeFile(join(box.backups, name), 'copy');
+    expect((await box.run(BACKUP, [], { DUMP_FAILS: '1' })).ok).toBe(false);
+    const left = await box.list();
+    for (const name of kept) expect(left, name).not.toContain(name);
     for (const name of recent) expect(left, name).toContain(name);
   });
 

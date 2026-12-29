@@ -3,10 +3,19 @@
 set -euo pipefail
 source "$(dirname "$0")/manifest.sh"
 fail() { echo "error: $*" >&2; exit 1; }
+mode=${1:-}
 # api <right> <path> [options]: a failed read names the right of the job token it needs.
 api() {
-  gh api "repos/$GITHUB_REPOSITORY/$2" "${@:3}" ||
-    fail "could not read ${2%%\?*}. The job token needs $1, or GitHub did not answer"
+  gh api "repos/$GITHUB_REPOSITORY/$2" "${@:3}" || fail "could not read ${2%%\?*}. $(missing "$1")"
+}
+# The approved job hands its token to the server, so it goes without actions: read.
+missing() {
+  if [ "$mode" = approved ] && [ "$1" = 'actions: read' ]; then
+    echo 'This job runs without actions: read on purpose: the server receives its token.' \
+      'The read works only while the repository is public, or GitHub did not answer'
+  else
+    echo "The job token needs $1, or GitHub did not answer"
+  fi
 }
 
 [[ ${GITHUB_REPOSITORY,,} == klukvas/wedding-planner && $GITHUB_EVENT_NAME == workflow_dispatch &&
@@ -31,7 +40,7 @@ jq -e '
   .total_count == 1 and (.branch_policies | length == 1 and .[0].name == "main" and .[0].type == "branch")
 ' <<<"$branches" >/dev/null || fail 'only the main branch may deploy'
 
-if [ "${1:-}" = approved ]; then
+if [ "$mode" = approved ]; then
   [ "$id" = "$ENVIRONMENT_ID" ] || fail 'production environment changed'
   approvals=$(api 'actions: read' "actions/runs/$GITHUB_RUN_ID/approvals")
   jq -e --argjson env "$environment" '
