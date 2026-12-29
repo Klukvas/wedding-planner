@@ -21,8 +21,10 @@ import type { Request } from 'express';
 import type { StorageEngine } from 'multer';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { boundedUpload, uploads } from '../../src/common/bounded-upload.js';
+import { BulkWrite } from '../../src/common/bulk-write.js';
 import { ErrorFilter } from '../../src/common/error.filter.js';
 import type { Logger } from '../../src/common/logger.js';
+import { gates } from '../../src/common/write-admission.js';
 
 function gate() {
   let open!: () => void;
@@ -104,6 +106,27 @@ class Uploads {
   @UseInterceptors(boundedUpload('file', { limits: { fileSize: 4096, files: 1 } }))
   contract(@UploadedFile() file: { buffer: Buffer } | undefined) {
     return { size: file?.buffer.length ?? 0 };
+  }
+
+  /** Reports the write places held while the handler runs. */
+  @Post('counted')
+  @UseInterceptors(boundedUpload('file', { storage, limits: { fileSize: 4096, files: 1 } }))
+  counted() {
+    return { writes: gates.writes.size, bulkIdle: gates.bulk.idle };
+  }
+
+  @Post('bulk-list')
+  @BulkWrite()
+  @UseInterceptors(boundedUpload('file', { storage, limits: { fileSize: 4096, files: 1 } }))
+  bulkList() {
+    return { writes: gates.writes.size, bulkIdle: gates.bulk.idle };
+  }
+
+  @Post('list-form')
+  @BulkWrite({ list: 'ids', over: 1 })
+  @UseInterceptors(boundedUpload('file', { storage, limits: { fileSize: 4096, files: 1 } }))
+  listForm() {
+    return { writes: gates.writes.size, bulkIdle: gates.bulk.idle };
   }
 
   @Get('ping')
@@ -280,6 +303,43 @@ describe('a place goes back', () => {
     await until(() => uploads.size === 0);
     expect(multerStarts).toBe(0);
     take.mockRestore();
+  });
+});
+
+describe('the write place of an upload', () => {
+  it('is taken only once the body has arrived', async () => {
+    const sent = answer(send('counted', 'w'));
+    await until(() => multerStarts === 1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(gates.writes.size).toBe(0);
+    storageGate.open();
+    expect(await sent).toMatchObject({ status: 201, body: { writes: 1, bulkIdle: true } });
+    expect(gates.writes.size).toBe(0);
+  });
+
+  it('also takes a shared place on a bulk route', async () => {
+    storageGate.open();
+    const result = await answer(send('bulk-list', 'w'));
+    expect(result).toMatchObject({ status: 201, body: { writes: 1, bulkIdle: false } });
+    expect(gates.bulk.idle).toBe(true);
+  });
+
+  it('counts the items of a list route in the fields Multer has read', async () => {
+    storageGate.open();
+    const withIds = (ids: string[]) => {
+      const body = form();
+      ids.forEach((id, i) => body.set(`ids[${i}]`, id));
+      return answer(send('list-form', 'w', { body }));
+    };
+    expect(await withIds(['a'])).toMatchObject({ status: 201, body: { bulkIdle: true } });
+    expect(await withIds(['a', 'b'])).toMatchObject({ status: 201, body: { bulkIdle: false } });
+  });
+
+  it('is left to the global admission for a JSON body', async () => {
+    const json = await answer(
+      send('counted', 'w', { body: '{}', headers: { 'content-type': 'application/json' } }),
+    );
+    expect(json).toMatchObject({ status: 201, body: { writes: 0 } });
   });
 });
 

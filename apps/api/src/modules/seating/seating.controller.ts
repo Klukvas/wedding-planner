@@ -15,6 +15,7 @@ import {
 import type { z } from 'zod';
 import { CurrentSession, CurrentWedding, WeddingAccess } from '../../access/decorators.js';
 import type { SessionContext, WeddingContext } from '../../access/types.js';
+import { BulkWrite, ORDINARY } from '../../common/bulk-write.js';
 import { ZodBody, ZodParams } from '../../common/zod.js';
 import { IfMatch } from '../floor/if-match.js';
 import { SeatingService } from './seating.service.js';
@@ -28,6 +29,7 @@ export class SeatingController {
 
   @WeddingAccess('seating', 'write')
   @HttpCode(200)
+  @BulkWrite({ list: 'ops', over: ORDINARY.seats })
   @Post('batch')
   batch(
     @ZodParams(floorParamsSchema) ref: FloorParams,
@@ -50,6 +52,7 @@ export class SeatingController {
 
   @WeddingAccess('seating', 'write')
   @HttpCode(200)
+  @BulkWrite()
   @Post('release-declined')
   releaseDeclined(
     @ZodParams(floorParamsSchema) ref: FloorParams,
@@ -69,6 +72,7 @@ export class SeatingController {
 
   @WeddingAccess('seating', 'write')
   @HttpCode(200)
+  @BulkWrite()
   @Post('autoseat')
   autoseat(
     @ZodParams(floorParamsSchema) ref: FloorParams,

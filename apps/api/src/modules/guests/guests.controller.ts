@@ -26,6 +26,7 @@ import { weddingParamsSchema } from '@wp/core/contracts/wedding';
 import type { z } from 'zod';
 import { CurrentSession, CurrentWedding, WeddingAccess } from '../../access/decorators.js';
 import type { SessionContext, WeddingContext } from '../../access/types.js';
+import { BulkWrite, ORDINARY } from '../../common/bulk-write.js';
 import { ZodBody, ZodParams, ZodQuery } from '../../common/zod.js';
 import { DietaryService } from './dietary.service.js';
 import { GuestsService } from './guests.service.js';
@@ -95,6 +96,7 @@ export class GuestsController {
   }
 
   @WeddingAccess('guests', 'write')
+  @BulkWrite({ list: ['guestIds', 'householdIds'], over: ORDINARY.rows })
   @Post('guests/bulk')
   @HttpCode(200)
   bulk(

@@ -15,6 +15,7 @@ import { can } from '@wp/core/policy';
 import type { z } from 'zod';
 import { CurrentSession, CurrentWedding, WeddingAccess } from '../../access/decorators.js';
 import type { SessionContext, WeddingContext } from '../../access/types.js';
+import { BulkWrite, ORDINARY } from '../../common/bulk-write.js';
 import { ZodBody, ZodParams, ZodQuery } from '../../common/zod.js';
 import { DeliveryService } from './delivery.service.js';
 
@@ -43,6 +44,7 @@ export class DeliveryController {
   }
 
   @WeddingAccess('invitation', 'write')
+  @BulkWrite({ list: 'householdIds', over: ORDINARY.rows })
   @Post('mark-sent')
   @HttpCode(200)
   markSent(
@@ -55,6 +57,7 @@ export class DeliveryController {
 
   /** Mails the guests' addresses, so it also needs access to guest data. */
   @WeddingAccess('invitation', 'write')
+  @BulkWrite({ list: 'householdIds', over: ORDINARY.rows })
   @Post('email')
   @HttpCode(200)
   email(
