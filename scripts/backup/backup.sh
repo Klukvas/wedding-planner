@@ -6,18 +6,22 @@ set +x
 set -euo pipefail
 umask 077
 source "$(dirname "$0")/../deploy/lib.sh"
+# The same rules for the bucket as setup.
+source "$(dirname "$0")/../deploy/setup-lib.sh"
 lock_production
 
 directory=
 keep=30
-# The bucket's lifecycle rule removes copies after 29 days at most. It runs at midnight UTC and
-# may be a day late; later than this it is not working.
+# The bucket's lifecycle rule removes copies after about 30 days: 28 and then 1, each rounded up
+# to the next midnight UTC. It may be a day late; later than this it is not working.
 overdue=32
-# The shortest and the longest compliance lock that production-setup.sh accepts.
-lock_days=27
-lock_most=29
 # Set when the backup succeeded but something needs a look: the monitoring address hears /fail.
 warned=
+# A failed write of the warning must not fail the backup.
+warn() {
+  warned=yes
+  echo "warning: $*" >&2 || true
+}
 # Name the backup only after the lock, in the order journals are exported.
 stamp=$(date -u +%Y%m%dT%H%M%SZ.%N)
 
@@ -138,51 +142,84 @@ if [ -n "$bucket" ]; then
   region=$(env_value BACKUP_S3_REGION)
   endpoint=$(env_value BACKUP_S3_ENDPOINT)
   network=$(env_value BACKUP_DOCKER_NETWORK)
+  # Removed with the other unfinished files of this run. Never shown: it can name the bucket.
+  errors="$directory/aws-$stamp.log.partial"
 
   aws() {
     AWS_ACCESS_KEY_ID=$access_id AWS_SECRET_ACCESS_KEY=$access_secret AWS_DEFAULT_REGION=${region:-us-east-1} \
       docker run --rm --network "${network:-bridge}" -v "$directory:/backup:ro" \
       -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
-      amazon/aws-cli:2.31.11 ${endpoint:+--endpoint-url "$endpoint"} "$@" 2>/dev/null </dev/null
+      amazon/aws-cli:2.31.11 ${endpoint:+--endpoint-url "$endpoint"} "$@" 2>"$errors" </dev/null
+  }
+  # The error code of the last refused call, or nothing.
+  refusal() {
+    sed -n '/An error occurred (/{s/.*An error occurred (\([A-Za-z0-9.]\{1,64\}\)).*/\1/p;q;}' \
+      "$errors" 2>/dev/null || true
   }
   upload() {
     aws s3 cp --only-show-errors "/backup/$1" "s3://$bucket/" >/dev/null ||
       die "backup upload failed. Check BACKUP_S3_BUCKET and its permissions"
   }
 
+  # unread <setting> <code when it is missing> <right to read it> <what its absence means>
+  # Gone is not the same as unreadable, and neither is the same as all is well.
+  unread() {
+    case $(refusal) in
+      "$2") warn "the backup bucket has no $1: $4. See README, Hetzner" ;;
+      AccessDenied) warn "the backup key may not read the $1 of the bucket, so it was not checked. Give the key $3" ;;
+      *) warn "the $1 of the backup bucket could not be read, so it was not checked. Check BACKUP_S3_ENDPOINT and the network" ;;
+    esac
+  }
+
   # A lock that was lifted or shortened lets a key on this server destroy the stored copies;
   # a longer one keeps them past the promised 30 days.
   check_lock() {
-    local answer enabled mode days
-    answer=$(aws s3api get-object-lock-configuration --bucket "$bucket" --output text \
-      --query 'ObjectLockConfiguration.[ObjectLockEnabled,Rule.DefaultRetention.Mode,Rule.DefaultRetention.Days]') ||
-      answer=
-    read -r enabled mode days <<<"$answer" || true
-    if [ "$enabled" = Enabled ] && [ "$mode" = COMPLIANCE ] && [[ $days =~ ^[0-9]{1,6}$ ]] &&
-      [ "$days" -ge "$lock_days" ] && [ "$days" -le "$lock_most" ]; then
+    local answer
+    if ! answer=$(aws s3api get-object-lock-configuration --bucket "$bucket" --output json); then
+      unread 'Object Lock' ObjectLockConfigurationNotFoundError s3:GetBucketObjectLockConfiguration \
+        'a key on this server can destroy the copies'
+    elif ! lock=$(bucket_lock_days <<<"$answer"); then
+      warn 'the off-site copies are not locked in compliance mode for 27 or 28 days. Check the Object Lock of the backup bucket'
+    fi
+  }
+
+  # Without the rule the copies stay forever; a changed one may keep them past the promise.
+  check_rule() {
+    local answer
+    if ! answer=$(aws s3api get-bucket-lifecycle-configuration --bucket "$bucket" --output json); then
+      unread 'lifecycle rule' NoSuchLifecycleConfiguration s3:GetLifecycleConfiguration \
+        'the copies are never removed'
+    # Without a lock that fits, against the shortest one setup accepts.
+    elif ! bucket_rule_days "${lock:-27}" <<<"$answer" >/dev/null; then
+      warn 'the lifecycle rule of the backup bucket changed: it must expire copies when their lock ends or later and remove them with their old versions within 29 days. See README, Hetzner'
+    fi
+  }
+
+  check_rules() {
+    local lock=
+    if ! command -v jq >/dev/null; then
+      warn 'jq is not installed, so the Object Lock and the lifecycle rule of the backup bucket were not checked. Install jq'
       return 0
     fi
-    warned=yes
-    echo "warning: the off-site copies are not locked in compliance mode for $lock_days to $lock_most days. Check the Object Lock of the backup bucket" >&2
+    check_lock
+    check_rule
   }
 
   # Nothing here deletes in the bucket. A late copy only warns: the backup itself succeeded.
   check_offsite() {
     local listed line cutoff
-    check_lock
+    check_rules
     cutoff=$(date -u -d "$overdue days ago" +%s)
     if ! listed=$(aws s3api list-object-versions --bucket "$bucket" --output text \
       --query 'Versions[].[LastModified]'); then
-      warned=yes
-      echo 'warning: the off-site copies could not be listed. Check BACKUP_S3_BUCKET' >&2
+      warn 'the off-site copies could not be listed. Check BACKUP_S3_BUCKET'
       return 0
     fi
     while IFS= read -r line; do
       [[ -n $line && $line != None ]] || continue
       line=$(date -u -d "$line" +%s 2>/dev/null) || line=0
       if [ "$line" -lt "$cutoff" ]; then
-        warned=yes
-        echo "warning: off-site copies older than $overdue days remain. Check the lifecycle rule of the backup bucket" >&2
+        warn "off-site copies older than $overdue days remain. Check the lifecycle rule of the backup bucket"
         return 0
       fi
     done <<<"$listed"

@@ -335,13 +335,30 @@ describe('production setup', { timeout: 30_000 }, () => {
     [{ S3_FAIL: 'get-bucket-versioning' }, 'versioning check'],
     [{ LOCK: 'none' }, 'compliance mode'],
     [{ LOCK: 'GOVERNANCE:27' }, 'compliance mode'],
-    [{ LOCK: 'COMPLIANCE:1' }, 'Set at least 27 days'],
-    [{ LOCK: 'COMPLIANCE:26' }, 'Set at least 27 days'],
+    [{ LOCK: 'COMPLIANCE:1' }, '27 or 28 days'],
+    [{ LOCK: 'COMPLIANCE:26' }, '27 or 28 days'],
     [{ LOCK: 'COMPLIANCE:27.5' }, 'compliance mode'],
-    [{ LOCK: 'COMPLIANCE:30' }, 'within 29 days'],
+    [{ LOCK: 'COMPLIANCE:29' }, '27 or 28 days'],
+    [{ LOCK: 'COMPLIANCE:30' }, '27 or 28 days'],
     [{ S3_FAIL: 'get-object-lock' }, 'lock check'],
     [{ LIFECYCLE: 'none' }, 'within 29 days'],
     [{ LIFECYCLE: lifecycle({ Expiration: { Days: 29 } }) }, 'within 29 days'],
+    [{ LIFECYCLE: lifecycle({ Expiration: { Days: 26 } }) }, 'when their lock ends or later'],
+    [
+      {
+        LOCK: 'COMPLIANCE:28',
+        LIFECYCLE: lifecycle({
+          Expiration: { Days: 27 },
+          NoncurrentVersionExpiration: { NoncurrentDays: 2 },
+        }),
+      },
+      'when their lock ends or later',
+    ],
+    [
+      { LIFECYCLE: lifecycle({ Expiration: { ExpiredObjectDeleteMarker: true } }) },
+      'within 29 days',
+    ],
+    [{ LIFECYCLE: lifecycle({ Filter: undefined, Prefix: 'db-' }) }, 'within 29 days'],
     [{ LIFECYCLE: lifecycle({ NoncurrentVersionExpiration: undefined }) }, 'within 29 days'],
     [
       {
@@ -387,15 +404,17 @@ describe('production setup', { timeout: 30_000 }, () => {
       expect(result.output).not.toContain('backup-bucket');
     }
     // A copy may not be destroyed before the nightly ones that replace it exist.
-    for (const days of [1, 26]) {
+    // Nor kept by its lock alone past the promise: 29 days and an expiry after it are 30.
+    for (const days of [1, 26, 29, 30]) {
       const result = await box.check({ LOCK: `COMPLIANCE:${days}` });
       expect(result.ok, String(days)).toBe(false);
-      expect(result.output).toContain('shorter than 27 days. Set at least 27 days');
+      expect(result.output).toContain('default retention of 27 or 28 days');
     }
-    // The shortest and the longest lock that keep no copy past 29 days, and an older form of rule.
+    // The shortest and the longest lock that keep no copy past 29 days, and older forms of rule.
     for (const env of [
       { LOCK: 'COMPLIANCE:27' },
-      { LOCK: 'COMPLIANCE:29' },
+      { LOCK: 'COMPLIANCE:28' },
+      { LIFECYCLE: lifecycle({ Filter: undefined }) },
       { LIFECYCLE: lifecycle({ Filter: undefined, Prefix: '' }) },
     ]) {
       const result = await box.check(env);

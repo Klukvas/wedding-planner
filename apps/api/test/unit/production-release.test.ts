@@ -1,9 +1,18 @@
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { cp, mkdir, readdir, rm, stat, symlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
-import { proof, redirect, release, repository, runner, services } from './script-fixtures.js';
+import {
+  proof,
+  redirect,
+  release,
+  repository,
+  RULES,
+  runner,
+  services,
+} from './script-fixtures.js';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -16,6 +25,11 @@ BOX=$(dirname "$(dirname "$0")")
 source "$BOX/controls"
 if [[ $COMPOSE_PROJECT_NAME || $COMPOSE_EXTRA_FILE || $POSTGRES_PASSWORD || $BACKUP_DIR || $DOCKER_HOST ]]; then exit 48; fi
 echo "$IMAGE_TAG $*" >>"$BOX/docker.log"
+# Like the real client: the message names the bucket, the code does not.
+refuse() {
+  echo "An error occurred ($1) when calling the operation: refused for backup-bucket" >&2
+  exit 254
+}
 case "$*" in
   'pull --quiet '*)
     [[ "$*" == *"-production-"*"@sha256:"* ]] || exit 47
@@ -77,10 +91,23 @@ case "$*" in
     fi
     printf '{"by":"%s"}\\n' "$IMAGE_TAG" ;;
   *amazon/aws-cli:*get-object-lock-configuration*)
-    if [ "$LOCK" = fail ]; then exit 254; fi
-    # The three queried fields, a compliance lock of 27 days unless the test says otherwise.
+    case $LOCK in
+      fail) exit 254 ;;
+      none) refuse ObjectLockConfigurationNotFoundError ;;
+      denied) refuse AccessDenied ;;
+    esac
+    # ENABLED:MODE:DAYS, a compliance lock of 27 days unless the test says otherwise.
     IFS=: read -r enabled mode days <<<"\${LOCK:-Enabled:COMPLIANCE:27}"
-    printf '%s\\t%s\\t%s\\n' "$enabled" "$mode" "$days" ;;
+    printf '{"ObjectLockConfiguration":{"ObjectLockEnabled":"%s","Rule":{"DefaultRetention":{"Mode":"%s","Days":%s}}}}\\n' \
+      "$enabled" "$mode" "$days" ;;
+  *amazon/aws-cli:*get-bucket-lifecycle-configuration*)
+    case $LIFECYCLE in
+      fail) exit 254 ;;
+      none) refuse NoSuchLifecycleConfiguration ;;
+      denied) refuse AccessDenied ;;
+      '') echo '${RULES}' ;;
+      *) echo "$LIFECYCLE" ;;
+    esac ;;
   *amazon/aws-cli:*list-object-versions*)
     if [ "$LISTED" = fail ]; then exit 254; fi
     for date in $LISTED; do echo "$date"; done ;;
@@ -601,9 +628,10 @@ exec /usr/bin/mv "$@"
     await box.write('bin/curl', '#!/bin/bash\ncat >>pings\n', 0o755);
     for (const [lock, weak] of [
       ['Enabled:COMPLIANCE:27', false],
-      ['Enabled:COMPLIANCE:29', false],
+      ['Enabled:COMPLIANCE:28', false],
       ['Enabled:COMPLIANCE:26', true],
       // Longer than setup accepts: copies would outlive the promised 30 days.
+      ['Enabled:COMPLIANCE:29', true],
       ['Enabled:COMPLIANCE:30', true],
       ['Enabled:COMPLIANCE:365', true],
       ['Enabled:COMPLIANCE:1', true],
@@ -612,6 +640,8 @@ exec /usr/bin/mv "$@"
       ['None:None:None', true],
       ['unreadable', true],
       ['fail', true],
+      ['none', true],
+      ['denied', true],
     ] as const) {
       await box.write('pings', '');
       await box.controls({ LOCK: lock });
@@ -622,6 +652,129 @@ exec /usr/bin/mv "$@"
       expect((await box.read('pings')).trim().endsWith('/fail"'), lock).toBe(weak);
     }
     expect(await box.read('docker.log')).toContain('get-object-lock-configuration');
+  });
+
+  const rule = (change: object, others: object[] = []) =>
+    JSON.stringify({
+      Rules: [
+        {
+          ID: 'backups',
+          Status: 'Enabled',
+          Filter: { Prefix: '' },
+          Expiration: { Days: 28 },
+          NoncurrentVersionExpiration: { NoncurrentDays: 1 },
+          ...change,
+        },
+        ...others,
+      ],
+    });
+  const markers = {
+    Status: 'Enabled',
+    Filter: {},
+    Expiration: { ExpiredObjectDeleteMarker: true },
+  };
+
+  it('warns the same night when the lifecycle rule of the bucket is gone or changed', async () => {
+    const box = await installed();
+    expect((await box.run(release)).ok).toBe(true);
+    await box.write('bin/curl', '#!/bin/bash\ncat >>pings\n', 0o755);
+    for (const [name, controls, warning] of [
+      ['the README rule', {}, null],
+      ['no Filter', { LIFECYCLE: rule({ Filter: undefined }) }, null],
+      [
+        'an old empty top-level Prefix',
+        { LIFECYCLE: rule({ Filter: undefined, Prefix: '' }) },
+        null,
+      ],
+      ['lock 28', { LOCK: 'Enabled:COMPLIANCE:28' }, null],
+      ['rule missing', { LIFECYCLE: 'none' }, 'has no lifecycle rule'],
+      [
+        'rule changed',
+        { LIFECYCLE: rule({ Expiration: { Days: 29 } }) },
+        'rule of the backup bucket changed',
+      ],
+      ['a prefix filter', { LIFECYCLE: rule({ Filter: { Prefix: 'db-' } }) }, 'changed'],
+      [
+        'an old top-level Prefix of db-',
+        { LIFECYCLE: rule({ Filter: undefined, Prefix: 'db-' }) },
+        'changed',
+      ],
+      [
+        'the markers rule without Days',
+        { LIFECYCLE: rule({ Expiration: { ExpiredObjectDeleteMarker: true } }, [markers]) },
+        'changed',
+      ],
+      [
+        'NewerNoncurrentVersions',
+        {
+          LIFECYCLE: rule({
+            NoncurrentVersionExpiration: { NoncurrentDays: 1, NewerNoncurrentVersions: 1 },
+          }),
+        },
+        'changed',
+      ],
+      [
+        'expiry shorter than the lock',
+        { LIFECYCLE: rule({ Expiration: { Days: 26 } }) },
+        'changed',
+      ],
+      [
+        'expiry shorter than lock 28',
+        {
+          LOCK: 'Enabled:COMPLIANCE:28',
+          LIFECYCLE: rule({
+            Expiration: { Days: 27 },
+            NoncurrentVersionExpiration: { NoncurrentDays: 2 },
+          }),
+        },
+        'changed',
+      ],
+      ['lock 29', { LOCK: 'Enabled:COMPLIANCE:29' }, 'not locked in compliance mode for 27 or 28'],
+      ['a disabled rule', { LIFECYCLE: rule({ Status: 'Disabled' }, [markers]) }, 'changed'],
+      ['access denied', { LIFECYCLE: 'denied' }, 'may not read the lifecycle rule'],
+      ['an unreadable rule', { LIFECYCLE: 'fail' }, 'could not be read, so it was not checked'],
+    ] as const) {
+      await box.write('pings', '');
+      await box.controls(controls);
+      const result = await box.exec('scripts/backup/backup.sh');
+      expect(result.ok, result.output).toBe(true);
+      const warnings = result.output.split('\n').filter((line) => line.startsWith('warning: '));
+      if (warning) expect(warnings.join('\n'), name).toContain(warning);
+      else expect(warnings, name).toEqual([]);
+      expect(result.output).not.toMatch(/backup-bucket|backup\.example/);
+      expect((await box.read('pings')).trim().endsWith('/fail"'), name).toBe(warning !== null);
+    }
+    expect(await box.read('docker.log')).toContain('get-bucket-lifecycle-configuration');
+    expect(await readdir(box.path('var/backups'))).not.toContainEqual(
+      expect.stringMatching(/partial$/),
+    );
+  });
+
+  it('says the rules were not checked when jq is missing, keeping the backup', async () => {
+    const box = await installed();
+    expect((await box.run(release)).ok).toBe(true);
+    await box.write('bin/curl', '#!/bin/bash\ncat >>pings\n', 0o755);
+    await box.write('pings', '');
+    // Every tool the test runs with, except jq.
+    const tools = box.path('tools');
+    await mkdir(tools);
+    for (const dir of process.env.PATH!.split(':')) {
+      for (const name of await readdir(dir).catch(() => [])) {
+        if (name === 'jq' || existsSync(join(tools, name))) continue;
+        await symlink(join(dir, name), join(tools, name));
+      }
+    }
+    const before = (await readdir(box.path('var/backups'))).length;
+    const result = await box.exec('scripts/backup/backup.sh', {
+      PATH: box.path('bin') + ':' + tools,
+    });
+    expect(result.ok, result.output).toBe(true);
+    expect(result.output).toContain(
+      'warning: jq is not installed, so the Object Lock and the lifecycle rule of the backup bucket were not checked',
+    );
+    expect(result.output).toContain('Uploaded the dump and the journal off-site');
+    expect((await readdir(box.path('var/backups'))).length).toBe(before + 2);
+    expect((await box.read('pings')).trim().endsWith('/fail"')).toBe(true);
   });
 
   it('reports the first backup failure separately, leaving the confirmed site live', async () => {

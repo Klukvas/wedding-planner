@@ -1,4 +1,4 @@
-# Shared by test-stand.sh and production-setup.sh.
+# Shared by test-stand.sh and production-setup.sh. backup.sh uses only the bucket rules below.
 fail() {
   echo "error: $*" >&2
   exit 1
@@ -111,4 +111,28 @@ UNIT
   rm -rf "$new"
   systemctl enable --quiet --now "$unit.timer"
   echo "Backups run every night: $(systemctl show -p NextElapseUSecRealtime --value "$unit.timer")"
+}
+
+# The rules of the backup bucket, checked at setup and every night. Both read the bucket's JSON
+# answer on stdin, print a number of days or return 1, and stop nothing: the caller decides.
+# Longer than 28 days, the lock alone would keep a copy past the promise of about 30 days.
+bucket_lock_days() {
+  jq -er '.ObjectLockConfiguration | select(.ObjectLockEnabled == "Enabled")
+    | .Rule.DefaultRetention | select(.Mode == "COMPLIANCE") | .Days | numbers
+    | select(. == 27 or . == 28)' 2>/dev/null || return 1
+}
+
+# bucket_rule_days <lock>: the days after which a copy and its old versions are gone.
+# Rules for the whole bucket only: one limited by a prefix or tag may miss the backups.
+# NewerNoncurrentVersions keeps the last old versions forever, so such a rule does not count.
+# An expiry inside the lock is not what the README sets up, and providers differ in what it does.
+bucket_rule_days() {
+  [[ ${1:-} =~ ^[0-9]{1,6}$ ]] || return 1
+  jq -er --argjson lock "$1" '[.Rules[]? | select(.Status == "Enabled"
+      and ((.Filter // {}) | . == {} or . == {Prefix: ""}) and (.Prefix // "") == "")] as $rules
+    | ([$rules[].Expiration.Days | numbers | select(. >= 1)] | min) as $current
+    | ([$rules[].NoncurrentVersionExpiration | objects | select(has("NewerNoncurrentVersions") | not)
+        | .NoncurrentDays | numbers | select(. >= 1)] | min) as $old
+    | select($current != null and $old != null and $current >= $lock and $current + $old <= 29)
+    | $current + $old' 2>/dev/null || return 1
 }
