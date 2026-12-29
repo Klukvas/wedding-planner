@@ -17,12 +17,26 @@ const BY_STATUS: Record<number, ErrorCode> = {
   503: 'unavailable',
 };
 
+// A full main Redis (noeviction) refuses every write, a queue add included, until room comes back.
+// Inside a BullMQ script the same refusal comes wrapped in the error of the script.
+const REDIS_FULL = /\bOOM command not allowed\b/;
+const REDIS_FULL_RETRY_SECONDS = 30;
+
+function isRedisFull(error: unknown): boolean {
+  return error instanceof Error && REDIS_FULL.test(error.message);
+}
+
 export function toAppError(error: unknown): AppError {
   if (error instanceof AppError) return error;
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
     if (error.code === 'P2025') return new AppError('not_found');
     if (error.code === 'P2002') return new AppError('conflict');
     if (error.code === 'P2003') return new AppError('conflict');
+  }
+  if (isRedisFull(error)) {
+    return new AppError('unavailable', 'Busy, try again shortly', {
+      retryAfter: REDIS_FULL_RETRY_SECONDS,
+    });
   }
   // Errors of Nest itself and of the body parser carry an HTTP status.
   const status =
@@ -47,7 +61,8 @@ export class ErrorFilter implements ExceptionFilter {
     const request = http.getRequest<Request>();
     const response = http.getResponse<Response>();
     const appError = toAppError(error);
-    if (appError.code === 'internal_error') {
+    // Nothing else shows a full Redis, so it is reported like a failure although the reply is 503.
+    if (appError.code === 'internal_error' || isRedisFull(error)) {
       this.logger.error({ err: error, reqId: request.id }, 'Unhandled error');
       this.reporter.capture(error);
     }
