@@ -359,9 +359,21 @@ fi
 export const second = 'b'.repeat(40);
 export const third = 'c'.repeat(40);
 
+export const checks = ['check (code)', 'check (api)', 'check (e2e)'];
+/** The jobs that a push run of today's deploy.yml runs; select and deploy are listed as skipped. */
+export const pushJobs = [...checks, 'images', 'stack'];
+/** A push run of the old deploy.yml that put the release on the stand. */
+export const legacyJobs = [
+  ...checks,
+  'images',
+  'deploy',
+  ...['web', 'api', 'worker', 'migrate'].map((image) => `remove old images (${image})`),
+];
+
 /**
  * One push run (71) whose attempt 2 built `release` and passed the stack test, listed with and
- * without the push filter, with its jobs over all attempts.
+ * without the push filter, with its jobs over all attempts. GitHub lists a job whose `if:` was
+ * false as completed and skipped: `jobs()` does too, `jobs(n, names)` lists only those names.
  */
 export async function github(box: Awaited<ReturnType<typeof runner>>, sha = release) {
   await mkdir(box.path('api'));
@@ -393,8 +405,16 @@ export async function github(box: Awaited<ReturnType<typeof runner>>, sha = rele
     workflow_run: { id: 71 },
   });
   const attempt = (n = 2, fields = {}) => ({ ...run, run_attempt: n, ...fields });
-  const jobs = (n = 2, names = ['check (code)', 'images', 'stack']) =>
-    names.map((name) => ({ ...success, name, run_id: 71, run_attempt: n }));
+  const jobs = (n = 2, names = pushJobs) => [
+    ...names.map((name) => ({ ...success, name, run_id: 71, run_attempt: n })),
+    ...(names === pushJobs ? ['select', 'deploy'] : []).map((name) => ({
+      ...success,
+      conclusion: 'skipped',
+      name,
+      run_id: 71,
+      run_attempt: n,
+    })),
+  ];
   await json('compare-' + sha + '...main', { base_commit: { sha }, status: 'ahead' });
   await json('actions-workflows-deploy.yml-runs-push', { workflow_runs: [run] });
   await json('actions-workflows-deploy.yml-runs', { workflow_runs: [run] });

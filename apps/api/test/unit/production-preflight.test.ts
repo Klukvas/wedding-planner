@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
-import { github, proof, release, runner, second, services } from './script-fixtures.js';
+import { github, legacyJobs, proof, release, runner, second, services } from './script-fixtures.js';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -134,7 +134,7 @@ describe('production preflight', { timeout: 30_000 }, () => {
     await box.json('attempt', box.attempt());
     // The jobs of an old stand deployment, a failed stack, a stack of another attempt.
     for (const jobs of [
-      box.jobs(2, ['images', 'deploy']),
+      box.jobs(2, legacyJobs),
       box.jobs(2).map((job) => (job.name === 'stack' ? { ...job, conclusion: 'failure' } : job)),
       box.jobs(2).map((job) => (job.name === 'stack' ? { ...job, run_attempt: 1 } : job)),
     ]) {
