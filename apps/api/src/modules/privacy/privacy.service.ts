@@ -20,6 +20,8 @@ import { visibleContacts } from '../timeline/contact-view.js';
 import { DeletionService, deletionState } from './deletion.service.js';
 import { DietExports } from './diet-exports.js';
 import { eraseGuest } from './erase.js';
+import { dietReport } from './guest-report.js';
+import { currentNotice } from './retention.js';
 import {
   accountData,
   accountEntries,
@@ -51,11 +53,13 @@ export class PrivacyService {
   ) {}
 
   async wedding(wedding: Wedding): Promise<WeddingPrivacyDto> {
+    // A notice about an earlier date says nothing about this one; a late one named a later day.
+    const notice = currentNotice(wedding);
     return {
       deletion: deletionState(await this.deletions.weddingRequest(wedding.id)),
       retention: {
-        date: retentionDates(fromDbDate(wedding.date)).purgeOn,
-        noticeSentAt: wedding.retentionNoticeAt?.toISOString() ?? null,
+        date: notice?.purgeOn ?? retentionDates(fromDbDate(wedding.date)).purgeOn,
+        noticeSentAt: notice?.sentAt.toISOString() ?? null,
         purgedAt: wedding.purgedAt?.toISOString() ?? null,
       },
     };
@@ -142,6 +146,13 @@ export class PrivacyService {
     const weddingId = wedding.id;
     const report = await this.db.$transaction(async (tx) => {
       const { facts } = await this.exportAccess(tx, weddingId, user.id, 'dietary');
+      if (!can(facts, 'guests', 'read')) {
+        // Diets without the guest list: the person's diet record only, as the screen shows it.
+        const report = await dietReport(tx, weddingId, guestId);
+        if (!report) throw new AppError('not_found');
+        await this.record(tx, weddingId, user, 'privacy.guest_exported', 'guest', guestId);
+        return report;
+      }
       const guest = await tx.guest.findFirst({
         where: { id: guestId, weddingId },
         include: {

@@ -7,7 +7,7 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { LIMITS } from '@wp/config/limits';
 import { retentionDates } from '@wp/core/entitlements';
-import { addDays, addMonths, fromDbDate, toDbDate, todayIn } from '@wp/core/time';
+import { addDays, addMonths, fromDbDate, type LocalDate, toDbDate, todayIn } from '@wp/core/time';
 import type { Db, Prisma } from '@wp/db';
 import type { Logger } from '../../common/logger.js';
 import { CronRegistry } from '../../infra/cron-registry.js';
@@ -23,6 +23,16 @@ import { formatDate, PrivacyMail } from './privacy-mail.js';
 
 const DAY_MS = 86_400_000;
 const PAGE = 200;
+const PURGE_TIMEOUT_MS = 60_000;
+
+const CANDIDATE = {
+  id: true,
+  date: true,
+  timezone: true,
+  retentionNoticeAt: true,
+  retentionNoticeTriedAt: true,
+  purgedAt: true,
+} as const;
 
 interface Candidate {
   id: string;
@@ -35,18 +45,35 @@ interface Candidate {
 
 export type RetentionStep = 'notice' | 'purge' | null;
 
+/**
+ * The day a letter sent at `from` names: two weeks of calendar days in the wedding's time, so a
+ * clock change cannot move it, and never before the clean-up day of the date.
+ */
+function namedDay(purgeOn: LocalDate, timezone: string, from: Date): LocalDate {
+  const earliest = addDays(todayIn(timezone, from), LIMITS.retentionNoticeDaysBefore);
+  return purgeOn > earliest ? purgeOn : earliest;
+}
+
+/** The notice about the date as it is now, with the day its letter named; an older one is gone. */
+export function currentNotice(
+  wedding: Pick<Candidate, 'date' | 'timezone' | 'retentionNoticeAt'>,
+): { sentAt: Date; purgeOn: LocalDate } | null {
+  const { purgeOn, noticeOn } = retentionDates(fromDbDate(wedding.date));
+  const sentAt = wedding.retentionNoticeAt;
+  if (!sentAt || todayIn(wedding.timezone, sentAt) < noticeOn) return null;
+  return { sentAt, purgeOn: namedDay(purgeOn, wedding.timezone, sentAt) };
+}
+
 export function retentionStep(wedding: Omit<Candidate, 'id'>, now: Date): RetentionStep {
   const { purgeOn, noticeOn } = retentionDates(fromDbDate(wedding.date));
   const today = todayIn(wedding.timezone, now);
   const day = (at: Date) => todayIn(wedding.timezone, at);
   if (today < noticeOn || (wedding.purgedAt && day(wedding.purgedAt) >= purgeOn)) return null;
   // What happened before the date was moved does not count.
-  const current = (at: Date | null | undefined) => (at && day(at) >= noticeOn ? at : null);
-  const noticed = current(wedding.retentionNoticeAt);
-  const started = noticed ?? current(wedding.retentionNoticeTriedAt);
-  const waited =
-    started && now.getTime() - started.getTime() >= LIMITS.retentionNoticeDaysBefore * DAY_MS;
-  if (today >= purgeOn && waited) return 'purge';
+  const noticed = currentNotice(wedding);
+  const tried = wedding.retentionNoticeTriedAt;
+  const started = noticed?.sentAt ?? (tried && day(tried) >= noticeOn ? tried : null);
+  if (started && today >= namedDay(purgeOn, wedding.timezone, started)) return 'purge';
   return noticed ? null : 'notice';
 }
 
@@ -78,14 +105,7 @@ export class Retention implements OnModuleInit {
     for (;;) {
       const page: Candidate[] = await this.db.wedding.findMany({
         where: { date: { lte: toDbDate(latest) }, ...(after ? { id: { gt: after } } : {}) },
-        select: {
-          id: true,
-          date: true,
-          timezone: true,
-          retentionNoticeAt: true,
-          retentionNoticeTriedAt: true,
-          purgedAt: true,
-        },
+        select: CANDIDATE,
         orderBy: { id: 'asc' },
         take: PAGE,
       });
@@ -150,22 +170,39 @@ export class Retention implements OnModuleInit {
     for (const { weddingId } of held) await this.dietExports.removeDropped(weddingId);
   }
 
-  private async notify(wedding: Candidate, now: Date): Promise<void> {
+  /**
+   * The scan read the wedding without a lock: the letter is about the date as it is now. Both
+   * writes hold only while the date and timezone are still those of the letter, so a move that
+   * lands meanwhile leaves the notice unrecorded and the next scan writes about the new date.
+   */
+  private async notify(candidate: Candidate, now: Date): Promise<void> {
+    const wedding = await this.db.wedding.findUnique({
+      where: { id: candidate.id },
+      select: CANDIDATE,
+    });
+    if (!wedding || retentionStep(wedding, now) !== 'notice') return;
+    const same = { id: wedding.id, date: wedding.date, timezone: wedding.timezone };
     const { purgeOn, noticeOn } = retentionDates(fromDbDate(wedding.date));
     const tried = wedding.retentionNoticeTriedAt;
     // Written before sending, so a crash cannot restart the two weeks either.
     if (!tried || todayIn(wedding.timezone, tried) < noticeOn) {
-      await this.db.wedding.update({
-        where: { id: wedding.id },
+      const { count } = await this.db.wedding.updateMany({
+        where: same,
         data: { retentionNoticeTriedAt: now },
       });
+      if (count === 0) return;
     }
     // A late notice still leaves the full two weeks.
-    const earliest = addDays(todayIn(wedding.timezone, now), LIMITS.retentionNoticeDaysBefore);
-    const day = purgeOn > earliest ? purgeOn : earliest;
+    const day = namedDay(purgeOn, wedding.timezone, now);
+    const owners = await this.mail.weddingOwners(wedding.id);
+    if (owners.length === 0) {
+      return this.undelivered(wedding, now, new Error('Nobody to notify'));
+    }
+    const keys: string[] = [];
     let failure: unknown;
-    for (const owner of await this.mail.weddingOwners(wedding.id)) {
-      const key = `retention-notice:${wedding.id}:${purgeOn}:${owner.userId}`;
+    for (const owner of owners) {
+      const key = `retention-notice:${wedding.id}:${purgeOn}:${wedding.timezone}:${owner.userId}`;
+      keys.push(key);
       try {
         await this.lease.runOnce(
           { key, kind: 'retention_notice', weddingId: wedding.id },
@@ -183,7 +220,12 @@ export class Retention implements OnModuleInit {
       }
     }
     if (failure) return this.undelivered(wedding, now, failure);
-    await this.db.wedding.update({ where: { id: wedding.id }, data: { retentionNoticeAt: now } });
+    // A letter another worker is still sending is recorded by a later scan, once it went out.
+    const sent = await this.db.notificationLog.count({
+      where: { key: { in: keys }, status: 'sent' },
+    });
+    if (sent < keys.length) return;
+    await this.db.wedding.updateMany({ where: same, data: { retentionNoticeAt: now } });
   }
 
   /** The next scan tries again; the operator hears about it once a day. */
@@ -204,16 +246,29 @@ export class Retention implements OnModuleInit {
     );
   }
 
-  private async purge(wedding: Candidate, now: Date): Promise<void> {
-    const weddingId = wedding.id;
-    const cleanup = await transact(this.db, async (tx) => {
-      const files = await purgeWedding(tx, weddingId, now, 'live');
-      await tx.deletionRequest.create({
-        data: { kind: 'retention', weddingId, executeAt: now, executedAt: now },
-      });
-      return files;
-    });
-    if (!wedding.retentionNoticeAt) {
+  /** Decided again under the lock the date is written with: a move committed meanwhile wins. */
+  private async purge(candidate: Candidate, now: Date): Promise<void> {
+    const weddingId = candidate.id;
+    const done = await transact(
+      this.db,
+      async (tx) => {
+        await lockWedding(tx, weddingId);
+        const wedding = await tx.wedding.findUnique({
+          where: { id: weddingId },
+          select: CANDIDATE,
+        });
+        if (!wedding || retentionStep(wedding, now) !== 'purge') return null;
+        const files = await purgeWedding(tx, weddingId, now, 'live');
+        await tx.deletionRequest.create({
+          data: { kind: 'retention', weddingId, executeAt: now, executedAt: now },
+        });
+        return { files, noticed: currentNotice(wedding) !== null };
+      },
+      { timeout: PURGE_TIMEOUT_MS },
+    );
+    if (!done) return;
+    const { files: cleanup, noticed } = done;
+    if (!noticed) {
       this.reporter.capture(
         new OperatorAlert(`Data removed without a delivered notice: ${weddingId}`),
       );

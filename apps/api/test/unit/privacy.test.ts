@@ -109,6 +109,57 @@ describe('retention dates', () => {
   });
 });
 
+describe('the two weeks across a clock change', () => {
+  // Kyiv leaves summer time on 27 October 2030 and enters it on 30 March 2031. The letter names
+  // the day fourteen calendar days after the one it was sent on, in the wedding's time.
+  const autumn = { ...wedding(), date: new Date('2030-04-15') };
+  // Sent at 00:30 on 20 October (UTC+3); the letter names 3 November.
+  const sentAutumn = new Date('2030-10-19T21:30:00Z');
+  const lastHourAutumn = new Date('2030-11-02T21:30:00Z'); // 23:30 on 2 November (UTC+2)
+  const firstMinuteAutumn = new Date('2030-11-02T22:00:00Z'); // 00:00 on 3 November
+  const spring = { ...wedding(), date: new Date('2030-09-15') };
+  // Sent at 23:30 on 20 March (UTC+2); the letter names 3 April.
+  const sentSpring = new Date('2031-03-20T21:30:00Z');
+
+  function wedding() {
+    return {
+      timezone: 'Europe/Kyiv',
+      retentionNoticeAt: null as Date | null,
+      retentionNoticeTriedAt: null as Date | null,
+      purgedAt: null as Date | null,
+    };
+  }
+
+  it('erases nothing before the day named in a letter sent just after midnight', () => {
+    const noticed = {
+      ...autumn,
+      retentionNoticeAt: sentAutumn,
+      retentionNoticeTriedAt: sentAutumn,
+    };
+    expect(retentionStep(noticed, lastHourAutumn)).toBeNull();
+    expect(retentionStep(noticed, firstMinuteAutumn)).toBe('purge');
+  });
+
+  it('erases on the day named in the letter when the clocks went forward', () => {
+    const noticed = {
+      ...spring,
+      retentionNoticeAt: sentSpring,
+      retentionNoticeTriedAt: sentSpring,
+    };
+    expect(retentionStep(noticed, new Date('2031-04-02T20:59:59Z'))).toBeNull();
+    expect(retentionStep(noticed, new Date('2031-04-02T21:00:00Z'))).toBe('purge'); // 00:00 (UTC+3)
+  });
+
+  it('waits the same calendar days after a first attempt that was never delivered', () => {
+    const tried = { ...autumn, retentionNoticeTriedAt: sentAutumn };
+    expect(retentionStep(tried, lastHourAutumn)).toBe('notice');
+    expect(retentionStep(tried, firstMinuteAutumn)).toBe('purge');
+    const triedSpring = { ...spring, retentionNoticeTriedAt: sentSpring };
+    expect(retentionStep(triedSpring, new Date('2031-04-02T20:59:59Z'))).toBe('notice');
+    expect(retentionStep(triedSpring, new Date('2031-04-02T21:00:00Z'))).toBe('purge');
+  });
+});
+
 describe('the deletion journal', () => {
   const entry = {
     id: 'a',
