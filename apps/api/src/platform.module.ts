@@ -1,5 +1,7 @@
 import { Global, Module, type DynamicModule, type OnApplicationShutdown } from '@nestjs/common';
 import { Inject, Injectable } from '@nestjs/common';
+import { tmpdir } from 'node:os';
+import { reportFallbackDir } from '@wp/config/runtime';
 import type { ReportBudget } from '@wp/core/report-store';
 import { createDb, type Db } from '@wp/db';
 import type { Redis } from 'ioredis';
@@ -60,6 +62,7 @@ const reporter = (budget: ReportBudget) => ({
     createErrorReporter(config.sentryDsn, config.env, {
       budget,
       directory: config.reportStateDir,
+      fallbackDirectory: reportFallbackDir({ NODE_ENV: config.env }, tmpdir(), process.pid),
       logger,
     }),
 });

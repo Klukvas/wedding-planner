@@ -57,7 +57,36 @@ const identifier = (value: unknown): string | undefined => {
   return typeof text === 'string' && IDENTIFIER.test(text) ? text : undefined;
 };
 
+// The class name V8 puts before the message, with the code Node adds to its own errors.
+const HEADER_NAME = /^[\w$.-]+(?: \[[\w-]+\])?$/;
+// Without a message: the name alone, or followed by ': ' where a stack formatter (Vitest,
+// source maps) always adds it.
+const BARE_HEADER = /^[\w$.-]+(?: \[[\w-]+\])?(?:: )?$/;
+
+/**
+ * The part of a stack after its header, or undefined when the header's end is not certain. The
+ * header is `Name: message` (`Name` alone without a message) and the message may hold line
+ * breaks and lines that look like frames. V8 writes the header on first access, so a message
+ * changed after that no longer matches and the stack counts as unknown.
+ */
+export function stackBody(stack: string, message: string): string | undefined {
+  const lineEnd = stack.indexOf('\n');
+  const firstLine = lineEnd < 0 ? stack : stack.slice(0, lineEnd);
+  if (!message) return BARE_HEADER.test(firstLine) ? stack.slice(firstLine.length) : undefined;
+  const start = stack.indexOf(`: ${message}`);
+  const end = start + 2 + message.length;
+  if (start < 0 || !HEADER_NAME.test(stack.slice(0, start))) return undefined;
+  return end === stack.length || stack[end] === '\n' ? stack.slice(end) : undefined;
+}
+
 export function stackFrames(stack: string, message = ''): string {
+  const body = stackBody(stack, message);
+  if (body !== undefined)
+    return body
+      .split('\n')
+      .filter((line) => FRAME.test(line))
+      .join('\n');
+  // Not certain: logs still keep what looks like frames, as before.
   const start = message ? stack.indexOf(message) : -1;
   return (start < 0 ? stack : stack.slice(start + message.length))
     .split('\n')

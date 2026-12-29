@@ -60,11 +60,16 @@ const { createErrorReporter, OperatorAlert } = await import(process.env.SENTRY_M
 const { createLogger } = await import(process.env.LOGGER_MODULE);
 const logger = createLogger('info');
 let n = 0;
-const at = (place, extra = {}, Type = Error) =>
-  Object.assign(new Type('failed for ${EMAIL} ' + (n += 1)), {
-    stack: Type.name + ': failed\\n    at ' + place + ' (' + process.env.API_DIR + 'src/modules/fake/' + place + '.ts:1:1)',
+// The stack header repeats the message, as V8 writes it; the kind reads only what follows.
+const at = (place, extra = {}, Type = Error) => {
+  const message = 'failed for ${EMAIL} ' + (n += 1);
+  return Object.assign(new Type(message), {
+    stack: Type.name + ': ' + message + '\\n    at ' + place + ' (' + process.env.API_DIR + 'src/modules/fake/' + place + '.ts:1:1)',
     ...extra,
   });
+};
+// As alerts.ts takes it: the stack of an Error without a message.
+const raisedAt = (place) => at(place).stack.replace(/^.*/, 'Error');
 class PrismaClientKnownRequestError extends Error {}
 const startReporter = (budget = 'api') =>
   createErrorReporter(process.env.DSN, 'test', { budget, directory: process.env.REPORT_DIR, logger });
@@ -149,7 +154,7 @@ await Sentry.flush(5000);
 
   it('keeps operator alerts and ordinary errors apart, both ways', async () => {
     const alert = (place: string) =>
-      `Sentry.captureException(new OperatorAlert('${place}', at('${place}').stack));`;
+      `Sentry.captureException(new OperatorAlert('${place}', raisedAt('${place}')));`;
     await run(`
 startReporter();
 for (let i = 0; i < 30; i += 1) Sentry.captureException(at('ordinary' + i));
@@ -164,7 +169,7 @@ await Sentry.flush(5000);
     await run(`
 startReporter();
 for (let i = 0; i < 10; i += 1)
-  Sentry.captureException(new OperatorAlert('alert' + i, at('alert' + i).stack));
+  Sentry.captureException(new OperatorAlert('alert' + i, raisedAt('alert' + i)));
 Sentry.captureException(at('ordinary'));
 await Sentry.flush(5000);
 `);
@@ -315,5 +320,39 @@ describe('payment alert kinds', () => {
     }
     const { kind } = reportInput(failing(), false);
     expect(kind).toMatch(/^TypeError apps\/api\/test\/unit\/server-report-cap\.test\.ts:failing$/);
+  });
+});
+
+describe('kinds of errors whose message spans lines', () => {
+  // The header of a stack repeats the message, so a frame-like line in it comes first.
+  function badValue(address: string) {
+    return new TypeError(`bad value ${address}\n    at x (/apps/api/${address}-1:1:1)`);
+  }
+
+  it('takes the place from the frames after the message only', () => {
+    const one = reportInput(badValue('olena@example.test'), false).kind;
+    const two = reportInput(badValue('petro@example.test'), false).kind;
+    expect(one).toMatch(/^TypeError apps\/api\/test\/unit\/server-report-cap\.test\.ts:badValue$/);
+    expect(two).toBe(one);
+  });
+
+  it('gives no place when the message changed after the stack was written', () => {
+    const error = badValue('olena@example.test');
+    void error.stack;
+    error.message = 'bad value';
+    expect(reportInput(error, false).kind).toBe('TypeError none');
+  });
+
+  function forgedAlert(address: string) {
+    return new OperatorAlert(`Refund r_1 failed\n    at x (/apps/api/${address}-1:1:1)`);
+  }
+
+  it('keeps an alert message out of its kind, with or without raisedAt', () => {
+    const one = reportInput(forgedAlert('olena@example.test'), true).kind;
+    expect(one).not.toContain('example');
+    expect(reportInput(forgedAlert('petro@example.test'), true).kind).toBe(one);
+    // raisedAt comes from an Error without a message; any other header is not ours.
+    const forged = new OperatorAlert('m', `Error: x\n    at y (/apps/api/${EMAIL}-1:1:1)`);
+    expect(reportInput(forged, true).kind).toBe('alert none');
   });
 });

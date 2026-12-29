@@ -44,6 +44,14 @@ export function reportStateDir(env: Env, tmp: string, pid: number): string {
   return `${base}/wedding-planner-reports`;
 }
 
+/**
+ * Where the cap keeps its counts when that directory cannot be used (a volume without write
+ * access): the temp directory survives a container restart, so a crash loop still shares one
+ * count, though a deploy starts afresh. Outside production and tests it is the same directory.
+ */
+export const reportFallbackDir = (env: Env, tmp: string, pid: number): string =>
+  reportStateDir({ NODE_ENV: env.NODE_ENV === 'test' ? 'test' : undefined }, tmp, pid);
+
 export const INTERNAL_IP_HEADER = 'x-wp-client-ip';
 export const INTERNAL_AUTH_HEADER = 'x-wp-internal';
 export const DEV_INTERNAL_API_SECRET = 'dev-only-internal-api-secret-not-for-production';
