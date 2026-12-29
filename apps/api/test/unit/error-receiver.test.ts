@@ -1,6 +1,9 @@
 import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -71,7 +74,15 @@ const { default: express } = await import('express');
 const P = JSON.parse(process.env.PERSON);
 const L = JSON.parse(process.env.LINK);
 const routes = JSON.parse(process.env.ROUTES);
-const reporter = createErrorReporter(process.env.DSN || undefined, 'test');
+// Every route fails at the same place, which the cap would count as one kind; the cap has its
+// own tests (server-report-cap.test.ts), here each event has to arrive.
+const many = { total: 1000, repeats: 1000, firstPerKind: 1000 };
+const reporter = createErrorReporter(process.env.DSN || undefined, 'test', {
+  budget: 'api',
+  directory: process.env.REPORT_DIR,
+  logger: { warn: (line) => console.error(line) },
+  limits: { windowHours: 24, perKindEveryMinutes: 60, newKindAfterDays: 7, kindsRemembered: 200, ordinary: many, alerts: many },
+});
 
 // The SDK drops an event equal to the one before (it compares the innermost cause), so each
 // error and cause names where it happened, which also puts the link token into both.
@@ -160,6 +171,7 @@ async function receiver() {
 }
 
 function runChild(env: Record<string, string>) {
+  const reportDir = mkdtempSync(join(tmpdir(), 'error-receiver-'));
   return new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
     const child = spawn(
       process.execPath,
@@ -173,6 +185,7 @@ function runChild(env: Record<string, string>) {
           PERSON: JSON.stringify(PERSON),
           LINK: JSON.stringify(LINK),
           ROUTES: JSON.stringify(ROUTES),
+          REPORT_DIR: reportDir,
           ...env,
         },
       },
@@ -184,6 +197,7 @@ function runChild(env: Record<string, string>) {
     const timer = setTimeout(() => child.kill('SIGKILL'), 40_000);
     child.on('close', (status) => {
       clearTimeout(timer);
+      rmSync(reportDir, { recursive: true, force: true });
       resolve({ status, stdout, stderr });
     });
   });

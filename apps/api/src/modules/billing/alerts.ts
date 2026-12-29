@@ -19,31 +19,37 @@ export class BillingAlerts {
     @Inject(REPORTER) private readonly reporter: ErrorReporter,
   ) {}
 
-  readonly raise: Alert = (message) => {
+  readonly raise: Alert = (message) => this.report(message);
+
+  /**
+   * `raisedAt`: stack taken where the alert was raised. Alerts from a transaction leave after the
+   * commit, and the report cap tells alerts apart by that place, never by their text.
+   */
+  private report(message: string, raisedAt?: string): void {
     this.logger.error(message);
-    this.reporter.capture(new OperatorAlert(message));
-  };
+    this.reporter.capture(new OperatorAlert(message, raisedAt));
+  }
 
   /** Reports and defers only what was committed, once however often the transaction ran. */
   async transaction<T>(work: (tx: Tx, alert: Alert, defer: Defer) => Promise<T>): Promise<T> {
-    let raised: string[] = [];
-    let deferred: Parameters<Defer>[] = [];
+    let raised: [message: string, raisedAt?: string][] = [];
+    let deferred: [...Parameters<Defer>, raisedAt?: string][] = [];
     const result = await transact(this.db, (tx) => {
       raised = [];
       deferred = [];
       return work(
         tx,
-        (message) => raised.push(message),
-        (...job) => deferred.push(job),
+        (message) => raised.push([message, new Error().stack]),
+        (job, onFailure) => deferred.push([job, onFailure, new Error().stack]),
       );
     });
-    raised.forEach(this.raise);
-    for (const [job, onFailure] of deferred) {
+    for (const [message, raisedAt] of raised) this.report(message, raisedAt);
+    for (const [job, onFailure, raisedAt] of deferred) {
       try {
         await job();
       } catch (error) {
         this.logger.error({ err: error }, onFailure);
-        this.raise(onFailure);
+        this.report(onFailure, raisedAt);
       }
     }
     return result;

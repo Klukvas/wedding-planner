@@ -1,3 +1,5 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { getBrand, type Brand } from '@wp/config/brand';
 import { getFeatures, type Features } from '@wp/config/features';
 import { fromRoot } from '@wp/config/paths';
@@ -61,6 +63,7 @@ const schema = z.object({
   CREEM_API_BASE: optional,
 
   SENTRY_DSN: optional,
+  REPORT_STATE_DIR: optional,
 });
 
 export type RawEnv = z.infer<typeof schema>;
@@ -114,6 +117,8 @@ export interface AppConfig {
     | { driver: 'fake'; webhookSecret: string }
     | { driver: 'creem'; apiKey: string; webhookSecret: string; apiBase: string };
   sentryDsn?: string;
+  /** Where the error report cap keeps its counts; a missing or unwritable one only logs. */
+  reportStateDir: string;
 }
 
 /** Fixed values for local development and tests only; production refuses to start on them. */
@@ -217,6 +222,14 @@ function webOrigin(source: NodeJS.ProcessEnv, strict: boolean): string {
     throw new ConfigError(['WEB_ORIGIN']);
   }
   return url.origin;
+}
+
+// Production keeps the counts on a volume, so a deploy does not hand out a fresh budget. Each
+// test process gets its own directory, so tests never share counts with each other or a real run.
+function reportStateDir(nodeEnv: RawEnv['NODE_ENV']): string {
+  if (nodeEnv === 'production') return '/data/reports';
+  if (nodeEnv === 'test') return join(tmpdir(), `wedding-planner-reports-test-${process.pid}`);
+  return join(tmpdir(), 'wedding-planner-reports');
 }
 
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -393,5 +406,6 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     image,
     payments,
     sentryDsn: env.SENTRY_DSN,
+    reportStateDir: env.REPORT_STATE_DIR ?? reportStateDir(env.NODE_ENV),
   };
 }
