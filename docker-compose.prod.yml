@@ -172,7 +172,7 @@ services:
       # Go collects garbage harder before the container ceiling instead of being killed at it.
       GOMEMLIMIT: 96MiB
     # Bytes a client has sent and Caddy has not read yet wait in kernel buffers charged to this
-    # container, out of GOMEMLIMIT's reach; uncapped, each connection may hold up to 6 MiB.
+    # container, out of GOMEMLIMIT's reach, so the receive buffer of a connection is kept small.
     sysctls:
       net.ipv4.tcp_rmem: '4096 65536 262144'
     ports:
