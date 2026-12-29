@@ -86,6 +86,16 @@ it('rechecks export permissions when the guard saw an earlier membership', async
   const { weddingId, userId, client } = f;
   const guestId = (await household(f)).guests[0]!.id;
   await t.db.dayContact.create({ data: { weddingId, guestId, name: 'Restricted', role: 'host' } });
+  await t.db.dietaryNote.create({
+    data: {
+      weddingId,
+      guestId,
+      text: 'арахіс',
+      consentAt: new Date(),
+      consentVersion: '1',
+      consentSource: 'couple',
+    },
+  });
   const access = t.app.get(WeddingAccessService);
   const old = await access.load(weddingId, userId);
   await t.db.weddingMember.update({
@@ -95,8 +105,13 @@ it('rechecks export permissions when the guard saw an earlier membership', async
   const load = vi.spyOn(access, 'load');
   onTestFinished(() => load.mockRestore());
   load.mockResolvedValueOnce(old);
-  const report = await ok(client.get(f.base + '/privacy/guests/' + guestId + '/export'));
-  expect(report).not.toHaveProperty('dayContacts');
+  const report = await ok(
+    client.get<Record<string, unknown>>(f.base + '/privacy/guests/' + guestId + '/export'),
+  );
+  expect(report).toMatchObject({ dietary: { text: 'арахіс' } });
+  for (const key of ['household', 'responses', 'seats', 'dayContacts']) {
+    expect(report).not.toHaveProperty(key);
+  }
   load.mockResolvedValueOnce(old);
   expect((await client.get(f.base + '/privacy/export')).status).toBe(403);
   const account = await exportOf(client, '/privacy/account/export');

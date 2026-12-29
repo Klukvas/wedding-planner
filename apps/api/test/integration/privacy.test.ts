@@ -208,6 +208,141 @@ describe('exports', () => {
     }
   });
 
+  it('give a diet helper the diet record of one guest only, and the full report by right', async () => {
+    const f = await newCouple();
+    const { guestId, otherId } = await populate(f);
+    const { weddingId, events } = f;
+    await t.db.guest.update({
+      where: { id: guestId },
+      data: { tags: ['tag-secret'], logisticsNote: 'logistics-secret' },
+    });
+    const dish = await t.db.menuOption.create({
+      data: { weddingId, eventId: events.banquet, label: { uk: 'dish-secret' } },
+    });
+    await t.db.eventResponse.updateMany({
+      where: { guestId, eventId: events.banquet },
+      data: { menuOptionId: dish.id },
+    });
+    const plan = await t.db.floorPlan.create({
+      data: { weddingId, eventId: events.banquet, widthCm: 1000, heightCm: 1000 },
+    });
+    const table = await t.db.floorElement.create({
+      data: {
+        weddingId,
+        planId: plan.id,
+        type: 'round',
+        x: 200,
+        y: 200,
+        w: 150,
+        h: 150,
+        seatCount: 8,
+        tableLabel: 'table-secret',
+      },
+    });
+    await t.db.seatAssignment.create({
+      data: { weddingId, eventId: events.banquet, guestId, elementId: table.id, seatIndex: 0 },
+    });
+    await t.db.dayContact.create({
+      data: {
+        weddingId,
+        guestId,
+        name: 'contact-secret',
+        role: 'parent',
+        phoneE164: '+380670017655',
+      },
+    });
+
+    const path = (id: string) => `${f.base}/privacy/guests/${id}/export`;
+    const full = await ok(f.client.get<Record<string, unknown>>(path(guestId)));
+    expect(full).toMatchObject({
+      guest: { tags: ['tag-secret'], logisticsNote: 'logistics-secret' },
+      household: { phone: '+380671234567', email: 'family@example.test' },
+      seats: [{ element: { tableLabel: 'table-secret' } }],
+      dayContacts: [{ name: 'contact-secret' }],
+    });
+    const { dayContacts: _contacts, ...withoutContacts } = full;
+
+    const helper = await person(t, 'diet-report');
+    await t.db.weddingMember.create({
+      data: { userId: helper.userId, weddingId, role: 'helper', sections: ['dietary'] },
+    });
+    const grant = (sections: string[]) =>
+      t.db.weddingMember.updateMany({
+        where: { userId: helper.userId, weddingId },
+        data: { sections },
+      });
+    const rawFor = async (id: string) => {
+      const reply = await download(helper.client, path(id));
+      return { status: reply.status, text: Buffer.from(reply.body).toString() };
+    };
+    const limited = async () => {
+      const { status, text } = await rawFor(guestId);
+      expect(status).toBe(200);
+      expect(text).not.toMatch(
+        new RegExp(
+          [
+            '380671234567',
+            'family@example',
+            'друзі з університету',
+            'Чекаємо',
+            'attending',
+            'tag-secret',
+            'logistics-secret',
+            'dish-secret',
+            'table-secret',
+            'contact-secret',
+            '380670017655',
+            'Петро',
+            otherId,
+          ].join('|'),
+        ),
+      );
+      const report = JSON.parse(text) as Record<string, Record<string, unknown>>;
+      expect(Object.keys(report).sort()).toEqual(['consentLog', 'dietary', 'guest', 'history']);
+      expect(report.guest).toEqual({ id: guestId, firstName: 'Марія', lastName: 'Шевчук' });
+      expect(Object.keys(report.dietary!).sort()).toEqual([
+        'consentAt',
+        'consentLocale',
+        'consentSource',
+        'consentVersion',
+        'text',
+        'withdrawnAt',
+      ]);
+      expect(report.dietary!.text).toBe('арахіс');
+      const history = report.history as unknown as Record<string, unknown>[];
+      expect(history.length).toBeGreaterThan(0);
+      for (const entry of history) {
+        expect(Object.keys(entry).sort()).toEqual(['at', 'by', 'field', 'from', 'to']);
+        expect(entry.field).toBe('dietary');
+      }
+      expect(report.consentLog!.changes).toEqual(history);
+    };
+    await limited();
+    await grant(['dietary', 'timeline']);
+    await limited();
+    // Other guests of the household, and guests without a diet record, reveal nothing.
+    expect((await rawFor(otherId)).status).toBe(404);
+    expect((await f.client.get(path(otherId))).status).toBe(200);
+
+    await grant(['dietary', 'guests']);
+    expect(await ok(helper.client.get(path(guestId)))).toEqual(withoutContacts);
+    await grant(['dietary']);
+    await limited();
+    for (const section of ['guests', 'invitation', 'seating', 'timeline', 'print']) {
+      await grant([section]);
+      const refused = await helper.client.get(path(guestId));
+      expect([refused.status, errorCode(refused)]).toEqual([403, 'forbidden']);
+    }
+
+    const s = await studio(t);
+    await t.db.weddingStudioLink.create({ data: { weddingId, studioId: s.studioId } });
+    expect(await ok(s.client.get(path(guestId)))).toEqual(full);
+
+    await grant(['dietary']);
+    await t.db.guest.update({ where: { id: guestId }, data: { deletedAt: new Date() } });
+    expect((await rawFor(guestId)).status).toBe(404);
+  });
+
   it('pack the wedding as JSON, CSV and files', async () => {
     const f = await newCouple();
     const { key } = await populate(f);
