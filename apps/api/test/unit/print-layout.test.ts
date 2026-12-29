@@ -9,6 +9,7 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { browserPath, PdfBrowser, PREPARE } from '../../src/print/browser.js';
 import { composeHtml, type PrintData, type PrintOptions } from '../../src/print/compose.js';
+import { watermarkSize } from '../../src/print/html.js';
 import { printStrings } from '../../src/print/strings.js';
 
 const LONG: [string, string][] = [
@@ -347,4 +348,14 @@ describe.skipIf(!hasBrowser())('printed layout with long names', () => {
     },
     90_000,
   );
+});
+
+describe('the watermark', () => {
+  it('keeps the width of the old mark for long names and grows for short ones', () => {
+    expect(watermarkSize('Wedding Planner')).toBe(56);
+    expect(watermarkSize('Mirtelia')).toBe(84);
+    expect(watermarkSize('M')).toBe(84);
+    expect(watermarkSize('A'.repeat(20))).toBe(42);
+    expect(watermarkSize('A'.repeat(60))).toBe(24);
+  });
 });

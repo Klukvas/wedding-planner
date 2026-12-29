@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { getBrand } from '@wp/config/brand';
 import { fromRoot } from '@wp/config/paths';
 import { describe, expect, it } from 'vitest';
 import { ConfigError, loadConfig } from '../../src/config/env.js';
@@ -17,7 +18,7 @@ const live = {
   INTERNAL_API_SECRET: 'c'.repeat(32),
   PAYMENTS_DRIVER: 'off',
   SUPPORT_EMAIL: 'help@wedding.example',
-  MAIL_FROM: 'Wedding Planner <mail@wedding.example>',
+  MAIL_FROM: 'Mirtelia <mail@wedding.example>',
   MAIL_DRIVER: 'resend',
   RESEND_API_KEY: 'mail',
   STORAGE_DRIVER: 's3',
@@ -75,10 +76,12 @@ describe('the production deployment', () => {
         expect(shell('env_value MAIL_FROM')).toBe(sender);
         const config = shell('compose config --format json');
         const { services } = JSON.parse(config);
+        // A bare address gets the brand name in front; a named sender is kept as written.
+        const named = sender.includes('<') ? sender : `${getBrand({}).name} <${sender}>`;
         for (const service of ['api', 'worker', 'web']) {
           const values = services[service].environment;
           expect(values.MAIL_FROM).toBe(sender);
-          if (service !== 'web') expect(loadConfig(values).brand.mailFrom).toBe(sender);
+          if (service !== 'web') expect(loadConfig(values).brand.mailFrom).toBe(named);
         }
       } finally {
         rmSync(dir, { recursive: true, force: true });

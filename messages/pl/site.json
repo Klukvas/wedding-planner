@@ -43,7 +43,7 @@
     "direct": "Pieniądze trafiają prosto do pary, z pominięciem naszego serwisu."
   },
   "brand": "Organizacja: {name}",
-  "watermark": "Stworzone w {brand}",
+  "watermark": "Stworzone w serwisie {brand}",
   "editor": {
     "title": "Zaproszenie",
     "subtitle": "Wybierzcie papier, dopiszcie swoje słowa i spójrzcie oczami gości.",

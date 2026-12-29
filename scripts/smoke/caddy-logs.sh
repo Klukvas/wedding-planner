@@ -64,8 +64,9 @@ run() {
 }
 CONFIG
   create upstream "$work/upstream" --network-alias api --network-alias web --network-alias mailpit
-  # The stand normally emits only errors. Exercise both loggers with the same filter.
-  awk '{print} /^\(stand\) \{/ {print "\tlog"}' deploy/Caddyfile.test >"$work/stand"
+  # The stand normally emits only errors. Exercise both loggers with the same filter, www included.
+  awk '{print} /^(\(stand\)|https:\/\/www\.\{\$SITE_ADDRESS\}) \{/ {print "\tlog"}' \
+    deploy/Caddyfile.test >"$work/stand"
   awk '/^\tlog default \{/{skip=1} !skip {print} /^\t\}/{skip=0}' deploy/Caddyfile >"$work/control"
   check_proxy production deploy/Caddyfile
   check_proxy stand "$work/stand"

@@ -69,7 +69,8 @@ it('upgrades a populated b559a4c timeline without changing the public bytes or r
     url,
     names.filter((name) => name <= lastLegacy),
   );
-  const t = await startTestApp({ env: { DATABASE_URL: url } });
+  // The legacy files were recorded under the old default product name.
+  const t = await startTestApp({ env: { DATABASE_URL: url, BRAND_NAME: 'Wedding Planner' } });
   onTestFinished(() => t.close());
   await seedPlans(t.db, {});
   const { client, weddingId, eventId } = await createScene(t);

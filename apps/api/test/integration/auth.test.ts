@@ -120,7 +120,7 @@ describe('e-mail links', () => {
     const client = t.client();
     await client.register('verify@example.test');
     const [mail] = await t.mailTo('verify@example.test');
-    expect(mail!.subject).toContain('Wedding Planner');
+    expect(mail!.subject).toContain(t.config.brand.name);
     const token = linkToken(mail!.text);
     expect((await t.client().post('/auth/verify', { token })).status).toBe(204);
     expect(errorCode(await t.client().post('/auth/verify', { token }))).toBe('token_invalid');

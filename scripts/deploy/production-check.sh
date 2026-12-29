@@ -54,7 +54,7 @@ read_settings() {
     case "$name" in
       GATE_*|ALLOW_FAKE_PROVIDERS|FAKE_PAYMENTS_SECRET|SMTP_URL|UI_GALLERY)
         invalid "$name (stand settings are not allowed)" ;;
-      COMPOSE_PROJECT_NAME|DEPLOY_TARGET|SITE_ADDRESS|WEB_ORIGIN|BRAND_DOMAIN|MAIL_FROM|SUPPORT_EMAIL|\
+      COMPOSE_PROJECT_NAME|DEPLOY_TARGET|SITE_ADDRESS|WEB_ORIGIN|BRAND_NAME|BRAND_DOMAIN|MAIL_FROM|SUPPORT_EMAIL|\
       POSTGRES_PASSWORD|APP_SECRET|INTERNAL_API_SECRET|INVITE_TOKEN_SECRET|COOKIE_SECURE|\
       MAIL_DRIVER|RESEND_API_KEY|STORAGE_DRIVER|ALLOW_LOCAL_STORAGE|S3_*|BACKUP_*|\
       PAYMENTS_DRIVER|CREEM_*|FEATURE_*|LLM_*|IMAGE_DRIVER|FAL_*|SENTRY_DSN|METRILARK_PROJECT_KEY|\
@@ -64,6 +64,8 @@ read_settings() {
     [ -z "${settings[$name]+set}" ] || invalid "$name (duplicate)"
     if [ "$name" = MAIL_FROM ] && [ -n "$value" ]; then
       sender "$value" || invalid "$name"
+    elif [ "$name" = BRAND_NAME ]; then
+      brand_name "$value" || invalid "$name"
     else
       check_value "$name" "$value"
     fi
@@ -86,9 +88,17 @@ email() {
   [[ $1 =~ ^[a-zA-Z0-9_+-]+(\.[a-zA-Z0-9_+-]+)*@ ]] && domain "${1#*@}"
 }
 
+# The letters a sender's display name may have; the API puts BRAND_NAME in front of a bare address.
+display_name='[a-zA-Z0-9]+([ -][a-zA-Z0-9]+)*'
+
 sender() {
-  local branded='^"[a-zA-Z0-9]+([ -][a-zA-Z0-9]+)* <([^<>]+)>"$'
+  local branded="^\"$display_name <([^<>]+)>\"\$"
   if [[ $1 =~ $branded ]]; then email "${BASH_REMATCH[2]}"; else email "$1"; fi
+}
+
+# Empty or left out means the default name. A name with a space is quoted, as in MAIL_FROM.
+brand_name() {
+  [[ -z $1 || $1 =~ ^[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$ || $1 =~ ^\"$display_name\"$ ]]
 }
 
 check_bucket() {

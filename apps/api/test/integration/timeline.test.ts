@@ -24,7 +24,8 @@ let couple: Person;
 let base: string;
 
 beforeAll(async () => {
-  t = await startTestApp();
+  // legacy-timeline.txt was recorded under the old default product name.
+  t = await startTestApp({ env: { BRAND_NAME: 'Wedding Planner' } });
 });
 afterAll(() => t.close());
 afterEach(() => {

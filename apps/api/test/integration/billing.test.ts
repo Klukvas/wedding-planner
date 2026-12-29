@@ -256,7 +256,9 @@ describe('certificates for studio subdomains', () => {
       t.client({ origin: null }).get(`/billing/tls-check?domain=${host}`);
     const { domain } = t.config.brand;
     expect((await check(`kvity-tls.${domain}`)).status).toBe(200);
-    for (const host of [`nobody.${domain}`, `a.kvity-tls.${domain}`, 'kvity-tls.example.com']) {
+    // The test domain is a local one, so its www is refused too (tls-check.test.ts).
+    const hosts = [`nobody.${domain}`, `a.kvity-tls.${domain}`, 'kvity-tls.example.com'];
+    for (const host of [...hosts, `www.${domain}`]) {
       expect([host, (await check(host)).status]).toEqual([host, 404]);
     }
   });

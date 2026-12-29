@@ -108,6 +108,21 @@ describe('both Caddyfiles', () => {
   });
 });
 
+describe('the www name', () => {
+  const www = (text: string) => block(text, 'https://www.{$SITE_ADDRESS} {');
+
+  it('only redirects to the site, path and query kept, method kept', () => {
+    expect(www(production)).toBe(
+      'https://www.{$SITE_ADDRESS} {\n\ttls {$CADDY_ISSUER} {\n\t\ton_demand\n\t}\n\tlog\n' +
+        '\tredir https://{$SITE_ADDRESS}{uri} 308\n}\n',
+    );
+  });
+
+  it('is the same on the stand, which logs no access', () => {
+    expect(www(stand)).toBe(www(production).replace('\tlog\n', ''));
+  });
+});
+
 describe('the routes of uploads', () => {
   it('are the multipart routes of the API, and nothing else', () => {
     const routes = uploadRoutes();
