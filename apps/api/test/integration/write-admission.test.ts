@@ -123,10 +123,24 @@ async function answer(guest: Guest, round: number) {
   });
 }
 
+/**
+ * A guest's page sends its next answer only after the last one came back: an answer carries
+ * the household version it read, so one sent meanwhile is rightly refused as stale.
+ */
+function oneAtATime<T>() {
+  let busy = false;
+  return (send: () => Promise<T>): Promise<T> | undefined => {
+    if (busy) return undefined;
+    busy = true;
+    return send().finally(() => (busy = false));
+  };
+}
+
 /** What another person does meanwhile: reads, one save, a guest's answer, sign-in, /health. */
 async function probe({ f, guest, email }: Other, ms: number): Promise<Timed[]> {
   const results: Promise<Timed>[] = [];
   const signIn = t.client({ ip: nextIp() });
+  const answering = oneAtATime<Timed>();
   let tick = 0;
   const until = performance.now() + ms;
   while (performance.now() < until) {
@@ -137,7 +151,8 @@ async function probe({ f, guest, email }: Other, ms: number): Promise<Timed[]> {
       timed('health', f.client.get('/health')),
       timed('save', f.client.patch(`${f.base}/settings`, { city: tick % 2 ? 'Київ' : 'Львів' })),
     );
-    if (tick % 5 === 0) results.push(timed('answer', answer(guest, tick)));
+    const sent = tick % 5 === 0 && answering(() => timed('answer', answer(guest, tick)));
+    if (sent) results.push(sent);
     if (tick % 15 === 0) {
       results.push(
         timed('sign-in', signIn.post('/auth/login', { email, password: 'correct-horse-battery' })),
@@ -462,6 +477,7 @@ describe('ordinary work is never refused', () => {
       const statuses: number[] = [];
       const note = <T>(reply: Promise<Reply<T>>) => reply.then((r) => statuses.push(r.status));
       const saves: Promise<unknown>[] = [];
+      const pages = guests.map((guest) => ({ guest, answering: oneAtATime<unknown>() }));
       const until = performance.now() + 3_000;
       const autosave = (async () => {
         for (let x = 0; performance.now() < until; x++) {
@@ -483,7 +499,12 @@ describe('ordinary work is never refused', () => {
             partner.patch(`${owner.base}/settings`, { partner2Name: tick % 2 ? 'Тарас' : 'Остап' }),
           ),
         );
-        if (tick % 10 === 0) saves.push(...guests.map((g) => note(answer(g, tick))));
+        if (tick % 10 === 0) {
+          for (const { guest, answering } of pages) {
+            const sent = answering(() => note(answer(guest, tick)));
+            if (sent) saves.push(sent);
+          }
+        }
         await sleep(100);
       }
       await Promise.all([autosave, ...saves]);
