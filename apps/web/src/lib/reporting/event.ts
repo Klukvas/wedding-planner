@@ -145,6 +145,16 @@ export function parseDsn(dsn: string): { url: string; key: string } | null {
   }
 }
 
+/**
+ * What the report cap counts a web-server error as: class and route pattern. Never the message,
+ * the address or the code, because `errorReport` falls back to the digest, which Next makes from
+ * the message.
+ */
+export function serverReportKind(error: unknown, routePath: string | undefined): string {
+  const name = error instanceof Error && TYPE.test(error.name) ? error.name : 'Error';
+  return `${name} ${routePath ? scrubPath(routePath) : 'none'}`;
+}
+
 export function errorReport(error: unknown, path?: string): Report {
   if (!(error instanceof Error)) return { name: 'Error', path };
   const { code, digest } = error as { code?: unknown; digest?: unknown };

@@ -1,5 +1,4 @@
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { getBrand, type Brand } from '@wp/config/brand';
 import { getFeatures, type Features } from '@wp/config/features';
 import { fromRoot } from '@wp/config/paths';
@@ -224,14 +223,6 @@ function webOrigin(source: NodeJS.ProcessEnv, strict: boolean): string {
   return url.origin;
 }
 
-// Production keeps the counts on a volume, so a deploy does not hand out a fresh budget. Each
-// test process gets its own directory, so tests never share counts with each other or a real run.
-function reportStateDir(nodeEnv: RawEnv['NODE_ENV']): string {
-  if (nodeEnv === 'production') return '/data/reports';
-  if (nodeEnv === 'test') return join(tmpdir(), `wedding-planner-reports-test-${process.pid}`);
-  return join(tmpdir(), 'wedding-planner-reports');
-}
-
 export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
   const parsed = schema.safeParse(source);
   if (!parsed.success) {
@@ -406,6 +397,11 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     image,
     payments,
     sentryDsn: env.SENTRY_DSN,
-    reportStateDir: env.REPORT_STATE_DIR ?? reportStateDir(env.NODE_ENV),
+    // The same rule as the web server's, so both find their files in one place.
+    reportStateDir: runtime.reportStateDir(
+      { NODE_ENV: env.NODE_ENV, REPORT_STATE_DIR: env.REPORT_STATE_DIR },
+      tmpdir(),
+      process.pid,
+    ),
   };
 }

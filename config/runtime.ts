@@ -30,6 +30,20 @@ export const redisUrl = (env: Env = process.env) =>
 export const testRedisUrl = (env: Env = process.env) =>
   env.TEST_REDIS_URL || `redis://127.0.0.1:6379/${8 + slot(env)}`;
 
+/**
+ * Where the error report cap keeps its counts, one small file per budget. Production keeps them
+ * on a volume, so a deploy does not hand out a fresh budget. Each test process gets its own
+ * directory, so tests never share counts with each other or a real run. The temp directory and
+ * the pid are passed in because browser code loads this file too, so it imports no Node module.
+ */
+export function reportStateDir(env: Env, tmp: string, pid: number): string {
+  if (env.REPORT_STATE_DIR) return env.REPORT_STATE_DIR;
+  const base = tmp.replace(/\/+$/, '');
+  if (env.NODE_ENV === 'production') return '/data/reports';
+  if (env.NODE_ENV === 'test') return `${base}/wedding-planner-reports-test-${pid}`;
+  return `${base}/wedding-planner-reports`;
+}
+
 export const INTERNAL_IP_HEADER = 'x-wp-client-ip';
 export const INTERNAL_AUTH_HEADER = 'x-wp-internal';
 export const DEV_INTERNAL_API_SECRET = 'dev-only-internal-api-secret-not-for-production';

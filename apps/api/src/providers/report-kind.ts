@@ -2,7 +2,7 @@ import type { ReportGateInput } from '@wp/core/report-store';
 import { describeError } from '../common/safe-error.js';
 
 /** `at fn (file:1:2)`, `at file:1:2` or `at async fn (file:1:2)`. */
-const FRAME = /^\s*at (?:(?:async |new )?(.+?) \()?(.+?):\d+:\d+\)?$/;
+const FRAME = /^\s*at (?:(?:async |new )?(.+?) \()?(.+?):(\d+):\d+\)?$/;
 // Our code lives under apps/api and packages; the rest is a dependency or Node itself.
 const OWN_FILE = /(?:^|\/)((?:apps\/api|packages)\/.+)$/;
 // The billing helper raises every payment alert, so its frames would make them one kind.
@@ -14,8 +14,8 @@ function safeName(value: string, fallback: string): string {
   return value.replace(/[^\w$.-]/g, '').slice(0, 60) || fallback;
 }
 
-/** First frame in our own code as `file:function`, without line or column. */
-function ownFrame(stack: unknown, skip?: RegExp): string {
+/** First frame in our own code as `file:function`, with the line only when asked. */
+function ownFrame(stack: unknown, skip?: RegExp, withLine = false): string {
   if (typeof stack !== 'string') return 'none';
   for (const line of stack.split('\n')) {
     const match = FRAME.exec(line);
@@ -25,7 +25,8 @@ function ownFrame(stack: unknown, skip?: RegExp): string {
     const own = OWN_FILE.exec(file)?.[1];
     if (!own || skip?.test(file)) continue;
     const name = (match[1] ?? '').replace(/ \[as [^\]]*\]$/, '');
-    return `${own.slice(-MAX_PART)}:${safeName(name, 'anonymous')}`;
+    const at = withLine ? `:${match[3]}` : '';
+    return `${own.slice(-MAX_PART)}:${safeName(name, 'anonymous')}${at}`;
   }
   return 'none';
 }
@@ -43,8 +44,12 @@ export function reportInput(error: unknown, alert: boolean): ReportGateInput {
     const message = typeof original?.message === 'string' ? original.message : '';
     // An alert raised after a commit carries the stack of the place that raised it.
     const stack = typeof original?.raisedAt === 'string' ? original.raisedAt : original?.stack;
+    // With the line: two alerts raised in one function may be two different money problems,
+    // and as one kind the second would be cut as a repeat of the first. A deploy that moves
+    // lines makes every alert look new once, which the alert budget (6 a window) still bounds.
+    // Ordinary errors stay without it, so a deploy does not reset their per-kind spacing.
     return {
-      kind: `alert ${ownFrame(stack, ALERT_HELPERS)}`,
+      kind: `alert ${ownFrame(stack, ALERT_HELPERS, true)}`,
       alert: true,
       alertText: message.slice(0, 300),
     };

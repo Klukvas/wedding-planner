@@ -4,6 +4,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 vi.mock('@/lib/reporting/send', () => import('../src/lib/reporting/send.js'));
 vi.mock('@/lib/reporting/slot', () => import('../src/lib/reporting/slot.js'));
+vi.mock('@/lib/reporting/gate', () => import('../src/lib/reporting/gate.js'));
 
 const ORIGIN = 'https://app.example';
 const SECRET = 'synthetic-internal-secret-for-tests-only';
@@ -161,7 +162,9 @@ describe('daily cap on browser reports', () => {
     expect(api.got).toHaveLength(60);
   });
 
-  it('sends web-server errors without asking, even with the cap used up', async () => {
+  it('sends web-server errors without asking the API, even with its cap used up', async () => {
+    // A fresh web budget, so counts from other tests in this worker cannot interfere.
+    delete (globalThis as Record<symbol, unknown>)[Symbol.for('wp.reportGate')];
     apiAnswer = (r) => r.writeHead(429).end();
     const { onRequestError } = await import('../src/instrumentation.js');
     await onRequestError(

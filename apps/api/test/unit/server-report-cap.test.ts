@@ -260,9 +260,15 @@ describe('payment alert kinds', () => {
     await alerts.transaction(async (_tx, alert) => rebuildPurchase(alert));
     const kinds = captured.map((e) => reportInput(e, e instanceof OperatorAlert).kind);
     expect(kinds).toEqual([
-      'alert apps/api/test/unit/server-report-cap.test.ts:refundAlert',
-      'alert apps/api/test/unit/server-report-cap.test.ts:chargeAlert',
-      'alert apps/api/test/unit/server-report-cap.test.ts:rebuildPurchase',
+      expect.stringMatching(
+        /^alert apps\/api\/test\/unit\/server-report-cap\.test\.ts:refundAlert:\d+$/,
+      ),
+      expect.stringMatching(
+        /^alert apps\/api\/test\/unit\/server-report-cap\.test\.ts:chargeAlert:\d+$/,
+      ),
+      expect.stringMatching(
+        /^alert apps\/api\/test\/unit\/server-report-cap\.test\.ts:rebuildPurchase:\d+$/,
+      ),
     ]);
 
     // A flood of one kind leaves the others their place.
@@ -276,5 +282,38 @@ describe('payment alert kinds', () => {
     const floods = Array.from({ length: 50 }, () => gate.shouldSend(refund!));
     expect(floods.filter(Boolean)).toHaveLength(1);
     expect(gate.shouldSend(charge!)).toBe(true);
+  });
+
+  function settleOrder() {
+    alerts.raise('Refund r_2 failed');
+    alerts.raise('Payout p_2 missing');
+  }
+
+  it('counts two alerts raised in one function as two kinds', () => {
+    captured.length = 0;
+    settleOrder();
+    const [refund, payout] = captured.map((e) => reportInput(e, true));
+    expect(refund!.kind).toMatch(/:settleOrder:\d+$/);
+    expect(payout!.kind).toMatch(/:settleOrder:\d+$/);
+    expect(refund!.kind).not.toBe(payout!.kind);
+    // The text is for the drop log only; the kind never carries it.
+    expect(refund!.kind).not.toContain('r_2');
+
+    const gate = createReportGate({
+      directory: dir,
+      budget: 'api',
+      limits: LIMITS.serverReports,
+      log: () => undefined,
+    });
+    expect(gate.shouldSend(refund!)).toBe(true);
+    expect(gate.shouldSend(payout!)).toBe(true);
+  });
+
+  it('keeps ordinary error kinds without a line', () => {
+    function failing() {
+      return new TypeError('Synthetic failure for ' + EMAIL);
+    }
+    const { kind } = reportInput(failing(), false);
+    expect(kind).toMatch(/^TypeError apps\/api\/test\/unit\/server-report-cap\.test\.ts:failing$/);
   });
 });
