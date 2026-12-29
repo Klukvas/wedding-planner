@@ -156,7 +156,11 @@ describe('payment smoke checks', { timeout: 15_000 }, () => {
     const seen: string[] = [];
     const server = createServer((request, response) => {
       const path = request.url!;
-      response.setHeader('Content-Security-Policy', "default-src 'self'");
+      // Like the stack: the API's own policy on /api, the pages' policy elsewhere.
+      response.setHeader(
+        'Content-Security-Policy',
+        path.startsWith('/api/') ? "default-src 'none'" : "default-src 'self'",
+      );
       if (path === '/api/v1/billing/prices') {
         response.end(
           JSON.stringify({
@@ -176,6 +180,14 @@ describe('payment smoke checks', { timeout: 15_000 }, () => {
         response.end('{"error":{"code":"unauthenticated"}}');
         return;
       }
+      // A body over the API's limit, and a body to a page, are refused.
+      if (request.method === 'POST' && path === '/api/v1/health') {
+        request.resume();
+        response.statusCode = 413;
+        response.end('{"error":{"code":"payload_too_large"}}');
+        return;
+      }
+      if (request.method === 'POST' && path === '/en') response.statusCode = 405;
       if (path === '/app') response.statusCode = 307;
       if (path === '/api/v1/auth/me') response.statusCode = 401;
       response.end('{"status":"ok"}');
