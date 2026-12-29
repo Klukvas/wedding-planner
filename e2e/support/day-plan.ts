@@ -5,7 +5,7 @@ import { register, type Api } from './api.js';
 import { BASE_URL, email, kyivDate } from './env.js';
 import type { Client } from './test.js';
 import { closeToasts } from './toast.js';
-import { expect, type Locator, type Page, type Route } from '@playwright/test';
+import { expect, type APIResponse, type Locator, type Page, type Route } from '@playwright/test';
 
 export async function wedding({ context }: Client, withEvent = false) {
   const address = email('contacts');
@@ -142,6 +142,31 @@ export async function checkPendingWrite(
     await page.unroute(pattern, hold);
   }
   expect(writes).toBe(1);
+}
+
+/**
+ * Lets the server handle the first matching request, then drops its reply as a lost connection
+ * would. The route stays registered: with `times: 1` Playwright switches interception off while
+ * the next request is in flight, which sometimes leaves that request paused for ever. Call
+ * `page.unrouteAll({ behavior: 'wait' })` once the page is done with the route.
+ */
+export async function loseFirstReply(
+  page: Page,
+  url: string,
+  onReply: (response: APIResponse) => Promise<void> = async () => {},
+) {
+  let lost: number | undefined;
+  let taken = false;
+  await page.route(url, async (route) => {
+    if (taken) return route.fallback();
+    taken = true;
+    const response = await route.fetch();
+    lost = response.status();
+    await onReply(response);
+    await route.abort('failed');
+  });
+  // An assertion inside the handler would leave the request hanging, so the test checks this.
+  return () => lost;
 }
 
 export async function doubleCreate(page: Page, dialog: Locator, create: Locator) {

@@ -2,7 +2,13 @@ import { randomUUID } from 'node:crypto';
 import { acceptInvitation, verifyEmail } from './support/account.js';
 import { apiFor } from './support/api.js';
 import { buyCoupleFull } from './support/billing.js';
-import { expectCopied, checkSignature, createShare, wedding } from './support/day-plan.js';
+import {
+  checkSignature,
+  createShare,
+  expectCopied,
+  loseFirstReply,
+  wedding,
+} from './support/day-plan.js';
 import { email } from './support/env.js';
 import { archiveWedding, legacyShare, privateDetails } from './support/legacy-share.js';
 import { expect, test } from './support/test.js';
@@ -335,22 +341,16 @@ test('one household confirmation erases only the copies of removed guests', asyn
   await panel.getByRole('button', { name: 'Зберегти', exact: true }).click();
   await expect(confirm).toContainText('Макс');
   await expect(confirm).not.toContainText('Софія');
-  await page.route(
-    '**/guests/bulk',
-    async (route) => {
-      const response = await route.fetch();
-      expect(response.ok()).toBe(true);
-      await route.abort('failed');
-    },
-    { times: 1 },
-  );
+  const lost = await loseFirstReply(page, '**/guests/bulk');
   await confirm.getByRole('button', { name: 'Зберегти й видалити' }).click();
   await expect(panel.getByRole('button', { name: 'Редагувати', exact: true })).toBeVisible();
+  expect(lost()).toBe(200);
   const after = await api('GET', `${base}/households/${family.id}`);
   expect(after.guests.map((g: { firstName: string }) => g.firstName)).toEqual(['Роман', 'Софія']);
   expect((await api('GET', contacts)).contacts.map((c: { name: string }) => c.name)).toEqual([
     'Роман',
   ]);
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('a concurrent guest removal needs a fresh confirmation for just the remaining guest', async ({

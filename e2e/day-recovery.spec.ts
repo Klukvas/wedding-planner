@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { buyCoupleFull } from './support/billing.js';
-import { createShare, expectCopied, planRead, refocusPlan, wedding } from './support/day-plan.js';
+import {
+  createShare,
+  expectCopied,
+  loseFirstReply,
+  planRead,
+  refocusPlan,
+  wedding,
+} from './support/day-plan.js';
 import { refundWedding } from './support/legacy-share.js';
 import { expect, test } from './support/test.js';
 
@@ -274,19 +281,14 @@ test('retrying a lost creation after erasure requires a new entry', async ({ new
   await name.fill('Ola');
   await note.fill('Private');
   const save = dialog.getByRole('button', { name: 'Додати контакт' });
-  await page.route(
-    '**' + contacts,
-    async (route) => {
-      const response = await route.fetch();
-      expect(response.status()).toBe(201);
-      const { id } = await response.json();
-      await api('DELETE', contacts + '/' + id + '?version=0');
-      await route.abort('failed');
-    },
-    { times: 1 },
-  );
+  const lost = await loseFirstReply(page, '**' + contacts, async (response) => {
+    if (!response.ok()) return;
+    const { id } = await response.json();
+    await api('DELETE', contacts + '/' + id + '?version=0');
+  });
   await save.click();
   await expect(dialog.getByRole('alert')).toContainText('Можна безпечно повторити');
+  expect(lost()).toBe(201);
   await save.click();
   await expect(dialog.getByRole('alert')).toContainText('Цей контакт уже видалено');
   await expect(name).toHaveValue('');
@@ -308,6 +310,7 @@ test('retrying a lost creation after erasure requires a new entry', async ({ new
   expect((await api('GET', contacts)).contacts).toMatchObject([
     { name: 'Marta', privateNote: null },
   ]);
+  await page.unrouteAll({ behavior: 'wait' });
 });
 
 test('the first displayed event stays selected as other events gain items', async ({
