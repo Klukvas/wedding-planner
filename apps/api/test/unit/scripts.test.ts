@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
+import { RULES } from './script-fixtures.js';
 
 const DOCKER = `#!/usr/bin/env bash
 echo "tag=\${IMAGE_TAG:-unset} $*" >>"$DOCKER_LOG"
@@ -59,7 +60,9 @@ case "$*" in
     esac
     echo "{\\"by\\":\\"$IMAGE_TAG\\"}" ;;
   *'reconcile.cli.js'*) [ -z "\${RECONCILE_FAILS:-}" ] ;;
-  *get-object-lock-configuration*) printf 'Enabled\\tCOMPLIANCE\\t27\\n' ;;
+  *get-object-lock-configuration*)
+    echo '{"ObjectLockConfiguration":{"ObjectLockEnabled":"Enabled","Rule":{"DefaultRetention":{"Mode":"COMPLIANCE","Days":27}}}}' ;;
+  *get-bucket-lifecycle-configuration*) echo '${RULES}' ;;
 esac
 status=$?
 # Interrupted while this step runs: Ctrl+C reaches the whole process group, kill the script only.
@@ -386,6 +389,7 @@ grep -qF -f "$(dirname "$DOCKER_LOG")/ping" && echo pinged >>"$DOCKER_LOG"
     await writeFile(join(box.root, 'ping'), ping!);
     const backup = await box.run(BACKUP, [], { SCAN_ARGS: '1' });
     expect(backup.ok).toBe(true);
+    expect(backup.output).not.toContain('warning: ');
     const dump = (await box.list()).find((name) => name.endsWith('.dump.enc'))!;
     const restore = await box.run(RESTORE, [join(box.backups, dump), '--yes'], { SCAN_ARGS: '1' });
     expect(restore.ok).toBe(true);

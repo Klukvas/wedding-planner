@@ -165,9 +165,6 @@ check_resend() {
 
 # A fixed name shaped like a backup: reruns add versions of one object, which the lifecycle rule removes.
 probe=db-00000000T000000Z.setup-check
-# A copy must outlast the nightly ones that replace it; backup.sh warns below the same number.
-lock_days=27
-
 check_storage() (
   local prefix=$1 bucket sample errors
   bucket=${settings[${prefix}BUCKET]}
@@ -193,7 +190,7 @@ check_storage() (
 
   # No key on this server may destroy a stored copy, and none may outlive the promise of 30 days.
   check_retention() {
-    local answer lock total
+    local answer lock
     answer=$(aws s3api get-bucket-versioning --bucket "$bucket" --output json </dev/null) || problem 'versioning check'
     # A bucket never versioned answers with nothing at all.
     [ "$(jq -r '.Status' <<<"$answer" 2>/dev/null)" = Enabled ] ||
@@ -202,26 +199,14 @@ check_storage() (
       [ "$(code)" = ObjectLockConfigurationNotFoundError ] || problem 'lock check'
       answer={}
     fi
-    lock=$(jq -er '.ObjectLockConfiguration | select(.ObjectLockEnabled == "Enabled")
-      | .Rule.DefaultRetention | select(.Mode == "COMPLIANCE") | .Days | numbers | select(. >= 1 and . == floor)' \
-      <<<"$answer" 2>/dev/null) ||
-      fail "${prefix}BUCKET: needs Object Lock in compliance mode with a default retention in days. It is chosen when the bucket is created (see README, Hetzner)"
-    [ "$lock" -ge "$lock_days" ] ||
-      fail "${prefix}BUCKET: the default retention of its compliance lock is shorter than $lock_days days. Set at least $lock_days days (see README, Hetzner)"
+    lock=$(bucket_lock_days <<<"$answer") ||
+      fail "${prefix}BUCKET: needs Object Lock in compliance mode with a default retention of 27 or 28 days. Object Lock is chosen when the bucket is created (see README, Hetzner)"
     if ! answer=$(aws s3api get-bucket-lifecycle-configuration --bucket "$bucket" --output json </dev/null); then
       [ "$(code)" = NoSuchLifecycleConfiguration ] || problem 'lifecycle check'
       answer={}
     fi
-    # Rules for the whole bucket only: one limited by a prefix or tag may miss the backups.
-    # NewerNoncurrentVersions keeps the last old versions forever, so such a rule does not count.
-    total=$(jq -er --argjson lock "$lock" '[.Rules[]? | select(.Status == "Enabled"
-        and ((.Filter // {}) | . == {} or . == {Prefix: ""}) and (.Prefix // "") == "")] as $rules
-      | ([$rules[].Expiration.Days | numbers | select(. >= 1)] | min) as $current
-      | ([$rules[].NoncurrentVersionExpiration | objects | select(has("NewerNoncurrentVersions") | not)
-          | .NoncurrentDays | numbers | select(. >= 1)] | min) as $old
-      | select($current != null and $old != null) | [$current + $old, $lock] | max' <<<"$answer" 2>/dev/null) &&
-      [ "$total" -le 29 ] ||
-      fail "${prefix}BUCKET: needs a lifecycle rule that removes copies and their old versions within 29 days (see README, Hetzner)"
+    bucket_rule_days "$lock" <<<"$answer" >/dev/null ||
+      fail "${prefix}BUCKET: needs a lifecycle rule that expires copies when their lock ends or later and removes them with their old versions within 29 days (see README, Hetzner)"
   }
 
   # Tried as an attacker would, with and without the governance bypass. Only a refusal passes.
