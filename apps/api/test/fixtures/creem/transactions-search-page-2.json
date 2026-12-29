@@ -1,0 +1,48 @@
+{
+  "items": [
+    {
+      "id": "tran_Fixture000000000000005",
+      "object": "transaction",
+      "amount": 7000,
+      "amount_paid": 7000,
+      "currency": "USD",
+      "type": "invoice",
+      "tax_country": "UA",
+      "tax_amount": 0,
+      "status": "paid",
+      "refunded_amount": null,
+      "order": "ord_Fixture000000000000002",
+      "subscription": "sub_Fixture000000000000001",
+      "customer": "cust_Fixture000000000000002",
+      "description": "Subscription proration charge",
+      "period_start": 1798585094183,
+      "period_end": 1801263494183,
+      "created_at": 1798585167619,
+      "mode": "test"
+    },
+    {
+      "id": "tran_Fixture000000000000004",
+      "object": "transaction",
+      "amount": 3900,
+      "amount_paid": 3900,
+      "currency": "USD",
+      "type": "payment",
+      "tax_country": "DE",
+      "tax_amount": 623,
+      "status": "refunded",
+      "refunded_amount": 3900,
+      "order": "ord_Fixture000000000000003",
+      "customer": "cust_Fixture000000000000003",
+      "description": "One-time payment",
+      "created_at": 1798585125538,
+      "mode": "test"
+    }
+  ],
+  "pagination": {
+    "total_records": 7,
+    "total_pages": 4,
+    "current_page": 2,
+    "next_page": 3,
+    "prev_page": 1
+  }
+}
