@@ -150,7 +150,7 @@ describe('SSH handoff', { timeout: 30_000 }, () => {
     expect(archive[0]!.startsWith('archive ' + release + ' ')).toBe(true);
     for (const script of ['preflight', 'promote-images', 'record-images', 'remote', 'receive'])
       expect(existsSync(box.path('scripts/deploy/' + script + '.sh'))).toBe(false);
-    for (const file of ['caddy-logs.sh', 'caddy-log-fixture.mjs'])
+    for (const file of ['caddy-logs.sh', 'caddy-log-fixture.mjs', 'caddy-routes.sh'])
       expect(existsSync(box.path('scripts/smoke/' + file))).toBe(false);
     expect(await box.read('received')).toContain('deploy ' + release);
     expect(await box.read('docker-compose.prod.yml')).toBe('from archive');

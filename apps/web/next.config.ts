@@ -17,7 +17,8 @@ const config: NextConfig = {
     incomingRequests: { ignore: [/^\/(i|t|find|unsubscribe|consent|verify|reset|join)\b/] },
   },
   experimental: {
-    // Uploads go through the /api rewrite; the API enforces the real 10 MB limit.
+    // Only for development and e2e: there uploads go through the /api rewrite of proxy.ts. In
+    // production Caddy sends /api straight to the API. The API enforces the real 10 MB limit.
     proxyClientMaxBodySize: '12mb',
   },
 };

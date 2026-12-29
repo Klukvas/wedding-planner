@@ -3,11 +3,13 @@
  * whatever the storage does, and nobody waits for an upload (infra/stored-files.ts).
  */
 import { writeFile } from 'node:fs/promises';
+import { request as httpRequest } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { addDays, addMonths, toDbDate, todayIn } from '@wp/core/time';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { bodies } from '../../src/common/body-admission.js';
 import { uploads } from '../../src/common/bounded-upload.js';
 import { ContractsService } from '../../src/modules/budget/contracts.service.js';
 import { ExportWorker } from '../../src/modules/print/export.worker.js';
@@ -499,6 +501,54 @@ describe('every other upload', () => {
     }
     expect((await Promise.all(first)).map((reply) => reply.status)).toEqual([200, 200]);
     await vi.waitFor(() => expect(uploads.size).toBe(0));
+  });
+
+  /** A sign-in whose large body is still arriving from this address, so it keeps its place. */
+  function arriving(ip: string) {
+    const request = httpRequest(`${t.url}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: {
+        origin: t.config.webOrigin,
+        'content-type': 'application/json',
+        'content-length': 512 * 1024,
+        'x-wp-internal': t.config.internalApiSecret,
+        'x-wp-client-ip': ip,
+      },
+    });
+    request.on('error', () => {});
+    request.write('{"email":"');
+    return request;
+  }
+
+  it('refuses a large body of a stranger clearly while others are served and uploads pass', async () => {
+    const w = await paidWedding();
+    const data = await picture();
+    const held = ['198.51.100.1', '198.51.100.2', '198.51.100.3', '198.51.100.4'].map(arriving);
+    try {
+      await vi.waitFor(() => expect(bodies.size).toBe(4));
+      const stranger = new Client(t.url, t.config, { ip: '203.0.113.5' });
+      const large = await stranger.post<{ error?: { code: string; details?: unknown } }>(
+        '/auth/login',
+        { email: `${'x'.repeat(200 * 1024)}@example.test`, password: 'correct-horse-battery' },
+      );
+      expect(large.status).toBe(503);
+      expect(large.headers.get('retry-after')).toBe('5');
+      expect(large.body.error).toMatchObject({ code: 'unavailable', details: { retryAfter: 5 } });
+      const small = await stranger.post<{ error?: { code: string } }>('/auth/login', {
+        email: 'nobody@example.test',
+        password: 'correct-horse-battery',
+      });
+      expect(small.body.error?.code).toBe('invalid_credentials');
+      expect((await stranger.get('/health')).status).toBe(200);
+      const photo = await upload(t, w.f.client, `${w.f.base}/site/media`, data, {
+        target: 'gallery',
+      });
+      expect(photo.status).toBe(200);
+      expect(bodies.size).toBe(4);
+    } finally {
+      for (const request of held) request.destroy();
+    }
+    await vi.waitFor(() => expect(bodies.size).toBe(0));
   });
 
   it('a studio logo goes with the scan when the process dies', async () => {

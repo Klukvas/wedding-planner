@@ -62,6 +62,11 @@ export class UploadPool {
 /** One per API process, shared by every multipart route. */
 export const uploads = new UploadPool();
 
+/** What takes a place here; body-admission.ts counts every other large body. */
+export function isUpload(request: Request): boolean {
+  return Boolean(request.is('multipart/form-data'));
+}
+
 /**
  * Runs after the access guard, so request.session names the caller, and before Multer reads
  * anything. A refused request is answered without its body being read into memory.
@@ -80,7 +85,7 @@ export function boundedUpload(
       const http = context.switchToHttp();
       const request = http.getRequest<Request>();
       // A JSON request to the same route has nothing to buffer beyond the body parser's limit.
-      if (request.is('multipart/form-data')) hold(pool, request, http.getResponse<Response>());
+      if (isUpload(request)) hold(pool, request, http.getResponse<Response>());
       return Promise.resolve(this.files.intercept(context, next));
     }
   }

@@ -59,6 +59,18 @@ if [[ $base == https:* ]]; then
 fi
 check 'the cabinet asks to sign in' 307 "$(status "$base/app")"
 check 'the API refuses strangers' 401 "$(status "$base/api/v1/auth/me")"
+# The way through the proxy. These hold for the release before too, so a rollback runs them, and
+# none of them counts against a rate limit.
+headers=$(request -D - -o /dev/null "$base/api/v1/health" || true)
+check 'the API answers /api itself' yes "$(contains "$headers" "default-src 'none'")"
+large=$(mktemp)
+trap 'rm -f "$large"' EXIT
+head -c $((2 * 1024 * 1024)) /dev/zero >"$large"
+refused=$(request -X POST -H 'content-type: application/json' --data-binary @"$large" \
+  -w '\n%{http_code}' "$base/api/v1/health" || true)
+check 'a large body is refused' 413 "${refused##*$'\n'}"
+check 'in the shape of an API error' yes "$(contains "$refused" payload_too_large)"
+check 'pages take no bodies' 405 "$(status -X POST --data '{}' "$base/en")"
 webhook=(-X POST -H 'content-type: application/json' -H 'creem-signature: 0' --data '{}')
 if [ "$driver" = off ]; then
   for provider in fake creem; do

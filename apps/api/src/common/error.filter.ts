@@ -59,7 +59,7 @@ export class ErrorFilter implements ExceptionFilter {
       },
     };
     const retryAfter = (appError.details as { retryAfter?: number } | undefined)?.retryAfter;
-    if (appError.code === 'rate_limited' && retryAfter) {
+    if ((appError.code === 'rate_limited' || appError.code === 'unavailable') && retryAfter) {
       response.setHeader('Retry-After', String(retryAfter));
     }
     if (!response.headersSent) response.status(ERROR_STATUS[appError.code]).json(body);
