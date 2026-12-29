@@ -163,6 +163,10 @@ services:
       INTERNAL_API_SECRET: ${INTERNAL_API_SECRET:?set INTERNAL_API_SECRET}
       # Go collects garbage harder before the container ceiling instead of being killed at it.
       GOMEMLIMIT: 96MiB
+    # Bytes a client has sent and Caddy has not read yet wait in kernel buffers charged to this
+    # container, out of GOMEMLIMIT's reach; uncapped, each connection may hold up to 6 MiB.
+    sysctls:
+      net.ipv4.tcp_rmem: '4096 65536 262144'
     ports:
       - '${HTTP_PORT:-80}:80'
       - '${HTTPS_PORT:-443}:443'

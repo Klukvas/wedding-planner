@@ -5,7 +5,8 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { INTERNAL_AUTH_HEADER, INTERNAL_IP_HEADER } from '@wp/config/runtime';
 import type { Request } from 'express';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { bodies, bodyAdmission } from '../../src/common/body-admission.js';
+import { BODY_PLACES, bodies, bodyAdmission } from '../../src/common/body-admission.js';
+import { UploadPool } from '../../src/common/bounded-upload.js';
 import { ErrorFilter } from '../../src/common/error.filter.js';
 import type { Logger } from '../../src/common/logger.js';
 
@@ -57,19 +58,22 @@ const quiet = { error: vi.fn(), info: vi.fn(), warn: vi.fn() } as unknown as Log
 let app: INestApplication;
 let port: number;
 
-beforeAll(async () => {
+async function start(...admission: Parameters<typeof bodyAdmission>) {
   const nest = await NestFactory.create<NestExpressApplication>(SaveModule, {
     logger: false,
     abortOnError: false,
     rawBody: true,
   });
   // The order of bootstrap.ts.
-  nest.use(bodyAdmission(SECRET));
+  nest.use(bodyAdmission(...admission));
   nest.useBodyParser('json', { limit: '1mb' });
   nest.useGlobalFilters(new ErrorFilter(quiet, { capture: vi.fn() }));
   await nest.listen(0, '127.0.0.1');
-  port = Number(new URL(await nest.getUrl()).port);
-  app = nest;
+  return { nest, port: Number(new URL(await nest.getUrl()).port) };
+}
+
+beforeAll(async () => {
+  ({ nest: app, port } = await start(SECRET));
 });
 afterAll(() => app.close());
 afterEach(async () => {
@@ -101,8 +105,8 @@ interface Answer {
   body: { error?: { code: string; details?: unknown } };
 }
 
-async function post(path: string, body: string, headers: Record<string, string> = {}) {
-  const res = await fetch(`http://127.0.0.1:${port}/${path}`, {
+async function post(path: string, body: string, headers: Record<string, string> = {}, at = port) {
+  const res = await fetch(`http://127.0.0.1:${at}/${path}`, {
     method: 'POST',
     body,
     headers: { 'content-type': 'application/json', ...headers },
@@ -115,13 +119,16 @@ async function post(path: string, body: string, headers: Record<string, string> 
 }
 
 /** A request whose body is written by the test, piece by piece. */
-function open(headers: Record<string, string | number>): {
+function open(
+  headers: Record<string, string | number>,
+  at = port,
+): {
   req: ClientRequest;
   answer: Promise<IncomingMessage>;
 } {
   const req = httpRequest({
     host: '127.0.0.1',
-    port,
+    port: at,
     method: 'POST',
     path: '/save',
     headers: { 'content-type': 'application/json', ...headers },
@@ -232,6 +239,21 @@ describe('large bodies in flight', () => {
     expect(seen[0] ?? {}).toEqual({});
   });
 
+  it('refuses a body longer than the parser takes as too large, even with every place held', async () => {
+    const held = Array.from({ length: 4 }, (_, i) =>
+      post('save', LARGE, from(`198.51.100.${30 + i}`)),
+    );
+    await until(() => parsed === 4);
+    const take = vi.spyOn(bodies, 'take');
+    const huge = await post('save', json(2 * 1024 * 1024), from('198.51.100.40'));
+    expect(huge).toMatchObject({ status: 413, body: { error: { code: 'payload_too_large' } } });
+    expect(take).not.toHaveBeenCalled();
+    take.mockRestore();
+    expect(bodies.size).toBe(4);
+    handlerGate.open();
+    await Promise.all(held);
+  });
+
   it('counts any other multipart type like JSON', async () => {
     const held = Array.from({ length: 2 }, () =>
       post('save', LARGE, { ...from('198.51.100.11'), 'content-type': 'multipart/mixed' }),
@@ -266,9 +288,10 @@ describe('a place goes back', () => {
     const take = taken();
     const broken = await post('save', `{${'x'.repeat(100 * 1024)}`, from('198.51.100.22'));
     expect(broken).toMatchObject({ status: 400, body: { error: { code: 'bad_request' } } });
+    // Past the parser's limit by its length alone: no place is taken (see above).
     const huge = await post('save', json(2 * 1024 * 1024), from('198.51.100.22'));
     expect(huge).toMatchObject({ status: 413, body: { error: { code: 'payload_too_large' } } });
-    expect(take).toHaveBeenCalledTimes(2);
+    expect(take).toHaveBeenCalledTimes(1);
     await until(() => bodies.size === 0);
   });
 
@@ -280,5 +303,88 @@ describe('a place goes back', () => {
     leaving.req.destroy();
     await until(() => bodies.size === 0);
     expect(parsed).toBe(0);
+  });
+});
+
+describe('a body still arriving at the deadline', () => {
+  const DEADLINE = 300;
+  const pool = new UploadPool(BODY_PLACES);
+  let timed: INestApplication;
+  let at: number;
+  beforeAll(async () => {
+    ({ nest: timed, port: at } = await start(SECRET, pool, DEADLINE));
+  });
+  afterAll(() => timed.close());
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await until(() => pool.size === 0);
+  });
+
+  /** The deadline timers started so far, and how many of them are still pending. */
+  function deadlines() {
+    const set = vi.spyOn(globalThis, 'setTimeout');
+    const cleared = vi.spyOn(globalThis, 'clearTimeout');
+    return () => {
+      const mine = set.mock.results.filter((_, i) => set.mock.calls[i]?.[1] === DEADLINE);
+      const pending = mine.filter(
+        ({ value }) => !cleared.mock.calls.some(([timer]) => timer === value),
+      );
+      return { started: mine.length, pending: pending.length };
+    };
+  }
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it('closes the connection, so the proxy answers with an error, and gives the place back', async () => {
+    const large = open({ ...from('198.51.100.60'), 'content-length': LARGE.length }, at);
+    const small = open({ ...from('198.51.100.61'), 'content-length': 1000 }, at);
+    const started = Date.now();
+    large.req.write(LARGE.slice(0, 10 * 1024));
+    small.req.write('{"text":"');
+    await until(() => pool.size === 1);
+    await expect(large.answer).rejects.toThrow();
+    await expect(small.answer).rejects.toThrow();
+    expect(Date.now() - started).toBeGreaterThanOrEqual(DEADLINE - 20);
+    await until(() => pool.size === 0);
+    expect(parsed).toBe(0);
+  });
+
+  it('never cuts a handler whose body has arrived', async () => {
+    const track = deadlines();
+    const answer = post('save', LARGE, from('198.51.100.62'), at);
+    await until(() => parsed === 1);
+    await wait(DEADLINE * 2);
+    handlerGate.open();
+    expect((await answer).status).toBe(201);
+    await until(() => track().pending === 0);
+    expect(track().started).toBe(1);
+  });
+
+  it('leaves an upload to the proxy and its ten minutes', async () => {
+    const track = deadlines();
+    const upload = open({ 'content-type': 'multipart/form-data; boundary=b' }, at);
+    upload.req.write(
+      '--b\r\nContent-Disposition: form-data; name="file"; filename="a.jpg"\r\n\r\nxx',
+    );
+    let settled = false;
+    void upload.answer.finally(() => (settled = true)).catch(() => {});
+    await wait(DEADLINE * 2);
+    expect(settled).toBe(false);
+    handlerGate.open();
+    upload.req.end('\r\n--b--\r\n');
+    expect((await upload.answer).statusCode).toBe(201);
+    expect(track().started).toBe(0);
+  });
+
+  it('leaves no timer behind once a request ends or its connection goes', async () => {
+    const track = deadlines();
+    expect((await fetch(`http://127.0.0.1:${at}/ping`)).status).toBe(200);
+    expect((await post('echo', json(10), from('198.51.100.63'), at)).status).toBe(201);
+    const leaving = open({ ...from('198.51.100.64'), 'content-length': 1000 }, at);
+    leaving.answer.catch(() => {});
+    leaving.req.write('{"text":"');
+    await until(() => track().started === 2);
+    leaving.req.destroy();
+    await until(() => track().pending === 0);
+    expect(track().started).toBe(2);
   });
 });
