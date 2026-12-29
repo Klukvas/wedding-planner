@@ -15,6 +15,24 @@ const restored = 'The previous settings are back';
 const failed = 'ERROR: restoring the previous settings failed. Check the server immediately.';
 const ups = (calls: string) => calls.split('\n').filter((call) => call.includes(' ' + recreate));
 const mode = async (box: Box, name: string) => (await stat(box.path(name))).mode & 0o777;
+const restoreLog = /^\.env\.production\.creem-restore-\d{8}T\d{6}Z\.\w{8}$/;
+const restoreLogs = async (box: Box) => (await box.files()).filter((name) => restoreLog.test(name));
+
+// After a hang-up the script outlives its terminal: wait for the result line in its log.
+async function settled(box: Box) {
+  for (let i = 0; i < 150; i++) {
+    const [log] = await restoreLogs(box);
+    if (log && /^(The previous settings are back|ERROR: )/m.test(await box.read(log))) return log;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error('the restore left no result in its log');
+}
+
+// The output followed by every restore log, for the secret check.
+async function withLogs(box: Box, output: string) {
+  for (const name of await restoreLogs(box)) output += await box.read(name);
+  return output;
+}
 
 // Nothing secret may reach the screen, the command lines or the logs of the tools.
 async function expectNoSecrets(box: Box, output: string) {
@@ -161,7 +179,17 @@ describe('creem setup', { timeout: 60_000 }, () => {
     expect((await box.files()).filter((name) => /^\.env\.(creem|restore)\./.test(name))).toEqual(
       [],
     );
-    await expectNoSecrets(box, result.output);
+    // The terminal still shows where the log is and the result; the log keeps the whole restore.
+    const logs = await restoreLogs(box);
+    expect(logs).toHaveLength(1);
+    expect(await mode(box, logs[0]!)).toBe(0o600);
+    expect(result.output).toMatch(
+      new RegExp('^Restore log: \\S*' + logs[0]!.replaceAll('.', '\\.'), 'm'),
+    );
+    const log = await box.read(logs[0]!);
+    expect(log).toContain('Restoring the previous settings from');
+    expect(log).toContain(restored);
+    await expectNoSecrets(box, result.output + log);
   });
 
   it('prints the ERROR line when putting the settings back fails too', async () => {
@@ -172,7 +200,33 @@ describe('creem setup', { timeout: 60_000 }, () => {
     expect(result.output).not.toContain(restored);
     expect((await box.settings()).equals(box.original)).toBe(true);
     expect(ups(await box.read('calls'))).toHaveLength(2);
-    await expectNoSecrets(box, result.output);
+    const logs = await restoreLogs(box);
+    expect(logs).toHaveLength(1);
+    const log = await box.read(logs[0]!);
+    expect(log).toContain(failed);
+    await expectNoSecrets(box, result.output + log);
+  });
+
+  it('restores and recreates after the SSH session drops, leaving the result in the log', async () => {
+    const box = await creemServer(dirs, 'test');
+    const result = await box.setup(undefined, { STOP: 'up', SIGNAL: 'hangup' });
+    expect(result.ok).toBe(false);
+    const name = await settled(box);
+    const log = await box.read(name);
+    expect(log).toContain(restored);
+    expect(log).not.toContain('ERROR');
+    // remove_runs warned after the hang-up: only a log opened before it keeps the script alive.
+    expect(log).toContain(
+      'warning: a container of this run is left, remove it: docker rm -f left-run',
+    );
+    expect(await mode(box, name)).toBe(0o600);
+    expect((await box.settings()).equals(box.original)).toBe(true);
+    const calls = await box.read('calls');
+    expect(ups(calls)).toHaveLength(2);
+    expect(calls).toMatch(
+      /up sees PAYMENTS_DRIVER=creem\n(.*\n)*up sees nothing\nsmoke sees nothing\n$/,
+    );
+    await expectNoSecrets(box, result.output + log);
   });
 
   it.each(['INT', 'TERM'])(
@@ -186,7 +240,7 @@ describe('creem setup', { timeout: 60_000 }, () => {
       const calls = await box.read('calls');
       expect(ups(calls)).toHaveLength(2);
       expect(calls).toMatch(/up sees nothing\nsmoke sees nothing\n$/);
-      await expectNoSecrets(box, result.output);
+      await expectNoSecrets(box, await withLogs(box, result.output));
     },
   );
 
@@ -202,7 +256,7 @@ describe('creem setup', { timeout: 60_000 }, () => {
       // The second signal came while the exit trap was cleaning up, before the restore.
       expect(calls).toMatch(/docker ps -aq [^\n]*\n(.*\n)*up sees nothing\nsmoke sees nothing\n$/);
       expect(ups(calls)).toHaveLength(2);
-      await expectNoSecrets(box, result.output);
+      await expectNoSecrets(box, await withLogs(box, result.output));
     },
   );
 

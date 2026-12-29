@@ -30,7 +30,12 @@ case "$*" in
   'compose version'|'image inspect '*) ;;
   'ps -aq '*)
     # AT=again: a second signal while the exit trap still cleans up, before the restore.
-    if [ "$AT" = again ] && [ -s "$root/script" ]; then kill -"$SIGNAL" "$(cat "$root/script")"; fi ;;
+    if [ "$AT" = again ] && [ -s "$root/script" ]; then kill -"$SIGNAL" "$(cat "$root/script")"; fi
+    # After a hang-up a run container is left that cannot be removed, so remove_runs warns on
+    # stderr: that write must reach the restore log, not the terminal that is gone.
+    if [ "$SIGNAL" = hangup ]; then echo left-run; fi ;;
+  'rm -f left-run') exit 1 ;;
+  'inspect left-run') ;;
   compose*' config --quiet') ;;
   compose*' run '*' --names')
     printf '%s\n' ${productNames.join(' ')} ;;
@@ -45,6 +50,13 @@ case "$*" in
     if [ "$STOP" = up ] && [ "$(grep -c '^docker .* up ' "$root/calls")" = 1 ]; then
       # The command itself succeeds: only the signal may undo the switch.
       echo "$PPID" >"$root/script"
+      if [ "$SIGNAL" = hangup ]; then
+        # The SSH session drops: the owner of the terminal dies, the kernel hangs it up and sends
+        # HUP to the script, and nobody reads its stdin, stdout or stderr any more.
+        kill -KILL $(ps -o ppid= -p "$PPID")
+        sleep 1
+        exit 0
+      fi
       kill -"$SIGNAL" "$PPID"
       exit 0
     fi

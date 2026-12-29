@@ -332,7 +332,8 @@ git archive "$release" deploy/Caddyfile deploy/Caddyfile.test docker-compose.pro
     scripts/deploy/deploy.sh scripts/deploy/lib.sh scripts/deploy/manifest.sh \
     scripts/deploy/production.sh scripts/deploy/production-check.sh scripts/deploy/production-env.sh \
     scripts/deploy/production-setup.sh scripts/deploy/rollback.sh scripts/deploy/setup-lib.sh \
-    scripts/deploy/test-stand.sh scripts/smoke/smoke.sh scripts/backup/backup.sh scripts/backup/restore.sh |
+    scripts/deploy/test-stand.sh scripts/deploy/creem-setup.sh scripts/smoke/smoke.sh \
+    scripts/backup/backup.sh scripts/backup/restore.sh |
   ssh "root@$host" 'umask 077 && mkdir /opt/wedding-planner && tar -xf - -C /opt/wedding-planner'
 ssh "root@$host"
 ```
@@ -411,7 +412,8 @@ RESTORE_DB="drill_$(date +%s)" scripts/backup/restore.sh "$dump"
 Выход — вернуть новую версию откатом на `previous` или выпуском: журнал выгрузит её worker.
 
 На шаге 2 продажи включает `scripts/deploy/creem-setup.sh` на сервере (раздел «Creem
-(оплата)»). Новый выпуск для этого не нужен: скрипт пересоздаёт `api` и `worker` на текущем релизе.
+(оплата)»). Отдельный выпуск для этого не нужен: скрипт приходит с релизом и пересоздаёт `api` и
+`worker` на текущем. Если на сервере релиз старше этого скрипта, сначала выпустите новый.
 
 ### Тестовый стенд
 
@@ -624,20 +626,12 @@ wedding_broken`) и создайте пустую.
 3. В разделе Developers взять API-ключ и секрет вебхука. Режим определяет сервер: **стенд
    принимает только тестовый ключ** (`creem_test_...`, адрес `https://test-api.creem.io/v1`),
    **production — только боевой** (адрес `https://api.creem.io/v1`). Так тестовой картой нельзя
-   купить настоящий тариф. Проверка настроек production отклоняет другой адрес и ключ другого
-   режима.
-4. Скопировать скрипт на сервер. Пока `creem-setup.sh` не входит в файлы релиза: его не
-   привозят ни `scripts/deploy/remote.sh` и `scripts/deploy/receive.sh`, ни команда `git archive`
-   из «Первого запуска». Добавить его в эти списки — открытая задача. До тех пор скопируйте его один
-   раз из выпущенного коммита: в корне локального репозитория подставьте вместо `SHA` хеш из
-   `var/releases/current` на сервере, а вместо `root` — владельца `/opt/wedding-planner`, если это
-   стенд.
-
-   ```bash
-   release=SHA
-   git archive "$release" scripts/deploy/creem-setup.sh |
-     ssh "root@$host" 'cd /opt/wedding-planner && tar -xf - && chmod 0755 scripts/deploy/creem-setup.sh'
-   ```
+   купить настоящий тариф. Ключ другого режима `creem-setup.sh` отклоняет, ничего не изменив, а
+   адрес API ставит сам по режиму. Файл, поправленный вручную, проверку настроек production
+   проходит (она требует только наличия переменных), но с чужим адресом или ключом API не
+   запускается: выпуск с таким файлом возвращается к прежнему релизу.
+4. Скрипт `scripts/deploy/creem-setup.sh` приходит на сервер с каждым релизом, начиная с того, где
+   он появился в списке файлов релиза. Если на сервере релиз старше, сначала выпустите новый.
 
    На сервере, в каталоге приложения, запустить `scripts/deploy/creem-setup.sh` (в production от
    `root`, на стенде от владельца `.env.production`; файл с правами `600`, релиз уже выпущен).
@@ -655,7 +649,9 @@ wedding_broken`) и создайте пустую.
      **пересоздаёт** `api` и `worker` и запускает smoke. Id продуктов попадают в базу при старте
      API. Если smoke не прошёл или скрипт прервали, он возвращает копию и снова пересоздаёт
      контейнеры. Строка `ERROR: restoring the previous settings failed` значит, что вернуть не
-     удалось: проверьте сервер немедленно.
+     удалось: проверьте сервер немедленно. Ход возврата пишется в
+     `.env.production.creem-restore-<время UTC>.*` рядом с настройками (права `600`): если SSH
+     оборвался, прочитайте итог там.
 
    `creem-setup.sh --check` только сверяет продукты с текущими настройками и ничего не меняет.
    Если настройки Creem правятся вручную, контейнеры тоже нужно пересоздать, а не перезапустить:
@@ -670,7 +666,9 @@ wedding_broken`) и создайте пустую.
    исправления настроек то же событие, отправленное повторно, обрабатывается как обычно. Событие
    без поля `mode` обрабатывается, в журнал пишется предупреждение.
 6. Когда переход подтверждён, удалить копию `.env.production.before-creem-*`: в ней старые
-   секреты. На стенде `ALLOW_FAKE_PROVIDERS` больше не нужен, но может остаться.
+   секреты. Журнал возврата `.env.production.creem-restore-*`, если он есть, секретов не содержит
+   (только имена и пути), его можно удалить. На стенде `ALLOW_FAKE_PROVIDERS` больше не нужен, но
+   может остаться.
 
 Возвраты. Тариф снимает только полный возврат: возвращённое достигло оплаченного. Creem
 присылает сумму возврата в валюте покупателя, поэтому она сравнивается с `amount_paid`

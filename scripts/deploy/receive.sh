@@ -75,7 +75,7 @@ install_archive() {
   # Only publish regular files at these paths. Never replace settings or follow old links.
   while IFS= read -r -d '' path; do
     path=${path#"$stage/"}
-    [[ $path =~ ^(docker-compose\.(prod|test)\.yml|deploy/Caddyfile(\.test)?|scripts/(deploy/(deploy|lib|manifest|production|production-check|production-env|production-setup|rollback|setup-lib|test-stand)|backup/(backup|restore)|smoke/smoke)\.sh)$ ]] ||
+    [[ $path =~ ^(docker-compose\.(prod|test)\.yml|deploy/Caddyfile(\.test)?|scripts/(deploy/(creem-setup|deploy|lib|manifest|production|production-check|production-env|production-setup|rollback|setup-lib|test-stand)|backup/(backup|restore)|smoke/smoke)\.sh)$ ]] ||
       { echo 'error: unexpected release file' >&2; exit 1; }
   done < <(find "$stage" -type f -print0)
   [ -x "$stage/scripts/deploy/deploy.sh" ] && [ -f "$stage/docker-compose.prod.yml" ] || exit 1
