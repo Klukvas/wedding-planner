@@ -24,10 +24,11 @@ const EMAIL =
   /[^\s"'<>()[\]@,;:]{1,64}(?:@|%40)(?:[\p{L}\p{N}-]{1,63}\.){1,10}(?:\p{L}{2,24}|xn--[a-z\d-]{1,59})/giu;
 
 /**
- * Masks e-mail addresses, then URL tokens and phones. Addresses go first: a phone mask inside
- * a local part would leave the rest of the address behind.
+ * Labels e-mail addresses [address], as stored job failures do, then masks URL tokens and phones.
+ * Addresses go first: a phone mask inside a local part would leave the rest of the address
+ * behind. The label holds no digits or URL path, so the later masks leave it intact.
  */
-export const maskText = (value: string): string => maskUrl(value.replace(EMAIL, '[redacted]'));
+export const maskText = (value: string): string => maskUrl(value.replace(EMAIL, '[address]'));
 
 type Loose = Record<string, unknown>;
 

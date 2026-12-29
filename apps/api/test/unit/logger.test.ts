@@ -34,8 +34,8 @@ describe('logger', () => {
     const [first, second] = read()
       .split('\n')
       .map((line) => line && JSON.parse(line));
-    expect(first).toMatchObject({ err: { message: 'No guest [redacted]' } });
-    expect(second).toMatchObject({ msg: 'Mail to [redacted] failed' });
+    expect(first).toMatchObject({ err: { message: 'No guest [address]' } });
+    expect(second).toMatchObject({ msg: 'Mail to [address] failed' });
   });
 
   it('keeps plain error text and handles long input quickly', () => {
@@ -72,7 +72,7 @@ describe('logger', () => {
       .split('\n')
       .map((line) => JSON.parse(line) as { msg: string; err?: { message: string; stack: string } });
     expect(read()).not.toMatch(/example\.test/);
-    expect(first!.err!.message).toBe('Copy from [redacted] and [redacted] failed');
+    expect(first!.err!.message).toBe('Copy from [address] and [address] failed');
     expect(first!.err!.stack).toContain('node_modules/@nestjs/core/file.js:10:5');
     expect(first!.err!.stack).toContain(
       '@prisma+client@6.1.0/node_modules/@prisma/client/x.js:2:3',
@@ -96,17 +96,17 @@ describe('logger', () => {
 
   it('masks the whole address when its local part holds phone digits', () => {
     const cases: [string, string][] = [
-      ['ivan.petrenko.0671234567@ukr.net failed', '[redacted] failed'],
-      ['0671234567@gmail.com', '[redacted]'],
-      ['user_123456789@x.com', '[redacted]'],
-      ['ivan.petrenko.0671234567%40ukr.net failed', '[redacted] failed'],
-      ['0671234567%40gmail.com', '[redacted]'],
-      ['user_123456789%40x.com', '[redacted]'],
-      ['Call +380 67 123 45 67, ivan@ukr.net', 'Call [redacted], [redacted]'],
-      ['Call 0671234567 ivan@ukr.net', 'Call [redacted] [redacted]'],
-      ['To guest.one+wedding@example.test now', 'To [redacted] now'],
-      ['Від марія.коваль@пошта.укр', 'Від [redacted]'],
-      ['From Ivan <ivan.0671234567@ukr.net>', 'From Ivan <[redacted]>'],
+      ['ivan.petrenko.0671234567@ukr.net failed', '[address] failed'],
+      ['0671234567@gmail.com', '[address]'],
+      ['user_123456789@x.com', '[address]'],
+      ['ivan.petrenko.0671234567%40ukr.net failed', '[address] failed'],
+      ['0671234567%40gmail.com', '[address]'],
+      ['user_123456789%40x.com', '[address]'],
+      ['Call +380 67 123 45 67, ivan@ukr.net', 'Call [redacted], [address]'],
+      ['Call 0671234567 ivan@ukr.net', 'Call [redacted] [address]'],
+      ['To guest.one+wedding@example.test now', 'To [address] now'],
+      ['Від марія.коваль@пошта.укр', 'Від [address]'],
+      ['From Ivan <ivan.0671234567@ukr.net>', 'From Ivan <[address]>'],
       [
         'Copy from /app/node_modules/@nestjs/core@11.0.1',
         'Copy from /app/node_modules/@nestjs/core@11.0.1',
@@ -158,7 +158,7 @@ describe('logger', () => {
     await fetch(`http://127.0.0.1:${port}/api/v1/guests`);
     await new Promise<void>((resolve) => server.close(() => resolve()));
 
-    expect(read()).toContain('"message":"Send to [redacted] failed"');
+    expect(read()).toContain('"message":"Send to [address] failed"');
     expect(read()).not.toMatch(/example\.test/);
   });
 });
