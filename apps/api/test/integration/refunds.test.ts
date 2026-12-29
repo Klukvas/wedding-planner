@@ -120,6 +120,10 @@ const seen = async ({ f }: Bought) => {
   return { status: payment!.status, refunded: payment!.refunded, plan: billing.plan.key };
 };
 const sum = (amountMinor: number) => ({ amountMinor, currency: 'USD' });
+const recorded = async ({ requestId }: Pick<Bought, 'requestId'>, action: string) => {
+  const { id } = await t.db.payment.findUniqueOrThrow({ where: { requestId } });
+  return t.db.activityLog.count({ where: { entityId: id, action } });
+};
 
 describe('the refunded sum', () => {
   it('is nothing until money goes back', async () => {
@@ -191,6 +195,62 @@ describe('one refund', () => {
     const b = await bought();
     await Promise.all([once(b, `evt_a_${b.requestId}`), once(b, `evt_b_${b.requestId}`)]);
     expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(400), plan: 'couple_full' });
+  });
+});
+
+describe('a refund sent again under a new event id', () => {
+  const HALF = 2_398;
+  /** A refund in our currency that names the purchase, or nothing at all when `bare`. */
+  const copy = (b: Bought, id: string, now: number, eventId: string, bare = false) => {
+    const object = { id: `${id}_${b.requestId}`, refund_amount: now, refund_currency: 'USD' };
+    return bare ? deliver('refund.created', object, eventId) : reversal(b, object, eventId);
+  };
+
+  it('is added up when its first copy found no purchase', async () => {
+    const b = await bought();
+    await copy(b, 'ref_a', HALF, `evt_a_${b.requestId}`);
+    // The first copy of the second half names nothing, so it changes nothing.
+    await copy(b, 'ref_b', CHARGED - HALF, `evt_b1_${b.requestId}`, true);
+    expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(HALF), plan: 'couple_full' });
+    expect(raised().join()).toContain('A charge with no purchase was refunded');
+
+    await copy(b, 'ref_b', CHARGED - HALF, `evt_b2_${b.requestId}`);
+    expect(await seen(b)).toEqual({
+      status: 'refunded',
+      refunded: sum(CHARGED),
+      plan: 'couple_free',
+    });
+    expect(await recorded(b, 'billing.refunded')).toBe(1);
+  });
+
+  it('never takes the plan when one half is sent again and again', async () => {
+    const b = await bought();
+    for (const n of [1, 2, 3]) await copy(b, 'ref_half', HALF, `evt_${n}_${b.requestId}`);
+    expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(HALF), plan: 'couple_full' });
+    expect(await recorded(b, 'billing.partially_refunded')).toBe(1);
+    expect(raised().join()).not.toContain('may add up');
+  });
+
+  it('never takes the plan when copies of one half arrive at the same time', async () => {
+    const b = await bought();
+    await Promise.all([1, 2, 3].map((n) => copy(b, 'ref_half', HALF, `evt_${n}_${b.requestId}`)));
+    expect(await seen(b)).toEqual({ status: 'paid', refunded: sum(HALF), plan: 'couple_full' });
+    expect(await recorded(b, 'billing.partially_refunded')).toBe(1);
+  });
+
+  it('two different halves at the same time take the plan, recorded once', async () => {
+    const b = await bought();
+    await Promise.all([
+      copy(b, 'ref_x', HALF, `evt_x_${b.requestId}`),
+      copy(b, 'ref_y', CHARGED - HALF, `evt_y_${b.requestId}`),
+    ]);
+    expect(await seen(b)).toEqual({
+      status: 'refunded',
+      refunded: sum(CHARGED),
+      plan: 'couple_free',
+    });
+    expect(await recorded(b, 'billing.refunded')).toBe(1);
+    expect(await recorded(b, 'billing.partially_refunded')).toBe(1);
   });
 });
 
@@ -320,7 +380,8 @@ describe('a transaction given as its id alone', () => {
 describe('money returned for a renewal of a studio subscription', () => {
   const DAY = 86_400_000;
 
-  async function subscribed() {
+  /** A paid studio subscription, or a held one when its order charged only `charged`. */
+  async function subscribed(charged?: number) {
     const s = await studio(t, null);
     const { requestId } = await ok(
       s.client.post<CheckoutDto>(`${s.base}/billing/checkout`, { planKey: 'studio_start' }),
@@ -333,7 +394,7 @@ describe('money returned for a renewal of a studio subscription', () => {
       request_id: requestId,
       status: 'completed',
       product: { id: payment.providerProductId },
-      order: { id: order, amount: payment.amountMinor, currency: 'USD' },
+      order: { id: order, amount: charged ?? payment.amountMinor, currency: 'USD' },
       subscription: {
         id: `sub_${requestId}`,
         product: payment.providerProductId,
@@ -356,7 +417,7 @@ describe('money returned for a renewal of a studio subscription', () => {
         undefined,
         type,
       );
-    return { s, requestId, amount: payment.amountMinor, renewal };
+    return { s, requestId, order, payment, amount: payment.amountMinor, renewal };
   }
 
   const state = async (s: Studio, requestId: string) => {
@@ -394,18 +455,79 @@ describe('money returned for a renewal of a studio subscription', () => {
     expect(raised().join()).toContain('A charge other than the purchase was disputed');
   });
 
-  it('changes nothing when the charge cannot be told', async () => {
-    const { s, requestId, amount } = await subscribed();
-    const payment = await t.db.payment.findUniqueOrThrow({ where: { requestId } });
-    await deliver('refund.created', {
-      id: `ref_unknown_${requestId}`,
-      refund_amount: amount,
-      refund_currency: 'USD',
-      checkout: { id: payment.providerCheckoutId, request_id: requestId },
-      metadata: { requestId },
+  /** A refund or dispute that names the purchase's checkout but no order: either charge. */
+  const untold = (payment: Payment, type: string, extra: object = {}) =>
+    deliver(type, {
+      id: `${type}_untold_${payment.requestId}`,
+      checkout: { id: payment.providerCheckoutId, request_id: payment.requestId },
+      metadata: { requestId: payment.requestId },
+      ...extra,
     });
+
+  it.each([
+    ['refund.created', 'refunded'],
+    ['dispute.created', 'disputed'],
+  ])('changes nothing and says so when the charge of a %s cannot be told', async (type, taken) => {
+    const { s, requestId, payment, amount } = await subscribed();
+    await untold(payment, type, { refund_amount: amount, refund_currency: 'USD' });
     expect(await state(s, requestId)).toEqual({ status: 'paid', refunded: null, active: true });
-    expect(raised().join()).toContain('order unknown');
+    const message = raised().find((text) => text.startsWith('Cannot tell'));
+    expect(message).toBe(
+      `Cannot tell which charge was ${taken}: payment ${payment.id}, order unknown; ` +
+        `nothing was changed, check it at the provider`,
+    );
+    expect(raised().join()).not.toContain('A charge other than the purchase');
+  });
+
+  it.each([
+    ['refund.created', 'refunded'],
+    ['dispute.created', 'disputed'],
+  ])(
+    'asks to check a held subscription when the charge of a %s cannot be told',
+    async (type, taken) => {
+      const { requestId, payment } = await subscribed(100);
+      const held = await t.db.payment.findUniqueOrThrow({ where: { requestId } });
+      expect(held.status).toBe('held');
+      const before = await t.db.studioSubscription.findFirstOrThrow({
+        where: { purchaseRequestId: requestId },
+      });
+      await untold(payment, type, { refund_amount: 100, refund_currency: 'USD' });
+      expect(await t.db.payment.findUniqueOrThrow({ where: { requestId } })).toEqual(held);
+      expect(
+        await t.db.studioSubscription.findFirstOrThrow({ where: { purchaseRequestId: requestId } }),
+      ).toEqual(before);
+      expect(raised().find((text) => text.startsWith('Cannot tell'))).toBe(
+        `Cannot tell which charge was ${taken}: payment ${payment.id}, order unknown; ` +
+          `nothing was changed, check it at the provider; ` +
+          `it is held: check whether its subscription is still charged`,
+      );
+    },
+  );
+
+  it('adds a refund whose first copy could not be told once a copy names the order', async () => {
+    const { requestId, order, payment } = await subscribed();
+    const paid = payment.paidAmountMinor ?? payment.amountMinor;
+    const half = Math.floor(paid / 2);
+    const named = (id: string, now: number) =>
+      reversal(
+        { requestId, order },
+        { id: `${id}_${requestId}`, refund_amount: now, refund_currency: 'USD' },
+      );
+    await named('ref_first', half);
+    await untold(payment, 'refund.created', {
+      id: `ref_second_${requestId}`,
+      refund_amount: paid - half,
+      refund_currency: 'USD',
+    });
+    expect(await t.db.payment.findUniqueOrThrow({ where: { requestId } })).toMatchObject({
+      status: 'paid',
+      refundedAmountMinor: half,
+    });
+    await named('ref_second', paid - half);
+    expect(await t.db.payment.findUniqueOrThrow({ where: { requestId } })).toMatchObject({
+      status: 'refunded',
+      refundedAmountMinor: paid,
+    });
   });
 });
 

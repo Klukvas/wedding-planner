@@ -140,9 +140,16 @@ describe('refund rule', () => {
       expect(verdict).toEqual({ rule: 'refund', full: false, refunded: 4796 });
     });
 
-    it('does not count a refund already counted under another event', () => {
+    it('gives the same sum for a resent copy, however often it comes', () => {
       const verdict = judge(refund(2206), { refundedAmountMinor: 2397 }, true);
       expect(verdict).toEqual({ rule: 'refund', full: false, refunded: 2397 });
+      expect(judge(refund(2206), { refundedAmountMinor: 2397 }, true, [])).toEqual(verdict);
+    });
+
+    it('adds a resent copy whose first copy changed nothing to the other refunds', () => {
+      // ref_1 stored 2397; the first copy of ref_2 found no purchase, so only its resent copy counts.
+      const verdict = judge(refund(2207, 'ref_2'), { refundedAmountMinor: 2397 }, true, [2397]);
+      expect(verdict).toEqual({ rule: 'refund', full: true, refunded: 4797 });
     });
 
     it('judges a refund without an id alone', () => {
@@ -211,13 +218,35 @@ describe('refund rule', () => {
         });
       });
 
-      it('is not doubtful about a refund already counted', () => {
+      it('is not doubtful about a resent copy whose share the stored sum holds', () => {
         expect(judge({ ...second, transaction: 'tran_1' }, reconciled, true, [])).toEqual({
           rule: 'ours',
           full: false,
           refunded: 2000,
         });
+        expect(judge({ ...second, transaction: paidOnly }, reconciled, true, [])).toEqual({
+          rule: 'refund',
+          full: false,
+          refunded: 2000,
+        });
       });
+
+      it.each([
+        ['a transaction given as its id', 'tran_1', 'ours'],
+        ['a transaction with no running total', paidOnly, 'refund'],
+      ])(
+        'is still doubtful about a resent copy larger than the stored sum with %s',
+        (_, transaction, rule) => {
+          // No event of it can have stored $25 when only $20 is stored.
+          const larger = { ...second, refund_amount: 2500, transaction };
+          expect(judge(larger, reconciled, true, [])).toEqual({
+            rule,
+            full: false,
+            refunded: 2500,
+            doubtful: true,
+          });
+        },
+      );
 
       it('is not doubtful while the sum stays below the amount paid', () => {
         const small = { ...second, refund_amount: 1000, transaction: 'tran_1' };
@@ -292,18 +321,27 @@ describe('refund rule', () => {
       });
     });
 
-    it('judges a refund without an id, or counted before, alone', () => {
+    it('judges a refund without an id alone, and a resent copy without itself', () => {
       const bare = { refund_amount: 2000, refund_currency: 'USD' };
-      expect(judge(bare, { refundedAmountMinor: 2797 })).toEqual({
+      expect(judge(bare, { refundedAmountMinor: 2797 }, false, [2797])).toEqual({
         rule: 'ours',
         full: false,
         refunded: 2797,
       });
-      const counted = { ...bare, id: 'ref_1' };
-      expect(judge(counted, { refundedAmountMinor: 2000 }, true)).toEqual({
+      const resent = { ...bare, id: 'ref_1' };
+      expect(judge(resent, { refundedAmountMinor: 2000 }, true)).toEqual({
         rule: 'ours',
         full: false,
         refunded: 2000,
+      });
+    });
+
+    it('adds a resent copy to the other refunds', () => {
+      const resent = { id: 'ref_2', refund_amount: 2797, refund_currency: 'USD' };
+      expect(judge(resent, { refundedAmountMinor: 2000 }, true, [2000])).toEqual({
+        rule: 'ours',
+        full: true,
+        refunded: 4797,
       });
     });
 

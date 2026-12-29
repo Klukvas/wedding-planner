@@ -66,12 +66,17 @@ export interface RefundFacts {
     'currency' | 'amountMinor' | 'paidCurrency' | 'paidAmountMinor' | 'refundedAmountMinor'
   >;
   refund: Pick<ReversalObject, 'id' | 'refund_amount' | 'refund_currency' | 'transaction'>;
-  /** Another event has already counted a refund with this id. */
+  /**
+   * Another processed event carries a refund with this id: this is a resent copy. It only
+   * silences the doubt about our stored sum when that sum already holds this refund's share.
+   */
   counted?: boolean;
   /**
-   * The shares, in the currency we charged, of the other refunds of this payment that events
-   * have counted before, one per refund id. Refunds are added up from these alone: our stored
-   * sum may come from reconciliation, which cannot say which refunds it holds.
+   * The shares, in the currency we charged, of the OTHER refund ids of this payment that
+   * processed events carry, one per id. A refund with an id is added up from these and its own
+   * share alone, so a resent copy gives the same sum however often it comes, and one whose
+   * first copy found no purchase is still added. Never our stored sum: it may come from
+   * reconciliation, which cannot say which refunds it holds.
    */
   earlier?: readonly number[];
 }
@@ -85,7 +90,8 @@ export interface RefundVerdict {
   /**
    * Set when refunds were added up and fell short, while our stored sum, which events cannot
    * explain (reconciliation, or payloads already emptied), would reach what was paid with this
-   * refund: the plan stays and the operator should look.
+   * refund, unless it is a resent copy whose share that sum already holds: the plan stays and
+   * the operator should look.
    */
   doubtful?: true;
 }
@@ -141,9 +147,15 @@ export function judgeRefund({
   const total = money?.refunded_amount || undefined;
   const status = money?.status;
   // A refund without an id cannot be told from a resent copy, so it is never added up.
-  const adds = refund.id !== undefined && !counted;
+  const adds = refund.id !== undefined;
   // Never added to our stored sum: reconciliation may have stored this very refund in it.
   const counter = earlier.reduce((sum, part) => sum + part, 0);
+  // The stored sum may hold this refund already when a copy of it was processed and the sum
+  // covers its share. No row says whether that copy had an effect, so a copy that did nothing
+  // stays silent here when a sum this large came from reconciliation alone, or from events whose
+  // payloads were emptied after 90 days; the daily reconciliation reads the running total and
+  // settles it.
+  const inStored = (part: number) => counted && before >= part;
 
   const verdict = (rule: RefundRule, full: boolean, sum: number, doubt = false): RefundVerdict => {
     // The transaction's status has the last word.
@@ -169,7 +181,7 @@ export function judgeRefund({
       'refund',
       counter + part >= paid - slack,
       counter + part,
-      before + part >= paid - slack,
+      !inStored(part) && before + part >= paid - slack,
     );
   }
   if (status === 'refunded') return verdict('status', true, paid);
@@ -177,7 +189,7 @@ export function judgeRefund({
     if (total !== undefined && moneyCurrency === ours) return verdict('ours', total >= paid, total);
     if (!adds) return verdict('ours', amount! >= paid, amount!);
     const sum = counter + amount!;
-    return verdict('ours', sum >= paid, sum, before + amount! >= paid);
+    return verdict('ours', sum >= paid, sum, !inStored(amount!) && before + amount! >= paid);
   }
   if (status === 'partialRefund') return verdict('partial', false, before);
   return verdict('incomparable', false, before);
