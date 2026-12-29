@@ -132,14 +132,18 @@ describe('a studio inviting the couple', () => {
 
 describe('the couple and their helpers', () => {
   it('has two partners at most, also under parallel invitations', async () => {
-    const owner = await pair();
-    const replies = await Promise.all(
-      ['p1', 'p2', 'p3'].map((n) =>
-        invite(owner, owner.weddingId, { kind: 'couple', email: `${n}-par@example.test` }),
-      ),
-    );
-    expect(replies.map((r) => r.status).sort()).toEqual([201, 409, 409]);
-    expect(errorCode(replies.find((r) => r.status === 409)!)).toBe('limit_reached');
+    // Only the owner can invite the other partner, and three invitations sometimes run one
+    // after another, so the race is run on several new weddings.
+    for (let round = 0; round < 5; round += 1) {
+      const owner = await pair();
+      const replies = await Promise.all(
+        ['p1', 'p2', 'p3'].map((n) =>
+          invite(owner, owner.weddingId, { kind: 'couple', email: `${n}-${round}@example.test` }),
+        ),
+      );
+      expect(replies.map((r) => r.status).sort()).toEqual([201, 409, 409]);
+      expect(errorCode(replies.find((r) => r.status === 409)!)).toBe('limit_reached');
+    }
   });
 
   it('adds the partner, who cannot be the only one to walk out', async () => {

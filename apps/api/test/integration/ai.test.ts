@@ -6,7 +6,7 @@ import { LLM } from '../../src/providers/llm/llm.js';
 import type { FakeLlm } from '../../src/providers/llm/fake.js';
 import { DESIGN_TASK } from '../../src/modules/ai/design.js';
 import { fakeDesign } from '../../src/modules/ai/fake-design.js';
-import { couple, ok, type Fixture } from './fixtures.js';
+import { couple, ok, teammate, type Fixture } from './fixtures.js';
 import { errorCode, startTestApp, type TestApp } from './harness.js';
 
 let t: TestApp;
@@ -61,8 +61,14 @@ describe('design proposals', () => {
 
   it('cannot be overdrawn by parallel requests', async () => {
     const f = await couple(t, 'ai-parallel@example.test');
+    // Six people, so that all six requests run at once (common/write-admission).
+    const people = [
+      f.client,
+      await teammate(t, f, 'couple'),
+      ...(await Promise.all([1, 2, 3, 4].map(() => teammate(t, f, 'helper', ['invitation'])))),
+    ];
     const replies = await Promise.all(
-      Array.from({ length: 6 }, (_, i) => design(f, `настрій номер ${i}`)),
+      people.map((client, i) => design({ ...f, client }, `настрій номер ${i}`)),
     );
     expect(replies.filter((r) => r.status === 200)).toHaveLength(3);
     expect(replies.filter((r) => errorCode(r) === 'plan_limit_reached')).toHaveLength(3);
