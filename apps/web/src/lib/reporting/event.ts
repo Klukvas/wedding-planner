@@ -22,7 +22,65 @@ const CODE = /^[A-Za-z0-9_]{1,40}$/;
 const FUNCTION = /^[\w$.<>[\] ]{1,100}$/;
 const SOURCE = /^(?:https?:|file:|node:|webpack|\/|[\w.-]+\/)\S*$/;
 
-export const scrubPath = (path: string) => maskUrl(path.split(/[?#]/)[0] ?? '').slice(0, MAX_PATH);
+// Pages reached with a link token, a public id or a slug. A slug can be a plain word or a name,
+// so no mask tells it from a route word: all that follows the area goes. The web server reports
+// route patterns instead, and those are worth keeping.
+const LINK_AREAS = new Set([
+  'i',
+  'g',
+  't',
+  'find',
+  'unsubscribe',
+  'consent',
+  'verify',
+  'reset',
+  'join',
+]);
+// `[publicId]`, `[...slug]`, and what this function itself writes, so a second pass keeps it.
+const PATTERN = /^\[{1,2}(?:\.{3})?[A-Za-z_]{1,40}\]{1,2}$/;
+// Ids carry a digit or are long; route words are short and plain.
+const looksLikeId = (segment: string) => /\d/.test(segment) || segment.length > 20;
+// An absolute URL keeps its origin.
+const ORIGIN = /^[a-z][a-z\d+.-]*:\/\/[^/?#]*/i;
+
+/** Route words and patterns stay; link areas lose what follows them, ids elsewhere become [id]. */
+function cutRoute(path: string): string {
+  const segments = path.split(/\/+/);
+  const out: string[] = [];
+  for (const [index, segment] of segments.entries()) {
+    out.push(PATTERN.test(segment) || !looksLikeId(segment) ? segment : '[id]');
+    if (!LINK_AREAS.has(segment.toLowerCase())) continue;
+    const next = segments[index + 1];
+    if (next !== undefined && next !== '' && !PATTERN.test(next)) {
+      out.push('[redacted]');
+      break;
+    }
+  }
+  return out.join('/');
+}
+
+/** Query, fragment, link tokens and ids out; Express and Next ignore repeated slashes, so do we. */
+export function scrubPath(value: string): string {
+  const bare = value.split(/[?#]/)[0] ?? '';
+  const origin = ORIGIN.exec(bare)?.[0] ?? '';
+  return maskUrl(origin + cutRoute(bare.slice(origin.length))).slice(0, MAX_PATH);
+}
+
+const CODE_FILE = /\.(?:[mc]?js|jsx|[mc]?ts|tsx)$/i;
+
+/**
+ * Code files are named by the build and by packages, not by anyone's data, and their digits and
+ * hashes are what lets a frame be traced, so the id rule would ruin them. Anything else is the
+ * page itself (inline scripts carry the document address) and is scrubbed as a path. A file
+ * under a link area may still be the link, so that one is cut as well.
+ */
+function frameFile(source: string): string {
+  const bare = source.split(/[?#]/)[0] ?? '';
+  const origin = ORIGIN.exec(bare)?.[0] ?? '';
+  const first = bare.slice(origin.length).split('/').find(Boolean) ?? '';
+  if (!CODE_FILE.test(bare) || LINK_AREAS.has(first.toLowerCase())) return scrubPath(source);
+  return maskUrl(bare).slice(0, MAX_PATH);
+}
 
 interface Frame {
   function: string;
@@ -40,7 +98,7 @@ export function framesOf(stack: string): Frame[] {
     const name = match[1] ?? match[2] ?? '';
     frames.push({
       function: FUNCTION.test(name) ? name : '?',
-      filename: scrubPath(match[3]!),
+      filename: frameFile(match[3]!),
       lineno: Number(match[4]),
       colno: Number(match[5]),
     });

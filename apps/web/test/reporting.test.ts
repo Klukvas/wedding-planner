@@ -52,6 +52,120 @@ describe('error reports', () => {
     expect(JSON.stringify(event)).not.toMatch(/Olena|peanut/);
   });
 
+  // A wedding's public id, a calendar event id and a plain-word slug: none may leave.
+  const PUBLIC_ID = 'Wd7kQ2xLmP';
+  const cuts = [
+    [`/g/${PUBLIC_ID}`, '/g/[redacted]'],
+    [`/g/${PUBLIC_ID}/rsvp`, '/g/[redacted]'],
+    [`/g/${PUBLIC_ID}/calendar/ev9Qa`, '/g/[redacted]'],
+    ['/g/status/expired', '/g/[redacted]'],
+    // Only a pattern right after the area proves the rest came from the server.
+    ['/g/status/[reason]', '/g/[redacted]'],
+    ['/find/olena', '/find/[redacted]'],
+    ['/find/olena/kovalenko', '/find/[redacted]'],
+    ['/join/olena-kovalenko/accept', '/join/[redacted]'],
+    ['/app/w/cm1abcdef/guests', '/app/w/[id]/guests'],
+    ['/app/checkout/chk_9xYz', '/app/checkout/[id]'],
+    ['/studio/halls/hall42', '/studio/halls/[id]'],
+    ['/app/w/abcdefghijklmnopqrstuvw', '/app/w/[id]'],
+    [`/G/${PUBLIC_ID}//RSVP`, '/G/[redacted]'],
+    [`//g//${PUBLIC_ID}`, '/g/[redacted]'],
+    ['//APP//W//cm1abcdef', '/APP/W/[id]'],
+    [`https://app.example//G//${PUBLIC_ID}/rsvp?a=1#b`, 'https://app.example/G/[redacted]'],
+  ] as const;
+  // Route patterns from the web server and public pages carry nothing personal.
+  const kept = [
+    '/g/[publicId]',
+    '/g/[publicId]/rsvp',
+    '/g/[publicId]/calendar/[eventId]',
+    '/app/w/[id]/guests',
+    '/app/checkout/[checkoutId]',
+    '/studio/(cabinet)/halls/[hallId]',
+    '/',
+    '/g',
+    '/en',
+    '/uk/pricing',
+    '/en/studios',
+    '/app',
+    '/app/new',
+    '/app/w/[id]/settings/access',
+    '/studio/halls',
+  ];
+
+  it.each(cuts)('cuts link areas and ids out of %s', (raw, expected) => {
+    expect(scrubPath(raw)).toBe(expected);
+    expect(scrubPath(raw)).not.toContain(PUBLIC_ID);
+  });
+
+  it.each(kept)('keeps %s as it is', (path) => {
+    expect(scrubPath(path)).toBe(path);
+  });
+
+  it('masks token patterns as before', () => {
+    expect(scrubPath('/t/[token]')).toBe('/t/[redacted]');
+    expect(scrubPath('/i/[token]')).toBe('/i/[redacted]');
+  });
+
+  it('changes nothing when applied twice, as the browser and /monitoring both do', () => {
+    for (const path of [...cuts.map(([raw]) => raw), ...kept, `/t/${TOKEN}`, '/t/[token]']) {
+      const once = scrubPath(path);
+      expect(scrubPath(once)).toBe(once);
+    }
+  });
+
+  it('keeps an invitation id out of frames read from the page itself', () => {
+    const event = sentryEvent(
+      { name: 'Error', stack: `    at load (https://app.example/g/${PUBLIC_ID}/rsvp:10:5)` },
+      { ...meta, source: 'browser' },
+    );
+    expect(JSON.stringify(event)).not.toContain(PUBLIC_ID);
+  });
+
+  const fileOf = (source: string) =>
+    sentryEvent(
+      { name: 'Error', stack: `    at f (${source}:1:2)` },
+      { ...meta, source: 'browser' },
+    ).exception.values[0]?.stacktrace?.frames[0]?.filename;
+
+  // Code files are named by the build and by packages, not by anyone's data, and a frame
+  // without them cannot be traced back to a line.
+  it.each([
+    '/app/apps/web/.next/server/chunks/ssr/apps_web_src_12ab._.js',
+    '/app/apps/web/.next/server/chunks/ssr/[root-of-the-server]__9f3c2a1b._.js',
+    '/app/apps/web/.next/server/chunks/ssr/apps_web_src_app_(public)_g_[publicId]_page_tsx_4e5f._.js',
+    '/app/node_modules/.pnpm/next@16.5.3_react@19.2.0/node_modules/next/dist/server/app-render.js',
+    'https://app.example/_next/static/chunks/app/g/[publicId]/page-3f2a1b9c.js',
+    'node:internal/process/task_queues',
+    'webpack-internal:///(rsc)/./src/app/page.tsx',
+  ])('keeps the code file %s in a frame', (source) => {
+    expect(fileOf(source)).toBe(source);
+  });
+
+  it('cuts a code file query and treats other frame sources as page addresses', () => {
+    expect(fileOf('https://app.example/_next/static/chunks/a1.js?dpl=x9#y')).toBe(
+      'https://app.example/_next/static/chunks/a1.js',
+    );
+    // Inline scripts carry the address of their document.
+    expect(fileOf(`https://app.example/g/${PUBLIC_ID}/rsvp`)).toBe(
+      'https://app.example/g/[redacted]',
+    );
+    expect(fileOf('https://app.example/app/w/cm1abcdef')).toBe('https://app.example/app/w/[id]');
+    // A file name under a link area may still be the link itself.
+    expect(fileOf(`https://app.example/g/${PUBLIC_ID}.js`)).toBe(
+      'https://app.example/g/[redacted]',
+    );
+    expect(fileOf(`/g/${PUBLIC_ID}.js`)).toBe('/g/[redacted]');
+    // The transaction is always a page, whatever it ends in.
+    const event = sentryEvent(
+      { name: 'Error', path: '/app/w/cm1abcdef/x9.js' },
+      {
+        ...meta,
+        source: 'browser',
+      },
+    );
+    expect(event.transaction).toBe('/app/w/[id]/[id]');
+  });
+
   it('reads where to send from the DSN and refuses a broken one', () => {
     expect(parseDsn('https://key@errors.example/42')).toEqual({
       url: 'https://errors.example/api/42/envelope/',
@@ -204,6 +318,22 @@ describe('delivery to a local receiver', () => {
     });
     expect(event.transaction).toMatch(/^\/t\//);
     expect(event.exception.values[0].stacktrace.frames).toHaveLength(2);
+  });
+
+  it('forwards a report from an invitation page without the wedding id in any byte', async () => {
+    process.env.SENTRY_DSN = dsn;
+    const publicId = 'Wd7kQ2xLmP';
+    const { POST } = await import('../src/app/monitoring/route.js');
+    const body = JSON.stringify({
+      name: 'TypeError',
+      stack: `    at load (https://app.example/g/${publicId}/rsvp:10:5)`,
+      path: `/g/${publicId}/rsvp`,
+    });
+    expect((await POST(post(body))).status).toBe(204);
+    const event = await delivered();
+    expect(event.transaction).toBe('/g/[redacted]');
+    const [{ headers, body: sent }] = received as [Received];
+    expect(JSON.stringify(headers) + sent).not.toContain(publicId);
   });
 
   it('refuses a wrong origin, a body too large and a malformed one', async () => {

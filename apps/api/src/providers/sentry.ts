@@ -31,8 +31,8 @@ const PUBLIC_CONTROLLERS = new Set([
   'unsubscribe',
   'weddings',
 ]);
-// An absolute URL keeps its origin, a transaction name its method.
-const PREFIX = /^(?:[a-z][a-z\d+.-]*:\/\/[^/?#]*|[a-z]+ +)?/i;
+// A transaction name keeps its method, an absolute URL its origin, and odd input may carry both.
+const PREFIX = /^(?:[a-z]+ +)?(?:[a-z][a-z\d+.-]*:\/\/[^/?#]*)?/i;
 
 function cutPublic(path: string): string {
   const match = PUBLIC_AREA.exec(path);
@@ -47,7 +47,11 @@ function cutPublic(path: string): string {
 /** A URL or a transaction name without query, fragment, link tokens or public ids. */
 export function scrubPath(value: string): string {
   const prefix = PREFIX.exec(value)?.[0] ?? '';
-  const path = value.slice(prefix.length).replace(/[?#][^]*$/, '');
+  // An encoded slash would hide the area and the segment after it, so it counts as a slash.
+  const path = value
+    .slice(prefix.length)
+    .replace(/[?#][^]*$/, '')
+    .replace(/%2f/gi, '/');
   return maskUrl(prefix + cutPublic(path));
 }
 
