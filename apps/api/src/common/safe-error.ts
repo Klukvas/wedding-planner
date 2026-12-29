@@ -19,6 +19,16 @@ const DATABASE_TYPES = /^(PrismaClient\w*|DriverAdapterError|DatabaseError)$/;
 const FRAME = /^\s+at .*(:\d+:\d+\)?|\(<anonymous>\))$/;
 const IDENTIFIER = /^[A-Za-z0-9_.,-]{1,128}$/;
 
+// Domain labels cannot hold a dot, '%' or '@', so a run of '%40' never backtracks far.
+const EMAIL =
+  /[^\s"'<>()[\]@,;:]{1,64}(?:@|%40)(?:[\p{L}\p{N}-]{1,63}\.){1,10}(?:\p{L}{2,24}|xn--[a-z\d-]{1,59})/giu;
+
+/**
+ * Masks e-mail addresses, then URL tokens and phones. Addresses go first: a phone mask inside
+ * a local part would leave the rest of the address behind.
+ */
+export const maskText = (value: string): string => maskUrl(value.replace(EMAIL, '[redacted]'));
+
 type Loose = Record<string, unknown>;
 
 const asObject = (value: unknown): Loose | undefined =>
@@ -72,7 +82,7 @@ export function describeError(value: unknown): SafeError {
 
   return {
     type: typeOf(error),
-    message: isDatabaseError(error) ? DATABASE_ERROR_MESSAGE : maskUrl(message),
+    message: isDatabaseError(error) ? DATABASE_ERROR_MESSAGE : maskText(message),
     ...(code ? { code } : {}),
     ...(constraint ? { constraint } : {}),
     stack: typeof error.stack === 'string' ? stackFrames(error.stack, message) : '',
