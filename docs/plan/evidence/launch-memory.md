@@ -192,7 +192,8 @@ largest photo, contract picture and spreadsheet the limits allow.
   memory charged to the cgroup while it is being OOM-killed.
 - **Redis.** The previews of the worst spreadsheet filled it to its container limit within the
   hour they were kept. The append-only file then reloaded the same keys, and Redis restarted 17
-  times in one run, still `restarting` at the end. Sessions, rate limits and queues share it.
+  times in one run, still `restarting` at the end. Rate limits and queues share it; sessions are
+  in PostgreSQL.
 
 ## Reproduction
 
@@ -231,7 +232,7 @@ missed". The launch rehearsal runs to its end within its budget, the smoke check
 | Caddy, `deploy/Caddyfile` | `/api/*` goes straight to the API, so web never holds an API body. Bodies up to 3 MiB for a logo, 11 MiB for an upload, 1 MiB for any other API request. Slow bodies end after 60 s on `/api`, 10 s on pages and `/monitoring`, 10 minutes for uploads. Caddy sets the client address and the internal secret on every API request, replacing what the client sent. |
 | Caddy, pages | Pages take no body. A form posted before the page's scripts have loaded is sent back to its page with 303; any other body gets 405. Neither is read. `/monitoring` takes 16 KiB. |
 | Caddy container, `docker-compose.prod.yml` | `GOMEMLIMIT: 96MiB`. `net.ipv4.tcp_rmem` is capped at 256 KiB per connection, because bytes sent and not read yet wait in kernel buffers charged to the container. |
-| API, `apps/api/src/common/body-admission.ts` | A declared length above 1 MiB gets 413 at once. Bodies above 64 KiB or without a length: at most 4 parsed at once and 2 per client address; the others get 503 `unavailable` with Retry-After. A body other than an upload still arriving after 50 s is cut, and Caddy answers 503. Server timeouts in `apps/api/src/main.ts`: request 660 s, headers 20 s, keep-alive 35 s. |
+| API, `apps/api/src/common/body-admission.ts` | A declared length above 1 MiB gets 413 at once. Bodies above 64 KiB or without a length: at most 4 parsed at once and 2 per client address; the others get 503 `unavailable` with Retry-After. A body other than an upload is cut when it is still arriving at its deadline, and Caddy answers 503: 50 s up to 64 KiB, 10 s plus its length at 32 KiB/s and at most 50 s above it, 20 s without a length. The measurements below ran with a flat 50 s for every body. Server timeouts in `apps/api/src/main.ts`: request 660 s, headers 20 s, keep-alive 35 s. |
 | API, `apps/api/src/common/bounded-upload.ts` | 16 uploads received at once, 2 per user, counted before the body is read; the next gets 429 with Retry-After: 10. |
 | Import previews, `apps/api/src/modules/guests/import-store.ts` | An unlogged PostgreSQL table instead of the main Redis, left out of the dump. Packed with gzip; at most 1 MiB packed and 16 MiB unpacked per preview, 30 minutes, one per user and wedding, 3 per user, 64 MiB packed for all. A full store answers 503 `unavailable` to a new preview; replacing one's own still works. The retention job removes expired rows; erasing a wedding or an account removes its previews. |
 | Main Redis, `docker-compose.prod.yml` | `--maxmemory 32mb` with `noeviction` under the 64 MiB container limit: at the ceiling writes are refused, reads go on, and Redis is not killed. Old `import:*` keys are removed once at API start. |
@@ -260,7 +261,7 @@ parallel uploads of every kind from one and from many accounts, and spreadsheet 
 | Probe page p95 | up to 2.3 s; dropped connections during uploads | 36–604 ms, no errors, except large JSON (below) |
 | Sign-in during previews | 15 of 26 failed with 503 | 39 of 39 |
 | Refused requests | dropped connections, through web | 413 `payload_too_large`, 405 for page bodies, 303 for forms, 429 `rate_limited` and 503 `unavailable` with Retry-After |
-| Slow bodies | `/api` and pages open until the client gave up | `/api` 503 after 50 s, pages 405 at once |
+| Slow bodies | `/api` and pages open until the client gave up | `/api` 503 after 50 s (the flat deadline of that run), pages 405 at once |
 | An honest 10 MiB photo at 256 kbit/s among slow bodies | 408 after 310 s | 200 after 333 s |
 | Uploads at their limits, one account / many | no photo or contract stored | two at a time per account, 16 in all; the rest 429 |
 

@@ -1,8 +1,10 @@
 // Clients of the measured stack: a signed-in browser-like client, raw requests whose body can be
 // sent slowly, a probe that keeps asking like an ordinary visitor, and tallies of every answer.
 import assert from 'node:assert/strict';
+import { lookup } from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
 import { request as httpsRequest } from 'node:https';
+import { BlockList, isIP } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { apiBase, httpsPort, mailBase, origin } from './stack.mjs';
 
@@ -102,9 +104,45 @@ export async function together(n, request) {
   return { codes: counts, ms: Date.now() - started };
 }
 
-// Caddy, as the host or a container on the stack's network reaches it. The certificate is for
-// localhost, which the network client asks for by name.
-const [edgeHost, edgePort] = (process.env.MEASURE_EDGE ?? 'localhost:' + httpsPort).split(':');
+// The tool sends slow and parallel bodies, so it must never be pointed at someone else's server.
+const local = new BlockList();
+for (const [net, prefix] of [
+  ['127.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
+]) {
+  local.addSubnet(net, prefix, 'ipv4');
+}
+local.addAddress('::1', 'ipv6');
+local.addSubnet('fc00::', 7, 'ipv6');
+
+const isLocal = (address) => local.check(address, isIP(address) === 6 ? 'ipv6' : 'ipv4');
+
+/** Host and port to connect to: a .localhost name, or an address every name resolves to. */
+export async function localEdge(value) {
+  const at = value.lastIndexOf(':');
+  const host = value.slice(0, at).replace(/^\[(.*)\]$/, '$1');
+  const port = Number(value.slice(at + 1));
+  const refuse = (why) => {
+    throw new Error(
+      `MEASURE_EDGE=${value}: ${why}. Use localhost, a .localhost name, or a loopback or private address.`,
+    );
+  };
+  if (at < 1 || !Number.isInteger(port) || port < 1 || port > 65535) refuse('expected host:port');
+  if (host === 'localhost' || host.endsWith('.localhost')) return { host, port };
+  if (isIP(host)) return isLocal(host) ? { host, port } : refuse('not a local address');
+  const addresses = await lookup(host, { all: true }).catch(() =>
+    refuse('the name does not resolve'),
+  );
+  if (!addresses.every(({ address }) => isLocal(address))) refuse('the name resolves outside');
+  // The address that was checked, so a second lookup cannot lead elsewhere.
+  return { host: addresses[0].address, port };
+}
+
+// Caddy, as the host or a container on the stack's network (caddy:443) reaches it. The
+// certificate is for localhost, which the client asks for by name.
+const edge = await localEdge(process.env.MEASURE_EDGE ?? 'localhost:' + httpsPort);
 
 const answerKey = (status, body) => {
   let code;
@@ -152,8 +190,8 @@ export function send({ method = 'POST', path, headers = {}, body, size, rate, ti
       resolve({ key, ms: Date.now() - started, bytes });
     };
     outgoing = httpsRequest({
-      host: edgeHost,
-      port: Number(edgePort),
+      host: edge.host,
+      port: edge.port,
       servername: 'localhost',
       method,
       path,
