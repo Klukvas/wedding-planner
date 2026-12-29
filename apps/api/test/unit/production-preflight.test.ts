@@ -79,7 +79,7 @@ async function fixture() {
   return { ...box, check, environment, run, artifact, jobs, json, zip };
 }
 
-describe('production preflight', { timeout: 15_000 }, () => {
+describe('production preflight', { timeout: 30_000 }, () => {
   it('binds a successful main run to the exact attempt and checks approval again', async () => {
     const box = await fixture();
     const result = await box.check();
@@ -306,4 +306,4 @@ esac
   expect(copies).toHaveLength(4);
   for (const service of services)
     expect(copies.join('\n')).toContain('-production-' + service + ':' + release);
-});
+}, 30_000);

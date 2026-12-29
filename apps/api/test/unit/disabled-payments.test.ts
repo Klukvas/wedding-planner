@@ -36,6 +36,7 @@ it('refuses every provider operation even if called directly', async () => {
   }
 });
 
+// Above the 10 s limit of the child, so a slow tsx start fails on its own message.
 it('refuses the operator command before starting the worker', () => {
   const result = spawnSync(
     process.execPath,
@@ -55,4 +56,4 @@ it('refuses the operator command before starting the worker', () => {
   );
   expect(result.stderr).toContain('Cannot accept a payment while sales are disabled.');
   expect(result.status).toBe(1);
-});
+}, 20_000);

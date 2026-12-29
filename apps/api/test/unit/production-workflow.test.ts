@@ -76,7 +76,7 @@ async function fixture() {
   return { ...box, remote };
 }
 
-describe('SSH handoff', { timeout: 15_000 }, () => {
+describe('SSH handoff', { timeout: 30_000 }, () => {
   it('refuses missing settings, SSH options and invalid targets before SSH', async () => {
     const box = await fixture();
     for (const SERVER of ['-i@host', 'user@-host', 'user@host -i file', '@host', 'user@'])

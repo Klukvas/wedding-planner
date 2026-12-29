@@ -193,6 +193,8 @@ test('saving a draft rechecks a deleted event and keeps the selected guest and o
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Як додати', { exact: true }).selectOption('guest');
   await dialog.getByRole('button', { name: /Ola/ }).click();
+  // The picker moves focus to this button on the next frame; typing before it lands goes astray.
+  await expect(dialog.getByRole('button', { name: 'Вибрати інший' })).toBeFocused();
   const note = dialog.getByLabel('Приватна нотатка', { exact: true });
   await note.fill('Keep this');
   const select = dialog.getByLabel('Подія', { exact: true });

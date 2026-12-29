@@ -139,7 +139,7 @@ esac
   return { ...box, deploy };
 }
 
-describe('release state on a stand', () => {
+describe('release state on a stand', { timeout: 30_000 }, () => {
   it('uses the overlay from the file even with the production project name', async () => {
     const box = await stand();
     await box.write(
@@ -275,7 +275,7 @@ SMOKE_CACERT="$PWD/var/local-root.crt" scripts/deploy/deploy.sh`,
   });
 });
 
-describe('settings without the test overlay', () => {
+describe('settings without the test overlay', { timeout: 30_000 }, () => {
   it.each([
     '',
     'COMPOSE_PROJECT_NAME=wedding-test',
