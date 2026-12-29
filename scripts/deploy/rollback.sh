@@ -31,9 +31,18 @@ Accept each (accept.cli) or refund it at the provider first: see README. Nothing
 fi
 
 export IMAGE_TAG=$tag
+# Production recreates Caddy from the present Compose file. Where the host refuses its settings, a
+# running Caddy keeps those it started with: the stand's rollback never touches it either.
+caddy=recreate
+if [ "$stack_target" = production ] && ! check_proxy_settings "$tag"; then
+  [ -n "$(compose ps --status running --quiet caddy)" ] ||
+    die 'Caddy is not running and cannot start with these settings, so the rollback stopped before changing anything. Use a server that allows them (README, Production) or release without them.'
+  echo 'warning: Caddy keeps running with the settings it started with; only the application changes' >&2
+  caddy=keep
+fi
 start() {
   compose up -d --wait --no-build ${pull:+--pull "$pull"} --no-deps api worker web || return 1
-  if [ "$stack_target" = production ]; then
+  if [ "$stack_target" = production ] && [ "$caddy" = recreate ]; then
     compose up -d --wait --no-build --pull never --no-deps --force-recreate caddy || return 1
   fi
   "$ROOT/scripts/smoke/smoke.sh"
