@@ -280,7 +280,6 @@ async function save(locale, name, png, size) {
 async function capture(browser, db, keyring, locale) {
   await mkdir(`${OUT}/${locale}`, { recursive: true });
   const narrow = { width: 640 };
-  const seating = JSON.parse(await readFile(fromRoot(`messages/${locale}/seating.json`), 'utf8'));
 
   const desk = await open(browser, locale, 1215, 760);
   const pocket = await open(browser, locale, 390, 760);
@@ -289,8 +288,6 @@ async function capture(browser, db, keyring, locale) {
   const cabinet = async () => {
     // Full-width slots are 1215 px wide at most: 2430 px at double density.
     await desk.login('couple');
-    await desk.go('/app/w/syn-w1/seating', 'canvas');
-    await save(locale, 'hall', await desk.page.screenshot());
 
     // The list alone, narrow enough to stay readable in its column.
     await desk.page.setViewportSize({ width: 1040, height: 860 });
@@ -304,14 +301,8 @@ async function capture(browser, db, keyring, locale) {
   };
   const phone = async () => {
     await pocket.login('couple');
-    await pocket.go('/app/w/syn-w1/seating', 'canvas');
-    // The hint about small screens would cover the plan.
-    await pocket.page.getByRole('button', { name: seating.hideHint }).click();
-    await save(locale, 'hall-phone', await pocket.page.screenshot(), narrow);
     await pocket.go('/app/w/syn-w1/guests', 'main h1');
     await save(locale, 'guests-phone', await pocket.page.screenshot(), narrow);
-    await pocket.go('/app/w/syn-w1', 'main h1');
-    await save(locale, 'overview-phone', await pocket.page.screenshot(), narrow);
   };
   const workspace = async () => {
     await studio.login('organizer');

@@ -117,9 +117,173 @@
   }
 }
 
-/* Invitation cards: a row to swipe on phones, four to a line on wide windows. */
+/*
+ * The hero settles once on arrival: the card lifts into place, the phone follows. Transform only,
+ * so the largest paint is never held back by a fade.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .heroCard {
+    animation: card-settle 700ms var(--ease-curve) backwards;
+  }
+
+  .heroPhone {
+    animation: phone-settle 700ms var(--ease-curve) 150ms backwards;
+  }
+}
+
+/*
+ * Meanwhile the card's olive branch is drawn once, by the pen that draws the hall: the stem, then
+ * the leaves along it, then the olives. Every stroke runs at one speed from its own start (a dash
+ * longer than the stroke slides in), and only `backwards` holds the dash, so once each stroke has
+ * run the branch is its own finished drawing again. The branch's strokes do not scale, so their
+ * dashes count screen pixels: --dash is in branch units and --ink turns it into pixels at the
+ * card's own scale (about 300 px of the 362 px card show the 520 units of the branch). Strokes are told apart by their place in the
+ * generated markup (stem: two paths; then each leaf; the olives last); landing-motion.test.ts
+ * pins the leaves where these bands start. Without the stylesheet's motion it is simply there.
+ */
+@media (prefers-reduced-motion: no-preference) {
+  .heroCard :global(.botanical):first-child > * {
+    --dash: 150;
+    --ink: calc(var(--s) * 0.58px);
+    animation: pen 450ms cubic-bezier(0.45, 0, 0.25, 1) var(--pen, 0ms) backwards;
+  }
+
+  .heroCard :global(.botanical):first-child > :nth-child(-n + 2) {
+    --dash: 640;
+    animation-duration: 700ms;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1);
+  }
+
+  /* Leaves in bands along the stem, each band once the stem has passed it. */
+  .heroCard :global(.botanical):first-child > :nth-child(n + 3) {
+    --pen: 180ms;
+  }
+
+  .heroCard :global(.botanical):first-child > :nth-child(n + 52) {
+    --pen: 330ms;
+  }
+
+  .heroCard :global(.botanical):first-child > :nth-child(n + 112) {
+    --pen: 480ms;
+  }
+
+  .heroCard :global(.botanical):first-child > :nth-child(n + 160) {
+    --pen: 630ms;
+  }
+
+  .heroCard :global(.botanical):first-child > :nth-child(n + 215) {
+    --pen: 780ms;
+  }
+
+  .heroCard :global(.botanical):first-child > :nth-child(n + 264) {
+    --pen: 900ms;
+  }
+
+  /* The olives hang on last. */
+  .heroCard :global(.botanical):first-child > :nth-child(n + 281) {
+    --pen: 1050ms;
+  }
+
+  .heroCard :global(.botanical):first-child > g > * {
+    --dash: 150;
+    --ink: calc(var(--s) * 0.58px);
+    animation: pen 400ms ease-out 1050ms backwards;
+  }
+}
+
+@media print {
+  .heroCard,
+  .heroPhone,
+  .heroCard * {
+    animation: none !important;
+  }
+}
+
+@keyframes pen {
+  from {
+    stroke-dasharray: calc(var(--dash) * var(--ink)) calc(var(--dash) * var(--ink));
+    stroke-dashoffset: calc(var(--dash) * var(--ink));
+  }
+  to {
+    stroke-dasharray: calc(var(--dash) * var(--ink)) calc(var(--dash) * var(--ink));
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes card-settle {
+  from {
+    transform: translateY(12px) rotate(-1.5deg);
+  }
+}
+
+@keyframes phone-settle {
+  from {
+    transform: translateX(24px);
+  }
+}
+
+/*
+ * Invitation cards: one row on every width. It runs off the right edge of the window, so the
+ * next card always shows that there is more.
+ */
+.slider {
+  container-type: inline-size;
+  --pad: 16px;
+  --gap: 16px;
+  --edge: max(var(--pad), calc((100cqw - 82rem) / 2 + var(--pad)));
+}
+
+@media (min-width: 56.25rem) {
+  .slider {
+    --pad: 48px;
+    --gap: 24px;
+  }
+}
+
+.shelf {
+  position: relative;
+  display: flex;
+  gap: var(--gap);
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  padding: 4px var(--edge) 20px;
+  scroll-padding-inline: var(--edge);
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+.shelf::-webkit-scrollbar {
+  display: none;
+}
+
+.shelf[data-dragging] {
+  scroll-snap-type: none;
+  cursor: grabbing;
+  user-select: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .shelf {
+    cursor: grab;
+  }
+}
+
+.shelf > li {
+  flex: none;
+  width: min(232px, 72cqw);
+  scroll-snap-align: start;
+}
+
+/* About three and a half cards: the cut-off one is the hint to scroll. */
+@media (min-width: 56.25rem) {
+  .shelf > li {
+    width: calc((min(100cqw, 82rem) - 2 * var(--pad) - 3 * var(--gap)) / 3.4);
+  }
+}
+
 .sheet {
-  width: 232px;
+  width: 100%;
   box-shadow: var(--shadow-lift);
 }
 
@@ -127,51 +291,86 @@
   display: block;
   width: 100%;
   height: auto;
+  -webkit-user-drag: none;
 }
 
-.shelf {
-  display: flex;
-  gap: 16px;
-  overflow-x: auto;
-  padding: 4px 16px 32px;
-  scroll-padding-inline: 16px;
-  scroll-snap-type: x mandatory;
+.arrow {
+  width: 44px;
+  padding-inline: 0;
 }
 
-.shelf > li {
-  flex: none;
-  scroll-snap-align: start;
+.arrow[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
 }
 
-@media (min-width: 56.25rem) {
-  .shelf {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 40px 24px;
-    overflow: visible;
-    padding: 0;
-  }
-
-  .sheet {
-    width: 100%;
-  }
+.arrow[aria-disabled='true']:active {
+  transform: none;
 }
 
-.steps {
-  counter-reset: step;
-}
-
-.steps > li {
-  counter-increment: step;
+/*
+ * A reply arriving in the guest list: the household was waiting, then says yes. Both words are
+ * rendered; without the script, or once it has played, only the answer shows.
+ */
+.reply {
   display: grid;
-  grid-template-columns: 2.5rem minmax(0, 1fr);
-  align-items: baseline;
 }
 
-.steps > li::before {
-  content: counter(step);
-  font-family: var(--font-display);
-  font-size: var(--text-display-s);
-  font-variant-numeric: lining-nums;
-  color: var(--color-text-muted);
+.reply > * {
+  grid-area: 1 / 1;
+}
+
+.waiting {
+  visibility: hidden;
+}
+
+[data-state='run'] .waiting {
+  animation: reply-leave 260ms ease-out 500ms both;
+}
+
+[data-state='run'] .answer {
+  animation: reply-arrive 340ms var(--ease-curve) 600ms both;
+}
+
+[data-state='run'] .replyClock {
+  animation: reply-clock 1000ms linear both;
+}
+
+[data-paused] .reply *,
+[data-paused] .replyClock {
+  animation-play-state: paused;
+}
+
+@keyframes reply-leave {
+  from {
+    visibility: visible;
+    opacity: 1;
+  }
+  to {
+    visibility: visible;
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes reply-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes reply-clock {
+  from,
+  to {
+    opacity: 0;
+  }
+}
+
+/* Reduced motion and print both show the finished row: the answer, no clock. */
+@media (prefers-reduced-motion: reduce), print {
+  .reply *,
+  .replyClock {
+    animation: none !important;
+  }
 }

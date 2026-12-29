@@ -2,15 +2,8 @@ import { isLocale } from '@wp/config/locales';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
-import {
-  Guests,
-  Hall,
-  Hero,
-  Invitations,
-  Paths,
-  PricingTeaser,
-  TheDay,
-} from '@/components/landing/home';
+import { Abilities } from '@/components/landing/abilities';
+import { Guests, Hall, Hero, Invitations, PricingTeaser } from '@/components/landing/home';
 import { publicMetadata } from '@/components/landing/metadata';
 import { PageShell } from '@/components/landing/page-shell';
 import { Closing, Faq } from '@/components/landing/parts';
@@ -36,8 +29,7 @@ export default async function LandingPage({ params }: Props) {
       <Invitations locale={locale} />
       <Hall locale={locale} />
       <Guests locale={locale} />
-      <Paths locale={locale} />
-      <TheDay locale={locale} />
+      <Abilities locale={locale} />
       <PricingTeaser locale={locale} />
       <Faq id="faq-title" title={t('faq.title')} items={faq} />
       <Closing title={t('end.title')} href="/register" action={t('end.cta')} />

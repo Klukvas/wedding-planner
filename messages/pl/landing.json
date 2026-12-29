@@ -37,14 +37,30 @@
     "assistant": "Albo opiszcie nastrój dnia w kilku słowach. Pomocnik zaproponuje paletę, kroje pisma i teksty oraz namaluje detal specjalnie dla Was.",
     "create": "Stwórzcie własne zaproszenie",
     "list": "Szablony zaproszeń, przewijane w bok",
-    "preview": "Szablon zaproszenia „{name}”"
+    "preview": "Szablon zaproszenia „{name}”",
+    "prev": "Poprzedni szablon",
+    "next": "Następny szablon"
   },
   "hall": {
     "title": "Narysujcie salę w metrach i usadźcie wszystkich",
     "lead": "Podajcie wymiary, ustawcie stoły, scenę i parkiet. Krzesła ustawiają się same.",
-    "alt": "Edytor sali: ściany w skali, okrągłe stoły z imionami gości i lista osób bez miejsca",
-    "altPhone": "Plan sali w telefonie: stoły z imionami gości",
-    "caption": "Zrzut edytora z danymi demonstracyjnymi.",
+    "drawing": {
+      "description": "Plan sali 16 × 11 m narysowany tak jak w edytorze: scena 6 × 2 m, parkiet 5 × 4 m, stół pary młodej na 6 miejsc i cztery okrągłe stoły po 9. Goście zajmują miejsca, a czteroosobowa rodzina Nowaków siada razem przy stole 5.",
+      "pause": "Pauza",
+      "resume": "Dalej",
+      "replay": "Powtórz",
+      "taken": "zajęte",
+      "free": "wolne",
+      "stage": "Scena",
+      "danceFloor": "Parkiet",
+      "family": "Rodzina Nowaków",
+      "people": {
+        "one": "Piotr Nowak",
+        "two": "Anna Nowak",
+        "three": "Kuba Nowak",
+        "four": "Zosia Nowak"
+      }
+    },
     "points": {
       "family": {
         "term": "Rodzina jednym ruchem",
@@ -64,65 +80,65 @@
     "title": "Jeden link na rodzinę",
     "lead": "Wyślijcie go przez Telegram, Viber lub WhatsApp. Gość odpowiada bez rejestracji, a Wy widzicie, kto będzie na każdym wydarzeniu i co ma przygotować kuchnia.",
     "alt": "Lista gości według rodzin: odpowiedzi na każde wydarzenie, danie i numer stołu",
-    "altPhone": "Lista gości w telefonie: karty rodzin z odpowiedziami",
-    "caption": "Zrzut panelu z danymi demonstracyjnymi."
-  },
-  "paths": {
-    "title": "Dla pary i dla tego, kto prowadzi wesele",
-    "couple": {
-      "title": "Bierzecie ślub",
-      "lead": "Jedna droga od daty do wieczoru wesela. Ekran startowy pokazuje, co zostało.",
-      "steps": {
-        "date": "Data, miasto i wydarzenia dnia",
-        "guests": "Goście ręcznie lub z arkusza",
-        "invite": "Zaproszenie i wysyłka linków",
-        "answers": "Odpowiedzi, dania i pilnowanie terminów",
-        "seat": "Plan stołów i wydruk"
-      },
-      "alt": "Ekran startowy pary: ile dni do wesela i lista tego, co zostało",
-      "manual": "Ręczne usadzanie gości"
-    },
-    "studio": {
-      "title": "Prowadzicie wesela",
-      "lead": "Panel studia ze wszystkimi parami. Zaproszone przez Was pary mają pełny dostęp bez opłat.",
-      "alt": "Panel studia: lista wesel z odpowiedziami, gośćmi bez miejsca i następnym krokiem",
-      "steps": {
-        "studio": "Studio i zespół",
-        "couple": "Wesele i zaproszenie dla pary",
-        "halls": "Sale obiektów jako szablony",
-        "watch": "Stan każdego wesela na jednej liście",
-        "brand": "Wasza marka na stronach pary"
-      },
-      "more": "Więcej dla organizatorów"
+    "caption": "Zrzut panelu z danymi demonstracyjnymi.",
+    "reply": {
+      "family": "Rodzina Wiśniewskich",
+      "detail": "3 z 3, 1 menu wegetariańskie"
     }
   },
-  "day": {
-    "title": "Gdy przychodzi ten dzień",
+  "can": {
+    "title": "Co tu można zrobić",
+    "groups": {
+      "before": "Dla par: przygotowania",
+      "day": "W dniu ślubu",
+      "planners": "Dla organizatorów"
+    },
     "items": {
-      "print": {
-        "term": "Wydruk",
-        "text": "Plan sali w skali, listy i winietki w PDF."
+      "invitations": {
+        "term": "Strona z zaproszeniem",
+        "text": "{count, plural, one {# szablon} few {# szablony} many {# szablonów} other {# szablonu}} do wyboru. Goście otwierają ją z linku i odpowiadają po polsku, ukraińsku albo angielsku."
       },
-      "finder": {
-        "term": "Znajdź swój stół",
-        "text": "Gość skanuje kod QR przy wejściu, wpisuje imię i widzi swój stół."
+      "guests": {
+        "term": "Lista gości",
+        "text": "Do {guests, number} gości w każdym planie. Wpiszcie ich ręcznie albo wgrajcie arkusz CSV lub Excel."
+      },
+      "hall": {
+        "term": "Sala i stoły",
+        "text": "Stoły okrągłe, prostokątne, bankietowe, w kształcie litery T i U, także w sali ze ściętymi narożnikami czy wnękami. Za darmo do {tables, plural, one {# stołu} few {# stołów} many {# stołów} other {# stołu}}."
       },
       "budget": {
-        "term": "Budżet i usługodawcy",
-        "text": "Kwoty, zaliczki i terminy płatności obok reszty przygotowań."
+        "term": "Budżet i usługodawcy",
+        "text": "Kwoty, zaliczki i terminy płatności, a obok telefony do usługodawców."
       },
       "timeline": {
         "term": "Plan dnia",
-        "text": "Kto i kiedy: harmonogram można wysłać usługodawcom linkiem."
+        "text": "Kto co robi i o której, razem z adresami. Można go wydrukować jako PDF."
+      },
+      "roles": {
+        "term": "Linki dla ekipy",
+        "text": "Prowadzący, sala, fotograf i pozostali dostają osobne linki i widzą tylko to, co wybierzecie: harmonogram, adresy, telefony. Linki wygasają {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po ostatnim wydarzeniu."
+      },
+      "print": {
+        "term": "Wydruk",
+        "text": "Plan sali w skali, lista usadzenia, winietki na stoły i miejsca oraz zestawienie dla kuchni w PDF."
+      },
+      "finder": {
+        "term": "Znajdź swój stół",
+        "text": "Gość skanuje kod QR, wpisuje imię i widzi swój stół. Znajdzie go już{before, plural, =1 { dzień wcześniej} one { # dzień wcześniej} few { # dni wcześniej} many { # dni wcześniej} other { # dnia wcześniej}}, w dniu wydarzenia i jeszcze przez{after, plural, =1 { dzień} one { # dzień} few { # dni} many { # dni} other { # dnia}} po nim."
+      },
+      "studio": {
+        "term": "Panel studia",
+        "text": "Wszystkie wesela na jednej liście, którą można pobrać jako CSV. Liczba aktywnych wesel zależy od planu, a para, dopóki z Wami pracuje, ma pełny plan."
       }
     },
     "full": "Pełny plan",
-    "unavailable": "Tylko w pełnym planie · na razie niedostępne"
+    "unavailable": "Tylko w pełnym planie · na razie niedostępne",
+    "more": "Więcej dla organizatorów"
   },
   "pricing": {
     "title": "Cennik",
     "free": "Para, za darmo",
-    "freeText": "Do {guests, number} gości z odpowiedziami, strona z zaproszeniem i plan do {tables, plural, one {# stołu} few {# stołów} many {# stołów} other {# stołu}}.",
+    "freeText": "Do {guests, number} gości z odpowiedziami, strona z zaproszeniem i plan do {tables, plural, one {# stołu} few {# stołów} many {# stołów} other {# stołu}}.",
     "full": "Para, pełny plan",
     "fullText": "Płatność jednorazowa: stoły bez limitu, wydruk PDF, zasady usadzania, bez znaku wodnego.",
     "studio": "Studio organizatora",
@@ -166,7 +182,7 @@
       "poweredBy": "Bez podpisu serwisu"
     },
     "currencyNote": "Wszystkie ceny podane są w dolarach amerykańskich.",
-    "activeNote": "Aktywne wesele: data jest przed Wami albo minęło nie więcej niż {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Starsze wesela są dostępne tylko do odczytu.",
+    "activeNote": "Aktywne wesele: data jest przed Wami albo minęło nie więcej niż {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}. Starsze wesela są dostępne tylko do odczytu.",
     "notForSale": "Jeszcze niedostępny",
     "noPrice": "Brak ceny",
     "closed": "Pary mogą planować wesele za darmo. Pełnego planu i subskrypcji dla studiów nie można jeszcze kupić.",
@@ -178,7 +194,7 @@
     "items": {
       "free": {
         "q": "Co można zrobić za darmo?",
-        "a": "Prowadzić listę do {guests, number} gości, wysyłać zaproszenia i zbierać odpowiedzi, a także usadzić gości przy {tables, plural, one {# stole} few {# stołach} many {# stołach} other {# stołu}}. Na stronie zaproszenia będzie znak wodny serwisu."
+        "a": "Prowadzić listę do {guests, number} gości, wysyłać zaproszenia i zbierać odpowiedzi, a także usadzić gości przy {tables, plural, one {# stole} few {# stołach} many {# stołach} other {# stołu}}. Na stronie zaproszenia będzie znak wodny serwisu."
       },
       "guests": {
         "q": "Czy goście muszą się rejestrować?",
@@ -198,7 +214,7 @@
       },
       "after": {
         "q": "Co dzieje się z danymi po weselu?",
-        "a": "Po {months, plural, one {# miesiącu} few {# miesiącach} many {# miesiącach} other {# miesiąca}} od daty kontakty i notatki o dietach gości są usuwane. Wcześniej do Was napiszemy, żebyście zdążyli zapisać dane."
+        "a": "Po {months, plural, one {# miesiącu} few {# miesiącach} many {# miesiącach} other {# miesiąca}} od daty kontakty i notatki o dietach gości są usuwane. Wcześniej do Was napiszemy, żebyście zdążyli zapisać dane."
       },
       "pay": {
         "q": "Czy pełny plan płaci się co miesiąc?",
@@ -206,11 +222,11 @@
       },
       "lapse": {
         "q": "Co z weselami, gdy subskrypcja studia się skończy?",
-        "a": "Studio będzie je mogło tylko przeglądać, a strony, odpowiedzi gości i wyszukiwarka stołów będą działać jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po dacie wesela. Marka studia zmieni się na neutralną."
+        "a": "Studio będzie je mogło tylko przeglądać, a strony, odpowiedzi gości i wyszukiwarka stołów będą działać jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po dacie wesela. Marka studia zmieni się na neutralną."
       },
       "unlink": {
         "q": "Czyje jest wesele, gdy para i studio się rozstają?",
-        "a": "Pary, jeśli dołączyła do wesela. Pełny plan otrzymany dzięki studiu zostaje przy niej do daty wesela i jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po niej."
+        "a": "Pary, jeśli dołączyła do wesela. Pełny plan otrzymany dzięki studiu zostaje przy niej do daty wesela i jeszcze {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} po niej."
       }
     },
     "plannerClosed": "Na razie nie można zaprosić organizatora. Możecie zaprosić drugą połówkę i osoby do pomocy.",
@@ -229,7 +245,7 @@
     "cta": "Załóż panel studia",
     "plans": "Plany dla studiów",
     "caption": "Zrzut panelu studia z danymi demonstracyjnymi.",
-    "altPhone": "Lista wesel studia w telefonie",
+    "alt": "Panel studia: lista wesel z odpowiedziami, gośćmi bez miejsca i następnym krokiem",
     "end": "Zacznijcie od następnego wesela",
     "work": "Jak to działa",
     "items": {
