@@ -365,13 +365,14 @@ describe('the run-time switch', () => {
     lang: 'en',
     hasAttribute: (name: string) => marked && name === 'data-report',
   });
+  const BROWSER = '../src/lib/reporting/browser.js';
   const load = async () => {
     vi.resetModules();
     return import('../src/lib/reporting/enabled.js');
   };
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.doUnmock('@/lib/reporting/browser');
+    vi.doUnmock(BROWSER);
   });
 
   it('marks the page with a bare attribute, never the DSN', async () => {
@@ -405,9 +406,88 @@ describe('the run-time switch', () => {
     expect(reportingEnabled()).toBe(true);
 
     const reportError = vi.fn();
-    vi.doMock('@/lib/reporting/browser', () => ({ reportError, listen: vi.fn() }));
+    vi.doMock(BROWSER, () => ({ reportError }));
     const { default: GlobalError } = await import('../src/app/global-error.js');
     renderToStaticMarkup(createElement(GlobalError, { error: new Error('x'), retry: () => {} }));
     await vi.waitFor(() => expect(reportError).toHaveBeenCalledOnce());
+  });
+
+  describe('page listeners', () => {
+    const page = { documentElement: element(false) };
+    const reportError = vi.fn();
+    let imported = 0;
+    let target: EventTarget;
+
+    beforeEach(() => {
+      vi.resetModules();
+      reportError.mockReset();
+      imported = 0;
+      target = new EventTarget();
+      vi.stubGlobal('window', target);
+      vi.stubGlobal('document', page);
+      vi.doMock(BROWSER, () => {
+        imported += 1;
+        return { reportError };
+      });
+    });
+
+    const start = () => import('../src/instrumentation-client.js');
+    const fire = (type: string, fields: object) =>
+      target.dispatchEvent(Object.assign(new Event(type), fields));
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+
+    it('reports on a page whose mark arrives after start, as on a 404', async () => {
+      // Next.js first serves a bare error shell and adds the real attributes on render.
+      page.documentElement = element(false);
+      await start();
+      page.documentElement = element(true);
+      const thrown = new Error('uncaught');
+      // Both arrive while the reporter is still downloading; neither may be lost.
+      fire('error', { error: thrown });
+      fire('unhandledrejection', { reason: 'rejected' });
+      // A resource or cross-origin error carries no error object and is not reported.
+      fire('error', {});
+      await vi.waitFor(() => expect(reportError).toHaveBeenCalledTimes(2));
+      expect(reportError.mock.calls).toEqual([[thrown], ['rejected']]);
+    });
+
+    it('downloads and sends nothing on a page without the mark', async () => {
+      page.documentElement = element(false);
+      await start();
+      fire('error', { error: new Error('uncaught') });
+      fire('unhandledrejection', { reason: new Error('rejected') });
+      await settle();
+      expect(imported).toBe(0);
+      expect(reportError).not.toHaveBeenCalled();
+    });
+
+    it('still reports after global-error replaced a marked document', async () => {
+      page.documentElement = element(true);
+      await start();
+      page.documentElement = element(false);
+      const thrown = new Error('uncaught');
+      fire('error', { error: thrown });
+      await vi.waitFor(() => expect(reportError).toHaveBeenCalledWith(thrown));
+    });
+
+    it('swallows a failed download instead of raising a rejection it would report again', async () => {
+      vi.doMock(BROWSER, () => {
+        imported += 1;
+        throw new Error('chunk failed to load');
+      });
+      const unhandled = vi.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        page.documentElement = element(true);
+        await start();
+        fire('unhandledrejection', { reason: new Error('rejected') });
+        fire('error', { error: new Error('uncaught') });
+        await settle();
+        expect(unhandled).not.toHaveBeenCalled();
+        expect(imported).toBeLessThanOrEqual(2);
+      } finally {
+        process.off('unhandledRejection', unhandled);
+      }
+    });
   });
 });

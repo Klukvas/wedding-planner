@@ -3,7 +3,7 @@
 import { useTranslations } from 'next-intl';
 import { useEffect } from 'react';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { reportingEnabled } from '@/lib/reporting/enabled';
+import { report } from '@/lib/reporting/enabled';
 import { StatusPage } from './status-page';
 
 export default function ErrorView({ error, retry }: { error: unknown; retry: () => void }) {
@@ -12,9 +12,7 @@ export default function ErrorView({ error, retry }: { error: unknown; retry: () 
   useEffect(() => {
     console.error(error);
     // A digest means the server failed, and it has reported that itself.
-    if (reportingEnabled() && !digest) {
-      void import('@/lib/reporting/browser').then(({ reportError }) => reportError(error));
-    }
+    if (!digest) report(error);
   }, [error, digest]);
   return (
     <StatusPage

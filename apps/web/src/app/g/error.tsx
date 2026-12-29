@@ -2,13 +2,11 @@
 
 import { useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/button';
-import { reportingEnabled } from '@/lib/reporting/enabled';
+import { report } from '@/lib/reporting/enabled';
 
 export default function GuestError({ error, reset }: { error: unknown; reset: () => void }) {
   // Loaded only when the server reports errors; the reporter drops repeats.
-  if (reportingEnabled()) {
-    void import('@/lib/reporting/browser').then(({ reportError }) => reportError(error));
-  }
+  report(error);
   const t = useTranslations('common');
   return (
     <main className="flex min-h-dvh items-center justify-center px-6 py-12">
