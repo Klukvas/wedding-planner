@@ -1,10 +1,14 @@
 /** Building blocks the public pages share: headings, ruled lists, questions, the closing call. */
 import { Plus } from 'lucide-react';
+import type { StaticImageData } from 'next/image';
 import type { ReactNode } from 'react';
-import { OliveBranch } from '@/components/botanical/olive-branch';
 import { ButtonLink } from '@/components/ui/button';
 import { cx } from '@/components/ui/cx';
+import branchFile from './closing-branch.svg';
 import css from './landing.module.css';
+
+// Next types SVG imports loosely; the static image loader gives a hashed URL and the size.
+const branch = branchFile as StaticImageData;
 
 export const H2 = ({ id, children }: { id?: string; children: ReactNode }) => (
   <h2 id={id} className="font-display text-marketing-h2-mobile md:text-marketing-h2">
@@ -118,14 +122,20 @@ export function Closing({ title, href, action }: { title: string; href: string; 
   return (
     <Section className="text-center">
       <div className="grid justify-items-center gap-6">
-        <OliveBranch
-          width={420}
-          height={120}
-          seed={21}
-          leaves={13}
-          fruits={3}
-          className="max-w-72 text-text-secondary md:max-w-105"
-        />
+        {/* The olive branch as a file (test/landing-branch.test.ts draws it), out of the HTML. Its
+            view box runs 20 units past the 420 the box holds, where the last leaf reaches. */}
+        <div className="w-full max-w-72 md:max-w-105">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a static vector, already sized */}
+          <img
+            src={branch.src}
+            width={branch.width}
+            height={branch.height}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="block h-auto w-[calc(100%*22/21)] max-w-none"
+          />
+        </div>
         <H2>{title}</H2>
         <ButtonLink href={href} variant="primary" size="lg">
           {action}
