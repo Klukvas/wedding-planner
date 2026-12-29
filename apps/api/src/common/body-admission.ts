@@ -16,7 +16,15 @@ import { clientIp } from './client-ip.js';
  */
 export const BODY_PLACES = { total: 4, perUser: 2 };
 export const LARGE_BODY_BYTES = 64 * 1024;
+/** The JSON parser's limit in bootstrap.ts: a body said to be longer can only be refused. */
+export const PARSED_MAX_BYTES = 1024 * 1024;
 const RETRY_AFTER_SECONDS = 5;
+/**
+ * Caddy gives an ordinary body 60 s (deploy/Caddyfile). Its own cut can reach an HTTP/1.1 client
+ * as an empty 200, so the API ends a body still arriving a little sooner: Caddy then answers with
+ * its JSON 503. Uploads keep Caddy's ten minutes and are not timed here.
+ */
+export const BODY_DEADLINE_MS = 50_000;
 
 /** One per API process; the same counting as uploads, by client address instead of user. */
 export const bodies = new UploadPool(BODY_PLACES);
@@ -29,10 +37,36 @@ export function needsPlace(request: Request): boolean {
   return Number(length) > LARGE_BODY_BYTES;
 }
 
+function hasBody(request: Request): boolean {
+  const length = request.headers['content-length'];
+  if (length === undefined) return request.headers['transfer-encoding'] !== undefined;
+  return Number(length) > 0;
+}
+
+/** A body that has fully arrived is never cut, however long its handler runs. */
+function bodyDeadline(request: Request, response: Response, ms: number): void {
+  if (isUpload(request) || !hasBody(request)) return;
+  const timer = setTimeout(() => {
+    if (!request.complete) request.socket.destroy();
+  }, ms);
+  const stop = () => clearTimeout(timer);
+  request.once('end', stop);
+  response.once('close', stop);
+}
+
 /** Mounted before the body parsers. */
-export function bodyAdmission(internalSecret: string, pool: UploadPool = bodies): RequestHandler {
+export function bodyAdmission(
+  internalSecret: string,
+  pool: UploadPool = bodies,
+  deadlineMs = BODY_DEADLINE_MS,
+): RequestHandler {
   return (request: Request, response: Response, next: NextFunction) => {
+    bodyDeadline(request, response, deadlineMs);
     if (!needsPlace(request)) return next();
+    // Refused as the parser would refuse it, without a place: "busy, try again" would be wrong.
+    if (Number(request.headers['content-length']) > PARSED_MAX_BYTES) {
+      return next(new AppError('payload_too_large', 'Request body is too large'));
+    }
     const release = pool.take(clientIp(request, internalSecret));
     if (!release) {
       return next(
