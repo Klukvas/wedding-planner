@@ -31,7 +31,8 @@ for argument in "$@"; do
 done
 dump=${files[0]:-}
 [ -f "$dump" ] || die "usage: restore.sh <dump> [journal] [--yes]"
-journal_help="Download that journal and its matching list from the bucket again, or name another journal. With an older journal, later erasures would come back."
+journal_help="Restore damaged files from an intact local copy or a backup bucket if available. Naming another journal alone cannot repair a damaged pair. Missing later erasures may bring deleted data back."
+manifest_help="Put the original matching list beside the dump from an intact local copy or a backup bucket if available. Keep only one matching list."
 dump_dir=$(dirname "$dump")
 journal=${files[1]:-}
 stamp_pattern='^[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?$'
@@ -338,7 +339,7 @@ id=${id%.dump}
 journal_stamp=${journal##*/}
 journal_stamp=${journal_stamp#journal-}
 journal_stamp=${journal_stamp%.jsonl}
-manifest=$(manifest_for "$dump_dir" "$id") || die "ambiguous or invalid file manifest; nothing was stopped. $journal_help"
+manifest=$(manifest_for "$dump_dir" "$id") || die "ambiguous or invalid file manifest; nothing was stopped. $manifest_help"
 list_key=
 if [ -z "$manifest" ]; then
   [ "$without" = yes ] || die "no file manifest. Add --without-files to restore only the database and journal. Missing uploads will not be recovered"
@@ -346,21 +347,30 @@ if [ -z "$manifest" ]; then
 else
   [ "$without" = no ] || die "--without-files is only for a dump with no manifest"
   if [[ $manifest == *.enc ]]; then
-    [ -n "$key" ] && [[ $dump == *.enc ]] || die "check BACKUP_KEY_FILE and the encrypted backup. $journal_help"
+    [ -n "$key" ] && [[ $dump == *.enc ]] || die "check BACKUP_KEY_FILE and the encrypted backup. $manifest_help"
     list_key=$key
   elif [[ $dump == *.enc ]]; then
-    die "an encrypted dump needs an encrypted file manifest. $journal_help"
+    die "an encrypted dump needs an encrypted file manifest. $manifest_help"
   fi
 fi
 
 # Check each list against its neighbour, or a copy from the other directory.
 queue_pair() {
   local list=$1 prior=$2 path=$3 folder secret=
+  # The list must authenticate the named replacement. Do not read the damaged
+  # neighbour a second time as an unlisted journal.
+  if [[ ${journal##*/} == "journal-$prior.jsonl" && -f $journal && ! $path -ef $journal ]]; then
+    if [ -f "$path" ]; then
+      say "Checking the named journal-$prior.jsonl against the list in place of its neighbour."
+      paired+=("$path")
+    fi
+    path=$journal
+  fi
   for folder in "${folders[@]}"; do
     [ ! -f "$path" ] || break
     path=$folder/journal-$prior.jsonl
   done
-  [ -f "$path" ] || die "Download journal-$prior.jsonl from the bucket before restoring"
+  [ -f "$path" ] || die "Missing journal-$prior.jsonl. Put an intact local copy with that name beside its list. Download journal-$prior.jsonl from the backup bucket if available. Erasures recorded only there may otherwise be lost."
   if [[ $list == *.enc ]]; then
     [ -n "$key" ] || return 1
     secret=$key
@@ -390,10 +400,10 @@ join_journals() {
     if [[ $prior == "$journal_stamp" ]]; then selected_list=$list; fi
     [ "$list" = "$manifest" ] || queue_pair "$list" "$prior" "$folder/journal-$prior.jsonl" || return 1
   done
-  [ -f "$journal" ] || die "no deletion journal; nothing was stopped. $journal_help"
+  [ -f "$journal" ] || die "no deletion journal; nothing was stopped. Supply an intact journal no older than the dump as the second argument. $journal_help"
   if [[ -n $manifest || $id =~ $stamp_pattern ]]; then
     [[ $journal_stamp =~ $stamp_pattern && ! $journal_stamp < $id ]] ||
-      die "invalid or older deletion journal. $journal_help"
+      die "invalid or older deletion journal. Select journal-STAMP.jsonl with a stamp no earlier than the dump. $journal_help"
   fi
   if [ -n "$selected_list" ] && [ "$selected_checked" = no ]; then
     queue_pair "$selected_list" "$journal_stamp" "$journal" || return 1
@@ -411,7 +421,7 @@ join_journals() {
     fi
   done
   if [ -z "$selected_list" ]; then
-    say "warning: the selected deletion journal could not be verified. Download files-$journal_stamp.list.enc from the bucket to check it."
+    say "warning: the selected deletion journal could not be verified. Put the original matching .list or .list.enc beside it if available. With a backup bucket, download files-$journal_stamp.list.enc to check it."
     if [[ $journal_stamp =~ $stamp_pattern ]]; then ids+=("-$journal_stamp"); else ids+=(-); fi
     unlisted+=("$journal")
   fi
@@ -425,11 +435,34 @@ join_journals() {
     file_cli check --journals "${check[@]}" "${ids[@]}" "${missing[@]}" 2>"$notes" |
     cat 2>/dev/null >"$replay" || status=$?
   while IFS= read -r message; do
+    if [[ $message =~ ^Download\ journal- ]]; then
+      say "Replace the named journal with an intact local copy. $message from the backup bucket if available."
+      continue
+    fi
     say "$message"
+    if [[ $message =~ ^List\ does\ not\ match\ journal-([0-9TZ.]+)\.jsonl$ ]]; then
+      prior=${BASH_REMATCH[1]}
+      journal_help="Replace journal-$prior.jsonl with an intact local copy of the same name, or retrieve it from the backup bucket if available."
+      if [[ ! $prior < $id ]]; then
+        journal_help+=" You can also pass the path as the second argument to use a same-name copy in another folder. The list must confirm it."
+      fi
+      journal_help+=" Without an intact copy, erasures missing from every readable journal may be lost."
+      if [[ $prior != "$id" ]]; then
+        for list in "${lists[@]}"; do
+          [[ ${list##*/} == "files-$prior.list" || ${list##*/} == "files-$prior.list.enc" ]] || continue
+          journal_help+=" Move only ${list##*/} outside both folders and leave journal-$prior.jsonl in place. Select another intact journal no older than the dump."
+          journal_help+=" Without its list, this journal joins the others if readable, but its completeness cannot be checked. If damaged, any unconfirmed entry will block the restore. Return the list before the next backup to protect its file copies."
+          break
+        done
+      fi
+      continue
+    fi
     [[ $message =~ ^Invalid\ files-([0-9TZ.]+)\.list ]] || continue
     prior=${BASH_REMATCH[1]}
-    if [[ $prior != "$id" && $prior != "$journal_stamp" ]]; then
-      journal_help="Move only the named list out of its folder and leave journal-$prior.jsonl in place. Its entries will be joined without a list. If the journal is damaged, any unconfirmed entry will block the restore."
+    if [[ $prior == "$id" ]]; then
+      journal_help=$manifest_help
+    elif [[ $prior != "$journal_stamp" ]]; then
+      journal_help="Move only the named list out of its folder and leave journal-$prior.jsonl in place. Keep the list outside both folders. The journal's entries will be joined without a list. If the journal is damaged, any unconfirmed entry will block the restore."
     fi
   done <"$notes"
   return "$status"

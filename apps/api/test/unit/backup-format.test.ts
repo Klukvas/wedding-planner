@@ -148,6 +148,23 @@ it.each(['.list', '.list.enc'])(
   },
 );
 
+it.each([plain, encrypted])(
+  'names a mismatched journal without blaming it for a bad dump',
+  async (codec) => {
+    const frames = confirmed(line('a'), newer, codec);
+    const join = async (data: Buffer, first: boolean, archive = dump) => {
+      const wire = [empty, ...(first ? [] : confirmed('')), ...frames.slice(0, 2), data];
+      const reader = await input(Readable.from(wire.map(frame)));
+      return joinJournals(reader, first ? [newer] : [stamp, newer], archive, async () => {});
+    };
+    for (const first of [false, true]) {
+      await expect(join(Buffer.from(line('b')), first)).rejects.toThrow(`journal-${newer}.jsonl`);
+    }
+    await expect(join(Buffer.from(line('a')), true, journal)).rejects.toThrow(InvalidList);
+    await expect(join(Buffer.from(line('a')), true, journal)).rejects.not.toThrow(/journal-/);
+  },
+);
+
 it('requires an unverified selection to include all known outcomes and targets', () => {
   const check = (selected: string, code = 23) =>
     checkJournal(

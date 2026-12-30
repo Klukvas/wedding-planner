@@ -505,6 +505,7 @@ file_cli() {
       apps/api/dist/modules/backup/files.cli.js "$@" \
       2>&1 1>&5 | LC_ALL=C sed -nE '
         /^Invalid files-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]list([.]enc)?$/p
+        /^List does not match journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl$/p
         /^Download journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl again$/p
         /^Unknown journal field or kind, possibly from a newer release$/p
         s/^\{"joined":([0-9]+)\}$/Joined \1 deletion journals./p

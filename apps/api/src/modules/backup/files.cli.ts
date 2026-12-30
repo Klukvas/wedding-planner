@@ -11,6 +11,7 @@ import {
   FORMAT,
   MAX_JOURNAL_BYTES,
   InvalidList,
+  JournalMismatch,
   NoRoom,
   OutOfTime,
   facts,
@@ -143,6 +144,7 @@ async function main() {
       if (
         error instanceof DamagedList ||
         error instanceof DamagedJournal ||
+        error instanceof JournalMismatch ||
         error instanceof NewerJournal ||
         error instanceof OversizedJournal
       )

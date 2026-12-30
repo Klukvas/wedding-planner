@@ -94,13 +94,8 @@ for driver in fs s3; do
     [[ -z $ids ]] || fail 'volume or network already exists'
   done
 
-  ports=$(clean node --input-type=module -e '
-    import {createServer} from "node:net";
-    const servers = [createServer(), createServer()];
-    for (const s of servers) await new Promise(resolve => s.listen(0, "127.0.0.1", resolve));
-    console.log(...servers.map(s => s.address().port));
-    servers.forEach(s => s.close());')
-  read -r http https <<<"$ports"
+  # Let Docker allocate loopback ports at bind time. A port probed before
+  # the build can be taken while Caddy waits for the application to start.
   password=$(secret)
   cat >"$dir/settings" <<SETTINGS
 COMPOSE_EXTRA_FILE=docker-compose.test.yml
@@ -108,9 +103,9 @@ COMPOSE_PROJECT_NAME=$project
 IMAGE_PREFIX=$prefix
 IMAGE_TAG=drill
 SITE_ADDRESS=localhost
-WEB_ORIGIN=https://localhost:$https
-HTTP_PORT=127.0.0.1:$http
-HTTPS_PORT=127.0.0.1:$https
+WEB_ORIGIN=https://localhost
+HTTP_PORT=127.0.0.1:0
+HTTPS_PORT=127.0.0.1:0
 CADDY_TLS="tls internal"
 CADDY_ISSUER=internal
 POSTGRES_PASSWORD=$(secret)
@@ -163,10 +158,10 @@ SETTINGS
       assert.equal(service.environment.BACKUP_DIR, dir + "/backups");
       assert.equal(service.environment.RELEASE_DIR, dir + "/releases");
     }
-    assert.ok(c.services.caddy.ports.every(p => p.host_ip === "127.0.0.1"));
+    assert.ok(c.services.caddy.ports.every(p => p.host_ip === "127.0.0.1" && Number(p.published) === 0));
   ' "$project" "$dir"
   owned="$owned $driver"
-  echo "ok $driver isolated project, loopback ports $ports"
+  echo "ok $driver isolated project"
   if [[ $driver == fs ]]; then
     echo 'Building release images'
     compose build api worker migrate web >"$dir/build.log" 2>&1 || fail 'build (see build.log with --keep)'
