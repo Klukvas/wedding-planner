@@ -132,7 +132,8 @@ async function main() {
   if (command === 'check' && (args[0] === '--journals' || args[0] === '--live')) {
     const live = args[0] === '--live';
     if (live) exact(1);
-    const { joinJournals, DamagedJournal, NewerJournal } = await import('./journal.js');
+    const { joinJournals, DamagedJournal, DamagedList, NewerJournal } =
+      await import('./journal.js');
     const dump = args[1] === '--dump' ? file(2) : undefined;
     const ids = live ? ['+', '+'] : args.slice(dump ? 4 : 1);
     let skipped = 0;
@@ -140,6 +141,7 @@ async function main() {
       skipped++;
     }).catch((error: unknown) => {
       if (
+        error instanceof DamagedList ||
         error instanceof DamagedJournal ||
         error instanceof NewerJournal ||
         error instanceof OversizedJournal

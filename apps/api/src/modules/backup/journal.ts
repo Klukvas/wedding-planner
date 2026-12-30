@@ -33,6 +33,12 @@ export class NewerJournal extends InvalidList {
   }
 }
 
+export class DamagedList extends InvalidList {
+  constructor(id: string, encrypted: boolean) {
+    super('Invalid files-' + stamp.parse(id) + '.list' + (encrypted ? '.enc' : ''));
+  }
+}
+
 export class DamagedJournal extends InvalidList {
   constructor(readonly stamp: string) {
     super('Download journal-' + stamp + '.jsonl again');
@@ -210,7 +216,14 @@ export async function joinJournals(
       continue;
     }
     const codec = new Codec(await reader.frame(1024 ** 2));
-    const list = codec.decode(await reader.frame());
+    let list;
+    try {
+      list = codec.decode(await reader.frame());
+      if (list.kind !== 'manifest' || list.stamp !== id) throw new InvalidList();
+    } catch (error) {
+      if (error instanceof InvalidList) throw new DamagedList(id, !!codec.overhead);
+      throw error;
+    }
     const data = await reader.journal('journal-' + stamp.parse(id) + '.jsonl');
     if (index === 0 && dump) {
       await checkCopies(verify(list, id, dump, id, digest(data)), codec);

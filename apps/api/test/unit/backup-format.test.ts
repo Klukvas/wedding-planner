@@ -135,6 +135,19 @@ it('joins authenticated journals in either clock order and emits the checked lin
   checkJournal([stamp], [secret, previous[1]!.subarray(1), previous[2]!], 23);
 }, 30000);
 
+it.each(['.list', '.list.enc'])(
+  'identifies the damaged neighbouring %s before replay',
+  async (suffix) => {
+    const key = suffix === '.list' ? empty : secret;
+    const reader = await input(
+      Readable.from([empty, ...confirmed(''), key, Buffer.from('broken'), empty].map(frame)),
+    );
+    await expect(joinJournals(reader, [stamp, newer], dump, async () => {})).rejects.toThrow(
+      'Invalid files-' + newer + suffix,
+    );
+  },
+);
+
 it('requires an unverified selection to include all known outcomes and targets', () => {
   const check = (selected: string, code = 23) =>
     checkJournal(

@@ -34,16 +34,29 @@ dump=${files[0]:-}
 journal_help="Download that journal and its matching list from the bucket again, or name another journal. With an older journal, later erasures would come back."
 dump_dir=$(dirname "$dump")
 journal=${files[1]:-}
+stamp_pattern='^[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?$'
+folders=("$dump_dir")
+if [ -n "$journal" ]; then
+  journal_dir=$(dirname "$journal")
+  if [[ ! $journal_dir -ef $dump_dir ]]; then folders+=("$journal_dir"); fi
+fi
+journals=()
+lists=()
+for folder in "${folders[@]}"; do
+  list_backup_directory "$folder" || die "cannot list the dump or journal directory. Nothing was stopped"
+  for path in "${backup_entries[@]}"; do
+    case ${path##*/} in
+      journal-*.jsonl) journals+=("$path") ;;
+      files-*.list|files-*.list.enc) lists+=("$path") ;;
+    esac
+  done
+done
 if [ -z "$journal" ]; then
   # Compare stamps without the extension: Z.123 is later than Z in the same second.
-  for candidate in "$dump_dir"/journal-*.jsonl; do
-    [[ -e $candidate || -L $candidate ]] || continue
+  for candidate in "${journals[@]}"; do
     if [[ ${candidate%.jsonl} > ${journal%.jsonl} ]]; then journal=$candidate; fi
   done
 fi
-stamp_pattern='^[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?$'
-journal_dir=$dump_dir
-if [ -n "$journal" ]; then journal_dir=$(dirname "$journal"); fi
 
 scratch=$(env_value RESTORE_DB)
 if [ -n "$scratch" ]; then
@@ -190,7 +203,7 @@ on_exit() {
     cat "$log" >&2 2>/dev/null
     return "$code"
   }
-  rm -f "$current" "$notes" "$replay" "$directory"/*"$stamp"*.partial 2>/dev/null
+  rm -f "$current" "$notes" "$replay" "$directory/before-restore-$stamp.dump${key:+.enc}.partial" 2>/dev/null
   [ "$status" != 0 ] && [ "$finished" = no ] || return 0
 
   # A surviving replay or put-back must not race the rollback or recovery.
@@ -289,18 +302,20 @@ check_journal_size() {
 }
 
 # Check both directories before recovery, even for unselected or unreadable snapshots.
-folders=("$dump_dir")
-if [[ ! $journal_dir -ef $dump_dir ]]; then folders+=("$journal_dir"); fi
-for folder in "${folders[@]}"; do
-  for path in "$folder"/journal-*.jsonl; do
-    [ -f "$path" ] || continue
-    check_journal_size "$path" "${path##*/}"
-  done
+for path in "${journals[@]}"; do
+  [ -f "$path" ] || continue
+  check_journal_size "$path" "${path##*/}"
 done
 if [ -f "$journal" ]; then check_journal_size "$journal" "${journal##*/}"; fi
 
 if [ -z "$scratch" ]; then
   mkdir -p "$directory" 2>/dev/null || die "cannot prepare the backup directory"
+fi
+backup_entries=()
+if [ -d "$directory" ]; then
+  list_backup_directory "$directory" || die "cannot list the backup directory. Nothing was stopped"
+fi
+if [ -z "$scratch" ]; then
   stop_writer || die "could not stop containers of an interrupted restore. Check Docker"
   if ! prepare_copies 2>/dev/null || ! recover_files; then
     die "file recovery did not finish. Check the database and storage before retrying"
@@ -365,17 +380,15 @@ join_journals() {
     check=(--dump "$bytes" "$hash")
     queue_pair "$manifest" "$id" "$dump_dir/journal-$id.jsonl" || return 1
   fi
-  for folder in "${folders[@]}"; do
-    for list in "$folder"/files-*.list{,.enc}; do
-      [[ -e $list || -L $list ]] || continue
-      prior=${list##*/files-}
-      prior=${prior%.enc}
-      prior=${prior%.list}
-      [[ $prior =~ $stamp_pattern ]] || continue
-      manifest_for "$folder" "$prior" >/dev/null || return 1
-      if [[ $prior == "$journal_stamp" ]]; then selected_list=$list; fi
-      [ "$list" = "$manifest" ] || queue_pair "$list" "$prior" "$folder/journal-$prior.jsonl" || return 1
-    done
+  for list in "${lists[@]}"; do
+    folder=${list%/*}
+    prior=${list##*/files-}
+    prior=${prior%.enc}
+    prior=${prior%.list}
+    [[ $prior =~ $stamp_pattern ]] || continue
+    manifest_for "$folder" "$prior" >/dev/null || return 1
+    if [[ $prior == "$journal_stamp" ]]; then selected_list=$list; fi
+    [ "$list" = "$manifest" ] || queue_pair "$list" "$prior" "$folder/journal-$prior.jsonl" || return 1
   done
   [ -f "$journal" ] || die "no deletion journal; nothing was stopped. $journal_help"
   if [[ -n $manifest || $id =~ $stamp_pattern ]]; then
@@ -385,20 +398,17 @@ join_journals() {
   if [ -n "$selected_list" ] && [ "$selected_checked" = no ]; then
     queue_pair "$selected_list" "$journal_stamp" "$journal" || return 1
   fi
-  for folder in "${folders[@]}"; do
-    for path in "$folder"/journal-*.jsonl; do
-      [[ -e $path || -L $path ]] || continue
-      prior=${path##*/journal-}
-      prior=${prior%.jsonl}
-      [[ $prior =~ $stamp_pattern && ! $path -ef $journal ]] || continue
-      for checked in "${paired[@]}"; do [[ ! $path -ef $checked ]] || continue 2; done
-      if [[ $prior > $journal_stamp ]]; then
-        later+=("$path")
-      else
-        unlisted+=("$path")
-        ids+=("?$prior")
-      fi
-    done
+  for path in "${journals[@]}"; do
+    prior=${path##*/journal-}
+    prior=${prior%.jsonl}
+    [[ $prior =~ $stamp_pattern && ! $path -ef $journal ]] || continue
+    for checked in "${paired[@]}"; do [[ ! $path -ef $checked ]] || continue 2; done
+    if [[ $prior > $journal_stamp ]]; then
+      later+=("$path")
+    else
+      unlisted+=("$path")
+      ids+=("?$prior")
+    fi
   done
   if [ -z "$selected_list" ]; then
     say "warning: the selected deletion journal could not be verified. Download files-$journal_stamp.list.enc from the bucket to check it."
@@ -410,11 +420,22 @@ join_journals() {
     ids+=("?${prior%.jsonl}")
     unlisted+=("$path")
   done
+  local message status=0
   { frames "" "${inputs[@]}" && unlisted_journal_frames "$journal" "$current" "${unlisted[@]}"; } |
-    file_cli check --journals "${check[@]}" "${ids[@]}" "${missing[@]}" |
-    cat 2>/dev/null >"$replay" || return $?
+    file_cli check --journals "${check[@]}" "${ids[@]}" "${missing[@]}" 2>"$notes" |
+    cat 2>/dev/null >"$replay" || status=$?
+  while IFS= read -r message; do
+    say "$message"
+    [[ $message =~ ^Invalid\ files-([0-9TZ.]+)\.list ]] || continue
+    prior=${BASH_REMATCH[1]}
+    if [[ $prior != "$id" && $prior != "$journal_stamp" ]]; then
+      journal_help="Move only the named list out of its folder and leave journal-$prior.jsonl in place. Its entries will be joined without a list. If the journal is damaged, any unconfirmed entry will block the restore."
+    fi
+  done <"$notes"
+  return "$status"
 }
 
+notes=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
 current=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
 replay=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
 join_journals || {
@@ -478,8 +499,6 @@ if [ -n "$scratch" ]; then
   finished=yes
   exit 0
 fi
-
-notes=$(mktemp 2>/dev/null) || die "cannot prepare the live journal"
 
 echo "The dump is good. Stopping the application and saving the live database."
 record_writer || die "could not record the restore run"

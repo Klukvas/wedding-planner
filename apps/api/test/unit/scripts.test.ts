@@ -7,6 +7,7 @@ import {
   mkdtemp,
   readdir,
   readFile,
+  rename,
   rm,
   truncate,
   utimes,
@@ -19,7 +20,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
-import { MAX_JOURNAL_BYTES } from '../../src/modules/backup/format.js';
+import { Codec, digest, MAX_JOURNAL_BYTES, unfinished } from '../../src/modules/backup/format.js';
 import { RULES } from './script-fixtures.js';
 
 // Decode the exact binary protocol. Wrong framing, list order and archive facts must fail
@@ -286,6 +287,22 @@ async function sandbox(settings: string[] = [], release: string | null = 'r2') {
   return { root, backups: backups!, run, calls, world, list: () => readdir(backups!) };
 }
 
+// Even root can see a partial directory listing followed by an I/O error.
+async function failListing(root: string) {
+  await writeFile(
+    join(root, 'bin/find'),
+    `#!/bin/bash
+if [[ $2 == "$FAIL_LISTING" ]] && { [[ -z $LATE ]] || grep -Fq "$LATE" "$DOCKER_LOG"; }; then
+  printf '%s\\0' "$2/db-x.dump.partial"
+  echo "$2" >&2
+  exit 1
+fi
+exec /usr/bin/find "$@"
+`,
+    { mode: 0o755 },
+  );
+}
+
 const ROLLBACK = 'scripts/deploy/rollback.sh';
 const composeCalls = (calls: string[]) => calls.filter((line) => line.includes(' compose '));
 const BACKUP = 'scripts/backup/backup.sh';
@@ -378,6 +395,36 @@ describe('backup and restore', { timeout: 15_000 }, () => {
     );
     return box;
   }
+
+  it.each(['initial', 'publication', 'pruning'])(
+    'fails the file step without deleting anything on a partial %s listing',
+    async (stage) => {
+      const box = await monitored();
+      await failListing(box.root);
+      const old = ['before-restore-20000101T000000Z.dump', 'files-20000101T000000Z.unfinished'];
+      if (stage === 'initial') old.push('db-x.dump.partial', '.restore-run');
+      for (const name of old) await writeFile(join(box.backups, name), 'keep');
+      const result = await box.run(BACKUP, [], {
+        FAIL_LISTING: box.backups,
+        LATE:
+          stage === 'pruning' ? ' s3 cp ' : stage === 'publication' ? 'files.cli.js finish' : '',
+      });
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('cannot list the backup directory');
+      expect(result.output).not.toContain(box.backups);
+      expect(await box.list()).toEqual(expect.arrayContaining(old));
+      const calls = (await box.calls()).join(' ');
+      expect(calls).not.toContain('files.cli.js prune');
+      if (stage === 'initial') expect(calls).not.toMatch(/files.cli.js (recover|copy)/);
+      if (stage !== 'pruning') {
+        expect((await box.list()).some((name) => name.endsWith('.list.enc'))).toBe(false);
+        expect(calls).not.toContain('/backup/files-');
+      }
+      expect(calls).toContain('/backup/db-');
+      expect(calls).toContain('/backup/journal-');
+      expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+    },
+  );
 
   it('skips damaged earlier lists, warns monitoring and still finishes the new set', async () => {
     const box = await monitored();
@@ -1098,6 +1145,97 @@ exec /bin/cat "$@"
     };
     return { ...box, original, first, list, add };
   }
+
+  it.each(['dump', 'journal', 'backup'])(
+    'refuses a partial %s directory listing before recovery or stop',
+    async (folder) => {
+      const box = await journals();
+      const selected = await box.add('20990101T000000Z', box.first, box.root);
+      await failListing(box.root);
+      const directory = join(box.root, 'other');
+      await mkdir(directory);
+      await writeFile(join(directory, 'db-x.dump.partial'), 'keep');
+      const result = await box.restore(
+        {
+          BACKUP_DIR: directory,
+          FAIL_LISTING:
+            folder === 'dump' ? box.backups : folder === 'journal' ? box.root : directory,
+        },
+        [selected.journal, '--yes'],
+      );
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('cannot list');
+      expect(result.output).not.toContain(box.root);
+      expect((await box.calls()).join(' ')).not.toMatch(
+        / stop |CREATE DATABASE|files.cli.js recover/,
+      );
+      expect(await readFile(join(directory, 'db-x.dump.partial'), 'utf8')).toBe('keep');
+    },
+  );
+
+  it('keeps the erasure after moving only the damaged neighbouring list without a bucket', async () => {
+    const box = await prepared([]);
+    const stamp = box.dump.split('/db-').at(-1)!.split('.dump')[0]!;
+    const original = join(box.backups, `journal-${stamp}.jsonl`);
+    const list = join(box.backups, `files-${stamp}.list`);
+    const empty = Buffer.alloc(0);
+    await writeFile(original, empty);
+    await writeFile(
+      list,
+      new Codec(empty).encode({
+        ...unfinished(stamp, 'local', []),
+        kind: 'manifest',
+        dump: digest(await readFile(box.dump)),
+        journal: digest(empty),
+        gone: 0,
+      }),
+    );
+    const at = '2030-01-01T00:00:00Z';
+    const erased =
+      JSON.stringify({
+        id: 'a',
+        kind: 'wedding',
+        weddingId: 'w',
+        requestedAt: at,
+        executeAt: at,
+        executedAt: at,
+      }) + '\n';
+    const other = '20990101T000000Z.1';
+    const name = `files-${other}.list`;
+    const journal = join(box.backups, `journal-${other}.jsonl`);
+    await writeFile(journal, erased);
+    await writeFile(join(box.backups, name), 'damaged');
+    const env = {
+      REAL_JOURNALS: '1',
+      RESTORE_DB: 'drill',
+      BACKUP_FILES_DIR: join(box.backups, 'files'),
+    };
+    const selected = await box.restore(env, [journal]);
+    expect(selected.ok).toBe(false);
+    expect(selected.output).toContain(name);
+    expect(selected.output).not.toContain('Move only');
+    const refused = await box.restore(env, [original]);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain(name);
+    expect(refused.output).toContain(
+      `Move only the named list out of its folder and leave journal-${other}.jsonl`,
+    );
+    await rename(join(box.backups, name), join(box.root, name));
+    await writeFile(journal, erased + '{');
+    const damaged = await box.restore(env, [original]);
+    expect(damaged.ok).toBe(false);
+    expect(damaged.output).toContain(`Download journal-${other}.jsonl again`);
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+    await writeFile(journal, erased);
+    const restored = await box.restore(env, [original]);
+    expect(restored.ok, restored.output).toBe(true);
+    expect(await readFile(join(box.root, 'replayed'), 'utf8')).toBe(erased);
+    await writeFile(list, 'damaged');
+    const badDump = await box.restore(env, [journal]);
+    expect(badDump.ok).toBe(false);
+    expect(badDump.output).toContain(`files-${stamp}.list`);
+    expect(badDump.output).not.toContain('Move only');
+  });
 
   it.each([false, true])(
     'joins confirmed journals across clock rollback (legacy %s)',
