@@ -10,6 +10,7 @@ fail() { echo "FAIL $*" >&2; exit 1; }
 keep=${1:-}
 clean() {
   env -i PATH="$PATH" HOME="$HOME" CI=1 COMPOSE_DISABLE_ENV_FILE=1 \
+    ${work:+BUILDX_CONFIG="$work/buildx"} \
     ${DOCKER_HOST:+DOCKER_HOST="$DOCKER_HOST"} ${DOCKER_CONFIG:+DOCKER_CONFIG="$DOCKER_CONFIG"} \
     ${DOCKER_CONTEXT:+DOCKER_CONTEXT="$DOCKER_CONTEXT"} "$@"
 }
@@ -185,12 +186,30 @@ SETTINGS
   if [[ $base == /private/tmp ]]; then
     # Only this helper needs the socket. The application containers never receive it.
     runner=$dir/runner.cid
-    # The Linux shell expands its own PATH and arguments.
+    # Use the tools from public images. No package manager or network access in the controller.
+    if [[ $driver == fs ]]; then
+      runner=$work/tools.cid
+      docker_cli create --cidfile "$runner" docker:27-cli >/dev/null
+      docker_cli cp "$(cat "$runner"):/usr/local/bin/docker" "$work/docker"
+      docker_cli cp "$(cat "$runner"):/usr/local/libexec/docker/cli-plugins/docker-compose" "$work/docker-compose"
+      docker_cli rm "$(cat "$runner")" >/dev/null
+      runner=$work/jq.cid
+      docker_cli create --cidfile "$runner" ghcr.io/jqlang/jq:1.7.1 >/dev/null
+      docker_cli cp "$(cat "$runner"):/jq" "$work/jq"
+      docker_cli rm "$(cat "$runner")" >/dev/null
+      runner=$dir/runner.cid
+    fi
+    # Copy once to Linux storage. Starting Compose from a macOS share on every call is slow.
     # shellcheck disable=SC2016
     docker_cli run --rm --init --cidfile "$runner" -v /var/run/docker.sock:/var/run/docker.sock \
-      -v "$root:$root:ro" -v "$dir:$dir" -w "$root" docker:28-cli sh -ec '
+      -v "$work/docker:/tools/docker:ro" -v "$work/jq:/tools/jq:ro" \
+      -v "$work/docker-compose:/tools/docker-compose:ro" \
+      -v "$root:$root:ro" -v "$dir:$dir" -w "$root" --network none node:22-bookworm \
+      sh -ec '
         umask 077
-        apk add --quiet --no-cache bash coreutils util-linux findutils diffutils grep sed openssl jq curl nodejs
+        cp /tools/docker /tools/jq /usr/local/bin/
+        mkdir -p /usr/local/libexec/docker/cli-plugins
+        cp /tools/docker-compose /usr/local/libexec/docker/cli-plugins/
         exec env -i PATH="$PATH" HOME=/root CI=1 COMPOSE_DISABLE_ENV_FILE=1 node scripts/backup/rehearsal.mjs "$@"
       ' sh "$dir" "$project"
     runner=
