@@ -15,7 +15,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { repoRoot } from '@wp/config/paths';
-import { testDatabaseUrl } from '@wp/config/runtime';
+import { testDatabaseUrl, testRedisUrl } from '@wp/config/runtime';
 import { AppError } from '@wp/core/errors';
 import { createDb } from '@wp/db';
 import sharp from 'sharp';
@@ -303,6 +303,99 @@ async function journalServer() {
     },
   };
 }
+
+// Run the exporter with the same decorator metadata as the test application.
+async function exportJournal() {
+  const argv = process.argv;
+  const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+  try {
+    vi.resetModules();
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    vi.stubEnv('REDIS_URL', testRedisUrl());
+    process.argv = [process.execPath, 'journal.cli.js', 'export'];
+    await import('../../src/modules/privacy/journal.cli.js');
+    expect(stdout).toHaveBeenCalledTimes(1);
+    return Buffer.from(String(stdout.mock.calls[0]![0]));
+  } finally {
+    process.argv = argv;
+    stdout.mockRestore();
+    vi.unstubAllEnvs();
+  }
+}
+
+it.each(['complete', 'empty', 'not found'] as const)(
+  'compares backup and replay with the snapshot after a %s S3 response during export sync',
+  async (answer) => {
+    const server = await journalServer();
+    try {
+      const storage = await start(server.settings);
+      env.TSX_TSCONFIG_PATH = 'apps/api/tsconfig.json';
+      const { weddingId } = await couple(t, 'snapshot@example.test');
+      const at = new Date();
+      const request = { kind: 'wedding' as const, executeAt: at, executedAt: at };
+      const first = await t.db.deletionRequest.create({ data: { ...request, weddingId } });
+      const journal = t.app.get(DeletionJournal);
+      await journal.sync();
+      await t.db.deletionRequest.delete({ where: { id: first.id } });
+      const other = await t.db.deletionRequest.create({ data: { ...request, weddingId: 'other' } });
+      const original = await storage.get(JOURNAL_KEY);
+      const probe = async (args: string[], frames: Buffer[] = [], code = 0) => {
+        const run = promisify(execFile)(
+          process.execPath,
+          ['--import', 'tsx', 'apps/api/src/modules/backup/files.cli.ts', 'probe', ...args],
+          { cwd: repoRoot(), env, encoding: 'buffer', timeout: 15000 },
+        );
+        run.child.stdin!.end(Buffer.concat(frames.map(frame)));
+        const result = await run.then(
+          ({ stdout }) => ({ code: 0, stdout }),
+          (error: { code: number; stdout: Buffer }) => error,
+        );
+        expect(result.code).toBe(code);
+        return result.stdout;
+      };
+      const snapshot = await probe(['--snapshot']);
+      expect(snapshot).toEqual(original);
+      const before = await probe(['--backup']);
+      expect(before).toEqual(original);
+      server.once(answer);
+      const exported = await exportJournal();
+      const ids = (data: Buffer) =>
+        parseJournal(data.toString())
+          .map((row) => row.id)
+          .sort();
+      const both = [first.id, other.id].sort();
+      const complete = answer === 'complete';
+      expect(ids(exported)).toEqual(complete ? both : [other.id]);
+      expect(await storage.get(JOURNAL_KEY)).toEqual(exported);
+      const empty = Buffer.alloc(0);
+      const union = await probe(
+        ['--export', '--backup'],
+        [empty, before, exported],
+        complete ? 0 : 26,
+      );
+      if (complete) expect(union).toEqual(empty);
+      else expect(ids(union)).toEqual(both);
+
+      await probe(['--export'], [empty, exported]);
+      const verified = cli(
+        ['check', '--live', '--snapshot'],
+        [empty, snapshot, exported],
+        empty,
+        0,
+        empty,
+      );
+      expect(ids(verified)).toEqual(both);
+      await journal.merge(parseJournal(verified.toString()));
+      expect(ids(await storage.get(JOURNAL_KEY))).toEqual(both);
+      expect((await t.app.get(Replay).run()).executed).toBe(2);
+      cli(['verify-replay'], [verified], empty, 0, empty);
+      expect(await t.db.wedding.count({ where: { id: weddingId } })).toBe(0);
+      expect(ids(await storage.get(JOURNAL_KEY))).toEqual(both);
+    } finally {
+      server.close();
+    }
+  },
+);
 
 for (const driver of ['fs', 's3']) {
   it.each(['complete', 'not found', 'empty'] as const)(

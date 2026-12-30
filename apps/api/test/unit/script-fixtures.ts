@@ -470,7 +470,7 @@ export function mappings(text: string): Node {
 /** The release tests only need a worker that consumes stdin and returns nonempty lists. */
 export const fileWorker = `
   'run --rm --pull never --user 0 --network none '*'/backup/files'*) ;;
-  *'files.cli.js capabilities --restore --probe --replay') echo 1 ${MAX_JOURNAL_BYTES} probe replay ;;
+  *'files.cli.js capabilities --restore --probe --replay --snapshot') echo 1 ${MAX_JOURNAL_BYTES} probe replay snapshot ;;
   *'files.cli.js copy '*) cat >/dev/null; echo unfinished ;;
   *'files.cli.js finish '*) cat >/dev/null; echo manifest ;;
   *'files.cli.js check --journals '*)

@@ -40,8 +40,10 @@ def frame():
     return data
 key = frame()
 if key: assert key == (root / 'key').read_bytes()
-if command == 'probe' and args == ['--export']:
+if command == 'probe' and args[0] == '--export':
     assert not key
+    if args == ['--export', '--backup']: assert not frame()
+    else: assert args == ['--export']
     exported = frame()
     if os.getenv('LIVE_JOURNAL'): assert exported == (os.environ['LIVE_JOURNAL'] + '\n').encode()
 elif command == 'check' and args[0] == '--journals':
@@ -69,8 +71,8 @@ elif command == 'check' and args[0] == '--journals':
     print(json.dumps({'joined': len(args)}, separators=(',', ':')), file=sys.stderr)
     if os.getenv('REPLACE'): pathlib.Path(os.environ['REPLACE']).write_text('replacement')
     for line in joined: sys.stdout.buffer.write(line + b'\n')
-elif command == 'check' and args == ['--live']:
-    sys.stdout.buffer.write(frame() + frame())
+elif command == 'check' and args == ['--live', '--snapshot']:
+    sys.stdout.buffer.write(frame() + frame() + frame())
 elif command == 'verify-replay':
     assert not key and not args
     assert frame() == (root / 'replayed').read_bytes()
@@ -178,19 +180,20 @@ case "$*" in
   *'pg_restore --data-only --table=StoredFile -f -'*) cat >/dev/null; echo table ;;
   *'files.cli.js capabilities') [ "$OLD_WORKER" != "$IMAGE_TAG" ] || exit 1; echo 1 ;;
   *'files.cli.js capabilities --journal-limit') [ "$NO_LIMIT" != "$IMAGE_TAG" ] || exit 1; echo ${MAX_JOURNAL_BYTES} ;;
-  *'files.cli.js capabilities --restore --probe --replay')
+  *'files.cli.js capabilities --restore --probe --replay --snapshot')
     [ "$OLD_WORKER" != "$IMAGE_TAG" ] || exit 1
     if [ "$NO_LIMIT" = "$IMAGE_TAG" ]; then echo 1
     elif [ "$NO_PROBE" = "$IMAGE_TAG" ]; then echo 1 ${MAX_JOURNAL_BYTES}
     elif [ "$NO_REPLAY" = "$IMAGE_TAG" ]; then echo 1 ${MAX_JOURNAL_BYTES} probe
-    else echo 1 ${MAX_JOURNAL_BYTES} probe replay; fi ;;
-  *'files.cli.js probe'|*'files.cli.js probe --export')
+    elif [ "$NO_SNAPSHOT" = "$IMAGE_TAG" ]; then echo 1 ${MAX_JOURNAL_BYTES} probe replay
+    else echo 1 ${MAX_JOURNAL_BYTES} probe replay snapshot; fi ;;
+  *'files.cli.js probe '*)
     if [[ "$PROBE_STORAGE" ]]; then
       export TSX_TSCONFIG_PATH=apps/api/tsconfig.json NODE_ENV=test WP_SKIP_DOTENV=1
       export STORAGE_DIR="$state/storage"
       while [[ $1 != probe ]]; do shift; done
       exec node --import tsx apps/api/src/modules/backup/files.cli.ts "$@"
-    elif [[ "$*" == *'probe --export' ]]; then
+    elif [[ "$*" == *'probe --export'* ]]; then
       python3 "$state/worker.py" "$@" || exit $?
     fi ;;
   *'files.cli.js expire') [[ "$DATABASE_URL" == */wedding_restore_* ]] ;;
@@ -452,6 +455,23 @@ describe('backup and restore', { timeout: 15_000 }, () => {
     );
     return box;
   }
+
+  it.each(['get-object-lock-configuration', 'get-bucket-lifecycle-configuration'])(
+    'warns and expires old local copies when %s fails',
+    async (step) => {
+      const box = await monitored();
+      const old = 'before-restore-20000101T000000Z.dump';
+      await writeFile(join(box.backups, old), 'saved');
+      const result = await box.run(BACKUP, [], { FAIL_AT: step });
+      expect(result.ok, result.output).toBe(true);
+      expect(result.output).toContain('could not be read');
+      expect((await box.calls()).join(' ')).toContain('files.cli.js prune');
+      const files = await box.list();
+      expect(files).not.toContain(old);
+      expect(files).toContainEqual(expect.stringMatching(/^files-.*\.list\.enc$/));
+      expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+    },
+  );
 
   it.each(['files.cli.js copy', 'journal.cli.js export', 'list-object-versions'])(
     'keeps every expired file after a failed S3 read at %s',
@@ -794,7 +814,11 @@ exec /usr/bin/mv "$@"
       const worker = mode === 'normal' ? 'r2' : 'r1';
       const exports = calls.filter((call) => call.includes('journal.cli.js export'));
       expect(exports).toEqual([expect.stringMatching(/^tag=r2 .*privacy\/journal.cli.js export$/)]);
-      const probe = calls.find((call) => call.endsWith('files.cli.js probe --export'))!;
+      const before = calls.find((call) => call.endsWith('files.cli.js probe --backup'))!;
+      expect(before).toMatch(new RegExp('^tag=' + worker + ' '));
+      expect(before).not.toMatch(/BACKUP_S3_|DATABASE_URL|BACKUP_FILES_DIR/);
+      expect(calls.indexOf(before)).toBeLessThan(calls.indexOf(exports[0]!));
+      const probe = calls.find((call) => call.endsWith('files.cli.js probe --export --backup'))!;
       expect(probe).toMatch(new RegExp('^tag=' + worker + ' '));
       expect(probe).not.toMatch(/BACKUP_S3_|DATABASE_URL|BACKUP_FILES_DIR/);
       expect(calls.indexOf(probe)).toBeGreaterThan(calls.indexOf(exports[0]!));
@@ -802,6 +826,90 @@ exec /usr/bin/mv "$@"
         calls.findIndex((call) => call.includes('--second')),
       );
       expect(await box.list()).toContainEqual(expect.stringMatching(/^files-.*\.list$/));
+    },
+  );
+
+  it('expires a kept pre-export journal, also while the fs export keeps failing', async () => {
+    const box = await monitored();
+    const expired = ['journal-20000101T000000Z.observed', 'before-restore-20000101T000000Z.dump'];
+    for (const name of expired) await writeFile(join(box.backups, name), 'saved');
+    const at = '2030-01-01T00:00:00Z';
+    const entry = { id: 'a', kind: 'wedding', weddingId: 'w', requestedAt: at, executeAt: at };
+    const live = join(box.root, 'storage');
+    await mkdir(join(live, 'journal'), { recursive: true });
+    await writeFile(join(live, 'journal/deletions.jsonl'), JSON.stringify(entry) + '\n');
+    const result = await box.run(BACKUP, [], {
+      PROBE_STORAGE: '1',
+      STORAGE_DRIVER: 'fs',
+      ALLOW_LOCAL_STORAGE: 'true',
+      FAIL_AT: 'journal.cli.js export',
+    });
+    expect(result.ok).toBe(false);
+    const files = await box.list();
+    for (const name of expired) expect(files).not.toContain(name);
+    expect(files.filter((name) => name.endsWith('.observed'))).toHaveLength(1);
+    expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+  });
+
+  it.each(['complete', 'incomplete', 'conflicting'])(
+    'checks the pre-export S3 snapshot when the backup export is %s',
+    async (mode) => {
+      const box = await monitored();
+      const old = 'before-restore-20000101T000000Z.dump';
+      await writeFile(join(box.backups, old), 'saved');
+      const at = '2030-01-01T00:00:00Z';
+      const request = { kind: 'wedding', weddingId: 'w', requestedAt: at, executeAt: at };
+      const first = JSON.stringify({ ...request, id: 'a', executedAt: at });
+      const second = JSON.stringify({ ...request, id: 'b', executedAt: at });
+      const exported =
+        mode === 'complete'
+          ? first + '\n' + second
+          : mode === 'conflicting'
+            ? JSON.stringify({ ...request, id: 'a', cancelledAt: at })
+            : second;
+      let reads = 0;
+      const server = createServer((_req, res) => res.end((reads++ ? exported : first) + '\n'));
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        const result = await box.run(BACKUP, [], {
+          PROBE_STORAGE: '1',
+          STORAGE_DRIVER: 's3',
+          S3_ENDPOINT: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+          S3_BUCKET: 'live',
+          S3_ACCESS_KEY_ID: 'test',
+          S3_SECRET_ACCESS_KEY: 'test',
+          LIVE_JOURNAL: exported,
+        });
+        expect(reads).toBe(2);
+        expect(result.ok, result.output).toBe(mode === 'complete');
+        expect(result.output).not.toContain(first);
+        const files = await box.list();
+        const uploads = (await box.calls()).filter((line) => line.includes(' s3 cp '));
+        expect(files.includes(old)).toBe(mode !== 'complete');
+        expect(files.some((name) => name.includes('.list'))).toBe(mode === 'complete');
+        expect(files.join(' ')).not.toContain('.partial');
+        expect((await readFile(join(box.root, 'pings'), 'utf8')).includes('/fail"')).toBe(
+          mode !== 'complete',
+        );
+        if (mode === 'conflicting') {
+          const saved = files.find((name) => name.endsWith('.observed'))!;
+          expect(result.output).toContain('BACKUP_DIR/' + saved);
+          expect(await readFile(join(box.backups, saved), 'utf8')).toBe(first + '\n');
+          expect(uploads).toHaveLength(1);
+        } else {
+          expect(files.join(' ')).not.toContain('.observed');
+          const name = files.find((file) => file.startsWith('journal-'))!;
+          expect(
+            (await readFile(join(box.backups, name), 'utf8')).trim().split('\n').sort(),
+          ).toEqual([first, second].sort());
+          expect(uploads[1]).toContain(name);
+          expect(uploads).toHaveLength(mode === 'complete' ? 3 : 2);
+          if (mode === 'incomplete') expect(result.output).toContain('Saved their union');
+        }
+      } finally {
+        server.closeAllConnections();
+        server.close();
+      }
     },
   );
 
@@ -829,7 +937,7 @@ exec /usr/bin/mv "$@"
     const calls = await box.calls();
     const tool = calls.filter((line) => line.includes('files.cli.js'));
     expect(
-      tool.filter((line) => line.endsWith('capabilities --restore --probe --replay')),
+      tool.filter((line) => line.endsWith('capabilities --restore --probe --replay --snapshot')),
     ).toHaveLength(2);
     expect(tool.slice(1).every((line) => line.startsWith('tag=r1 '))).toBe(true);
     const steps = [
@@ -972,13 +1080,15 @@ exec /bin/rm "$@"
     for (const result of results) expect(result.ok, result.output).toBe(true);
     const calls = (await box.calls()).filter((line) => line.includes('files.cli.js'));
     expect(calls.map((line) => line.split('files.cli.js ')[1]!.split(' ')[0])).toEqual(
-      Array(2).fill(['capabilities', 'recover', 'copy', 'copy', 'finish', 'prune']).flat(),
+      Array(2)
+        .fill(['capabilities', 'recover', 'copy', 'probe', 'probe', 'copy', 'finish', 'prune'])
+        .flat(),
     );
     const limit = Number(calls[2]!.match(/copy \S+ (\d+)/)![1]);
     expect(limit).toBeGreaterThanOrEqual(start + 18000);
     expect(limit).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 18000);
-    expect(Number(calls[3]!.split(' ').at(-3))).toBeGreaterThanOrEqual(limit);
-    expect(calls[4]!.split(' ').at(-1)).toBe(calls[3]!.split(' ').at(-3));
+    expect(Number(calls[5]!.split(' ').at(-3))).toBeGreaterThanOrEqual(limit);
+    expect(calls[6]!.split(' ').at(-1)).toBe(calls[5]!.split(' ').at(-3));
   });
 
   it('run the deployed release, whatever tag the caller carries', async () => {
@@ -1431,6 +1541,14 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
     expect(result.output).toMatch(/no compatible local file worker.*live storage probe/);
     expect(result.output).toContain('docker load -i worker.tar');
     expect((await box.calls()).join(' ')).not.toMatch(/ recover| stop |CREATE DATABASE/);
+  });
+
+  it('requires a worker that can supply the checked snapshot before stopping', async () => {
+    const box = await prepared([]);
+    const result = await box.restore({ NO_SNAPSHOT: 'r2' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('no compatible local file worker');
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
   });
 
   it('selects a worker that can compare the replay even if the current one has the live probe', async () => {
@@ -2250,6 +2368,54 @@ exec /bin/cat "$@"
     expect(await readFile(join(box.root, 'replayed'), 'utf8')).toBe(done);
   });
 
+  it('passes the live snapshot and the later export to import and removes the private inputs', async () => {
+    const box = await journals();
+    await rm(box.list);
+    await writeFile(box.original, '');
+    const temp = join(box.root, 'private');
+    await mkdir(temp);
+    const at = '2030-01-01T00:00:00Z';
+    const request = {
+      kind: 'wedding',
+      weddingId: 'w',
+      requestedAt: at,
+      executeAt: at,
+      executedAt: at,
+    };
+    const first = JSON.stringify({ ...request, id: 'a' });
+    const second = JSON.stringify({ ...request, id: 'b' });
+    let reads = 0;
+    const server = createServer((req, res) => {
+      if (req.url!.includes('list-type'))
+        res.end('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>');
+      else res.end((reads++ ? second : first) + '\n');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const result = await box.restore(
+        {
+          TMPDIR: temp,
+          REAL_JOURNALS: '1',
+          PROBE_STORAGE: '1',
+          STORAGE_DRIVER: 's3',
+          S3_ENDPOINT: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+          S3_BUCKET: 'live',
+          S3_ACCESS_KEY_ID: 'test',
+          S3_SECRET_ACCESS_KEY: 'test',
+          LIVE_JOURNAL: second,
+        },
+        ['--yes', '--without-files'],
+      );
+      expect(result.ok, result.output).toBe(true);
+      expect(reads).toBe(2);
+      expect(await readFile(join(box.root, 'replayed'), 'utf8')).toBe(first + '\n' + second + '\n');
+      expect((await readdir(temp)).filter((name) => name.startsWith('tmp.'))).toEqual([]);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
   it.each(['identity', 'outcome'])(
     'rolls back a live journal %s conflict before import',
     async (conflict) => {
@@ -2465,7 +2631,9 @@ exec /bin/cat "$@"
       expect(await readFile(join(box.root, 'releases/current'), 'utf8')).toBe('r2\n');
       expect(await box.list()).not.toContain('.restore-run');
       if (operation === 'restore') {
-        expect(calls.find((line) => line.endsWith('files.cli.js probe'))).toMatch(/^tag=r1 /);
+        expect(calls.find((line) => line.endsWith('files.cli.js probe --snapshot'))).toMatch(
+          /^tag=r1 /,
+        );
         expect(calls.find((line) => line.includes('privacy/journal.cli.js export'))).toMatch(
           /^tag=r2 /,
         );

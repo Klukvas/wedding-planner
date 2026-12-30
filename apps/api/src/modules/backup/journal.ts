@@ -12,6 +12,7 @@ import {
   Codec,
   InvalidList,
   MAX_JOURNAL_BYTES,
+  MAX_LIST_BYTES,
   digest,
   stamp,
   verify,
@@ -250,13 +251,13 @@ function add(rows: Rows, data: Buffer, name: string, selected = false) {
   if (required?.size) throw invalidJournal(name);
 }
 
-async function readLive(config: AppConfig['storage'], source: StorageProvider) {
+async function readLive(config: AppConfig['storage'], source: StorageProvider, limit: number) {
   let size: number | undefined;
   if (config.driver === 'fs') {
     try {
       if (!(await lstat(join(config.dir, 'journal'))).isDirectory()) throw new Error();
       const file = await lstat(join(config.dir, JOURNAL_KEY));
-      if (!file.isFile() || file.size > MAX_JOURNAL_BYTES) throw new Error();
+      if (!file.isFile() || file.size > limit) throw new Error();
       size = file.size;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return Buffer.alloc(0);
@@ -268,21 +269,42 @@ async function readLive(config: AppConfig['storage'], source: StorageProvider) {
       return Buffer.alloc(0);
     throw error;
   });
-  if (size !== undefined && data.length !== size) throw new InvalidList();
+  if (data.length > limit || (size !== undefined && data.length !== size)) throw new InvalidList();
   return data;
 }
 
-// The running release owns sync. Check its output against storage without querying its database.
+export async function liveSnapshot(
+  config: AppConfig['storage'],
+  source: StorageProvider,
+  backup: boolean,
+) {
+  const stored = await readLive(config, source, backup ? MAX_LIST_BYTES : MAX_JOURNAL_BYTES);
+  add(new Map(), stored, '');
+  return stored;
+}
+
+// The running release owns sync. Compare its export with storage without querying its database.
 export async function checkLiveJournal(
   config: AppConfig['storage'],
   source: StorageProvider,
-  exported?: Buffer,
+  exported: Buffer,
+  before?: Buffer,
 ) {
   const rows: Rows = new Map();
-  const stored = await readLive(config, source);
-  if (exported === undefined && stored.length > MAX_JOURNAL_BYTES) throw new InvalidList();
-  add(rows, stored, '');
-  if (exported !== undefined) add(rows, exported, '', true);
+  add(rows, await readLive(config, source, MAX_LIST_BYTES), '');
+  // The exporter just read these entries from the same object.
+  if (!rows.size && exported.length) throw new InvalidList();
+  add(rows, exported, '', true);
+  if (before) {
+    for (const { entry } of parse(before, rows, '')) {
+      const line = rows.get(entry.id);
+      if (!line || !covers(read(line), entry)) {
+        // Publish only a consistent union. A conflicting target or outcome still fails the join.
+        add(rows, before, '');
+        return rows;
+      }
+    }
+  }
 }
 
 /**

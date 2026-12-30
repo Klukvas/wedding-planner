@@ -919,6 +919,7 @@ exec /usr/bin/mv "$@"
     );
     expect(steps.map((line) => line.split(' ')[0])).toEqual([
       second,
+      second,
       release,
       second,
       second,
@@ -926,11 +927,12 @@ exec /usr/bin/mv "$@"
       second,
     ]);
     expect(steps[0]).toContain('files.cli.js copy');
-    expect(steps[1]).toContain('privacy/journal.cli.js export');
-    expect(steps[2]).toContain('files.cli.js probe --export');
-    expect(steps[3]).toContain('--second');
-    expect(steps[4]).toContain('files.cli.js finish');
-    expect(steps[5]).toContain(' up -d --wait ');
+    expect(steps[1]).toContain('files.cli.js probe --backup');
+    expect(steps[2]).toContain('privacy/journal.cli.js export');
+    expect(steps[3]).toContain('files.cli.js probe --export --backup');
+    expect(steps[4]).toContain('--second');
+    expect(steps[5]).toContain('files.cli.js finish');
+    expect(steps[6]).toContain(' up -d --wait ');
   });
 
   it('installs the newer release again when only it can export the journal', async () => {

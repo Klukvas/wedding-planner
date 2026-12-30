@@ -15,6 +15,7 @@ scratch=
 can_prune=no
 listing_failed=no
 history_failed=no
+observed=
 s3_read_failed() {
   history_failed=yes
   warn "S3 read failed. No backups were pruned"
@@ -172,6 +173,10 @@ finish() {
   trap '' INT TERM HUP PIPE
   if [ -n "$directory" ]; then
     if ! remove_runs; then warned=yes; can_prune=no; fi
+    # Keep the validated input if export, comparison or publication did not finish.
+    if [ -n "$observed" ] && [ -s "$observed" ]; then
+      warn "The pre-export journal remains in BACKUP_DIR/${observed##*/}. Compare it with the live journal before retrying"
+    fi
     if [ "$listing_failed" = no ]; then
       if list_backup_directory "$directory"; then
         for file in "${backup_entries[@]}"; do
@@ -342,6 +347,8 @@ remaining=$((file_deadline - $(date +%s)))
 dump=$(dump_database "$directory/db-$stamp.dump" "$key") || die "could not save and verify the database dump"
 journal="$directory/journal-$stamp.jsonl"
 notes="$directory/journal-$stamp.log.partial"
+# Not a .jsonl: a restore must not choose it. The prefix lets it expire like any journal.
+observed="$directory/journal-$stamp.observed"
 export_journal() {
   export_live_journal "$1" \
     >"$journal.partial" 2>"$notes" || return 1
@@ -352,6 +359,16 @@ export_journal() {
 # The running release goes first: a newer worker may not fit a database it has not migrated yet.
 # After a rollback past a new kind of deletion, only the newer one can read the journal.
 save_journal() (
+  # The dump and journal have their own time outside the file copy budget.
+  local file_deadline='' status=0
+  if [ -n "$file_tag" ]; then
+    if ! file_cli probe --backup </dev/null | cat 2>/dev/null >"$observed.partial" ||
+       ! mv -T "$observed.partial" "$observed" 2>/dev/null; then
+      die "cannot read journal/deletions.jsonl before export. Check live storage and retry"
+    fi
+  elif [ "$live_driver" = s3 ]; then
+    die "cannot verify the exported deletion journal without a compatible file worker"
+  fi
   if ! export_journal "$IMAGE_TAG"; then
     [ -n "$installing" ] && [ "$installing" != "$IMAGE_TAG" ] ||
       die "the deletion journal could not be synced. Check storage and journal/deletions.jsonl permissions and retry the backup"
@@ -360,22 +377,38 @@ save_journal() (
       die "neither the running release nor the one being installed could sync the deletion journal. Check storage and journal/deletions.jsonl permissions and retry"
     echo "The release being installed exported the deletion journal"
   fi
-  if [ "$live_driver" = s3 ]; then
-    check_s3_export "$journal.partial" ||
-      die "cannot verify the exported deletion journal against S3. Check the live storage and retry"
+  if [ -n "$file_tag" ]; then
+    frames "" "$observed" "$journal.partial" | file_cli probe --export --backup |
+      cat 2>/dev/null >"$notes" || status=$?
+    if [ "$status" = 26 ] && [ -s "$notes" ]; then
+      mv -T "$notes" "$journal.partial" 2>/dev/null || exit 1
+    elif [ "$status" != 0 ]; then
+      echo "error: cannot verify the exported deletion journal against live storage. Check storage and retry. No backups were pruned" >&2
+      exit 27
+    fi
   fi
-  mv -T "$journal.partial" "$journal" 2>/dev/null
+  mv -T "$journal.partial" "$journal" 2>/dev/null || exit 1
+  exit "$status"
 )
-if save_journal; then
+journal_status=0
+save_journal || journal_status=$?
+if [ "$journal_status" = 26 ]; then
+  history_failed=yes
+  echo "error: the export did not cover the pre-export journal. Saved their union in ${journal##*/}. No backups were pruned" >&2
+elif [ "$journal_status" = 0 ]; then
   echo "Written ${dump##*/} and ${journal##*/}"
   if [ "$file_status" = 0 ]; then
     file_deadline=$(($(date +%s) + remaining))
     finish_files || file_failed "$?"
   fi
 else
+  if [ "$journal_status" = 27 ]; then history_failed=yes; fi
   if [ "$live_driver" = s3 ]; then s3_read_failed; fi
   echo 'error: only the dump was saved. There is no synced deletion journal for it' >&2
   journal=
+fi
+if [ -n "$journal" ] || [ ! -s "$observed" ]; then
+  rm -f "$observed" 2>/dev/null || warn "could not remove the pre-export journal"
 fi
 if [ "$listing_failed" = yes ]; then
   echo "error: cannot list the backup directory. No file manifest was published and pruning was skipped" >&2
@@ -440,6 +473,8 @@ if [ -n "$bucket" ]; then
     fi
   }
 
+  # Settings warnings leave local expiry enabled. A lasting permission gap could fill
+  # the disk, and the newest complete set is always kept.
   check_rules() {
     local lock=
     if ! command -v jq >/dev/null; then
@@ -483,14 +518,14 @@ if [ -n "$bucket" ]; then
   if [ -n "$journal" ]; then
     upload "${journal##*/}"
     echo 'Uploaded the dump and the journal off-site'
-    if [ "$file_status" = 0 ]; then upload "${manifest##*/}"; fi
+    if [ "$file_status" = 0 ] && [ "$journal_status" = 0 ]; then upload "${manifest##*/}"; fi
   else
     echo 'Uploaded only the dump off-site'
   fi
   check_offsite
 fi
 
-[ -n "$journal" ] && [ "$file_status" = 0 ] || exit 1
+[ "$journal_status" = 0 ] && [ "$file_status" = 0 ] || exit 1
 # The backup is complete: a signal from here on changes nothing.
 trap '' INT TERM HUP PIPE
 complete=yes

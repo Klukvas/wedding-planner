@@ -494,12 +494,6 @@ export_live_journal() {
   IMAGE_TAG=$tag run_once "$@" worker sh -c "${command//$'\n'/ }"
 }
 
-# The dump and journal still run if the copy budget was exhausted.
-check_s3_export() {
-  local file_deadline=
-  [ -n "$file_tag" ] && frames "" "$1" | file_cli probe --export >/dev/null
-}
-
 # Keep Compose diagnostics out of the log. Allow only counts, fixed messages
 # and validated archive names. Forward credentials by name, and only to commands that need the backup bucket.
 file_cli() {
@@ -556,10 +550,10 @@ try_file_worker() {
     (require_images "$1" worker) 2>/dev/null || return 1
   fi
   file_tag=$1
-  if answer=$(file_cli capabilities --restore --probe --replay </dev/null) &&
-    [[ $answer == '1 '*' probe replay' ]]; then
+  if answer=$(file_cli capabilities --restore --probe --replay --snapshot </dev/null) &&
+    [[ $answer == '1 '*' probe replay snapshot' ]]; then
     journal_limit=${answer#1 }
-    journal_limit=${journal_limit% probe replay}
+    journal_limit=${journal_limit% probe replay snapshot}
     [[ $journal_limit =~ ^[1-9][0-9]*$ ]] && return 0
   fi
   file_tag=
