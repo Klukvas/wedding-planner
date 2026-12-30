@@ -13,74 +13,12 @@ import { HallDrawing, HallLegend, type HallWords } from './hall-drawing';
 import css from './landing.module.css';
 import { H2, Lead, Section, TermList, type Term } from './parts';
 import { Play } from './play';
-import { sampleCard, SampleCard } from './sample-card';
 import { Screen, type Shot } from './screen';
 import { SHOTS } from './shots';
 import { Slider } from './slider';
 import { features, freeLabel, pagePath, plan, priceLabel } from './site';
 
 const words = (locale: Locale) => getTranslations({ locale, namespace: 'landing' });
-
-export async function Hero({ locale }: { locale: Locale }) {
-  const [t, names, card] = await Promise.all([
-    words(locale),
-    getTranslations({ locale, namespace: 'invitation.templates' }),
-    sampleCard(locale),
-  ]);
-  const template = names('olive');
-  return (
-    <section aria-labelledby="hero-title" className="overflow-hidden">
-      <div
-        className={cx(
-          css.wrap,
-          'grid items-center gap-12 py-10 md:py-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]',
-        )}
-      >
-        <div>
-          <h1
-            id="hero-title"
-            className="font-display text-marketing-h1-mobile md:text-marketing-h1"
-          >
-            {t('title')}
-          </h1>
-          <Lead className="mt-5 max-w-md">{t('hero.lead')}</Lead>
-          <div className="mt-8 grid gap-2 md:flex md:flex-wrap md:items-center md:gap-4">
-            <ButtonLink href="/register" variant="primary" size="lg">
-              {t('start')}
-            </ButtonLink>
-            <a
-              href="#invitations"
-              className="inline-flex min-h-12 items-center justify-center gap-2 rounded-m px-3 text-body-touch font-medium text-text-secondary hover:bg-surface-sunken"
-            >
-              {t('hero.seeInvitations')}
-              <ArrowRight size={16} aria-hidden="true" />
-            </a>
-          </div>
-          <p className="mt-4 text-small text-text-muted">{t('hero.fine')}</p>
-        </div>
-
-        <figure className="min-w-0">
-          <div className={cx(css.stage, 'pb-7')}>
-            <SampleCard
-              data={card}
-              label={t('templates.preview', { name: template })}
-              className={css.heroCard}
-            />
-            <Screen
-              shot={SHOTS[locale].rsvp}
-              alt={t('hero.replyAlt')}
-              frame="phone"
-              className={css.heroPhone}
-            />
-          </div>
-          <figcaption className="mt-4 text-center text-caption text-text-muted">
-            {t('hero.sample', { template })}
-          </figcaption>
-        </figure>
-      </div>
-    </section>
-  );
-}
 
 const Card = ({ shot, alt, name }: { shot: Shot; alt: string; name: string }) => (
   <li>
