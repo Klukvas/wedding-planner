@@ -1,4 +1,6 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import { repoRoot } from '@wp/config/paths';
 import { randomBytes } from 'node:crypto';
@@ -731,3 +733,101 @@ it.each(['prune', 'copy'])(
   },
   120000,
 );
+
+it('advertises the live probe separately from the manifest format and journal limit', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      'apps/api/src/modules/backup/files.cli.ts',
+      'capabilities',
+      '--restore',
+      '--probe',
+    ],
+    { cwd: repoRoot(), env: { ...process.env, TSX_TSCONFIG_PATH: 'apps/api/tsconfig.json' } },
+  );
+  expect(result.status).toBe(0);
+  expect(result.stdout.toString()).toBe('1 ' + MAX_JOURNAL_BYTES + ' probe\n');
+});
+
+it('checks a pre-migration S3 export without database access and requires all stored outcomes', async () => {
+  const requests: string[] = [];
+  let journal = line('a') + line('b');
+  let denyList = false;
+  const server = createServer((req, res) => {
+    const listing = req.url!.includes('list-type');
+    requests.push(req.method + (listing ? ' list' : ' journal'));
+    if (listing && denyList) {
+      res.writeHead(403);
+      res.end('<Error><Code>AccessDenied</Code></Error>');
+      return;
+    }
+    res.writeHead(200, { 'transfer-encoding': 'chunked' });
+    res.end(
+      listing ? '<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>' : journal,
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const run = async (exported?: string) => {
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        'apps/api/src/modules/backup/files.cli.ts',
+        'probe',
+        ...(exported === undefined ? [] : ['--export']),
+      ],
+      {
+        cwd: repoRoot(),
+        env: {
+          NODE_ENV: 'test',
+          WP_SKIP_DOTENV: '1',
+          TSX_TSCONFIG_PATH: 'apps/api/tsconfig.json',
+          STORAGE_DRIVER: 's3',
+          S3_BUCKET: 'live',
+          S3_ACCESS_KEY_ID: 'test',
+          S3_SECRET_ACCESS_KEY: 'test',
+          S3_ENDPOINT: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+          DATABASE_URL: 'postgresql://127.0.0.1:1/unavailable',
+        },
+      },
+    );
+    let output = '';
+    child.stdout.on('data', (chunk) => {
+      output += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      output += chunk;
+    });
+    child.stdin.end(
+      exported === undefined ? empty : Buffer.concat([frame(empty), frame(Buffer.from(exported))]),
+    );
+    const code = await new Promise((resolve, reject) =>
+      child.on('error', reject).on('close', resolve),
+    );
+    return { code, output };
+  };
+  try {
+    expect(await run()).toEqual({ code: 0, output: '' });
+    expect(requests.splice(0)).toEqual(['GET journal', 'GET list']);
+    denyList = true;
+    expect(await run()).toMatchObject({
+      code: 20,
+      output: expect.stringContaining('listing permissions'),
+    });
+    expect(requests.splice(0)).toEqual(['GET journal', 'GET list']);
+    expect(await run(line('b') + line('a') + line('c'))).toEqual({ code: 0, output: '' });
+    expect((await run(line('a'))).code).toBe(23);
+    expect((await run(line('a') + line('b', null))).code).toBe(23);
+    journal = '';
+    expect(await run('')).toEqual({ code: 0, output: '' });
+    journal = '{';
+    expect((await run('')).code).not.toBe(0);
+    expect(requests).toEqual(Array(5).fill('GET journal'));
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}, 30000);

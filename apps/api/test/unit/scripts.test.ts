@@ -40,7 +40,11 @@ def frame():
     return data
 key = frame()
 if key: assert key == (root / 'key').read_bytes()
-if command == 'check' and args[0] == '--journals':
+if command == 'probe' and args == ['--export']:
+    assert not key
+    exported = frame()
+    if os.getenv('LIVE_JOURNAL'): assert exported == (os.environ['LIVE_JOURNAL'] + '\n').encode()
+elif command == 'check' and args[0] == '--journals':
     args.remove('--journals')
     allow = '--allow-missing-files' in args
     if allow: args.remove('--allow-missing-files')
@@ -166,9 +170,20 @@ case "$*" in
   *'pg_restore --data-only --table=StoredFile -f -'*) cat >/dev/null; echo table ;;
   *'files.cli.js capabilities') [ "$OLD_WORKER" != "$IMAGE_TAG" ] || exit 1; echo 1 ;;
   *'files.cli.js capabilities --journal-limit') [ "$NO_LIMIT" != "$IMAGE_TAG" ] || exit 1; echo ${MAX_JOURNAL_BYTES} ;;
-  *'files.cli.js capabilities --restore')
+  *'files.cli.js capabilities --restore --probe')
     [ "$OLD_WORKER" != "$IMAGE_TAG" ] || exit 1
-    if [ "$NO_LIMIT" = "$IMAGE_TAG" ]; then echo 1; else echo 1 ${MAX_JOURNAL_BYTES}; fi ;;
+    if [ "$NO_LIMIT" = "$IMAGE_TAG" ]; then echo 1
+    elif [ "$NO_PROBE" = "$IMAGE_TAG" ]; then echo 1 ${MAX_JOURNAL_BYTES}
+    else echo 1 ${MAX_JOURNAL_BYTES} probe; fi ;;
+  *'files.cli.js probe'|*'files.cli.js probe --export')
+    if [[ "$PROBE_STORAGE" ]]; then
+      export TSX_TSCONFIG_PATH=apps/api/tsconfig.json NODE_ENV=test WP_SKIP_DOTENV=1
+      export STORAGE_DIR="$state/storage"
+      while [[ $1 != probe ]]; do shift; done
+      exec node --import tsx apps/api/src/modules/backup/files.cli.ts "$@"
+    elif [[ "$*" == *'probe --export' ]]; then
+      python3 "$state/worker.py" "$@" || exit $?
+    fi ;;
   *'files.cli.js expire') [[ "$DATABASE_URL" == */wedding_restore_* ]] ;;
   *'files.cli.js recover') rm -f "$state/backups/files/restore.log" ;;
   *'files.cli.js '*)
@@ -187,12 +202,6 @@ case "$*" in
     fi
     if [ -f "$state/survivor" ] && [[ "$*" == *"$(cat "$state/survivor")"* ]]; then echo writer; fi ;;
   'rm -f writer') rm "$state/survivor" ;;
-  *'backup/journal.cli.js check')
-    if [[ "$PROBE_STORAGE" ]]; then
-      export TSX_TSCONFIG_PATH=apps/api/tsconfig.json NODE_ENV=test WP_SKIP_DOTENV=1
-      export STORAGE_DIR="$state/storage"
-      exec node --import tsx apps/api/src/modules/backup/journal.cli.ts check
-    fi ;;
   *'journal.cli.js import'*) cat >"$state/replayed" ;;
   *'pg_restore'*) cat >/dev/null ;;
   *'journal.cli.js export'*)
@@ -454,6 +463,61 @@ describe('backup and restore', { timeout: 15_000 }, () => {
     },
   );
 
+  it.each([
+    ['files.cli.js recover', '20'],
+    ['files.cli.js recover', '22'],
+  ])(
+    'preserves host backups on %s exit %s even when journal export succeeds',
+    async (step, code) => {
+      const box = await monitored();
+      const old = [
+        'db-20000101T000000Z.dump.enc',
+        'journal-20000101T000000Z.jsonl',
+        'files-20000101T000000Z.unfinished.enc',
+        'before-restore-20000101T000000Z.dump',
+      ];
+      for (const name of old) await writeFile(join(box.backups, name), 'keep');
+      const result = await box.run(BACKUP, [], {
+        STORAGE_DRIVER: 's3',
+        FAIL_AT: step,
+        FAIL_CODE: code,
+      });
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('No backups were pruned');
+      expect(await box.list()).toEqual(expect.arrayContaining(old));
+      const calls = await box.calls();
+      expect(calls.join(' ')).not.toContain('files.cli.js prune');
+      expect(calls.filter((line) => line.includes(' s3 cp '))).toEqual([
+        expect.stringContaining('.dump.enc'),
+        expect.stringContaining('.jsonl'),
+      ]);
+      expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+    },
+  );
+
+  it.each([
+    ['files.cli.js copy', '22'],
+    ['--second', '124'],
+    ['files.cli.js finish', '137'],
+  ])('removes only expired backups after a timeout of %s (exit %s)', async (step, code) => {
+    const box = await monitored();
+    const newest = ['db-20000102T000000Z.dump.enc', 'journal-20000102T000000Z.jsonl'];
+    const old = 'before-restore-20000101T000000Z.dump';
+    for (const name of [...newest, old]) await writeFile(join(box.backups, name), 'keep');
+    const complete = 'files-20000102T000000Z.list.enc';
+    await writeFile(join(box.backups, complete), 'keep');
+    const result = await box.run(BACKUP, [], {
+      STORAGE_DRIVER: 's3',
+      FAIL_AT: step,
+      FAIL_CODE: code,
+    });
+    expect(result.ok).toBe(false);
+    expect(await box.list()).toEqual(expect.arrayContaining([...newest, complete]));
+    expect(await box.list()).not.toContain(old);
+    expect((await box.calls()).join(' ')).toContain('files.cli.js prune');
+    expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+  });
+
   it.each(['initial', 'publication', 'pruning'])(
     'fails the file step without deleting anything on a partial %s listing',
     async (stage) => {
@@ -705,6 +769,49 @@ exec /usr/bin/mv "$@"
     },
   );
 
+  it.each(['normal', 'installing', 'rollback'])(
+    'exports S3 with the running release and checks with a capable worker (%s)',
+    async (mode) => {
+      const box = await sandbox(['STORAGE_DRIVER=s3']);
+      if (mode === 'rollback') await writeFile(join(box.root, 'releases/previous'), 'r1\n');
+      const args = mode === 'installing' ? ['--installing', 'r1'] : [];
+      const result = await box.run(BACKUP, args, {
+        NO_PROBE: mode === 'normal' ? '' : 'r2',
+        // The installing release expects columns the running database does not have.
+        NOT_SYNCED: 'r1',
+      });
+      expect(result.ok, result.output).toBe(true);
+      const calls = await box.calls();
+      const worker = mode === 'normal' ? 'r2' : 'r1';
+      const exports = calls.filter((call) => call.includes('journal.cli.js export'));
+      expect(exports).toEqual([expect.stringMatching(/^tag=r2 .*privacy\/journal.cli.js export$/)]);
+      const probe = calls.find((call) => call.endsWith('files.cli.js probe --export'))!;
+      expect(probe).toMatch(new RegExp('^tag=' + worker + ' '));
+      expect(probe).not.toMatch(/BACKUP_S3_|DATABASE_URL|BACKUP_FILES_DIR/);
+      expect(calls.indexOf(probe)).toBeGreaterThan(calls.indexOf(exports[0]!));
+      expect(calls.indexOf(probe)).toBeLessThan(
+        calls.findIndex((call) => call.includes('--second')),
+      );
+      expect(await box.list()).toContainEqual(expect.stringMatching(/^files-.*\.list$/));
+    },
+  );
+
+  it('keeps only the dump when the stored S3 journal is not covered by the export', async () => {
+    const box = await monitored();
+    const result = await box.run(BACKUP, [], {
+      STORAGE_DRIVER: 's3',
+      FAIL_AT: 'files.cli.js probe --export',
+      FAIL_CODE: '23',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('cannot verify the exported deletion journal');
+    expect((await box.calls()).filter((line) => line.includes(' s3 cp '))).toEqual([
+      expect.stringContaining('.dump.enc'),
+    ]);
+    expect((await box.list()).join(' ')).not.toMatch(/journal-|\.list|\.partial/);
+    expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+  });
+
   it('uses one capable worker throughout a release and publishes the manifest last', async () => {
     const box = await monitored();
     const start = Math.floor(Date.now() / 1000);
@@ -712,7 +819,7 @@ exec /usr/bin/mv "$@"
     expect(result.ok, result.output).toBe(true);
     const calls = await box.calls();
     const tool = calls.filter((line) => line.includes('files.cli.js'));
-    expect(tool.filter((line) => line.endsWith('capabilities --restore'))).toHaveLength(2);
+    expect(tool.filter((line) => line.endsWith('capabilities --restore --probe'))).toHaveLength(2);
     expect(tool.slice(1).every((line) => line.startsWith('tag=r1 '))).toBe(true);
     const steps = [
       'files.cli.js copy',
@@ -1199,7 +1306,7 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
         expect(result.ok, result.output).toBe(false);
         expect(result.output).toContain('journal/deletions.jsonl');
         const calls = (await box.calls()).join(' ');
-        expect(calls).toContain('backup/journal.cli.js check');
+        expect(calls).toContain('files.cli.js probe');
         expect(calls).not.toMatch(/ stop |journal.cli.js export|journal.cli.js import|RENAME TO/);
         expect(await box.world()).toEqual(untouched);
         expect(await readFile(file, 'utf8')).toBe('broken');
@@ -1212,6 +1319,105 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
       }
     },
   );
+
+  it.each([false, true])('checks S3 listing access before stopping (legacy %s)', async (legacy) => {
+    const box = await prepared([]);
+    if (legacy) await rm(box.dump.replace('/db-', '/files-').replace('.dump', '.list'));
+    const requests: string[] = [];
+    const server = createServer((req, res) => {
+      const list = req.url!.includes('list-type');
+      requests.push(req.method + (list ? ' list' : ' journal'));
+      if (list) {
+        res.writeHead(403);
+        res.end('<Error><Code>AccessDenied</Code></Error>');
+      } else res.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const result = await box.restore(
+        {
+          PROBE_STORAGE: '1',
+          STORAGE_DRIVER: 's3',
+          S3_BUCKET: 'live',
+          S3_ENDPOINT: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+          S3_ACCESS_KEY_ID: 'test',
+          S3_SECRET_ACCESS_KEY: 'test',
+        },
+        legacy ? ['--without-files', '--yes'] : ['--yes'],
+      );
+      expect(result.ok, result.output).toBe(false);
+      expect(result.output).toContain('listing permissions');
+      expect(requests).toEqual(['GET journal', 'GET list']);
+      expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE|RENAME TO/);
+      expect(await box.world()).toEqual(untouched);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
+  it('refuses an unlistable filesystem before stopping even without files', async () => {
+    const box = await prepared([]);
+    await rm(box.dump.replace('/db-', '/files-').replace('.dump', '.list'));
+    const root = join(box.root, 'storage');
+    await mkdir(root);
+    await box.denyRead(root, true);
+    try {
+      const result = await box.restore({ PROBE_STORAGE: '1', STORAGE_DRIVER: 'fs' }, [
+        '--without-files',
+        '--yes',
+      ]);
+      expect(result.ok, result.output).toBe(false);
+      expect(result.output).toContain('listing permissions');
+      expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE|RENAME TO/);
+      expect(await box.world()).toEqual(untouched);
+    } finally {
+      await chmod(root, 0o700);
+    }
+  });
+
+  it.each([false, true])(
+    'checks the running S3 export on restore (rollback %s)',
+    async (rollback) => {
+      const box = await prepared([]);
+      if (rollback) await writeFile(join(box.root, 'releases/previous'), 'r1\n');
+      const result = await box.restore({ STORAGE_DRIVER: 's3', NO_PROBE: rollback ? 'r2' : '' });
+      expect(result.ok, result.output).toBe(true);
+      const calls = await box.calls();
+      const worker = rollback ? 'r1' : 'r2';
+      const probes = calls.filter((line) => line.includes('files.cli.js probe'));
+      expect(probes).toHaveLength(2);
+      expect(probes.every((line) => line.startsWith('tag=' + worker + ' '))).toBe(true);
+      expect(calls.find((line) => line.includes('journal.cli.js export'))).toMatch(
+        /^tag=r2 .*privacy\/journal.cli.js export$/,
+      );
+      expect(calls.join(' ')).toMatch(
+        /files.cli.js probe .* stop web api worker .*journal.cli.js export .*files.cli.js probe --export .*journal.cli.js import/,
+      );
+      expect(await box.world()).toEqual(restored);
+    },
+  );
+
+  it('stops before replay when the fresh S3 read contradicts the export', async () => {
+    const box = await prepared([]);
+    const result = await box.restore({
+      STORAGE_DRIVER: 's3',
+      FAIL_AT: 'files.cli.js probe --export',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('cannot verify the exported deletion journal');
+    expect((await box.calls()).join(' ')).not.toMatch(/journal.cli.js import|RENAME TO/);
+    expect(await box.world()).toEqual(untouched);
+  });
+
+  it('explains which worker to load when the format and limit match but the probe is absent', async () => {
+    const box = await prepared([]);
+    const result = await box.restore({ NO_PROBE: 'r2' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(/no compatible local file worker.*live storage probe/);
+    expect(result.output).toContain('docker load -i worker.tar');
+    expect((await box.calls()).join(' ')).not.toMatch(/ recover| stop |CREATE DATABASE/);
+  });
 
   it('checks before stopping, puts back after replay, then clears the record against the live database', async () => {
     const box = await prepared();
@@ -2196,6 +2402,10 @@ exec /bin/cat "$@"
       expect(await readFile(join(box.root, 'releases/current'), 'utf8')).toBe('r2\n');
       expect(await box.list()).not.toContain('.restore-run');
       if (operation === 'restore') {
+        expect(calls.find((line) => line.endsWith('files.cli.js probe'))).toMatch(/^tag=r1 /);
+        expect(calls.find((line) => line.includes('privacy/journal.cli.js export'))).toMatch(
+          /^tag=r2 /,
+        );
         expect(calls.find((line) => line.endsWith('DATABASE_URL migrate'))).toMatch(/^tag=r2 /);
         expect(calls.find((line) => line.includes(' up -d --wait'))).toMatch(/^tag=r2 /);
         expect(await box.world()).toEqual(restored);

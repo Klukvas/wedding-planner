@@ -905,6 +905,34 @@ exec /usr/bin/mv "$@"
     return { ...box, journals, before: await journals() };
   }
 
+  it('backs up S3 before an upgrade with the running exporter and installing file tool', async () => {
+    const box = await installed();
+    expect((await box.run(release)).ok).toBe(true);
+    await box.write('docker.log', '');
+    const result = await box.run(second, 'deploy', { OLD: release, NOT_SYNCED: second });
+    expect(result.ok, result.output).toBe(true);
+    const calls = (await box.read('docker.log')).split('\n');
+    const steps = calls.filter((call) =>
+      /privacy\/journal.cli.js export|files.cli.js (copy|probe|finish)| up -d --wait .*--remove-orphans/.test(
+        call,
+      ),
+    );
+    expect(steps.map((line) => line.split(' ')[0])).toEqual([
+      second,
+      release,
+      second,
+      second,
+      second,
+      second,
+    ]);
+    expect(steps[0]).toContain('files.cli.js copy');
+    expect(steps[1]).toContain('privacy/journal.cli.js export');
+    expect(steps[2]).toContain('files.cli.js probe --export');
+    expect(steps[3]).toContain('--second');
+    expect(steps[4]).toContain('files.cli.js finish');
+    expect(steps[5]).toContain(' up -d --wait ');
+  });
+
   it('installs the newer release again when only it can export the journal', async () => {
     const box = await rolledBack();
     const result = await box.run(second, 'deploy', { NOT_SYNCED: release });

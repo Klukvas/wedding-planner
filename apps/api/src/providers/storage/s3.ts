@@ -29,16 +29,24 @@ export interface S3Options {
 }
 
 // An empty HTTP response can deserialize to a successful page with no fields.
-export function checkBackupPage(page: ListObjectsV2CommandOutput, token?: string) {
+export function checkBackupPage(
+  page: ListObjectsV2CommandOutput,
+  bucket: string,
+  prefix: string,
+  seen: Set<string>,
+) {
   if (
     page.$metadata.httpStatusCode !== 200 ||
     typeof page.IsTruncated !== 'boolean' ||
-    page.KeyCount !== (page.Contents?.length ?? 0) ||
+    (page.Name !== undefined && page.Name !== bucket) ||
+    (page.Prefix !== undefined && page.Prefix !== prefix) ||
+    (page.KeyCount !== undefined && page.KeyCount !== (page.Contents?.length ?? 0)) ||
     page.IsTruncated !== !!page.NextContinuationToken ||
-    (token && page.NextContinuationToken === token) ||
+    (page.NextContinuationToken && seen.has(page.NextContinuationToken)) ||
     page.Contents?.some(({ Key, Size }) => !Key || !Number.isSafeInteger(Size) || Size! < 0)
   )
     throw new Error();
+  if (page.NextContinuationToken) seen.add(page.NextContinuationToken);
 }
 
 const errorName = (error: unknown) => (error as { name?: string }).name;
@@ -128,15 +136,23 @@ export class S3Storage implements StorageProvider {
           (out.$metadata.httpStatusCode !== 200 ||
             out.DeleteMarker ||
             out.ContentRange ||
-            out.ContentLength !== data.length)
+            (out.ContentLength !== undefined && out.ContentLength !== data.length))
         )
           throw new Error();
         return data;
       });
     } catch (error) {
-      const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata
-        ?.httpStatusCode;
-      if (errorName(error) === 'NoSuchKey' && (!this.options.backupReads || status === 404))
+      const name = errorName(error);
+      const { $metadata, $response } = error as {
+        $metadata?: { httpStatusCode?: number };
+        $response?: { headers?: Record<string, string> };
+      };
+      const deleted = name === 'NotFound' && $response?.headers?.['x-amz-delete-marker'] === 'true';
+      if (
+        this.options.backupReads
+          ? $metadata?.httpStatusCode === 404 && (name === 'NoSuchKey' || deleted)
+          : name === 'NoSuchKey'
+      )
         throw new AppError('not_found');
       throw error;
     }
@@ -164,6 +180,7 @@ export class S3Storage implements StorageProvider {
 
   /** The keys under "prefix/", a page at a time, each request with its own limit. */
   private async *pages(prefix: string | undefined, signal?: AbortSignal) {
+    const seen = this.options.backupReads ? new Set<string>() : undefined;
     let token: string | undefined;
     do {
       const page = await this.call(STORAGE_LIMITS.command, signal, (options) =>
@@ -176,9 +193,7 @@ export class S3Storage implements StorageProvider {
           options,
         ),
       );
-      if (this.options.backupReads) checkBackupPage(page, token);
-      if (page.IsTruncated && (!page.NextContinuationToken || page.NextContinuationToken === token))
-        throw new Error();
+      if (seen) checkBackupPage(page, this.options.bucket, prefix ? prefix + '/' : '', seen);
       yield (page.Contents ?? []).map((object) => object.Key!);
       token = page.NextContinuationToken;
     } while (token);

@@ -75,6 +75,33 @@ it.each(['201', '200', '401', '402', '429'])(
   },
 );
 
+it.each([
+  ['body4', true],
+  ['bodyNone', true],
+  ['body5', false],
+  ['bodNone', false],
+  ['fake4', false],
+] as const)('checks the versioned probe bytes and optional length (%s)', (reply, valid) => {
+  const script = readFileSync(fromRoot('scripts/deploy/production-setup.sh'), 'utf8');
+  const probe = script.match(
+    /^ {4}reply=\$\(aws s3api get-object [\s\S]*?problem 'read by version'/m,
+  )![0];
+  const result = spawnSync(
+    'bash',
+    [
+      '-ec',
+      `
+    sample=body
+    problem() { exit 42; }
+    aws() { [[ "$*" == *"/dev/stdout" ]] && echo "$REPLY"; }
+    ${probe}
+  `,
+    ],
+    { env: { PATH: process.env.PATH, REPLY: reply } },
+  );
+  expect(result.status).toBe(valid ? 0 : 42);
+});
+
 describe('production setup', { timeout: 30_000 }, () => {
   it('creates independent secrets, checks both buckets and schedules backups without deploying', async () => {
     const box = await deployed();

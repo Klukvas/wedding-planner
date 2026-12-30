@@ -5,6 +5,11 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { backupBucket } from '../../src/modules/backup/bucket.js';
+import { Local } from '../../src/modules/backup/copies.js';
+import { copyPass } from '../../src/modules/backup/copy.js';
+import { Codec } from '../../src/modules/backup/format.js';
+import { sourceSizes, storage as liveStorage } from '../../src/modules/backup/source.js';
 import { createLogger } from '../../src/common/logger.js';
 import { CronRegistry } from '../../src/infra/cron-registry.js';
 import { FsStorage } from '../../src/providers/storage/fs.js';
@@ -21,24 +26,28 @@ afterEach(async () => {
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
 });
 
-async function s3(
-  answer: (request: IncomingMessage, response: ServerResponse) => void,
-  timeoutMs?: number,
-  backupReads = false,
-) {
+type Answer = (request: IncomingMessage, response: ServerResponse) => void;
+async function serve(answer: Answer) {
   const server = createServer((request, response) => {
     request.resume();
     request.on('end', () => answer(request, response));
   });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  return new S3Storage({
+  return {
+    driver: 's3' as const,
     endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     region: 'us-east-1',
     bucket: 'b',
     accessKeyId: 'k',
     secretAccessKey: 's',
     forcePathStyle: true,
+  };
+}
+
+async function s3(answer: Answer, timeoutMs?: number, backupReads = false) {
+  return new S3Storage({
+    ...(await serve(answer)),
     createMissingBucket: false,
     timeoutMs,
     backupReads,
@@ -92,16 +101,35 @@ const deleted = (errors: string) =>
 
 it.each(['', 'same'])('rejects truncated listings without a new token (%s)', async (token) => {
   let calls = 0;
-  const storage = await s3((_request, response) => {
-    const next = token ? `<NextContinuationToken>${token}</NextContinuationToken>` : '';
-    response.end(
-      ++calls <= 2
-        ? LIST.replace('false', 'true').replace('<Contents>', next + '<Contents>')
-        : LIST,
-    );
-  });
+  const storage = await s3(
+    (_request, response) => {
+      const next = token ? `<NextContinuationToken>${token}</NextContinuationToken>` : '';
+      response.end(
+        ++calls <= 2
+          ? LIST.replace('false', 'true')
+              .replace('<Contents>', next + '<Contents>')
+              .replaceAll('</Key>', '</Key><Size>1</Size>')
+          : LIST,
+      );
+    },
+    1000,
+    true,
+  );
   await expect(storage.list()).rejects.toThrow();
   expect(calls).toBe(token ? 2 : 1);
+});
+
+it('keeps ordinary application reads independent of backup listing and status checks', async () => {
+  const source = await s3((req, res) => {
+    if (req.url!.includes('list-type')) {
+      res.end(LIST.replace('false', 'true'));
+    } else {
+      res.writeHead(403);
+      res.end('<Error><Code>NoSuchKey</Code></Error>');
+    }
+  });
+  expect(await source.list()).toEqual(['a/1', 'a/2']);
+  await expect(source.get('a/1')).rejects.toMatchObject({ code: 'not_found' });
 });
 
 describe('removing a folder', () => {
@@ -208,23 +236,30 @@ describe('backup reads of live S3 storage', () => {
     await expect(storage.get(journal)).rejects.toMatchObject({ code: 'not_found' });
   });
 
-  it.each(['partial', 'no length', 'cut', 'timeout'])('rejects a %s journal body', async (mode) => {
-    const storage = await s3(
-      (_req, res) => {
-        if (mode === 'partial') res.writeHead(206, { 'content-length': '0' });
-        else if (mode === 'no length') res.writeHead(200, { 'transfer-encoding': 'chunked' });
-        else res.writeHead(200, { 'content-length': '10' });
-        if (mode === 'timeout') res.write('abc');
-        else if (mode === 'cut') {
-          res.write('abc');
-          res.socket?.end();
-        } else res.end();
-      },
-      500,
-      true,
-    );
-    await expect(storage.get(journal)).rejects.toThrow();
-  });
+  it.each(['partial', 'cut chunked', 'cut', 'timeout'])(
+    'rejects a %s journal body',
+    async (mode) => {
+      const storage = await s3(
+        (_req, res) => {
+          if (mode === 'partial') res.writeHead(206, { 'content-length': '0' });
+          else if (mode === 'cut chunked') {
+            res.writeHead(200, { 'transfer-encoding': 'chunked' });
+            res.write('abc');
+            res.socket?.end(); // No terminating zero chunk.
+            return;
+          } else res.writeHead(200, { 'content-length': '10' });
+          if (mode === 'timeout') res.write('abc');
+          else if (mode === 'cut') {
+            res.write('abc');
+            res.socket?.end();
+          } else res.end();
+        },
+        500,
+        true,
+      );
+      await expect(storage.get(journal)).rejects.toThrow();
+    },
+  );
 
   it.each(['', '<ListBucketResult/>', LIST, LIST.replace('false', 'true')])(
     'refuses an incomplete live inventory %#',
@@ -233,4 +268,141 @@ describe('backup reads of live S3 storage', () => {
       await expect(storage.list()).rejects.toThrow();
     },
   );
+});
+
+it('accepts a header-only current delete marker only on a backup 404', async () => {
+  let deleted = true;
+  const answer: Answer = (_req, res) => {
+    res.writeHead(404, deleted ? { 'x-amz-delete-marker': 'true' } : {});
+    res.end();
+  };
+  const source = await s3(answer, 1000, true);
+  await expect(source.get('journal/deletions.jsonl')).rejects.toMatchObject({ code: 'not_found' });
+  await expect((await s3(answer)).get('journal/deletions.jsonl')).rejects.toMatchObject({
+    name: 'NotFound',
+  });
+  deleted = false;
+  await expect(source.get('journal/deletions.jsonl')).rejects.toMatchObject({ name: 'NotFound' });
+});
+
+it('reads chunked uploads and lists sizes without optional echoes or KeyCount', async () => {
+  const key = 'studios/s/logo/a.png';
+  let data = 'abc';
+  const config = await serve((req, res) => {
+    if (req.url!.includes('list-type')) {
+      res.end(`<ListBucketResult><IsTruncated>false</IsTruncated>
+        <Contents><Key>${key}</Key><Size>3</Size></Contents></ListBucketResult>`);
+    } else {
+      res.writeHead(200, { 'transfer-encoding': 'chunked' });
+      res.end(data);
+    }
+  });
+  const source = liveStorage(config);
+  expect(await source.list()).toEqual([key]);
+  const signal = AbortSignal.timeout(3000);
+  const { sizes } = await sourceSizes(config, source, new Set([key]), signal);
+  expect(sizes.get(key)).toBe(3);
+  expect(await source.get(key)).toEqual(Buffer.from(data));
+  data = '';
+  expect(await source.get(key)).toEqual(Buffer.alloc(0));
+  const dir = await mkdtemp(join(tmpdir(), 'wp-upload-'));
+  dirs.push(dir);
+  const copies = new Local(dir, async () => ({ bsize: 1, bavail: 4e9, blocks: 5e9 }));
+  await expect(
+    copyPass({
+      sizes,
+      source,
+      signal,
+      copies,
+      codec: new Codec(Buffer.alloc(0)),
+      previous: [],
+      entries: [],
+    }),
+  ).rejects.toThrow('S3 live upload');
+  expect((await copies.inventory()).size).toBe(0);
+});
+
+it.each(['<Name>other</Name>', '<Prefix>partial/</Prefix>', '<KeyCount>2</KeyCount>'])(
+  'rejects a contradictory live listing field %s',
+  async (field) => {
+    const source = await s3(
+      (_req, res) =>
+        res.end(
+          '<ListBucketResult><IsTruncated>false</IsTruncated>' + field + '</ListBucketResult>',
+        ),
+      1000,
+      true,
+    );
+    await expect(source.list()).rejects.toThrow();
+  },
+);
+
+async function bucketServer(answer: Answer) {
+  const config = await serve(answer);
+  return backupBucket({
+    BACKUP_S3_BUCKET: config.bucket,
+    BACKUP_S3_ENDPOINT: config.endpoint,
+    BACKUP_S3_ACCESS_KEY_ID: config.accessKeyId,
+    BACKUP_S3_SECRET_ACCESS_KEY: config.secretAccessKey,
+  });
+}
+
+it('continues a version listing with only an advancing key and no bucket or prefix echo', async () => {
+  const markers: (string | null)[] = [];
+  const bucket = await bucketServer((req, res) => {
+    const params = new URL(req.url!, 'http://localhost').searchParams;
+    markers.push(params.get('key-marker'), params.get('version-id-marker'));
+    const first = markers.length === 2;
+    res.end(`<ListVersionsResult><IsTruncated>${first}</IsTruncated>
+      ${first ? '<NextKeyMarker>files/a</NextKeyMarker>' : ''}
+      <Version><Key>files/${first ? 'a' : 'b'}</Key><Size>31</Size><VersionId>v</VersionId></Version>
+      </ListVersionsResult>`);
+  });
+  expect(await bucket.inventory()).toEqual(
+    new Map([
+      ['files/a:v', 31],
+      ['files/b:v', 31],
+    ]),
+  );
+  expect(markers).toEqual([null, null, 'files/a', null]);
+});
+
+it.each(['', '<Name>other</Name>', '<Prefix>other/</Prefix>', 'repeat', 'backwards'])(
+  'refuses an incomplete or inconsistent version listing (%s)',
+  async (mode) => {
+    let calls = 0;
+    const bucket = await bucketServer((_req, res) => {
+      calls++;
+      if (!mode) return res.end();
+      const next = !mode.startsWith('<') && calls <= 2;
+      const key = mode === 'backwards' && calls === 2 ? 'a' : 'b';
+      res.end(`<ListVersionsResult><IsTruncated>${next}</IsTruncated>
+        ${next ? '<NextKeyMarker>files/' + key + '</NextKeyMarker>' : mode}
+        </ListVersionsResult>`);
+    });
+    await expect(bucket.inventory()).rejects.toThrow('backup bucket versions');
+  },
+);
+
+it('checks chunked pinned bytes against the manifest and authenticates the copy', async () => {
+  const codec = new Codec(Buffer.alloc(32, 1));
+  const data = Buffer.from('abc');
+  const { entry: packed, body } = codec.pack('studios/s/logo/a.png', data, new Date());
+  const entry = { ...packed, versionId: 'v' };
+  let mode = 'ok';
+  const bucket = await bucketServer((_req, res) => {
+    res.writeHead(200, { 'x-amz-version-id': 'v', 'transfer-encoding': 'chunked' });
+    res.write(mode === 'short' ? body.subarray(1) : body);
+    if (mode === 'cut') res.socket?.end();
+    else res.end();
+  });
+  expect(codec.unpack(entry, await bucket.get(entry))).toEqual(data);
+  mode = 'short';
+  await expect(bucket.get(entry)).rejects.toThrow();
+  mode = 'cut';
+  await expect(bucket.get(entry)).rejects.toThrow();
+  mode = 'ok';
+  body[0] = body[0]! ^ 1;
+  const damaged = await bucket.get(entry);
+  expect(() => codec.unpack(entry, damaged)).toThrow();
 });

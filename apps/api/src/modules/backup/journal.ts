@@ -1,11 +1,17 @@
 import { isUtf8 } from 'node:buffer';
+import { lstat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { isDeepStrictEqual, toUSVString } from 'node:util';
+import { AppError } from '@wp/core/errors';
 import { DeletionKind, Prisma } from '@wp/db';
 import { z } from 'zod';
-import { mergeJournal, parseJournal, type JournalEntry } from '../privacy/journal.js';
+import type { AppConfig } from '../../config/env.js';
+import type { StorageProvider } from '../../providers/storage/storage.js';
+import { JOURNAL_KEY, mergeJournal, parseJournal, type JournalEntry } from '../privacy/journal.js';
 import {
   Codec,
   InvalidList,
+  MAX_JOURNAL_BYTES,
   digest,
   stamp,
   verify,
@@ -164,10 +170,39 @@ function add(rows: Rows, data: Buffer, name: string, selected = false) {
   if (required?.size) throw invalidJournal(name);
 }
 
-export function liveEntries(data: Buffer) {
+async function readLive(config: AppConfig['storage'], source: StorageProvider) {
+  let size: number | undefined;
+  if (config.driver === 'fs') {
+    try {
+      if (!(await lstat(join(config.dir, 'journal'))).isDirectory()) throw new Error();
+      const file = await lstat(join(config.dir, JOURNAL_KEY));
+      if (!file.isFile() || file.size > MAX_JOURNAL_BYTES) throw new Error();
+      size = file.size;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return Buffer.alloc(0);
+      throw error;
+    }
+  }
+  const data = await source.get(JOURNAL_KEY).catch((error: unknown) => {
+    if (size === undefined && error instanceof AppError && error.code === 'not_found')
+      return Buffer.alloc(0);
+    throw error;
+  });
+  if (size !== undefined && data.length !== size) throw new InvalidList();
+  return data;
+}
+
+// The running release owns sync. Check its output against storage without querying its database.
+export async function checkLiveJournal(
+  config: AppConfig['storage'],
+  source: StorageProvider,
+  exported?: Buffer,
+) {
   const rows: Rows = new Map();
-  add(rows, data, '');
-  return Array.from(rows.values(), read);
+  const stored = await readLive(config, source);
+  if (exported === undefined && stored.length > MAX_JOURNAL_BYTES) throw new InvalidList();
+  add(rows, stored, '');
+  if (exported !== undefined) add(rows, exported, '', true);
 }
 
 /**

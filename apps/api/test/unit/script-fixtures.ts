@@ -108,7 +108,7 @@ case $tool in
             if [ "$LIFECYCLE" = none ]; then refuse NoSuchLifecycleConfiguration; fi
             if [ "$LIFECYCLE" ]; then echo "$LIFECYCLE"; else echo "$RULES"; fi ;;
           *head-object*) echo v1 ;;
-          *'get-object '*'--version-id v1 '*) wc -c <"$root/object" ;;
+          *'get-object '*'--version-id v1 '*) cat "$root/object"; wc -c <"$root/object" ;;
           *delete-object*)
             case $DESTROY in
               '') refuse AccessDenied ;;
@@ -470,7 +470,7 @@ export function mappings(text: string): Node {
 /** The release tests only need a worker that consumes stdin and returns nonempty lists. */
 export const fileWorker = `
   'run --rm --pull never --user 0 --network none '*'/backup/files'*) ;;
-  *'files.cli.js capabilities --restore') echo 1 ${MAX_JOURNAL_BYTES} ;;
+  *'files.cli.js capabilities --restore --probe') echo 1 ${MAX_JOURNAL_BYTES} probe ;;
   *'files.cli.js copy '*) cat >/dev/null; echo unfinished ;;
   *'files.cli.js finish '*) cat >/dev/null; echo manifest ;;
   *'files.cli.js check --journals '*)

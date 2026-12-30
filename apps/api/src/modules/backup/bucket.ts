@@ -51,6 +51,7 @@ export class Bucket implements Copies {
 
   private async versions(signal?: AbortSignal) {
     const sizes = new Map<string, number>();
+    const markers = new Set<string>();
     let KeyMarker: string | undefined;
     let VersionIdMarker: string | undefined;
     for (;;) {
@@ -68,8 +69,8 @@ export class Bucket implements Copies {
       if (
         typeof page.IsTruncated !== 'boolean' ||
         page.$metadata.httpStatusCode !== 200 ||
-        page.Name !== this.bucket ||
-        page.Prefix !== 'files/'
+        (page.Name !== undefined && page.Name !== this.bucket) ||
+        (page.Prefix !== undefined && page.Prefix !== 'files/')
       )
         throw new Error();
       for (const v of page.Versions ?? []) {
@@ -88,13 +89,17 @@ export class Bucket implements Copies {
         return sizes;
       }
       if (
-        !page.NextKeyMarker ||
-        !page.NextVersionIdMarker ||
-        (page.NextKeyMarker === KeyMarker && page.NextVersionIdMarker === VersionIdMarker)
+        !page.NextKeyMarker?.startsWith('files/') ||
+        (KeyMarker &&
+          Buffer.compare(Buffer.from(page.NextKeyMarker), Buffer.from(KeyMarker)) < 0) ||
+        (page.NextKeyMarker === KeyMarker && !page.NextVersionIdMarker)
       )
         throw new Error();
       KeyMarker = page.NextKeyMarker;
-      VersionIdMarker = page.NextVersionIdMarker;
+      VersionIdMarker = page.NextVersionIdMarker || undefined;
+      const marker = JSON.stringify([KeyMarker, VersionIdMarker]);
+      if (markers.has(marker)) throw new Error();
+      markers.add(marker);
     }
   }
 
@@ -133,7 +138,7 @@ export class Bucket implements Copies {
       const stop = () => (body as Readable).destroy();
       if (
         abortSignal.aborted ||
-        result.ContentLength !== entry.bytes + 28 ||
+        (result.ContentLength !== undefined && result.ContentLength !== entry.bytes + 28) ||
         result.VersionId !== entry.versionId ||
         result.DeleteMarker ||
         result.ContentRange ||
@@ -145,7 +150,7 @@ export class Bucket implements Copies {
       abortSignal.addEventListener('abort', stop, { once: true });
       try {
         const data = Buffer.from(await body.transformToByteArray());
-        if (data.length !== result.ContentLength) throw new Error();
+        if (data.length !== entry.bytes + 28) throw new Error();
         return data;
       } finally {
         abortSignal.removeEventListener('abort', stop);

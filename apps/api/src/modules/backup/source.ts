@@ -1,14 +1,45 @@
-import { lstat, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, readdir, stat } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
 import { ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
 import type { AppConfig } from '../../config/env.js';
 import { FsStorage } from '../../providers/storage/fs.js';
 import { checkBackupPage, S3Storage } from '../../providers/storage/s3.js';
-import { limited, STORAGE_LIMITS, type StorageProvider } from '../../providers/storage/storage.js';
+import {
+  assertStorageKey,
+  limited,
+  STORAGE_LIMITS,
+  type StorageProvider,
+} from '../../providers/storage/storage.js';
 import { S3ReadError } from './bucket.js';
 import { isUpload } from './selection.js';
 
 type Config = AppConfig['storage'];
+
+class LiveDirectory extends FsStorage {
+  constructor(private readonly dir: string) {
+    super(dir);
+  }
+
+  override list(prefix?: string, signal?: AbortSignal) {
+    return limited(STORAGE_LIMITS.transfer, signal, async () => {
+      if (prefix) assertStorageKey(prefix);
+      const root = prefix ? join(this.dir, prefix) : this.dir;
+      try {
+        if (!(await lstat(root)).isDirectory()) throw new Error();
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+        throw error;
+      }
+      // Once the root exists, ENOENT anywhere in the walk invalidates the entire listing.
+      const entries = await readdir(root, { recursive: true, withFileTypes: true });
+      return entries
+        .filter((entry) => entry.isFile())
+        .map((entry) =>
+          relative(this.dir, join(entry.parentPath, entry.name)).split(sep).join('/'),
+        );
+    });
+  }
+}
 
 class LiveBucket extends S3Storage {
   override async list(prefix?: string, signal?: AbortSignal) {
@@ -22,7 +53,7 @@ class LiveBucket extends S3Storage {
 
 export function storage(config: Config): StorageProvider {
   return config.driver === 'fs'
-    ? new FsStorage(config.dir)
+    ? new LiveDirectory(config.dir)
     : new LiveBucket({ ...config, createMissingBucket: false, backupReads: true });
 }
 
@@ -47,12 +78,6 @@ export async function sourceSizes(
     return false;
   };
   if (config.driver === 'fs') {
-    // FsStorage.list treats ENOENT as an unused directory, including a dangling link.
-    try {
-      if (!(await lstat(config.dir)).isDirectory()) throw new Error();
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
     for (const key of await source.list(undefined, signal)) {
       signal.throwIfAborted();
       if (!selected(key)) continue;
@@ -75,6 +100,7 @@ export async function sourceSizes(
       credentials: { accessKeyId, secretAccessKey },
     });
     try {
+      const seen = new Set<string>();
       let token: string | undefined;
       do {
         const page = await limited(STORAGE_LIMITS.command, signal, (abortSignal) =>
@@ -83,7 +109,7 @@ export async function sourceSizes(
             { abortSignal },
           ),
         );
-        checkBackupPage(page, token);
+        checkBackupPage(page, config.bucket, '', seen);
         for (const item of page.Contents ?? []) {
           if (selected(item.Key!)) sizes.set(item.Key!, item.Size!);
         }
