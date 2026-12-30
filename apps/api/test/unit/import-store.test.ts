@@ -80,9 +80,10 @@ describe('a stored preview', () => {
 
   it('fails cleanly on bytes that are not a packed preview', async () => {
     for (let round = 0; round < 20; round += 1) {
-      const junk = randomBytes(1 + Math.floor(Math.random() * 4 * KiB));
+      const bytes = randomBytes(1 + Math.floor(Math.random() * 4 * KiB));
       // Some start like gzip, so that the reader gets past the header.
-      if (round % 2 === 0) junk.set([0x1f, 0x8b, 0x08, 0x00], 0);
+      const junk =
+        round % 2 === 0 ? Buffer.concat([Buffer.from([0x1f, 0x8b, 0x08, 0x00]), bytes]) : bytes;
       await expect(unpack(junk)).rejects.toThrow();
     }
   });
