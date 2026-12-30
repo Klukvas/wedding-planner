@@ -1,7 +1,17 @@
 /** The backup, restore and rollback scripts against a stand-in for Docker that records what it was asked. */
 import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  truncate,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -9,6 +19,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
+import { MAX_JOURNAL_BYTES } from '../../src/modules/backup/format.js';
 import { RULES } from './script-fixtures.js';
 
 // Decode the exact binary protocol. Wrong framing, list order and archive facts must fail
@@ -143,6 +154,7 @@ case "$*" in
   *'pg_dump'*) [ -z "\${DUMP_FAILS:-}" ] && echo 'PGDMP secret-row' ;;
   *'pg_restore --data-only --table=StoredFile -f -'*) cat >/dev/null; echo table ;;
   *'files.cli.js capabilities') [ "$OLD_WORKER" != "$IMAGE_TAG" ] || exit 1; echo 1 ;;
+  *'files.cli.js capabilities --journal-limit') echo ${MAX_JOURNAL_BYTES} ;;
   *'files.cli.js expire') [[ "$DATABASE_URL" == */wedding_restore_* ]] ;;
   *'files.cli.js recover') rm -f "$state/backups/files/restore.log" ;;
   *'files.cli.js '*)
@@ -163,6 +175,7 @@ case "$*" in
   *'journal.cli.js import'*) cat >"$state/replayed" ;;
   *'pg_restore'*) cat >/dev/null ;;
   *'journal.cli.js export'*)
+    if [ -n "$JOURNAL_BYTES" ]; then head -c "$JOURNAL_BYTES" /dev/zero; exit 0; fi
     if [ -n "$LIVE_JOURNAL" ]; then echo "$LIVE_JOURNAL"; exit 0; fi
     # 1 for every release, or the tags of the releases that cannot sync.
     case " \${NOT_SYNCED:-} " in
@@ -570,6 +583,20 @@ exec /usr/bin/mv "$@"
     expect(await box.list()).toContain(old);
   });
 
+  it.each([-1, 0, 1])(
+    'warns from half the journal limit (offset %i) without failing monitoring',
+    async (offset) => {
+      const box = await monitored();
+      const bytes = MAX_JOURNAL_BYTES / 2 + offset;
+      const result = await box.run(BACKUP, [], { JOURNAL_BYTES: String(bytes) });
+      expect(result.ok, result.output).toBe(true);
+      expect(result.output.includes('warning: deletion journal')).toBe(offset >= 0);
+      if (offset >= 0) expect(result.output).toContain('restore limit of ' + MAX_JOURNAL_BYTES);
+      expect(await box.list()).toContainEqual(expect.stringMatching(/\.list\.enc$/));
+      expect(await readFile(join(box.root, 'pings'), 'utf8')).not.toContain('/fail');
+    },
+  );
+
   it('keeps the pair and reports a failed file step when the journal exceeds the restore limit', async () => {
     const box = await monitored();
     const result = await box.run(BACKUP, [], { FAIL_AT: 'files.cli.js finish', FAIL_CODE: '25' });
@@ -639,13 +666,15 @@ exec /bin/rm "$@"
     for (const result of results) expect(result.ok, result.output).toBe(true);
     const calls = (await box.calls()).filter((line) => line.includes('files.cli.js'));
     expect(calls.map((line) => line.split('files.cli.js ')[1]!.split(' ')[0])).toEqual(
-      Array(2).fill(['capabilities', 'recover', 'copy', 'copy', 'finish', 'prune']).flat(),
+      Array(2)
+        .fill(['capabilities', 'recover', 'copy', 'copy', 'capabilities', 'finish', 'prune'])
+        .flat(),
     );
     const limit = Number(calls[2]!.match(/copy \S+ (\d+)/)![1]);
     expect(limit).toBeGreaterThanOrEqual(start + 18000);
     expect(limit).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 18000);
     expect(Number(calls[3]!.split(' ').at(-3))).toBeGreaterThanOrEqual(limit);
-    expect(calls[4]!.split(' ').at(-1)).toBe(calls[3]!.split(' ').at(-3));
+    expect(calls[5]!.split(' ').at(-1)).toBe(calls[3]!.split(' ').at(-3));
   });
 
   it('run the deployed release, whatever tag the caller carries', async () => {
@@ -1128,6 +1157,36 @@ exec /bin/cat "$@"
     const result = await box.restore({ RESTORE_DB: 'drill' }, [named]);
     expect(result.ok, result.output).toBe(true);
     expect(result.output).not.toContain('could not be verified');
+  });
+
+  it.each([false, true])(
+    'refuses an oversized unselected journal before recovery (listed %s)',
+    async (listed) => {
+      const box = await journals();
+      const stamp = listed ? '20990101T000000Z' : '20010101T000000Z';
+      const other = await box.add(stamp, '', listed ? box.root : box.backups);
+      if (!listed) await rm(other.manifest);
+      await truncate(other.journal, MAX_JOURNAL_BYTES + 1);
+      const args = listed
+        ? [(await box.add('20980101T000000Z', box.first, box.root)).journal, '--yes']
+        : ['--yes'];
+      const result = await box.restore({}, args);
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('journal-' + stamp + '.jsonl is too large for this release');
+      expect(result.output).not.toContain(box.root);
+      expect((await box.calls()).join(' ')).not.toMatch(
+        / stop |CREATE DATABASE|files.cli.js recover/,
+      );
+    },
+  );
+
+  it('refuses an oversized live export and restarts without importing', async () => {
+    const box = await journals();
+    const result = await box.restore({ JOURNAL_BYTES: String(MAX_JOURNAL_BYTES + 1) });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('live journal/deletions.jsonl is too large for this release');
+    expect((await box.calls()).join(' ')).not.toMatch(/journal.cli.js import|RENAME TO/);
+    expect(await box.world()).toEqual(untouched);
   });
 
   it('names a damaged failed-step journal when its readable erasure would be lost', async () => {

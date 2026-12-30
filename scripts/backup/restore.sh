@@ -273,12 +273,32 @@ trap 'exit 143' TERM
 trap 'exit 129' HUP
 trap 'exit 141' PIPE
 
-if [ -n "$scratch" ]; then
-  prepare_file_worker 2>/dev/null || die "could not isolate rehearsal storage"
-else
+prepare_file_worker 2>/dev/null || die "could not prepare the file worker"
+select_file_worker restore || exit 1
+journal_limit=$(file_cli capabilities --journal-limit </dev/null) &&
+  [[ $journal_limit =~ ^[1-9][0-9]*$ ]] || die "cannot determine the deletion journal size limit"
+
+check_journal_size() {
+  local bytes
+  bytes=$(stat -Lc %s -- "$1" 2>/dev/null) || die "cannot check the size of $2"
+  [ "$bytes" -le "$journal_limit" ] || die "$2 is too large for this release"
+}
+
+# Check both directories before recovery, even for unselected or unreadable snapshots.
+folders=("$dump_dir")
+if [[ ! $journal_dir -ef $dump_dir ]]; then folders+=("$journal_dir"); fi
+for folder in "${folders[@]}"; do
+  for path in "$folder"/journal-*.jsonl; do
+    [ -f "$path" ] || continue
+    check_journal_size "$path" "${path##*/}"
+  done
+done
+if [ -f "$journal" ]; then check_journal_size "$journal" "${journal##*/}"; fi
+
+if [ -z "$scratch" ]; then
   mkdir -p "$directory" 2>/dev/null || die "cannot prepare the backup directory"
   stop_writer || die "could not stop containers of an interrupted restore. Check Docker"
-  if ! prepare_file_worker 2>/dev/null || ! select_file_worker restore || ! prepare_copies 2>/dev/null || ! recover_files; then
+  if ! prepare_copies 2>/dev/null || ! recover_files; then
     die "file recovery did not finish. Check the database and storage before retrying"
   fi
 fi
@@ -334,8 +354,7 @@ queue_pair() {
 
 join_journals() {
   local folder path prior list facts bytes hash checked selected_checked=no selected_list=
-  local folders=("$dump_dir") ids=() inputs=() check=() paired=() unlisted=() later=()
-  if [[ ! $journal_dir -ef $dump_dir ]]; then folders+=("$journal_dir"); fi
+  local ids=() inputs=() check=() paired=() unlisted=() later=()
   if [ -n "$manifest" ]; then
     facts=$(archive_facts "$dump") || return 1
     read -r bytes hash <<<"$facts"
@@ -394,7 +413,6 @@ join_journals() {
 
 current=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
 replay=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
-if [ -z "$file_tag" ]; then select_file_worker restore || exit 1; fi
 join_journals || {
   status=$?
   file_error "$status"
@@ -402,6 +420,7 @@ join_journals || {
   die "deletion journal check failed before stopping the application. $journal_help"
 }
 
+check_journal_size "$replay" "the joined deletion journal"
 remove_unfinished_dumps
 psql -c 'SELECT 1' >/dev/null ||
   die "the database server does not answer; nothing was touched. Start it: $prefix up -d --wait postgres"
@@ -468,6 +487,7 @@ compose stop web api worker </dev/null || die "the application could not be stop
 # failed because a replacement database has no tables. A failed read cannot be waived.
 { run_once --pull never worker node $cli/journal.cli.js export </dev/null >"$current" 2>"$notes"; } 2>/dev/null ||
   die "could not read the live deletion journal. Repeat the restore when storage answers"
+check_journal_size "$current" "live journal/deletions.jsonl"
 cat "$notes" >&2 2>/dev/null || die "cannot read the journal export status"
 if grep -q '^Not synced' "$notes"; then
   absent=$(psql -d wedding -c "SELECT to_regclass('public.\"DeletionRequest\"') IS NULL") ||

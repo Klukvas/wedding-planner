@@ -208,11 +208,16 @@ first_pass() {
 }
 
 finish_files() {
-  local db_facts journal_facts db_bytes db_hash journal_bytes journal_hash
+  local db_facts journal_facts db_bytes db_hash journal_bytes journal_hash journal_limit
   copy_files --second || return $?
   db_facts=$(archive_facts "$dump") && journal_facts=$(archive_facts "$journal") || return 1
   read -r db_bytes db_hash <<<"$db_facts"
   read -r journal_bytes journal_hash <<<"$journal_facts"
+  journal_limit=$(file_cli capabilities --journal-limit </dev/null) &&
+    [[ $journal_limit =~ ^[1-9][0-9]*$ ]] || return 1
+  if (( journal_bytes >= journal_limit / 2 )); then
+    echo "warning: deletion journal is $journal_bytes bytes. Upgrade before it exceeds the restore limit of $journal_limit bytes" >&2 || true
+  fi
   {
     frames "$key" "$unfinished" &&
       plain "$dump" | compose exec -T postgres pg_restore --data-only --table=StoredFile -f -
