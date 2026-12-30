@@ -110,6 +110,7 @@ target=${scratch:-wedding_restore_$suffix}
 replaced=wedding_replaced_$suffix
 directory=$(backup_dir)
 current=
+snapshot=
 replay=
 notes=
 created=no
@@ -214,7 +215,7 @@ on_exit() {
     cat "$log" >&2 2>/dev/null
     return "$code"
   }
-  rm -f "$current" "$notes" "$replay" "$directory/before-restore-$stamp.dump${key:+.enc}.partial" 2>/dev/null
+  rm -f "$current" "$snapshot" "$notes" "$replay" "$directory/before-restore-$stamp.dump${key:+.enc}.partial" 2>/dev/null
   [ "$status" != 0 ] && [ "$finished" = no ] || return 0
 
   # A surviving replay or put-back must not race the rollback or recovery.
@@ -583,7 +584,8 @@ join_journals || {
 
 check_journal_size "$replay" "the joined deletion journal"
 if [ -z "$scratch" ]; then
-  file_cli probe </dev/null >/dev/null ||
+  snapshot=$(mktemp 2>/dev/null) || die "cannot prepare the live deletion journal"
+  file_cli probe --snapshot </dev/null | cat 2>/dev/null >"$snapshot" ||
     die "cannot verify live storage and journal/deletions.jsonl. Check listing and read permissions, size and contents. Nothing was stopped"
 fi
 remove_unfinished_dumps
@@ -662,10 +664,8 @@ compose stop web api worker </dev/null || die "the application could not be stop
 { export_live_journal "$IMAGE_TAG" --pull never </dev/null >"$current" 2>"$notes"; } 2>/dev/null ||
   die "could not read the live deletion journal (journal/deletions.jsonl). Check storage permissions, restore an intact regular file if damaged and check temporary space. Repeat the restore when storage answers"
 check_journal_size "$current" "live journal/deletions.jsonl"
-if [ "$(env_value STORAGE_DRIVER)" = s3 ]; then
-  check_s3_export "$current" ||
-    die "cannot verify the exported deletion journal against S3. Check the live storage and retry"
-fi
+frames "" "$current" | file_cli probe --export >/dev/null ||
+  die "cannot verify the exported deletion journal against live storage. Check storage and retry"
 if [ ! -s "$current" ]; then
   say "warning: journal/deletions.jsonl exported no entries. Check storage if you expected live erasures."
 fi
@@ -687,7 +687,7 @@ dump_database "$directory/before-restore-$stamp.dump" "$key" </dev/null >/dev/nu
   die "the live database could not be saved and read back (space in the backup directory? If there is no 'wedding' database, create an empty one first)"
 
 echo "Saved the live database. Replaying the deletion journal on the restored copy."
-frames "" "$replay" "$current" | file_cli check --live | cat 2>/dev/null >"$notes" ||
+frames "" "$replay" "$snapshot" "$current" | file_cli check --live --snapshot | cat 2>/dev/null >"$notes" ||
   die "the live deletion journal could not be checked against the backup (journal/deletions.jsonl). Check temporary storage and compare the live journal with intact local copies before retrying"
 check_journal_size "$notes" "the joined live deletion journal"
 replay_on_copy "$notes"

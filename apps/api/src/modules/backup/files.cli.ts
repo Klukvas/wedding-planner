@@ -102,12 +102,14 @@ async function main() {
     if (flag('--restore')) {
       const probe = flag('--probe');
       const replay = flag('--replay');
+      const snapshot = flag('--snapshot');
       exact(0);
       console.log(
         FORMAT,
         MAX_JOURNAL_BYTES,
         ...(probe ? ['probe'] : []),
         ...(replay ? ['replay'] : []),
+        ...(snapshot ? ['snapshot'] : []),
       );
       return;
     }
@@ -127,23 +129,33 @@ async function main() {
   }
   if (command === 'probe') {
     const checkExport = flag('--export');
+    const backup = flag('--backup');
+    const snapshot = !checkExport && !backup && flag('--snapshot');
     exact(0);
-    const { checkLiveJournal } = await import('./journal.js');
+    const { checkLiveJournal, liveSnapshot } = await import('./journal.js');
     const config = loadConfig().storage;
     const source = storage(config);
     if (checkExport) {
-      if (config.driver !== 's3') throw new InvalidList();
       const reader = await input(process.stdin);
       // A backup keeps an oversized pair. The restore limit is enforced at finish and preflight.
+      // The reader reuses its frame buffer.
+      const before = backup ? Buffer.from(await reader.frame()) : undefined;
       const exported = await reader.frame();
       await reader.end();
-      await checkLiveJournal(config, source, exported);
+      const union = await checkLiveJournal(config, source, exported, before);
+      if (union) {
+        for (const line of union.values()) await output(line + '\n');
+        process.exitCode = 26;
+      }
     } else {
-      await checkLiveJournal(config, source);
-      await source.list().catch((error: unknown) => {
-        console.error('Cannot list live storage. Check listing permissions');
-        throw error;
-      });
+      const stored = await liveSnapshot(config, source, backup);
+      if (!backup) {
+        await source.list().catch((error: unknown) => {
+          console.error('Cannot list live storage. Check listing permissions');
+          throw error;
+        });
+      }
+      if (snapshot || backup) await output(stored);
     }
     return;
   }
@@ -177,11 +189,12 @@ async function main() {
   const file = (i: number) => facts.parse({ bytes: number(args[i]), sha256: args[i + 1] });
   if (command === 'check' && (args[0] === '--journals' || args[0] === '--live')) {
     const live = args[0] === '--live';
+    const snapshot = live && flag('--snapshot');
     if (live) exact(1);
     const { joinJournals, DamagedJournal, DamagedList, NewerJournal } =
       await import('./journal.js');
     const dump = args[1] === '--dump' ? file(2) : undefined;
-    const ids = live ? ['+', '+'] : args.slice(dump ? 4 : 1);
+    const ids = live ? Array<string>(snapshot ? 3 : 2).fill('+') : args.slice(dump ? 4 : 1);
     const skipped: string[] = [];
     const rows = await joinJournals(
       await input(process.stdin),

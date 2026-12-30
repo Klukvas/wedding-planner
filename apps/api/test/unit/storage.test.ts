@@ -1,4 +1,5 @@
 /** No storage call, and no scheduled scan, may wait for ever. */
+import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type Server, type ServerResponse, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -8,7 +9,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { backupBucket } from '../../src/modules/backup/bucket.js';
 import { Local } from '../../src/modules/backup/copies.js';
 import { copyPass } from '../../src/modules/backup/copy.js';
-import { Codec } from '../../src/modules/backup/format.js';
+import { Codec, InvalidList } from '../../src/modules/backup/format.js';
+import { checkLiveJournal, liveSnapshot } from '../../src/modules/backup/journal.js';
 import { sourceSizes, storage as liveStorage } from '../../src/modules/backup/source.js';
 import { createLogger } from '../../src/common/logger.js';
 import { CronRegistry } from '../../src/infra/cron-registry.js';
@@ -269,6 +271,52 @@ describe('backup reads of live S3 storage', () => {
     },
   );
 });
+
+it('compares the pre-export outcome even when the export contains the same request id', async () => {
+  const at = '2030-01-01T00:00:00Z';
+  const request = { id: 'a', kind: 'wedding', weddingId: 'w', requestedAt: at, executeAt: at };
+  const pending = Buffer.from(JSON.stringify(request) + '\n');
+  const done = Buffer.from(JSON.stringify({ ...request, executedAt: at }) + '\n');
+  let stored = pending;
+  const config = await serve((_req, res) => res.end(stored));
+  const source = liveStorage(config);
+  const union = await checkLiveJournal(config, source, pending, done);
+  expect(union?.get('a')).toBe(done.toString().trim());
+  stored = done;
+  expect(await checkLiveJournal(config, source, done, pending)).toBeUndefined();
+  stored = Buffer.from('\n' + done.toString() + done.toString());
+  expect(await liveSnapshot(config, source, false)).toEqual(stored);
+});
+
+it.each(['fs', 's3'])('accepts a %s journal that does not exist yet', async (driver) => {
+  const none = Buffer.alloc(0);
+  const config =
+    driver === 's3'
+      ? await serve((_req, res) => {
+          res.writeHead(404);
+          res.end('<Error><Code>NoSuchKey</Code></Error>');
+        })
+      : { driver: 'fs' as const, dir: join(tmpdir(), 'wp-no-storage-' + randomUUID()) };
+  const source = liveStorage(config);
+  expect(await liveSnapshot(config, source, true)).toEqual(none);
+  expect(await liveSnapshot(config, source, false)).toEqual(none);
+  expect(await checkLiveJournal(config, source, none, none)).toBeUndefined();
+});
+
+it.each([200, 404])(
+  'rejects an empty post-export read (%i) after a nonempty export',
+  async (status) => {
+    const config = await serve((_req, res) => {
+      res.writeHead(status);
+      res.end(status === 404 ? '<Error><Code>NoSuchKey</Code></Error>' : '');
+    });
+    const at = '2030-01-01T00:00:00Z';
+    const data = Buffer.from(
+      JSON.stringify({ id: 'a', kind: 'wedding', weddingId: 'w', requestedAt: at, executeAt: at }),
+    );
+    await expect(checkLiveJournal(config, liveStorage(config), data)).rejects.toThrow(InvalidList);
+  },
+);
 
 it('accepts a header-only current delete marker only on a backup 404', async () => {
   let deleted = true;
