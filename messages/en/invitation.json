@@ -26,6 +26,8 @@
     }
   },
   "greetingLabel": "This invitation is for",
+  "guestDataSource": "Your details may have been entered or imported by the couple, the studio team or helpers planning the wedding, or added by guests replying to the invitation.",
+  "privacyPolicy": "Privacy Policy",
   "lead": "We would love to share this day with the people closest to us. Here is how it will go.",
   "programme": "Programme",
   "events": {

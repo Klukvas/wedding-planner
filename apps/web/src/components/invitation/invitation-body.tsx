@@ -12,6 +12,7 @@ import { partnersStyle } from '@/templates/names';
 import type { TemplateLook } from '@/templates/scope';
 import type { CardData, InvitationTemplate } from '@/templates/types';
 import { BrandCredit } from './brand-credit';
+import { GuestPrivacy } from './guest-privacy';
 import css from './invitation.module.css';
 import { Programme } from './programme';
 import { noWidow } from './text';
@@ -29,6 +30,7 @@ export interface BodyProps {
   site: GuestSiteDto | null;
   /** Names of the household; absent for an anonymous visitor. */
   household?: string;
+  policyUrl?: string;
   language?: ReactNode;
   /** Answer block of a household, or the hint for a visitor without a link. */
   reply: ReactNode;
@@ -104,6 +106,12 @@ export function InvitationBody(props: BodyProps) {
           <div className={css.answer} data-part="answer">
             {props.reply}
           </div>
+
+          {props.household !== undefined ? (
+            <div className={css.personal} data-part="personal">
+              <GuestPrivacy t={t} policyUrl={props.policyUrl} />
+            </div>
+          ) : null}
 
           {site ? (
             <SiteSections site={site} locale={locale} t={st} labels={props.sectionLabels} />

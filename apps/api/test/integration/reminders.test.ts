@@ -1,11 +1,20 @@
 import { reminderBoardSchema, type ReminderBoardDto } from '@wp/core/contracts/reminders';
-import { resolveLocal, toDbDate } from '@wp/core/time';
+import { addDays, resolveLocal, toDbDate, todayIn } from '@wp/core/time';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { mailStrings } from '../../src/mail/messages.js';
 import { RemindersService } from '../../src/modules/reminders/reminders.service.js';
 import { readFileMail } from '../../src/providers/mail/file.js';
 import { MAIL, MailOutcomeUnknown, type MailProvider } from '../../src/providers/mail/mail.js';
-import { addHousehold, couple, linkOf, ok, type Fixture } from './fixtures.js';
-import { startTestApp, type TestApp } from './harness.js';
+import {
+  addHousehold,
+  couple,
+  linkOf,
+  ok,
+  verifyEmail,
+  wizardInput,
+  type Fixture,
+} from './fixtures.js';
+import { startTestApp, type TestApp, type TestAppOptions } from './harness.js';
 
 const ZONE = 'Europe/Kyiv';
 const at = (date: string, time: string) => resolveLocal(date, time, ZONE);
@@ -13,11 +22,14 @@ const at = (date: string, time: string) => resolveLocal(date, time, ZONE);
 let t: TestApp;
 let reminders: RemindersService;
 let serial = 0;
-beforeAll(async () => {
-  t = await startTestApp();
-  reminders = t.app.get(RemindersService);
-});
-afterAll(() => t.close());
+
+function useApp(options?: TestAppOptions) {
+  beforeAll(async () => {
+    t = await startTestApp(options);
+    reminders = t.app.get(RemindersService);
+  });
+  afterAll(() => t.close());
+}
 
 /** A wedding with its own couple; the deadline was set long before. */
 async function wedding(deadline: string) {
@@ -61,6 +73,8 @@ const reminderRows = (householdId: string) =>
   t.db.deliveryLog.findMany({ where: { householdId, purpose: 'reminder' } });
 
 describe('reminder timing', () => {
+  useApp();
+
   // The clocks of Kyiv move on 31 March and 27 October 2030.
   it.each([
     ['2030-04-14', '2030-03-31', '2030-04-11'],
@@ -101,6 +115,8 @@ describe('reminder timing', () => {
 });
 
 describe('who is reminded', () => {
+  useApp();
+
   it('leaves out answered, revoked, deleted, opted-out and never invited households', async () => {
     const f = await wedding('2030-06-20');
     const due = await invited(f, 'Віра', { email: 'due@example.test' });
@@ -122,7 +138,13 @@ describe('who is reminded', () => {
     const now = at('2030-06-06', '11:00');
     await reminders.scan(now);
     await reminders.scan(now);
-    expect(await mails('due@example.test')).toHaveLength(1);
+    const delivered = await mails('due@example.test');
+    expect(delivered).toHaveLength(1);
+    const { source, policy } = mailStrings('uk').guestPrivacy;
+    for (const body of [delivered[0]!.text, delivered[0]!.html]) {
+      expect(body).toContain(source);
+      expect(body).not.toContain(policy);
+    }
     for (const name of ['answered', 'revoked', 'deleted', 'optedout', 'uninvited']) {
       expect(await mails(`${name}@example.test`), name).toHaveLength(0);
     }
@@ -131,6 +153,8 @@ describe('who is reminded', () => {
     // The couple hears once that the list is ready.
     const notices = (await mails(f.email)).filter((m) => m.text.includes('/send'));
     expect(notices).toHaveLength(1);
+    expect(notices[0]!.text).not.toContain(source);
+    expect(notices[0]!.html).not.toContain(source);
     expect(notices[0]!.headers!['List-Unsubscribe']).toContain('/public/unsubscribe/');
 
     const board = reminderBoardSchema.parse(
@@ -199,5 +223,79 @@ describe('who is reminded', () => {
     await reminders.scan(at('2030-08-06', '11:00'));
     expect((await mails(f.email)).filter((m) => m.text.includes('/send'))).toHaveLength(0);
     await settle(f);
+  });
+});
+
+describe('guest mail with published documents', () => {
+  const edition = (locale: string) => ({
+    termsVersion: 'terms-test',
+    termsUrl: `https://documents.test/${locale}/terms`,
+    privacyVersion: 'privacy-test',
+    privacyUrl: `https://documents.test/${locale}/privacy`,
+  });
+  const documents = { uk: edition('uk'), pl: edition('pl'), en: edition('en') };
+  useApp({ env: { FEATURE_LEGAL_DOCUMENTS: 'on' }, legalDocuments: documents });
+
+  it('uses the household language for queued mail and automatic reminders', async () => {
+    const client = t.client();
+    const { termsVersion, privacyVersion } = documents.uk;
+    const account = await ok(
+      client.post<{ csrfToken: string; user: { id: string } }>('/auth/register', {
+        name: 'Test Person',
+        email: 'host@example.test',
+        password: 'correct-horse-battery',
+        locale: 'uk',
+        acceptance: { locale: 'uk', termsVersion, privacyVersion },
+      }),
+      201,
+    );
+    client.csrf = account.csrfToken;
+    await verifyEmail(t, account.user.id);
+    const today = todayIn(ZONE, new Date());
+    const wedding = await ok(
+      client.post<{ id: string }>('/weddings', { ...wizardInput, date: addDays(today, 60) }),
+      201,
+    );
+    const base = `/weddings/${wedding.id}`;
+    const site = await ok(client.get<{ version: number }>(`${base}/site`));
+    const shareText = 'Join us in the garden';
+    await ok(
+      client.patch(`${base}/site`, { version: site.version, content: { en: { shareText } } }),
+    );
+    const email = 'family@example.test';
+    const family = await ok(
+      client.post<{ id: string }>(`${base}/households`, {
+        guests: [{ firstName: 'Alex' }],
+        preferredLocale: 'en',
+        email,
+      }),
+      201,
+    );
+    for (const purpose of ['invitation', 'reminder']) {
+      await ok(client.post(`${base}/delivery/email`, { householdIds: [family.id], purpose }));
+    }
+    await vi.waitFor(
+      async () => {
+        expect(
+          await t.db.deliveryLog.count({ where: { householdId: family.id, status: 'sent' } }),
+        ).toBe(2);
+      },
+      { timeout: 15_000 },
+    );
+    await t.db.wedding.update({
+      where: { id: wedding.id },
+      data: { rsvpDeadline: toDbDate(addDays(today, 21)), rsvpDeadlineSetAt: new Date() },
+    });
+    await reminders.scan(at(addDays(today, 7), '10:30'));
+    const delivered = await mails(email);
+    expect(delivered).toHaveLength(3);
+    expect(delivered.filter((mail) => mail.text.includes(shareText))).toHaveLength(1);
+    const { source, policy } = mailStrings('en').guestPrivacy;
+    for (const mail of delivered) {
+      expect(mail.html).toContain(source);
+      expect(mail.text).toContain(source);
+      expect(mail.html).toContain(`href="${documents.en.privacyUrl}"`);
+      expect(mail.text.split('\n')).toContain(`${policy}: ${documents.en.privacyUrl}`);
+    }
   });
 });

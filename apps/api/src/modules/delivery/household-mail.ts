@@ -96,6 +96,7 @@ export function householdMessage(
       city: wedding.city,
       deadline: openDeadline(wedding),
       url,
+      policyUrl: config.legalDocuments?.[locale].privacyUrl,
       unsubscribeUrl: unsubscribe.pageUrl,
     },
   );

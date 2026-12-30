@@ -26,6 +26,8 @@
     }
   },
   "greetingLabel": "W tym zaproszeniu",
+  "guestDataSource": "Para młoda, zespół studia lub osoby pomagające w organizacji wesela mogły wprowadzić lub zaimportować Wasze dane, a goście mogli je dodać, odpowiadając na zaproszenie.",
+  "privacyPolicy": "Polityka prywatności",
   "lead": "Ten dzień chcemy spędzić z bliskimi. Oto jego plan.",
   "programme": "Plan dnia",
   "events": {

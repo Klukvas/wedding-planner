@@ -7,6 +7,7 @@ import {
 } from '@wp/core/contracts/delivery';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { mailStrings } from '../../src/mail/messages.js';
 import { EmailDelivery } from '../../src/modules/delivery/email-delivery.js';
 import { readFileMail } from '../../src/providers/mail/file.js';
 import { MAIL, MailOutcomeUnknown, type MailProvider } from '../../src/providers/mail/mail.js';
@@ -179,6 +180,11 @@ describe('invitation e-mails', () => {
     const [mail] = await readFileMail(t.mailDir, 'zoya@example.test');
     expect(mail!.text).toContain('Чекаємо на вас у нашому саду.');
     expect(mail!.text).toContain('Будемо щасливі бачити!');
+    const { source, policy } = mailStrings('uk').guestPrivacy;
+    for (const body of [mail!.text, mail!.html]) {
+      expect(body).toContain(source);
+      expect(body).not.toContain(policy);
+    }
   });
 
   it('pages the history without losing rows written together', async () => {
