@@ -2,6 +2,7 @@ import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, truncate } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { buffer } from 'node:stream/consumers';
 import type { AddressInfo } from 'node:net';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
@@ -15,11 +16,14 @@ import {
 } from '@aws-sdk/client-s3';
 import { repoRoot } from '@wp/config/paths';
 import { testDatabaseUrl } from '@wp/config/runtime';
+import { AppError } from '@wp/core/errors';
 import { createDb } from '@wp/db';
 import sharp from 'sharp';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { Codec, digest } from '../../src/modules/backup/format.js';
 import { ContractsService } from '../../src/modules/budget/contracts.service.js';
+import { DeletionJournal, JOURNAL_KEY, parseJournal } from '../../src/modules/privacy/journal.js';
+import { Replay, StorageUnconfirmed } from '../../src/modules/privacy/replay.js';
 import { SiteMedia } from '../../src/modules/site/media.service.js';
 import { BrandService } from '../../src/modules/studios/brand.service.js';
 import { STORAGE, type StorageProvider } from '../../src/providers/storage/storage.js';
@@ -72,7 +76,8 @@ function cli(args: string[], lists: Buffer[] = [], tail = Buffer.alloc(0), code 
   for (const line of result.stderr.toString().trim().split('\n').filter(Boolean)) {
     expect(line).toMatch(/^\{"[a-z]+":\d+(,"[a-z]+":\d+)*\}$/);
   }
-  if (!['copy', 'finish', 'capabilities'].includes(args[0]!) && args[1] !== '--plan')
+  if (args[0] === 'check' && args[1] === '--live') expect(result.stdout.length).toBeGreaterThan(0);
+  else if (!['copy', 'finish', 'capabilities'].includes(args[0]!) && args[1] !== '--plan')
     expect(result.stdout.length).toBe(0);
   return result.stdout;
 }
@@ -245,6 +250,7 @@ it('runs both S3 file passes and checks the running exporter’s rows before day
     };
     const first = await run(['copy', stamp, deadline(), '0'], [key]);
     await run(['probe', '--export'], [Buffer.alloc(0), Buffer.from(stored)]);
+    await run(['verify-replay'], [Buffer.alloc(0), Buffer.from(stored)]);
     const second = await run(['copy', stamp, deadline(), '1', '--second'], [key, first]);
     expect(codec.decode(second)).toMatchObject({ count: 0, kind: 'unfinished' });
     expect(requests).toEqual(['GET list', 'GET journal', 'GET list']);
@@ -255,6 +261,134 @@ it('runs both S3 file passes and checks the running exporter’s rows before day
     await t.db.$executeRawUnsafe('DROP DATABASE ' + scratch);
   }
 }, 60000);
+
+type Answer = 'complete' | 'not found' | 'empty';
+
+async function journalServer() {
+  let stored: Buffer | undefined;
+  let next: Answer = 'complete';
+  const server = createServer(async (req, res) => {
+    const body = await buffer(req);
+    if (req.url!.includes('list-type')) {
+      res.end('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>');
+    } else if (!req.url!.includes(JOURNAL_KEY)) {
+      res.end(); // CreateBucket
+    } else if (req.method === 'PUT') {
+      stored = body;
+      res.end();
+    } else {
+      const answer = next;
+      next = 'complete';
+      if (!stored || answer === 'not found') {
+        res.writeHead(404);
+        res.end('<Error><Code>NoSuchKey</Code></Error>');
+      } else res.end(answer === 'empty' ? '' : stored);
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    settings: {
+      STORAGE_DRIVER: 's3',
+      S3_BUCKET: 'live',
+      S3_ACCESS_KEY_ID: 'test',
+      S3_SECRET_ACCESS_KEY: 'test',
+      S3_ENDPOINT: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+    },
+    once(answer: Answer) {
+      next = answer;
+    },
+    close() {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+for (const driver of ['fs', 's3']) {
+  it.each(['complete', 'not found', 'empty'] as const)(
+    'compares the verified input after a %s journal response at the replay read on ' + driver,
+    async (answer) => {
+      const server = driver === 's3' ? await journalServer() : undefined;
+      try {
+        const storage = await start(server?.settings);
+        env.TSX_TSCONFIG_PATH = 'apps/api/tsconfig.json';
+        const { weddingId } = await couple(t, 'replay@example.test');
+        const at = new Date();
+        const entry = {
+          id: randomUUID(),
+          kind: 'wedding',
+          weddingId,
+          requestedAt: at,
+          executeAt: at,
+          executedAt: at,
+        };
+        const empty = Buffer.alloc(0);
+        const verified = cli(
+          ['check', '--live'],
+          [empty, Buffer.from(JSON.stringify(entry))],
+          empty,
+          0,
+          empty,
+        );
+        expect(verified.toString()).toBe(JSON.stringify(entry) + '\n');
+        const journal = t.app.get(DeletionJournal);
+        await journal.merge(parseJournal(verified.toString()));
+        expect(await journal.read()).toMatchObject([entry]);
+
+        // Change only the replay read. Sync reads the ordinary object.
+        if (server) server.once(answer);
+        else if (answer === 'empty') vi.spyOn(storage, 'get').mockResolvedValueOnce(empty);
+        else if (answer === 'not found')
+          vi.spyOn(storage, 'get').mockRejectedValueOnce(new AppError('not_found'));
+        const complete = answer === 'complete';
+        expect((await t.app.get(Replay).run()).executed).toBe(complete ? 1 : 0);
+        expect(await journal.read()).toMatchObject([entry]);
+        expect(await t.db.wedding.count({ where: { id: weddingId } })).toBe(complete ? 0 : 1);
+        cli(['verify-replay'], [verified], empty, complete ? 0 : 23, empty);
+        if (!complete) {
+          expect((await t.app.get(Replay).run()).executed).toBe(1);
+          cli(['verify-replay'], [verified], empty, 0, empty);
+        }
+      } finally {
+        vi.restoreAllMocks();
+        server?.close();
+      }
+    },
+  );
+}
+
+it.each([true, false])(
+  'checks replay with unconfirmed cleanup (journal match %s)',
+  async (match) => {
+    const storage = await start();
+    env.TSX_TSCONFIG_PATH = 'apps/api/tsconfig.json';
+    const at = new Date();
+    const request = { kind: 'wedding' as const, executeAt: at, executedAt: at };
+    // A separate request in the copy always requires storage cleanup.
+    await t.db.deletionRequest.create({ data: { ...request, weddingId: 'other' } });
+    const verified = Buffer.from(
+      JSON.stringify({
+        ...request,
+        id: randomUUID(),
+        weddingId: 'target',
+        requestedAt: at,
+      }) + '\n',
+    );
+    await t.app.get(DeletionJournal).merge(parseJournal(verified.toString()));
+    if (!match) vi.spyOn(storage, 'get').mockResolvedValueOnce(Buffer.alloc(0));
+    vi.spyOn(storage, 'deletePrefix').mockRejectedValue(new Error('unconfirmed'));
+    try {
+      await expect(t.app.get(Replay).run()).rejects.toThrow(StorageUnconfirmed);
+      cli(['verify-replay'], [verified], Buffer.alloc(0), match ? 0 : 23, Buffer.alloc(0));
+      if (!match) {
+        await expect(t.app.get(Replay).run()).rejects.toThrow(StorageUnconfirmed);
+        cli(['verify-replay'], [verified], Buffer.alloc(0), 0, Buffer.alloc(0));
+      }
+    } finally {
+      vi.restoreAllMocks();
+    }
+  },
+);
 
 async function roundTrip(
   storage: StorageProvider,
