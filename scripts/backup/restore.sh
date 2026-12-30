@@ -287,7 +287,7 @@ if [[ -n $manifest || $id =~ $stamp_pattern ]]; then
 fi
 replay=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
 append_journal() {
-  { echo && cat "$1"; } 2>/dev/null >>"$replay" || die "could not read the deletion journal"
+  { { [ ! -s "$replay" ] || echo >>"$replay"; } && cat "$1" >>"$replay"; } 2>/dev/null || die "could not read the deletion journal"
 }
 original=$dump_dir/journal-$id.jsonl
 if [[ $journal_stamp == "$id" ]]; then original=$journal; fi
