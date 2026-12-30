@@ -85,7 +85,7 @@
     "studio": "Studio",
     "since": "on board since {date}",
     "email": "Studio’s e-mail",
-    "emailHint": "The studio will see guests, replies and the hall. You can unlink it at any time.",
+    "emailHint": "Once the studio joins, its team can see the guest list, replies, dietary and allergy information, and the floor plan.",
     "invite": "Invite organiser",
     "held": "The couple joined through an invitation from a studio team member, so the organiser can be removed from {date}.",
     "closed": "Invitations for organisers are currently unavailable.",

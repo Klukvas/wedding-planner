@@ -85,7 +85,7 @@
     "studio": "Studio",
     "since": "razem od {date}",
     "email": "E-mail studia",
-    "emailHint": "Studio zobaczy gości, odpowiedzi i salę. Można je odłączyć w każdej chwili.",
+    "emailHint": "Po dołączeniu zespół studia zobaczy listę gości, odpowiedzi, informacje o dietach i alergiach oraz plan sali.",
     "invite": "Zaproś organizatora",
     "held": "Para dołączyła z zaproszenia od członka studia, więc organizatora można odłączyć od {date}.",
     "closed": "Na razie nie można zaprosić organizatora.",

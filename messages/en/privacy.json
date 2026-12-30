@@ -31,8 +31,8 @@
     "title": "Consents",
     "body": "Who has a diet or allergy note stored, and on what ground.",
     "empty": "No diet or allergy notes are stored.",
-    "guest": "Consent given by the guest on {date}",
-    "couple": "Added by the couple, who confirmed the consent, on {date}",
+    "guest": "Consent given through the family’s invitation link on {date}",
+    "couple": "Consent confirmed in the dashboard on {date}",
     "withdraw": "A note is removed from the guest’s card in the guest list.",
     "open": "Open the guest list",
     "showAll": "Show all ({count})"
