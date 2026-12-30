@@ -1,3 +1,6 @@
+import { spawnSync } from 'node:child_process';
+import { Readable } from 'node:stream';
+import { repoRoot } from '@wp/config/paths';
 import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { dumpRows } from '../../src/modules/backup/dump.js';
@@ -18,13 +21,24 @@ const journal = digest(Buffer.alloc(0));
 const manifest = { ...list, kind: 'manifest' as const, dump, journal, gone: 0 };
 const frame = (b: Buffer) => Buffer.concat([Buffer.from(String(b.length) + '\n'), b]);
 
-it('round trips binary frames, rejects truncation and trailing bytes before a sweep', () => {
+it('round trips binary frames, rejects truncation and trailing bytes before a sweep', async () => {
   const encoded = encrypted.encode(manifest);
   const wire = Buffer.concat([frame(secret), frame(encoded)]);
-  expect(input(wire, 1).lists).toEqual([manifest]);
-  expect(() => input(wire, 2)).toThrow(InvalidList);
-  expect(() => input(wire.subarray(0, -1), 1)).toThrow(InvalidList);
-  expect(() => input(wire, 0)).toThrow(InvalidList);
+  const decode = async (data: Buffer, count: number) => {
+    const reader = await input(Readable.from([data.subarray(0, 1), data.subarray(1)]));
+    const lists = [];
+    for await (const item of reader.lists(count)) lists.push(item);
+    return lists;
+  };
+  expect(await decode(wire, 1)).toEqual([manifest]);
+  await expect(decode(wire, 2)).rejects.toThrow(InvalidList);
+  await expect(decode(wire.subarray(0, -1), 1)).rejects.toThrow(InvalidList);
+  await expect(decode(wire, 0)).rejects.toThrow(InvalidList);
+  async function* oversized() {
+    yield Buffer.from('0\n67108865\n');
+    throw new Error('read past the oversized header');
+  }
+  await expect((await input(oversized())).list()).rejects.toThrow(InvalidList);
   expect(encoded.includes(key)).toBe(false);
   expect(encrypted.encode(manifest)).not.toEqual(encoded);
   expect(() => new Codec(randomBytes(32)).decode(encoded)).toThrow(InvalidList);
@@ -57,9 +71,9 @@ it('checks plain lists, counts, paths, versions and destination', () => {
   expect(() => encrypted.decode(plain.encode(list))).toThrow();
 });
 
-it('binds the dump and original journal, accepts a newer journal and refuses unfinished work', () => {
+it('binds the dump to the original journal even if a newer journal is available', () => {
   expect(verify(manifest, stamp, dump, stamp, journal)).toEqual(manifest);
-  expect(verify(manifest, stamp, dump, '20300102T000000Z', dump)).toEqual(manifest);
+  expect(() => verify(manifest, stamp, dump, '20300102T000000Z', dump)).toThrow();
   expect(() => verify(manifest, stamp, journal, stamp, journal)).toThrow();
   expect(() => verify(manifest, stamp, dump, stamp, dump)).toThrow();
   expect(() => verify(manifest, stamp, dump, '20291231T235959Z', journal)).toThrow();
@@ -112,3 +126,113 @@ it('accepts only legitimate widths and formats in the exact folder, requiring bo
   }
   expect(() => active([{ ...rows[0]!, weddingId: 'another' }])).toThrow();
 });
+
+// A separate process measures the worker's peak resident memory, including native buffers.
+const worker = ['--max-old-space-size=224', '--max-semi-space-size=4', '--import', 'tsx'];
+const large = String.raw`
+  import { Codec, unfinished } from './apps/api/src/modules/backup/format.ts';
+  import { input } from './apps/api/src/modules/backup/input.ts';
+  import { Local } from './apps/api/src/modules/backup/copies.ts';
+  import { copyPass } from './apps/api/src/modules/backup/copy.ts';
+  const codec = new Codec(Buffer.from('x'));
+  const stamp = '20300101T000000Z';
+  const make = n => codec.encode(unfinished(stamp, 'local', Array.from({ length: n }, (_, i) => ({
+    key: 'weddings/' + 'w'.repeat(32) + '/site/' + String(i).padStart(32,'0') + '/1600.webp',
+    copy: 'files/20300101/' + String(i).padStart(32,'0'), bytes: 1, sha256: '0'.repeat(64),
+    storedAt: '2030-01-01T00:00:00.000Z'
+  }))));
+  const frame = data => Buffer.concat([Buffer.from(data.length + '\n'), data]);
+`;
+
+function largeInput(count: number) {
+  const first = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      '--input-type=module',
+      '-e',
+      large +
+        `process.stdout.write(Buffer.concat([frame(Buffer.from('x')), frame(make(${count}))]));`,
+    ],
+    { cwd: repoRoot(), maxBuffer: 64 * 1024 ** 2 },
+  );
+  expect(first.status, first.stderr.toString()).toBe(0);
+  return first.stdout;
+}
+
+it('carries 130000 first-pass entries into the unfinished result even at the deadline', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      ...worker,
+      '--input-type=module',
+      '-e',
+      `await import('./apps/api/src/modules/backup/files.cli.ts');
+       console.error('peak', process.resourceUsage().maxRSS / 1024);`,
+      'files.cli.js',
+      'copy',
+      '20300101T000000Z',
+      '1',
+      '1',
+      '--second',
+    ],
+    { cwd: repoRoot(), input: largeInput(130000), stdio: ['pipe', 'ignore', 'pipe'] },
+  );
+  expect(result.status, result.stderr.toString()).toBe(22);
+  expect(result.stderr.toString()).toContain('"count":130000');
+  const peak = Number(result.stderr.toString().split('peak ')[1]);
+  console.info('second pass', peak, 'MiB peak RSS');
+  expect(peak).toBeLessThan(512);
+}, 30000);
+
+it.each(['prune', 'copy'])(
+  '%s reads 30 x 70000 entries below 512 MiB',
+  (operation) => {
+    const result = spawnSync(
+      process.execPath,
+      [
+        ...worker,
+        '--input-type=module',
+        '-e',
+        large +
+          String.raw`
+    import { readFileSync } from 'node:fs';
+    const wire = readFileSync(0);
+    async function* pipe() {
+      yield wire.subarray(0, 3);
+      for (let i = 0; i < 30; i++) yield wire.subarray(3);
+    }
+    const copies = new Local('.');
+    const sizes = new Map();
+    const inventory = new Map();
+    const reader = await input(pipe());
+    copies.inventory = async () => inventory;
+    if (process.argv[1] === 'prune') {
+      await copies.prune(reader.lists(30));
+    } else {
+      for (let i = 0; i < 70000; i++) {
+        inventory.set('files/20300101/' + String(i).padStart(32,'0'), 29);
+        sizes.set('weddings/' + 'w'.repeat(32) + '/site/' + String(i).padStart(32,'0') + '/1600.webp', 1);
+      }
+      const entries = [];
+      copies.get = async () => Buffer.alloc(29);
+      codec.unpack = () => Buffer.alloc(1);
+      await copyPass({ sizes, copies, codec, previous: reader.lists(30), entries,
+        signal: new AbortController().signal });
+      if (entries.length !== 70000) throw Error();
+    }
+    console.log(process.resourceUsage().maxRSS / 1024);
+    `,
+        operation,
+      ],
+      { cwd: repoRoot(), input: largeInput(70000), timeout: 115000 },
+    );
+    expect(result.status, result.stderr.toString()).toBe(0);
+    const peak = Number(result.stdout.toString());
+    console.info(operation, peak, 'MiB peak RSS');
+    expect(peak).toBeGreaterThan(0);
+    expect(peak).toBeLessThan(512);
+  },
+  120000,
+);

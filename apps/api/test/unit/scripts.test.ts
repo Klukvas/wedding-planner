@@ -34,7 +34,11 @@ elif command == 'copy':
     lists = [frame() for _ in range(int(args[2]))]
     if '--second' in args: assert lists.pop(0) == b'progress'
     if os.getenv('EXPECT_PROGRESS'): assert b'progress' in lists
+    if os.getenv('DROP_SETTING'):
+        settings = root / 'env'
+        settings.write_text(settings.read_text().replace('BACKUP_KEY_FILE=', 'OLD_KEY='))
     sys.stdout.buffer.write(b'progress')
+    if b'damaged' in lists: sys.exit(24)
     if os.getenv('COPY_CODE'): sys.exit(int(os.environ['COPY_CODE']))
 elif command == 'finish':
     assert frame() == b'progress' and stream.read() == b'table\n'
@@ -44,7 +48,7 @@ else:
     try: facts = json.loads(frame())
     except ValueError: sys.exit(23)
     if command == 'check':
-        if facts[:3] != args[:3] or args[3] < args[0] or (args[3] == args[0] and facts[3:] != args[4:6]): sys.exit(23)
+        if facts[:3] != args[:3] or args[3] != args[0] or facts[3:] != args[4:6]: sys.exit(23)
         if os.getenv('MISSING_COPY') and '--allow-missing-files' not in args:
             print('{"missing":1}', file=sys.stderr)
             sys.exit(20)
@@ -111,6 +115,7 @@ case "$*" in
   *'pg_dump'*) [ -z "\${DUMP_FAILS:-}" ] && echo 'PGDMP secret-row' ;;
   *'pg_restore --data-only --table=StoredFile -f -'*) cat >/dev/null; echo table ;;
   *'files.cli.js capabilities') [ "$OLD_WORKER" != "$IMAGE_TAG" ] || exit 1; echo 1 ;;
+  *'files.cli.js expire') [[ "$DATABASE_URL" == */wedding_restore_* ]] ;;
   *'files.cli.js recover') rm -f "$state/backups/files/restore.log" ;;
   *'files.cli.js '*)
     if [ -n "$SCAN_ARGS" ]; then echo "$BACKUP_S3_SECRET_ACCESS_KEY $BACKUP_S3_ACCESS_KEY_ID" >&2; fi
@@ -119,7 +124,8 @@ case "$*" in
   'ps -aq '*)
     if [ -f "$state/survivor" ] && [[ "$*" == *"$(cat "$state/survivor")"* ]]; then echo writer; fi ;;
   'rm -f writer') rm "$state/survivor" ;;
-  *'pg_restore'* | *'journal.cli.js import'* | *'replay.cli.js check'*) cat >/dev/null ;;
+  *'journal.cli.js import'*) cat >"$state/replayed" ;;
+  *'pg_restore'* | *'replay.cli.js check'*) cat >/dev/null ;;
   *'journal.cli.js export'*)
     # 1 for every release, or the tags of the releases that cannot sync.
     case " \${NOT_SYNCED:-} " in
@@ -311,6 +317,120 @@ describe('backup and restore', { timeout: 15_000 }, () => {
     return box;
   }
 
+  it('skips damaged earlier lists, warns monitoring and still finishes the new set', async () => {
+    const box = await monitored();
+    for (const ext of ['list', 'unfinished']) {
+      await writeFile(join(box.backups, `files-20990101T000000Z.${ext}.enc`), 'damaged');
+    }
+    const result = await box.run(BACKUP);
+    expect(result.ok, result.output).toBe(true);
+    expect(result.output).toContain('Skipped it for reuse');
+    expect(result.output).toContain('old local copies could not be removed');
+    expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+    expect((await box.calls()).filter((line) => line.includes(' s3 cp '))).toHaveLength(3);
+  });
+
+  it('keeps the validated key setting even if it disappears during the first pass', async () => {
+    const box = await monitored();
+    const result = await box.run(BACKUP, [], { DROP_SETTING: '1' });
+    expect(result.ok, result.output).toBe(true);
+    const uploads = (await box.calls()).filter((line) => line.includes(' s3 cp '));
+    expect(uploads).toEqual([
+      expect.stringContaining('.dump.enc'),
+      expect.stringContaining('.jsonl'),
+      expect.stringContaining('.list.enc'),
+    ]);
+    expect((await box.list()).some((name) => name.endsWith('.dump'))).toBe(false);
+  });
+
+  it.each(['pg_dump', 'files.cli.js copy', ' s3 cp '])(
+    'charges only file steps and still prunes after a slow %s',
+    async (step) => {
+      const box = await monitored();
+      await writeFile(
+        join(box.root, 'bin/date'),
+        `#!/bin/bash
+if [ "$*" = +%s ]; then
+  if grep -Fq "$SLOW" "$DOCKER_LOG"; then echo 3000; else echo 1000; fi
+else exec /usr/bin/date "$@"; fi
+`,
+        { mode: 0o755 },
+      );
+      const result = await box.run(BACKUP, ['--installing', 'r1'], { SLOW: step });
+      expect(result.ok, result.output).toBe(step !== 'files.cli.js copy');
+      const calls = (await box.calls()).join('\n');
+      expect(calls).toContain('files.cli.js prune');
+      if (step === 'pg_dump') expect(calls).toMatch(/copy \S+ 3900 \d+ --second/);
+      if (step === 'files.cli.js copy') expect(result.output).toContain('Repeat the release');
+    },
+  );
+
+  it('uses a root worker only for incorrect ownership and still checks recovery as the worker', async () => {
+    const box = await sandbox();
+    await writeFile(join(box.root, 'bin/stat'), '#!/bin/bash\necho "$OWNER:700"\n', {
+      mode: 0o755,
+    });
+    for (const owner of ['1001', '1000']) {
+      const before = (await box.calls()).length;
+      const result = await box.run(BACKUP, [], { OWNER: owner });
+      expect(result.ok, result.output).toBe(true);
+      const calls = (await box.calls()).slice(before);
+      const helpers = calls.filter((line) => line.includes('--user 0'));
+      expect(helpers).toHaveLength(owner === '1001' ? 1 : 0);
+      if (helpers.length)
+        expect(helpers[0]).toMatch(/--network none .*worker:r2 .*chown 1000 \/backup\/files/);
+      expect(calls.join(' ')).toMatch(/files.cli.js recover .*files.cli.js copy/);
+    }
+  });
+
+  it('hides the backup path on a failed host output redirection', async () => {
+    const box = await sandbox();
+    const stamp = '20990101T000000Z.1';
+    await mkdir(join(box.backups, 'files-' + stamp + '.unfinished.partial'));
+    await writeFile(
+      join(box.root, 'bin/date'),
+      `#!/bin/bash
+if [[ "$*" == *%N* ]]; then echo ${stamp}; else exec /usr/bin/date "$@"; fi
+`,
+      { mode: 0o755 },
+    );
+    const result = await box.run(BACKUP);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('file operation failed');
+    expect(result.output).not.toContain(box.backups);
+  });
+
+  it('documents and resumes a first upgrade that ran out of time with a legacy worker', async () => {
+    const box = await sandbox();
+    const args = ['--installing', 'r1'];
+    const legacy = { OLD_WORKER: 'r2' };
+    const first = await box.run(BACKUP, args, { ...legacy, COPY_CODE: '22' });
+    expect(first.ok).toBe(false);
+    expect(first.output).toContain('Repeat the release');
+    expect((await box.run(BACKUP, args, { ...legacy, EXPECT_PROGRESS: '1' })).ok).toBe(true);
+    const readme = (await readFile(fromRoot('README.md'), 'utf8')).replace(/\s+/g, ' ');
+    expect(readme).toMatch(/повторите выпуск.*готовых копий.*вручную.*5 часов/);
+  });
+
+  it.each(['.unfinished', '.list', '.dump', '.jsonl'])(
+    'hides paths when renaming %s fails',
+    async (ext) => {
+      const box = await sandbox();
+      await writeFile(
+        join(box.root, 'bin/mv'),
+        `#!/bin/bash
+if [[ "$*" == *"$FAIL_RENAME.partial"* ]]; then echo "$*" >&2; exit 1; fi
+exec /usr/bin/mv "$@"
+`,
+        { mode: 0o755 },
+      );
+      const result = await box.run(BACKUP, [], { FAIL_RENAME: ext });
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('error:');
+      expect(result.output).not.toContain(box.backups);
+    },
+  );
+
   it.each(['20', '21', '22', '23'])(
     'keeps and uploads the pair, reports /fail and publishes no manifest on file exit %s',
     async (code) => {
@@ -368,10 +488,15 @@ describe('backup and restore', { timeout: 15_000 }, () => {
     ].map((s) => calls.findIndex((line) => line.includes(s)));
     expect(steps).not.toContain(-1);
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
-    const limit = Number(tool[2]!.match(/copy \S+ (\d+)/)![1]);
+    const limit = Number(
+      tool.find((line) => line.includes('files.cli.js copy'))!.match(/copy \S+ (\d+)/)![1],
+    );
     expect(limit).toBeGreaterThanOrEqual(start + 900);
     expect(limit).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 900);
-    expect(tool.filter((line) => line.includes(String(limit)))).toHaveLength(3);
+    const deadlines = tool.filter((line) => / copy | finish /.test(line));
+    expect(deadlines).toHaveLength(3);
+    expect(Number(deadlines[1]!.split(' ').at(-3))).toBeGreaterThanOrEqual(limit);
+    expect(deadlines[2]!.split(' ').at(-1)).toBe(deadlines[1]!.split(' ').at(-3));
     expect(await box.list()).toContainEqual(expect.stringMatching(/^files-.*\.list\.enc$/));
     expect((await box.list()).join(' ')).not.toMatch(/unfinished|partial/);
     expect(await readFile(join(box.root, 'override'), 'utf8')).toContain('mem_limit: 512m');
@@ -416,12 +541,13 @@ describe('backup and restore', { timeout: 15_000 }, () => {
     for (const result of results) expect(result.ok, result.output).toBe(true);
     const calls = (await box.calls()).filter((line) => line.includes('files.cli.js'));
     expect(calls.map((line) => line.split('files.cli.js ')[1]!.split(' ')[0])).toEqual(
-      Array(2).fill(['capabilities', 'copy', 'copy', 'finish', 'prune']).flat(),
+      Array(2).fill(['capabilities', 'recover', 'copy', 'copy', 'finish', 'prune']).flat(),
     );
-    const limit = Number(calls[1]!.match(/copy \S+ (\d+)/)![1]);
+    const limit = Number(calls[2]!.match(/copy \S+ (\d+)/)![1]);
     expect(limit).toBeGreaterThanOrEqual(start + 18000);
     expect(limit).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 18000);
-    for (const line of calls.slice(1, 4)) expect(line).toContain(String(limit));
+    expect(Number(calls[3]!.split(' ').at(-3))).toBeGreaterThanOrEqual(limit);
+    expect(calls[4]!.split(' ').at(-1)).toBe(calls[3]!.split(' ').at(-3));
   });
 
   it('run the deployed release, whatever tag the caller carries', async () => {
@@ -721,7 +847,7 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
       'RENAME TO "wedding_replaced_',
       ' up -d ',
       'files.cli.js recover',
-    ].map((text) => calls.findIndex((call) => call.includes(text)));
+    ].map((text) => calls.findLastIndex((call) => call.includes(text)));
     expect(steps).not.toContain(-1);
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
     expect(calls[steps[3]!]).toContain('-e DATABASE_URL ');
@@ -759,16 +885,79 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
     expect(absent.output).toContain('--without-files');
     expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
     expect((await box.restore({}, ['--yes', '--without-files'])).ok).toBe(true);
+    expect((await box.calls()).join(' ')).toMatch(
+      /journal.cli.js import .*files.cli.js expire .*RENAME TO/,
+    );
+  });
+
+  it.each(['original', 'newer', 'current'])(
+    'stops before replay on a failed %s read, even exit 75',
+    async (fail) => {
+      const box = await prepared();
+      await writeFile(join(box.backups, 'journal-20990101T000000Z.jsonl'), 'newer');
+      await writeFile(
+        join(box.root, 'bin/cat'),
+        `#!/bin/bash
+case "$1" in
+  */journal-2099*) part=newer ;;
+  */journal-*) part=original ;;
+  */tmp.*) if grep -q '^{"by":' "$1"; then part=current; fi ;;
+esac
+if [ "$part" = "$BAD_READ" ]; then echo "$1" >&2; exit 75; fi
+exec /bin/cat "$@"
+`,
+        { mode: 0o755 },
+      );
+      const result = await box.restore({ BAD_READ: fail });
+      expect(result.ok).toBe(false);
+      expect(result.output).not.toContain(box.backups);
+      expect((await box.calls()).join(' ')).not.toMatch(/journal.cli.js import|RENAME TO/);
+      expect(await box.world()).toEqual(untouched);
+    },
+  );
+
+  it('maps import exit 75 to a fatal failure before executing replay', async () => {
+    const box = await prepared();
+    expect((await box.restore()).ok).toBe(true);
+    const command = (await box.calls())
+      .find((line) => line.includes('journal.cli.js import'))!
+      .split(' sh -c ')[1]!;
+    await expect(
+      promisify(execFile)('bash', ['-c', 'node() { return 75; }; ' + command]),
+    ).rejects.toMatchObject({ code: 1 });
+  });
+
+  it('does not print the private backup path on a failed restore marker rename', async () => {
+    const box = await prepared();
+    await writeFile(join(box.root, 'bin/mv'), '#!/bin/bash\necho "$*" >&2; exit 1\n', {
+      mode: 0o755,
+    });
+    const result = await box.restore();
+    expect(result.ok).toBe(false);
+    expect(result.output).not.toContain(box.backups);
   });
 
   it('authenticates the saved journal but accepts a newer one', async () => {
     const box = await prepared();
     const journal = (await box.list()).find((n) => n.endsWith('.jsonl'))!;
+    const original = await readFile(join(box.backups, journal), 'utf8');
     await writeFile(join(box.backups, journal), 'different');
     expect((await box.restore()).ok).toBe(false);
     expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
-    await writeFile(join(box.backups, 'journal-20990101T000000Z.jsonl'), 'newer');
+    const newer = join(box.backups, 'journal-20990101T000000Z.jsonl');
+    await writeFile(newer, '');
+    expect((await box.restore()).ok).toBe(false);
+    await writeFile(join(box.backups, journal), original);
+    const replayed = () => readFile(join(box.root, 'replayed'), 'utf8');
+    expect((await box.restore({ RESTORE_DB: 'drill' }, [])).ok).toBe(true);
+    expect(await replayed()).toContain(original);
+    await writeFile(newer, 'newer');
     expect((await box.restore()).ok).toBe(true);
+    expect((await replayed()).split('\n').filter(Boolean)).toEqual([
+      original.trim(),
+      'newer',
+      original.trim(),
+    ]);
   });
 
   it.each<Record<string, string>>([

@@ -229,6 +229,30 @@ esac
 }
 
 describe('release state on a stand', { timeout: 30_000 }, () => {
+  it.each(['deploy', 'rollback'])(
+    'holds the settings lock through direct stand %s and reuses fd 8',
+    async (script) => {
+      const box = await stand();
+      await box.write(state + 'current', 'r2\n');
+      await box.write(state + 'previous', 'r1\n');
+      await box.write('bin/flock', '#!/bin/bash\nexec /usr/bin/flock -n "$@"\n', 0o755);
+      await box.write(
+        'locked.sh',
+        `#!/bin/bash
+exec 7<.
+/usr/bin/flock 7 || exit 1
+if [ "$1" = inherited ]; then exec 8<&7; fi
+exec scripts/deploy/${script}.sh r1
+`,
+      );
+      expect((await box.exec('locked.sh', {}, ['competing'])).ok).toBe(false);
+      expect(await box.read('docker.log')).toBe('');
+      const nested = await box.exec('locked.sh', {}, ['inherited']);
+      expect(nested.ok, nested.output).toBe(true);
+      expect(await box.read(state + 'current')).toBe('r1\n');
+    },
+  );
+
   it('uses the overlay from the file even with the production project name', async () => {
     const box = await stand();
     await box.write(

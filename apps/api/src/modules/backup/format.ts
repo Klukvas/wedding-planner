@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { isUpload } from './selection.js';
 
 export const FORMAT = 1;
+export const MAX_LIST_BYTES = 64 * 1024 ** 2;
 export class InvalidList extends Error {}
 export class NoRoom extends Error {}
 export class OutOfTime extends Error {}
@@ -40,6 +41,10 @@ export type Entry = z.infer<typeof entry>;
 export type List = z.infer<typeof schema>;
 export type Manifest = Extract<List, { kind: 'manifest' }>;
 export type Facts = z.infer<typeof facts>;
+
+function checksumOf(json: string) {
+  return createHash('sha256').update(json).digest('hex');
+}
 
 export function digest(data: Buffer): Facts {
   return { bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') };
@@ -93,23 +98,27 @@ export class Codec {
     const cipher = createDecipheriv('aes-256-gcm', this.secret, data.subarray(0, 12));
     cipher.setAAD(Buffer.from(name));
     cipher.setAuthTag(data.subarray(-16));
-    return Buffer.concat([cipher.update(data.subarray(12, -16)), cipher.final()]);
+    const body = cipher.update(data.subarray(12, -16));
+    cipher.final(); // GCM authenticates here, with no trailing plaintext.
+    return body;
   }
 
   encode(list: List) {
     const valid = validate(list, !!this.secret);
-    const json = Buffer.from(JSON.stringify(valid));
-    // Even the unencrypted stand should detect accidental changes to a valid JSON value.
-    if (!this.secret)
-      return Buffer.from(JSON.stringify({ ...valid, checksum: digest(json).sha256 }));
-    return this.seal(json, 'list');
+    const json = JSON.stringify(valid);
+    // Append the checksum without serializing the entire list twice.
+    const encoded = this.secret
+      ? this.seal(Buffer.from(json), 'list')
+      : Buffer.from(`${json.slice(0, -1)},"checksum":"${checksumOf(json)}"}`);
+    if (encoded.length > MAX_LIST_BYTES) throw new InvalidList();
+    return encoded;
   }
   decode(data: Buffer): List {
     try {
       const json = JSON.parse(this.open(data, 'list').toString('utf8'));
       if (this.secret) return validate(json, true);
       const { checksum, ...value } = json;
-      if (checksum !== digest(Buffer.from(JSON.stringify(value))).sha256) throw new InvalidList();
+      if (checksum !== checksumOf(JSON.stringify(value))) throw new InvalidList();
       return validate(value, false);
     } catch {
       throw new InvalidList();
@@ -140,8 +149,8 @@ export function verify(
     list.kind !== 'manifest' ||
     list.stamp !== id ||
     !same(list.dump, dump) ||
-    journalId < id ||
-    (journalId === id && !same(list.journal, journal))
+    journalId !== id ||
+    !same(list.journal, journal)
   )
     throw new InvalidList();
   return list;

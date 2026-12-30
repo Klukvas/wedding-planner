@@ -70,7 +70,11 @@ export async function sourceSizes(
           if (!item.Key || item.Size === undefined) throw new Error();
           if (selected(item.Key)) sizes.set(item.Key, item.Size);
         }
-        if (page.IsTruncated && !page.NextContinuationToken) throw new Error();
+        if (
+          page.IsTruncated &&
+          (!page.NextContinuationToken || page.NextContinuationToken === token)
+        )
+          throw new Error();
         token = page.NextContinuationToken;
       } while (token);
     } finally {

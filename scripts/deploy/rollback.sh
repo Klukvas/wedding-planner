@@ -5,6 +5,7 @@
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 require_release_entry
+lock_settings
 
 state=$(state_dir)
 current=$(current_release "$state" "$stack_target")

@@ -20,7 +20,7 @@ import {
   type List,
 } from './format.js';
 import { input, number } from './input.js';
-import { missingCopies, recover, restore } from './restore.js';
+import { expireExports, missingCopies, recover, restore, syncStorage } from './restore.js';
 import { retention } from './retention.js';
 import { coverage, live } from './selection.js';
 import { sourceSizes, storage } from './source.js';
@@ -85,37 +85,48 @@ async function main() {
     console.log(FORMAT);
     return;
   }
+  if (command === 'expire') {
+    exact(0);
+    const source = storage(loadConfig().storage);
+    report({ expired: await expireExports(database(), new Set(await source.list())) });
+    syncStorage(source);
+    return;
+  }
   if (command === 'recover') {
     exact(0);
     report({ removed: await recover(root, database(), storage(loadConfig().storage)) });
     return;
   }
-  const raw = await buffer(process.stdin);
+
   if (command === 'prune') {
     if (args[0] === '--plan') {
       exact(2);
-      console.log(retention(raw.toString('utf8'), new Date(number(args[1]) * 1000)));
+      console.log(
+        retention((await buffer(process.stdin)).toString('utf8'), new Date(number(args[1]) * 1000)),
+      );
       return;
     }
     exact(1);
-    const { lists } = input(raw, number(args[0]));
-    report({ removed: await local.prune(lists) });
+    const { lists } = await input(process.stdin);
+    report({ removed: await local.prune(lists(number(args[0]))) });
     return;
   }
   const id = stamp.parse(args[0]);
   if (command === 'copy') {
     const second = flag('--second');
     exact(3);
-    const { codec, lists } = input(raw, number(args[2]));
+    const { codec, list, lists } = await input(process.stdin);
+    const count = number(args[2]);
+    if (second && !count) throw new InvalidList();
     const target = env.BACKUP_S3_BUCKET ? 'bucket' : 'local';
     if ((target === 'bucket' || env.DEPLOY_TARGET === 'production') && !codec.overhead)
       throw new InvalidList();
-    const entries: Entry[] = [];
+    let entries: Entry[] = [];
     if (second) {
-      const first = lists.shift();
-      if (first?.kind !== 'unfinished' || first.stamp !== id || first.location !== target)
+      const first = await list();
+      if (first.kind !== 'unfinished' || first.stamp !== id || first.location !== target)
         throw new InvalidList();
-      entries.push(...first.entries);
+      entries = first.entries;
     }
     try {
       await before(args[1]!, async (signal) => {
@@ -129,7 +140,9 @@ async function main() {
           sizes,
           copies: location(target),
           codec,
-          previous: lists,
+          previous: lists(count - Number(second), () => {
+            process.exitCode = 24;
+          }),
           entries,
           signal,
         });
@@ -142,13 +155,16 @@ async function main() {
     return;
   }
 
-  const { codec, lists, sql } = input(raw, 1, command === 'finish');
-  const list = lists[0]!;
+  const reader = await input(process.stdin);
+  const { codec } = reader;
+  const list = await reader.list();
+  if (command !== 'finish') await reader.end();
   if (list.stamp !== id) throw new InvalidList();
   const file = (i: number) => facts.parse({ bytes: number(args[i]), sha256: args[i + 1] });
   if (command === 'finish') {
     if (args.length !== 5) exact(6);
     if (list.kind !== 'unfinished') throw new InvalidList();
+    const sql = await reader.sql();
     const checkCoverage = async () => coverage(dumpRows(sql), list.entries, await live(database()));
     const gone =
       args[5] === undefined ? await checkCoverage() : await before(args[5], checkCoverage);

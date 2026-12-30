@@ -88,6 +88,20 @@ const LIST = `<?xml version="1.0"?><ListBucketResult xmlns="http://s3.amazonaws.
 const deleted = (errors: string) =>
   `<?xml version="1.0"?><DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">${errors}</DeleteResult>`;
 
+it.each(['', 'same'])('rejects truncated listings without a new token (%s)', async (token) => {
+  let calls = 0;
+  const storage = await s3((_request, response) => {
+    const next = token ? `<NextContinuationToken>${token}</NextContinuationToken>` : '';
+    response.end(
+      ++calls <= 2
+        ? LIST.replace('false', 'true').replace('<Contents>', next + '<Contents>')
+        : LIST,
+    );
+  });
+  await expect(storage.list()).rejects.toThrow();
+  expect(calls).toBe(token ? 2 : 1);
+});
+
 describe('removing a folder', () => {
   const answering = (errors: string) =>
     s3((request, response) => {

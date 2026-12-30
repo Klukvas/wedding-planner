@@ -8,6 +8,8 @@ import { Bucket } from '../../src/modules/backup/bucket.js';
 import { Local, reserve, versionKey } from '../../src/modules/backup/copies.js';
 import { copyPass } from '../../src/modules/backup/copy.js';
 import { Codec, NoRoom, unfinished, type Entry } from '../../src/modules/backup/format.js';
+import { Readable } from 'node:stream';
+import { input } from '../../src/modules/backup/input.js';
 import { retention } from '../../src/modules/backup/retention.js';
 import { FsStorage } from '../../src/providers/storage/fs.js';
 
@@ -178,4 +180,56 @@ it('requires a second look after not_found and propagates other failures', async
   await expect(pass()).rejects.toThrow('not_found');
   get.mockRejectedValue(new Error('failed'));
   await expect(pass()).rejects.toThrow('failed');
+});
+
+it.each([true, false])(
+  'replaces a same-size damaged local copy (encrypted %s)',
+  async (encrypted) => {
+    const format = encrypted ? codec : new Codec(Buffer.alloc(0));
+    const source = new FsStorage(await directory());
+    await source.put(key, data);
+    const copies = new Local(await directory());
+    const { entry, body } = format.pack(key, Buffer.from(data), new Date(time));
+    body[0] = body[0]! ^ 1;
+    await copies.put(entry, body);
+    const entries: Entry[] = [];
+    await copyPass({
+      source,
+      sizes,
+      copies,
+      codec: format,
+      entries,
+      signal,
+      previous: [unfinished(stamp, 'local', [entry])],
+    });
+    expect(entries[0]!.copy).not.toBe(entry.copy);
+    expect(format.unpack(entries[0]!, await copies.get(entries[0]!))).toEqual(data);
+    const second = [entry];
+    await copyPass({ source, sizes, copies, codec: format, entries: second, signal, previous: [] });
+    expect(second).toHaveLength(1);
+    expect(second[0]!.copy).not.toBe(entry.copy);
+  },
+);
+
+it('skips damaged history during copy but never sweeps after an unreadable frame', async () => {
+  const source = new FsStorage(await directory());
+  await source.put(key, data);
+  const copies = new Local(await directory());
+  const entries: Entry[] = [];
+  const wire = () => input(Readable.from([Buffer.from('0\n3\nbad4\ncut')]));
+  const warn = vi.fn();
+  const reader = await wire();
+  await copyPass({
+    source,
+    sizes,
+    copies,
+    codec: reader.codec,
+    entries,
+    signal,
+    previous: reader.lists(2, warn),
+  });
+  expect(warn).toHaveBeenCalledTimes(2);
+  expect(entries).toHaveLength(1);
+  await expect(copies.prune((await wire()).lists(2))).rejects.toThrow();
+  expect((await copies.inventory()).size).toBe(1);
 });

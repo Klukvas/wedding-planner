@@ -648,19 +648,31 @@ The test stand is ready: https://stand.example (the mailbox password is in ${box
   expect(await box.read(file)).toBe(settings);
 });
 
-it('checks the stand backup under the receiver lock without waiting for a separate service', async () => {
+it('checks the stand backup under the installer lock without waiting for a separate service', async () => {
   const box = await server(dirs);
-  await mkdir(box.path('proc/self/fd'), { recursive: true });
-  await symlink(box.root, box.path('proc/self/fd/8'));
+  await mkdir(box.path('proc/self'), { recursive: true });
+  await symlink('/proc/self/fd', box.path('proc/self/fd'));
   await box.write(
     'scripts/deploy/deploy.sh',
     '#!/bin/bash\nmkdir -p var/releases\necho "$1" >var/releases/current\n',
   );
   await mkdir(box.path('scripts/backup'));
-  await box.write('scripts/backup/backup.sh', '#!/bin/bash\necho "backup $*" >>calls\n', 0o755);
+  await box.write(
+    'scripts/backup/backup.sh',
+    '#!/bin/bash\nflock -n 8 || exit 1\necho "backup $*" >>calls\n',
+    0o755,
+  );
   const result = await box.run([], { CI: '1' }, ['test-stand.sh', 'stand.example', 'r2']);
   expect(result.ok, result.output).toBe(true);
   const calls = await box.read('calls');
   expect(calls).toContain('backup --installing r2');
   expect(calls).not.toContain('systemctl start ');
+});
+
+it('locks the stand before creating its settings', async () => {
+  const box = await server(dirs);
+  await box.write('bin/flock', '#!/bin/bash\nexit 1\n', 0o755);
+  const result = await box.run([], { CI: '1' }, ['test-stand.sh', 'stand.example', 'r2']);
+  expect(result.ok).toBe(false);
+  expect(exists(box, file)).toBe(false);
 });

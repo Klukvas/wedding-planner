@@ -1,4 +1,4 @@
-import { Codec, InvalidList, type List } from './format.js';
+import { Codec, InvalidList, MAX_LIST_BYTES } from './format.js';
 
 export function number(value: string | undefined) {
   if (!value || !/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value)))
@@ -6,20 +6,72 @@ export function number(value: string | undefined) {
   return Number(value);
 }
 
-/** Each frame is a decimal byte count, LF, then exactly those bytes. No shell variable holds binary. */
-export function input(data: Buffer, count: number, withSql = false) {
-  let offset = 0;
-  function frame() {
-    const end = data.indexOf(10, offset);
-    if (end < 0) throw new InvalidList();
-    const length = number(data.toString('latin1', offset, end));
-    offset = end + 1 + length;
-    if (offset > data.length) throw new InvalidList();
-    return data.subarray(end + 1, offset);
+/** A decimal byte count, LF, then exactly those bytes. Never buffer the rest of the pipe. */
+export async function input(source: AsyncIterable<Buffer>) {
+  const chunks = source[Symbol.asyncIterator]();
+  let chunk: Buffer = Buffer.alloc(0);
+  let scratch = Buffer.alloc(0);
+  async function more() {
+    while (!chunk.length) {
+      const next = await chunks.next();
+      if (next.done) return false;
+      chunk = next.value;
+    }
+    return true;
   }
-  const codec = new Codec(frame());
-  const lists: List[] = [];
-  for (let i = 0; i < count; i++) lists.push(codec.decode(frame()));
-  if (!withSql && offset !== data.length) throw new InvalidList();
-  return { codec, lists, sql: data.toString('utf8', offset) };
+  async function frame(limit = MAX_LIST_BYTES) {
+    let header = '';
+    for (;;) {
+      if (!(await more())) throw new InvalidList();
+      const byte = chunk[0]!;
+      chunk = chunk.subarray(1);
+      if (byte === 10) break;
+      if (header.length >= 8) throw new InvalidList();
+      header += String.fromCharCode(byte);
+    }
+    const size = number(header);
+    if (size > limit) throw new InvalidList();
+    // The codec consumes each frame synchronously. Reuse its allocation across the window.
+    if (scratch.length < size) scratch = Buffer.allocUnsafe(size);
+    const data = scratch.subarray(0, size);
+    for (let at = 0; at < size;) {
+      if (!(await more())) throw new InvalidList();
+      const n = chunk.copy(data, at);
+      chunk = chunk.subarray(n);
+      at += n;
+    }
+    return data;
+  }
+  const codec = new Codec(await frame(1024 ** 2));
+  async function end() {
+    if (await more()) throw new InvalidList();
+  }
+  async function* lists(count: number, warn?: () => void) {
+    try {
+      for (let i = 0; i < count; i++) {
+        const data = await frame();
+        try {
+          yield codec.decode(data);
+        } catch (error) {
+          if (!warn || !(error instanceof InvalidList)) throw error;
+          warn();
+        }
+      }
+      await end();
+    } catch (error) {
+      // Lost framing in optional history: no further candidate is safe to use.
+      if (!warn || !(error instanceof InvalidList)) throw error;
+      warn();
+      while (await more()) chunk = Buffer.alloc(0);
+    }
+  }
+  async function sql() {
+    const tail: Buffer[] = [];
+    while (await more()) {
+      tail.push(chunk);
+      chunk = Buffer.alloc(0);
+    }
+    return Buffer.concat(tail).toString('utf8');
+  }
+  return { codec, list: async () => codec.decode(await frame()), lists, end, sql };
 }
