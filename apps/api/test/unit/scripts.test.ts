@@ -85,6 +85,7 @@ elif command == 'copy':
 elif command == 'finish':
     assert frame() == b'progress' and stream.read() == b'table\n'
     assert args[1] == str((root / 'backups' / ('db-' + args[0] + '.dump' + ('.enc' if key else ''))).stat().st_size)
+    if int(args[3]) > ${MAX_JOURNAL_BYTES}: sys.exit(25)
     print(json.dumps(args[:5]))
 else:
     try: facts = json.loads(frame())
@@ -97,12 +98,18 @@ assert not stream.read()
 const DOCKER = `#!/usr/bin/env bash
 echo "tag=\${IMAGE_TAG:-unset} $*" >>"$DOCKER_LOG"
 state=$(dirname "$DOCKER_LOG")
+override=
 if [[ "$*" == *files.cli.js* ]]; then
   if [[ "$*" == *" -e BACKUP_S3_BUCKET "* && -n "$SCAN_ARGS" ]]; then
     [ -n "$BACKUP_S3_ACCESS_KEY_ID" ] && [ -n "$BACKUP_S3_SECRET_ACCESS_KEY" ] || exit 91
   fi
+  override=override
+elif [[ "$*" == *'journal.cli.js import'* ]]; then
+  override=replay-override
+fi
+if [ -n "$override" ]; then
   for arg in "$@"; do
-    if [[ $arg == */tmp.* && -f $arg ]]; then cat "$arg" >>"$state/override"; fi
+    if [[ $arg == */tmp.* && -f $arg ]]; then cat "$arg" >>"$state/$override"; fi
   done
 fi
 if [[ "$*" == *" -e DATABASE_URL "* ]]; then
@@ -587,11 +594,11 @@ exec /usr/bin/mv "$@"
     'warns from half the journal limit (offset %i) without failing monitoring',
     async (offset) => {
       const box = await monitored();
-      const bytes = MAX_JOURNAL_BYTES / 2 + offset;
+      const bytes = 8 * 1024 ** 2 + offset;
       const result = await box.run(BACKUP, [], { JOURNAL_BYTES: String(bytes) });
       expect(result.ok, result.output).toBe(true);
       expect(result.output.includes('warning: deletion journal')).toBe(offset >= 0);
-      if (offset >= 0) expect(result.output).toContain('restore limit of ' + MAX_JOURNAL_BYTES);
+      if (offset >= 0) expect(result.output).toContain('restore limit 16 MiB');
       expect(await box.list()).toContainEqual(expect.stringMatching(/\.list\.enc$/));
       expect(await readFile(join(box.root, 'pings'), 'utf8')).not.toContain('/fail');
     },
@@ -599,7 +606,7 @@ exec /usr/bin/mv "$@"
 
   it('keeps the pair and reports a failed file step when the journal exceeds the restore limit', async () => {
     const box = await monitored();
-    const result = await box.run(BACKUP, [], { FAIL_AT: 'files.cli.js finish', FAIL_CODE: '25' });
+    const result = await box.run(BACKUP, [], { JOURNAL_BYTES: String(16 * 1024 ** 2 + 1) });
     expect(result.ok).toBe(false);
     expect(result.output).toContain('deletion journal exceeds the restore size limit');
     expect((await box.list()).join(' ')).not.toMatch(/\.list|\.partial/);
@@ -1172,7 +1179,9 @@ exec /bin/cat "$@"
         : ['--yes'];
       const result = await box.restore({}, args);
       expect(result.ok).toBe(false);
-      expect(result.output).toContain('journal-' + stamp + '.jsonl is too large for this release');
+      expect(result.output).toContain(
+        'journal-' + stamp + '.jsonl is too large for this release (limit 16 MiB)',
+      );
       expect(result.output).not.toContain(box.root);
       expect((await box.calls()).join(' ')).not.toMatch(
         / stop |CREATE DATABASE|files.cli.js recover/,
@@ -1521,8 +1530,13 @@ exec /bin/cat "$@"
     expect(calls).not.toMatch(/files\.cli\.js recover|100-200| stop |:rw /);
     expect(await readFile(join(box.backups, 'files', 'restore.log'), 'utf8')).toBe('pending');
     const override = await readFile(join(box.root, 'override'), 'utf8');
+    expect(override).toContain('mem_limit: 512m');
     expect(override).toContain('type: tmpfs');
     expect(override).toContain("S3_SECRET_ACCESS_KEY: ''");
+    const replay = await readFile(join(box.root, 'replay-override'), 'utf8');
+    expect(replay).toContain('type: tmpfs');
+    expect(replay).toContain("S3_SECRET_ACCESS_KEY: ''");
+    expect(replay).not.toContain('mem_limit');
   });
 
   it('touches nothing live until the dump is restored into a database of its own', async () => {

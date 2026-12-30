@@ -11,7 +11,7 @@ import { isUpload } from './selection.js';
 
 export const FORMAT = 1;
 export const MAX_LIST_BYTES = 64 * 1024 ** 2;
-export const MAX_JOURNAL_BYTES = 64 * 1024 ** 2;
+export const MAX_JOURNAL_BYTES = 16 * 1024 ** 2;
 export class InvalidList extends Error {}
 export class NoRoom extends Error {}
 export class OutOfTime extends Error {}

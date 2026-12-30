@@ -264,7 +264,7 @@ cleanup() {
   if [ "$writer" != blocked ]; then remove_runs; fi
   # Also covers an uncertain swap or a committed restore that still needs recovery.
   finish_writer
-  rm -f "$file_override" 2>/dev/null
+  rm -f "$file_override" "$storage_override" 2>/dev/null
   [ -z "${log:-}" ] || [ "$log" = /dev/null ] || rm -f "$log" 2>/dev/null
 }
 trap cleanup EXIT
@@ -281,7 +281,7 @@ journal_limit=$(file_cli capabilities --journal-limit </dev/null) &&
 check_journal_size() {
   local bytes
   bytes=$(stat -Lc %s -- "$1" 2>/dev/null) || die "cannot check the size of $2"
-  [ "$bytes" -le "$journal_limit" ] || die "$2 is too large for this release"
+  [ "$bytes" -le "$journal_limit" ] || die "$2 is too large for this release (limit $((journal_limit / 1048576)) MiB)"
 }
 
 # Check both directories before recovery, even for unselected or unreadable snapshots.
