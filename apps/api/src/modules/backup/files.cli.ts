@@ -101,13 +101,28 @@ async function main() {
   if (command === 'capabilities') {
     if (flag('--restore')) {
       const probe = flag('--probe');
+      const replay = flag('--replay');
       exact(0);
-      console.log(FORMAT, MAX_JOURNAL_BYTES, ...(probe ? ['probe'] : []));
+      console.log(
+        FORMAT,
+        MAX_JOURNAL_BYTES,
+        ...(probe ? ['probe'] : []),
+        ...(replay ? ['replay'] : []),
+      );
       return;
     }
     const limit = flag('--journal-limit');
     exact(0);
     console.log(limit ? MAX_JOURNAL_BYTES : FORMAT);
+    return;
+  }
+  if (command === 'verify-replay') {
+    exact(0);
+    const { verifyReplay } = await import('./journal.js');
+    const reader = await input(process.stdin);
+    const data = await reader.journal('verified deletion journal');
+    await reader.end();
+    report({ verified: await verifyReplay(database(), data) });
     return;
   }
   if (command === 'probe') {

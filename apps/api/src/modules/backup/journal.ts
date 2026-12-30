@@ -3,7 +3,7 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual, toUSVString } from 'node:util';
 import { AppError } from '@wp/core/errors';
-import { DeletionKind, Prisma } from '@wp/db';
+import { DeletionKind, Prisma, type Db } from '@wp/db';
 import { z } from 'zod';
 import type { AppConfig } from '../../config/env.js';
 import type { StorageProvider } from '../../providers/storage/storage.js';
@@ -133,6 +133,86 @@ function* parse(
 // would multiply replay memory by the number of backups.
 function read(line: string) {
   return parseJournal(line)[0]!;
+}
+
+async function checkBatch(db: Db, entries: JournalEntry[]) {
+  const rows = await db.deletionRequest.findMany({
+    where: { id: { in: entries.map((e) => e.id) } },
+    select: {
+      id: true,
+      kind: true,
+      weddingId: true,
+      studioId: true,
+      userId: true,
+      guestId: true,
+      // A fallback file worker can be newer than the release that migrated the copy.
+      dayContactId: entries.some((e) => e.kind === 'day_contact'),
+      executedAt: true,
+      cancelledAt: true,
+    },
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  for (const entry of entries) {
+    const row = byId.get(entry.id);
+    // Replay merges each outcome independently and skips execution when both are set.
+    // Only the kind's target fields identify the subject. Older lines can omit other fields.
+    if (
+      !row ||
+      row.kind !== entry.kind ||
+      targets[entry.kind].some((field) => row[field] !== entry[field]) ||
+      (row.executedAt && row.cancelledAt) ||
+      (entry.executedAt && row.executedAt?.getTime() !== entry.executedAt.getTime()) ||
+      (entry.cancelledAt && !row.cancelledAt)
+    )
+      throw new InvalidList();
+  }
+
+  // Check the resulting subjects too, including requests already settled in the dump.
+  const done = (kind: DeletionKind) => rows.filter((row) => row.kind === kind && row.executedAt);
+  const weddings = done('wedding').map((e) => e.weddingId!);
+  const studios = done('studio').map((e) => e.studioId!);
+  const users = done('account').map((e) => e.userId!);
+  const guests = done('guest').map((e) => ({ weddingId: e.weddingId!, id: e.guestId! }));
+  const contacts = done('day_contact').map((e) => ({
+    weddingId: e.weddingId!,
+    id: e.dayContactId!,
+  }));
+  const retention = done('retention').map((e) => ({
+    id: e.weddingId!,
+    OR: [{ purgedAt: null }, { purgedAt: { lt: e.executedAt! } }],
+  }));
+  // Consent given after withdrawal is independent of the earlier note.
+  const withdrawals = done('dietary_withdrawal').map((e) => ({
+    guestId: e.guestId!,
+    consentAt: { lte: e.executedAt! },
+  }));
+  if (
+    (weddings.length && (await db.wedding.count({ where: { id: { in: weddings } } }))) ||
+    (studios.length && (await db.studio.count({ where: { id: { in: studios } } }))) ||
+    (users.length && (await db.user.count({ where: { id: { in: users } } }))) ||
+    (guests.length && (await db.guest.count({ where: { OR: guests } }))) ||
+    (contacts.length && (await db.dayContact.count({ where: { OR: contacts } }))) ||
+    (retention.length && (await db.wedding.count({ where: { OR: retention } }))) ||
+    (withdrawals.length &&
+      (await db.dietaryNote.count({ where: { text: { not: null }, OR: withdrawals } })))
+  )
+    throw new InvalidList();
+}
+
+/** Compare the import input with the restored database, independently of storage. */
+export async function verifyReplay(db: Db, data: Buffer) {
+  const batch: JournalEntry[] = [];
+  let verified = 0;
+  for (const { entry } of parse(data, new Map(), '')) {
+    batch.push(entry);
+    if (batch.length === 500) {
+      await checkBatch(db, batch);
+      verified += batch.length;
+      batch.length = 0;
+    }
+  }
+  if (batch.length) await checkBatch(db, batch);
+  return verified + batch.length;
 }
 
 // A pending request can already have an outcome in another snapshot.

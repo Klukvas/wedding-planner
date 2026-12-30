@@ -71,6 +71,10 @@ elif command == 'check' and args[0] == '--journals':
     for line in joined: sys.stdout.buffer.write(line + b'\n')
 elif command == 'check' and args == ['--live']:
     sys.stdout.buffer.write(frame() + frame())
+elif command == 'verify-replay':
+    assert not key and not args
+    assert frame() == (root / 'replayed').read_bytes()
+    if os.getenv('MISMATCH'): sys.exit(23)
 elif command == 'prune':
     assert not key and len(args) == int(args[0]) + 1
     for name in args[1:]:
@@ -130,10 +134,14 @@ if [ -n "\${SCAN_ARGS:-}" ]; then
     echo "$AWS_SECRET_ACCESS_KEY $AWS_ACCESS_KEY_ID" >&2
   fi
 fi
-# The named step fails, once, without having done anything.
+# A replay returning 75 has consumed the journal. Other injected failures precede the step.
 if [ -n "\${FAIL_AT:-}" ] && [[ "$*" == *$FAIL_AT* ]] && [ ! -e "$state/failed" ]; then
   touch "$state/failed"
-  cat >/dev/null
+  if [[ "$*" == *'journal.cli.js import'* && "$FAIL_CODE" = 75 ]]; then
+    cat >"$state/replayed"
+  else
+    cat >/dev/null
+  fi
   exit "\${FAIL_CODE:-1}"
 fi
 [ -z "\${SERVER_DIES:-}" ] || [ ! -e "$state/failed" ] || [[ "$*" != *psql* ]] || exit 2
@@ -170,11 +178,12 @@ case "$*" in
   *'pg_restore --data-only --table=StoredFile -f -'*) cat >/dev/null; echo table ;;
   *'files.cli.js capabilities') [ "$OLD_WORKER" != "$IMAGE_TAG" ] || exit 1; echo 1 ;;
   *'files.cli.js capabilities --journal-limit') [ "$NO_LIMIT" != "$IMAGE_TAG" ] || exit 1; echo ${MAX_JOURNAL_BYTES} ;;
-  *'files.cli.js capabilities --restore --probe')
+  *'files.cli.js capabilities --restore --probe --replay')
     [ "$OLD_WORKER" != "$IMAGE_TAG" ] || exit 1
     if [ "$NO_LIMIT" = "$IMAGE_TAG" ]; then echo 1
     elif [ "$NO_PROBE" = "$IMAGE_TAG" ]; then echo 1 ${MAX_JOURNAL_BYTES}
-    else echo 1 ${MAX_JOURNAL_BYTES} probe; fi ;;
+    elif [ "$NO_REPLAY" = "$IMAGE_TAG" ]; then echo 1 ${MAX_JOURNAL_BYTES} probe
+    else echo 1 ${MAX_JOURNAL_BYTES} probe replay; fi ;;
   *'files.cli.js probe'|*'files.cli.js probe --export')
     if [[ "$PROBE_STORAGE" ]]; then
       export TSX_TSCONFIG_PATH=apps/api/tsconfig.json NODE_ENV=test WP_SKIP_DOTENV=1
@@ -819,7 +828,9 @@ exec /usr/bin/mv "$@"
     expect(result.ok, result.output).toBe(true);
     const calls = await box.calls();
     const tool = calls.filter((line) => line.includes('files.cli.js'));
-    expect(tool.filter((line) => line.endsWith('capabilities --restore --probe'))).toHaveLength(2);
+    expect(
+      tool.filter((line) => line.endsWith('capabilities --restore --probe --replay')),
+    ).toHaveLength(2);
     expect(tool.slice(1).every((line) => line.startsWith('tag=r1 '))).toBe(true);
     const steps = [
       'files.cli.js copy',
@@ -1146,10 +1157,12 @@ grep -qF -f "$(dirname "$DOCKER_LOG")/ping" && echo pinged >>"$DOCKER_LOG"
     expect(calls).toContain('pinged');
     expect(calls.filter((call) => call.includes(' s3 cp '))).toHaveLength(3);
     const databaseCalls = calls.filter((call) => call.includes(' -e DATABASE_URL '));
-    expect(databaseCalls).toHaveLength(3);
+    expect(databaseCalls).toHaveLength(4);
     expect(databaseCalls[0]).toContain('migrate');
     expect(databaseCalls[1]).toContain('journal.cli.js import');
-    expect(databaseCalls[2]).toContain('files.cli.js restore');
+    expect(databaseCalls[2]).toContain('files.cli.js verify-replay');
+    expect(databaseCalls[2]).not.toMatch(/BACKUP_S3_|BACKUP_FILES_DIR/);
+    expect(databaseCalls[3]).toContain('files.cli.js restore');
     const args = await readFile(join(box.root, 'docker.log.args'), 'utf8');
     for (const marker of [password, ping, id, key, 'a passphrase']) {
       expect((args + calls.join(' ') + backup.output + restore.output).includes(marker!)).toBe(
@@ -1252,6 +1265,7 @@ const STEPS = [
   ['reading the safety copy back', 'pg_restore -f /dev/null'],
   ['checking the live journal', 'files.cli.js check --live'],
   ['replaying the journal', 'journal.cli.js import'],
+  ['comparing the replay with the verified journal', 'files.cli.js verify-replay'],
   ['putting back files', 'files.cli.js restore'],
   ['swapping the databases', 'RENAME TO "wedding_replaced_'],
   ['starting the application', 'up -d --wait'],
@@ -1419,6 +1433,53 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
     expect((await box.calls()).join(' ')).not.toMatch(/ recover| stop |CREATE DATABASE/);
   });
 
+  it('selects a worker that can compare the replay even if the current one has the live probe', async () => {
+    const box = await prepared([]);
+    await writeFile(join(box.root, 'releases/previous'), 'r1\n');
+    const result = await box.restore({ NO_REPLAY: 'r2' });
+    expect(result.ok, result.output).toBe(true);
+    const calls = await box.calls();
+    expect(calls.find((line) => line.includes('journal.cli.js import'))).toMatch(/^tag=r2 /);
+    expect(calls.find((line) => line.includes('files.cli.js verify-replay'))).toMatch(/^tag=r1 /);
+  });
+
+  it.each([
+    ['live', false, false, false],
+    ['live with exit 75', false, false, true],
+    ['live without files', false, true, false],
+    ['rehearsal', true, false, false],
+    ['rehearsal with exit 75', true, false, true],
+    ['rehearsal without files', true, true, false],
+  ] as const)(
+    'stops before file work and swap on a journal mismatch (%s)',
+    async (_, scratch, legacy, unconfirmed) => {
+      const box = await prepared([]);
+      if (legacy) await rm(box.dump.replace('/db-', '/files-').replace('.dump', '.list'));
+      const result = await box.restore(
+        {
+          LIVE_JOURNAL: 'live-only',
+          MISMATCH: '1',
+          ...(scratch ? { RESTORE_DB: 'drill' } : {}),
+          ...(unconfirmed ? { FAIL_AT: 'journal.cli.js import', FAIL_CODE: '75' } : {}),
+        },
+        [...(scratch ? [] : ['--yes']), ...(legacy ? ['--without-files'] : [])],
+      );
+      expect(result.ok).toBe(false);
+      expect(result.output).toMatch(
+        /verified deletion journal.*storage responses for journal\/deletions.jsonl.*repeat the restore/,
+      );
+      const calls = (await box.calls()).join(' ');
+      expect(calls).toMatch(
+        /journal.cli.js import .* -e DATABASE_URL .*files.cli.js verify-replay/,
+      );
+      expect(calls).not.toMatch(/files.cli.js (restore|expire)|RENAME TO|reconcile.cli.js/);
+      if (scratch) expect(calls).not.toMatch(/ stop | up /);
+      else expect(calls).toMatch(/ stop web api worker .*verify-replay .* up -d --wait/);
+      expect(await box.world()).toEqual(untouched);
+      expect(await box.list()).not.toContain('.restore-run');
+    },
+  );
+
   it('checks before stopping, puts back after replay, then clears the record against the live database', async () => {
     const box = await prepared();
     const result = await box.restore();
@@ -1428,6 +1489,7 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
       'files.cli.js check --journals',
       'stop web api worker',
       'journal.cli.js import',
+      'files.cli.js verify-replay',
       'files.cli.js restore',
       'RENAME TO "wedding_replaced_',
       ' up -d ',
@@ -1436,7 +1498,8 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
     expect(steps).not.toContain(-1);
     expect(steps).toEqual([...steps].sort((a, b) => a - b));
     expect(calls[steps[3]!]).toContain('-e DATABASE_URL ');
-    expect(calls[steps[6]!]).not.toContain('-e DATABASE_URL ');
+    expect(calls[steps[4]!]).toContain('-e DATABASE_URL ');
+    expect(calls[steps[7]!]).not.toContain('-e DATABASE_URL ');
     expect(await box.list()).not.toContain('.restore-run');
   });
 
@@ -2616,6 +2679,9 @@ exec /bin/cat "$@"
     expect(result.ok).toBe(false);
     expect(result.output).toMatch(
       /IMAGE_TAG=r2 .*docker compose .* run .*worker node .*replay\.cli\.js/,
+    );
+    expect((await box.calls()).join(' ')).toMatch(
+      /verify-replay .*files.cli.js restore .*RENAME TO/,
     );
     expect(await box.world()).toEqual(restored);
   });

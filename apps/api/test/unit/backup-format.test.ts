@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import { repoRoot } from '@wp/config/paths';
+import type { Db } from '@wp/db';
 import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { dumpRows } from '../../src/modules/backup/dump.js';
@@ -15,7 +16,8 @@ import {
   verify,
 } from '../../src/modules/backup/format.js';
 import { input } from '../../src/modules/backup/input.js';
-import { joinJournals } from '../../src/modules/backup/journal.js';
+import { joinJournals, verifyReplay } from '../../src/modules/backup/journal.js';
+import { parseJournal } from '../../src/modules/privacy/journal.js';
 import { active, coverage } from '../../src/modules/backup/selection.js';
 
 const stamp = '20300101T000000Z.123456789';
@@ -104,6 +106,98 @@ const line = (id: string, executedAt: string | null = at, cancelledAt: string | 
   }) + '\n';
 
 const empty = Buffer.alloc(0);
+
+function replayDb(rows: object[], subjects = 0) {
+  const table = { count: async () => subjects };
+  return {
+    deletionRequest: { findMany: async () => rows },
+    wedding: table,
+    studio: table,
+    user: table,
+    guest: table,
+    dayContact: table,
+    dietaryNote: table,
+  } as unknown as Db;
+}
+
+it('compares replay by subject and instant, allowing older lines and settled waiting requests', async () => {
+  const time = '2030-01-01T02:00:00+02:00';
+  const verified =
+    line('a', time) + line('b', null) + line('c', null) + line('d', null) + line('e', null, at);
+  const rows = parseJournal(
+    line('a') + line('b') + line('c', null, at) + line('d', null) + line('e', null, time),
+  );
+  const db = replayDb(
+    rows
+      .reverse()
+      .map((row) => ({ ...row, requestedByUserId: null, guestId: null, dayContactId: null })),
+  );
+  await expect(verifyReplay(db, Buffer.from(verified))).resolves.toBe(5);
+  await expect(verifyReplay(db, empty)).resolves.toBe(0);
+});
+
+it('requires every request, the execution time and one consistent outcome after replay', async () => {
+  const done = line('a');
+  const waiting = line('a', null);
+  const stopped = line('a', null, at);
+  const both = line('a', at, at);
+  for (const [input, actual] of [
+    [done, ''],
+    [done, line('b')],
+    [done, waiting],
+    [done, stopped],
+    [done, line('a', '2030-01-01T00:00:00.001Z')],
+    [stopped, done],
+    [stopped, waiting],
+    [waiting, ''],
+    [done, both],
+    [waiting, both],
+    [stopped, both],
+  ] as const) {
+    await expect(verifyReplay(replayDb(parseJournal(actual)), Buffer.from(input))).rejects.toThrow(
+      InvalidList,
+    );
+  }
+});
+
+it.each([
+  ['wedding', ['weddingId']],
+  ['account', ['userId']],
+  ['studio', ['studioId']],
+  ['guest', ['guestId', 'weddingId']],
+  ['retention', ['weddingId']],
+  ['day_contact', ['dayContactId', 'weddingId']],
+  ['dietary_withdrawal', ['guestId', 'weddingId']],
+] as const)('checks the replayed %s target and the resulting subject', async (kind, fields) => {
+  const input = Buffer.from(
+    JSON.stringify({
+      ...parseJournal(line('a'))[0],
+      kind,
+      userId: 'u',
+      studioId: 's',
+      guestId: 'g',
+      dayContactId: '01900123-4567-789a-8bcd-0123456789ab',
+    }),
+  );
+  const row = parseJournal(input.toString())[0]!;
+  await expect(verifyReplay(replayDb([row]), input)).resolves.toBe(1);
+  await expect(verifyReplay(replayDb([row], 1), input)).rejects.toThrow(InvalidList);
+  for (const field of ['kind', ...fields]) {
+    await expect(verifyReplay(replayDb([{ ...row, [field]: 'other' }]), input)).rejects.toThrow(
+      InvalidList,
+    );
+  }
+});
+
+it('checks the last request across database batches', async () => {
+  const text = Array.from({ length: 501 }, (_, i) => line(String(i))).join('');
+  const rows = parseJournal(text);
+  const db = replayDb(rows);
+  await expect(verifyReplay(db, Buffer.from(text))).resolves.toBe(501);
+  rows.pop();
+  await expect(verifyReplay(db, Buffer.from(text))).rejects.toThrow(InvalidList);
+});
+
 function confirmed(data: string, id = stamp, codec = encrypted) {
   const bytes = Buffer.from(data);
   const list = codec.encode({ ...manifest, stamp: id, journal: digest(bytes) });
@@ -749,6 +843,24 @@ it('advertises the live probe separately from the manifest format and journal li
   );
   expect(result.status).toBe(0);
   expect(result.stdout.toString()).toBe('1 ' + MAX_JOURNAL_BYTES + ' probe\n');
+});
+
+it('advertises replay verification to the worker selector', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      'apps/api/src/modules/backup/files.cli.ts',
+      'capabilities',
+      '--restore',
+      '--probe',
+      '--replay',
+    ],
+    { cwd: repoRoot() },
+  );
+  expect(result.status).toBe(0);
+  expect(result.stdout.toString()).toBe('1 ' + MAX_JOURNAL_BYTES + ' probe replay\n');
 });
 
 it('checks a pre-migration S3 export without database access and requires all stored outcomes', async () => {

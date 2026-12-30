@@ -629,11 +629,22 @@ on_copy migrate </dev/null ||
 
 import_and_replay="node $cli/journal.cli.js import || exit 1; exec node $cli/replay.cli.js"
 
+replay_on_copy() {
+  local verified=$1
+  shift
+  on_copy "$@" worker sh -c "$import_and_replay" 2>/dev/null <"$verified" || replay_status=$?
+  # 75 still requires a complete database. Compare against the same private input as import.
+  [ "$replay_status" = 0 ] || [ "$replay_status" = 75 ] ||
+    die "the deletion journal could not be replayed (exit $replay_status)"
+  frames "" "$verified" | file_cli verify-replay ||
+    die "could not confirm that the restored database matches the verified deletion journal. Check storage responses for journal/deletions.jsonl and repeat the restore"
+}
+
 if [ -n "$scratch" ]; then
   # A rehearsal must not touch the live files or queues.
-  on_copy -e STORAGE_DRIVER=fs -e STORAGE_DIR=/tmp/replay \
-    -e ALLOW_LOCAL_STORAGE=true -e REDIS_URL=redis://redis:6379/15 worker sh -c "$import_and_replay" 2>/dev/null <"$replay" ||
-    die "the deletion journal could not be replayed"
+  replay_on_copy "$replay" -e STORAGE_DRIVER=fs -e STORAGE_DIR=/tmp/replay \
+    -e ALLOW_LOCAL_STORAGE=true -e REDIS_URL=redis://redis:6379/15
+  [ "$replay_status" = 0 ] || die "the deletion journal could not be replayed"
   put_back --rehearsal || die "the file copies could not be verified"
   echo "Restored into $scratch. The live database was not touched. Drop $scratch when done."
   finished=yes
@@ -679,10 +690,7 @@ echo "Saved the live database. Replaying the deletion journal on the restored co
 frames "" "$replay" "$current" | file_cli check --live | cat 2>/dev/null >"$notes" ||
   die "the live deletion journal could not be checked against the backup (journal/deletions.jsonl). Check temporary storage and compare the live journal with intact local copies before retrying"
 check_journal_size "$notes" "the joined live deletion journal"
-on_copy worker sh -c "$import_and_replay" 2>/dev/null <"$notes" || replay_status=$?
-# 75: the database is done, only the storage did not confirm every removal.
-[ "$replay_status" = 0 ] || [ "$replay_status" = 75 ] ||
-  die "the deletion journal could not be replayed (exit $replay_status)"
+replay_on_copy "$notes"
 
 put_back || die "files could not be restored"
 

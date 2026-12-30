@@ -5,7 +5,9 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
   appendFileSync,
+  copyFileSync,
   existsSync,
+  mkdirSync,
   readFileSync,
   readdirSync,
   renameSync,
@@ -319,6 +321,25 @@ async function scenario() {
     ok('1 denied deletion, overwrite and delete marker');
   }
   const live = await snapshot();
+  begin('replay comparison without a manifest');
+  // Isolate this pair so the comparison sees the outcome from the dump at replay time.
+  const pair = dir + '/comparison';
+  mkdirSync(pair);
+  const copy = pair + '/' + basename(latest.dump);
+  copyFileSync(latest.dump, copy);
+  const request = entries.map((line) => JSON.parse(line)).find((entry) => entry.kind === 'wedding');
+  writeFileSync(
+    pair + '/' + basename(journal),
+    JSON.stringify({ ...request, cancelledAt: request.executedAt, executedAt: null }) + '\n',
+  );
+  const mismatch = await execute('scripts/backup/restore.sh', [copy, '--without-files'], {
+    code: 1,
+    extra: { RESTORE_DB: 'drill' },
+  });
+  assert.match(mismatch, /verified deletion journal.*journal\/deletions.jsonl.*repeat the restore/);
+  await health();
+  await same(live);
+  ok('inconsistent outcomes refused, 0 live changes');
   begin('missing newest journal');
   renameSync(journal, dir + '/saved-journal');
   const refused = await restore({ code: 1 });

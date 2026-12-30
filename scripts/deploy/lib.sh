@@ -520,12 +520,12 @@ file_cli() {
         args+=(-e "$name")
       done ;;
   esac
-  if [ "$1" = restore ] || [ "$1" = expire ]; then
+  if [ "$1" = restore ] || [ "$1" = expire ] || [ "$1" = verify-replay ]; then
     local -x DATABASE_URL
     DATABASE_URL="postgresql://wedding:$(env_value POSTGRES_PASSWORD)@postgres:5432/$target"
     args+=(-e DATABASE_URL)
   fi
-  if [ "$1" != capabilities ] && [ "$1" != expire ] && [ "$1" != probe ]; then
+  if [ "$1" != capabilities ] && [ "$1" != expire ] && [ "$1" != probe ] && [ "$1" != verify-replay ]; then
     if [ -n "${scratch:-}" ] || [ "$1" = check ]; then mode=ro; fi
     args+=(-v "$directory/files:/backup/files:$mode" -e BACKUP_FILES_DIR=/backup/files)
   fi
@@ -556,10 +556,10 @@ try_file_worker() {
     (require_images "$1" worker) 2>/dev/null || return 1
   fi
   file_tag=$1
-  if answer=$(file_cli capabilities --restore --probe </dev/null) &&
-    [[ $answer == '1 '*' probe' ]]; then
+  if answer=$(file_cli capabilities --restore --probe --replay </dev/null) &&
+    [[ $answer == '1 '*' probe replay' ]]; then
     journal_limit=${answer#1 }
-    journal_limit=${journal_limit% probe}
+    journal_limit=${journal_limit% probe replay}
     [[ $journal_limit =~ ^[1-9][0-9]*$ ]] && return 0
   fi
   file_tag=
@@ -605,7 +605,7 @@ select_file_worker() {
     echo "Using local worker release $file_tag for file operations. Running release remains $IMAGE_TAG." >&2
     return 0
   fi
-  echo "error: no compatible local file worker. Load an authorised worker image with the file tool and live storage probe without deploying it." >&2
+  echo "error: no compatible local file worker. Load an authorised worker image with the live storage probe and replay verification without deploying it." >&2
   if [ "$stack_target" = production ]; then
     echo "Use its saved RELEASE_DIR/<sha>.json and images.worker digest: docker pull $image_prefix-worker@<digest> then docker tag $image_prefix-worker@<digest> $image_prefix-worker:<sha>. Retry without changing current." >&2
   else
