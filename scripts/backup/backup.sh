@@ -13,6 +13,7 @@ lock_settings
 directory=
 scratch=
 can_prune=no
+listing_failed=no
 keep=30
 # The bucket's lifecycle rule removes copies in under 30 days: 27 and then 1, each rounded up to
 # the next midnight UTC. A late storage adds a day or two; later than this it is not working.
@@ -30,7 +31,8 @@ stamp=$(date -u +%Y%m%dT%H%M%SZ.%N)
 # The stamp of the newest dump that has its journal, or nothing.
 newest_copy() {
   local file stamp newest=
-  for file in "$directory"/journal-*.jsonl; do
+  for file in "${backup_entries[@]}"; do
+    [[ ${file##*/} == journal-*.jsonl ]] || continue
     stamp=${file##*/journal-}
     stamp=${stamp%.jsonl}
     [[ $stamp =~ ^[0-9]{8}T[0-9]{6}Z[.0-9]*$ ]] && [ -f "$file" ] || continue
@@ -47,14 +49,11 @@ newest_copy() {
 # dump with its journal stays even when older: after a run of failures it is the only way back.
 # A copied file keeps its name but not its time: the name says when the data was taken.
 remove_old_copies() {
-  local cutoff file name kept set_stamp failed=0 dated lists=() inputs=() expired=() secret file_deadline
+  local cutoff file name kept set_stamp failed=0 dated lists=() inputs=() expired=() journals=() dumps=() secret file_deadline
   cutoff=$(date -u -d "$keep days ago" +%Y%m%dT%H%M%SZ) || return 1
   kept=$(newest_copy)
   set_stamp=$(newest_copy set)
-  # Brace expansion preserves this order in expired[]. A surviving list always
-  # needs its journal, including when pruning stops between two removals.
-  for file in "$directory"/{files,journal,db,before-restore}-*; do
-    [ -e "$file" ] || [ -L "$file" ] || continue
+  for file in "${backup_entries[@]}"; do
     name=${file##*/}
     if [ -f "$file" ] && [[ $name =~ ^(db|journal|before-restore|files)-([0-9]{8}T[0-9]{6}Z) ]] &&
       [[ ${BASH_REMATCH[2]} < $cutoff ]]; then
@@ -62,6 +61,8 @@ remove_old_copies() {
         "db-$kept.dump"|"db-$kept.dump.enc"|"journal-$kept.jsonl") ;;
         "db-$set_stamp.dump"|"db-$set_stamp.dump.enc"|"journal-$set_stamp.jsonl") ;;
         "files-$set_stamp.list"|"files-$set_stamp.list.enc") ;;
+        journal-*) journals+=("$file"); continue ;;
+        db-*) dumps+=("$file"); continue ;;
         *) expired+=("$file"); continue ;;
       esac
     fi
@@ -81,7 +82,8 @@ remove_old_copies() {
     file_deadline=$(($(date +%s) + limit))
     frames "" "${inputs[@]}" | file_cli prune "${#lists[@]}" "${lists[@]}" || return 1
   fi
-  for file in "${expired[@]}"; do
+  # Remove lists first so a surviving list always has its journal and dump.
+  for file in "${expired[@]}" "${journals[@]}" "${dumps[@]}"; do
     case ${file##*/} in
       journal-*.jsonl|db-*.dump|db-*.dump.enc)
         name=${file##*/}
@@ -108,30 +110,39 @@ remove_old_copies() {
 monitor=$(env_value BACKUP_PING_URL)
 complete=no
 finish() {
-  local status=$? suffix=
+  local status=$? file suffix=
   # Another signal must not cut the clean-up or the report short, nor may a failing step of them.
   set +e
   trap '' INT TERM HUP PIPE
   if [ -n "$directory" ]; then
-    rm -f "$directory"/*"$stamp"*.partial 2>/dev/null || warn "could not remove partial backups"
     if ! remove_runs; then warned=yes; can_prune=no; fi
-    if [ -d "$directory" ] && ! remove_old_copies 2>/dev/null; then
-      warned=yes
-      echo 'warning: old local copies could not be removed. Check the backup directory' >&2
+    if [ "$listing_failed" = no ]; then
+      if list_backup_directory "$directory"; then
+        for file in "${backup_entries[@]}"; do
+          [[ ${file##*/} == *"$stamp"*.partial ]] || continue
+          rm -f "$file" 2>/dev/null || warn "could not remove partial backups"
+        done
+        remove_old_copies 2>/dev/null || warn "old local copies could not be removed. Check the backup directory"
+      else
+        echo "error: cannot list the backup directory. No backups were pruned" >&2
+        [ "$status" != 0 ] || status=1
+      fi
     fi
   fi
   [ -z "$file_override" ] || rm -f "$file_override" 2>/dev/null
-  [ -n "$monitor" ] || return 0
+  if [ "$status" = 0 ] && [ "$complete" = yes ]; then echo 'File backup complete'; fi
+  [ -n "$monitor" ] || exit "$status"
   # The exit trap also runs when the static check rejects the monitoring URL.
   if ! [[ $monitor =~ ^https?://[a-zA-Z0-9._:/@+=,%\&~-]+$ ]]; then
     echo "warning: skipped invalid BACKUP_PING_URL" >&2
-    return 0
+    exit "$status"
   fi
   # Success is only a run that got to its end.
   [ "$status" = 0 ] && [ "$complete" = yes ] && [ -z "$warned" ] || suffix=/fail
   printf 'url = "%s"\n' "$monitor$suffix" |
     curl -q --config - --fail --silent --max-time 20 --retry 3 -o /dev/null >/dev/null 2>&1 ||
     echo "warning: the monitoring address did not answer" >&2
+  exit "$status"
 }
 trap finish EXIT
 trap 'exit 130' INT
@@ -156,7 +167,6 @@ if [ -n "$bucket" ] && [ -z "$key" ]; then
   die "BACKUP_KEY_FILE is required with BACKUP_S3_BUCKET: no plain dump leaves this server"
 fi
 
-remove_unfinished_dumps
 limit=18000
 [ -z "$installing" ] || limit=900
 file_deadline=$(($(date +%s) + limit))
@@ -187,6 +197,11 @@ copy_files() {
 
 first_pass() {
   local file newest=
+  if ! list_backup_directory "$directory"; then
+    listing_failed=yes
+    return 1
+  fi
+  remove_unfinished_dumps
   if ! stop_writer || ! prepare_file_worker 2>/dev/null || ! select_file_worker ||
     ! prepare_copies 2>/dev/null || ! recover_files; then
     if [ -f "$directory/.restore-run" ]; then
@@ -197,11 +212,13 @@ first_pass() {
   can_prune=yes
   # Each completed pass already carries forward reusable copies. Keep memory independent of
   # the number of successful backups; include any progress made since the last complete one.
-  for file in "$directory"/files-*.list"${key:+.enc}"; do
+  for file in "${backup_entries[@]}"; do
+    [[ ${file##*/} == files-*.list"${key:+.enc}" ]] || continue
     [ -f "$file" ] && [[ $file > $newest ]] && newest=$file
   done
   if [ -n "$newest" ]; then previous+=("$newest"); fi
-  for file in "$directory"/files-*.unfinished"${key:+.enc}"; do
+  for file in "${backup_entries[@]}"; do
+    [[ ${file##*/} == files-*.unfinished"${key:+.enc}" ]] || continue
     [ -f "$file" ] && [[ $file > $newest ]] && previous+=("$file")
   done
   copy_files
@@ -221,6 +238,11 @@ finish_files() {
       plain "$dump" | compose exec -T postgres pg_restore --data-only --table=StoredFile -f -
   } 2>/dev/null | file_cli finish "$stamp" "$db_bytes" "$db_hash" "$journal_bytes" "$journal_hash" "$file_deadline" \
     | cat 2>/dev/null >"$manifest.partial" || return $?
+  # Do not publish a set if we already know we cannot account for the retained lists.
+  if ! list_backup_directory "$directory"; then
+    listing_failed=yes
+    return 1
+  fi
   [ -s "$manifest.partial" ] && mv -T "$manifest.partial" "$manifest" 2>/dev/null || return 1
   rm -f "$unfinished" 2>/dev/null || warn 'could not remove the unfinished file list'
 }
@@ -259,7 +281,9 @@ else
   echo 'error: only the dump was saved. There is no synced deletion journal for it' >&2
   journal=
 fi
-if [ "$file_status" != 0 ]; then file_error "$file_status"; fi
+if [ "$listing_failed" = yes ]; then
+  echo "error: cannot list the backup directory. No file manifest was published and pruning was skipped" >&2
+elif [ "$file_status" != 0 ]; then file_error "$file_status"; fi
 
 if [ -n "$bucket" ]; then
   access_id=$(env_value BACKUP_S3_ACCESS_KEY_ID)
@@ -363,7 +387,6 @@ if [ -n "$bucket" ]; then
 fi
 
 [ -n "$journal" ] && [ "$file_status" = 0 ] || exit 1
-echo 'File backup complete'
 # The backup is complete: a signal from here on changes nothing.
 trap '' INT TERM HUP PIPE
 complete=yes

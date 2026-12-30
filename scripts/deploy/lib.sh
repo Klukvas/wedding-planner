@@ -259,12 +259,25 @@ dump_database() (
   return 1
 ) 2>/dev/null
 
+# Use the entries we actually read. Only a successful find writes the final empty record.
+list_backup_directory() {
+  local entry
+  backup_entries=()
+  [ -d "$1" ] && [ -x "$1" ] || return 1
+  while IFS= read -r -d '' entry; do
+    [ -n "$entry" ] || return 0
+    backup_entries+=("$entry")
+  done < <(find -H "$1" -mindepth 1 -maxdepth 1 ! -name '.*' -print0 2>/dev/null && printf '\0')
+  return 1
+}
+
 # Removes what a killed run left of a dump: it may hold the data unencrypted. Writers hold the
 # lock shared, so whoever gets it whole knows that nobody is writing one.
 remove_unfinished_dumps() (
   folder=$(backup_dir)
   [ -d "$folder" ] && { exec 9>>"$folder/.dump.lock"; } 2>/dev/null && flock -n 9 || return 0
-  for file in "$folder"/*.dump.partial "$folder"/*.dump.enc.partial; do
+  for file in "${backup_entries[@]}"; do
+    case ${file##*/} in *.dump.partial|*.dump.enc.partial) ;; *) continue ;; esac
     [ -e "$file" ] || continue
     if rm -f "$file" 2>/dev/null; then
       echo "warning: removed the unfinished dump of an interrupted run: ${file##*/}" >&2
@@ -491,6 +504,7 @@ file_cli() {
     IMAGE_TAG=$file_tag run_once --pull never "${args[@]}" worker node --max-old-space-size=224 --max-semi-space-size=4 \
       apps/api/dist/modules/backup/files.cli.js "$@" \
       2>&1 1>&5 | LC_ALL=C sed -nE '
+        /^Invalid files-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]list([.]enc)?$/p
         /^Download journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl again$/p
         /^Unknown journal field or kind, possibly from a newer release$/p
         s/^\{"joined":([0-9]+)\}$/Joined \1 deletion journals./p
