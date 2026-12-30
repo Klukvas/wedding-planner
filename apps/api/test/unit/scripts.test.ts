@@ -1,6 +1,6 @@
 /** The backup, restore and rollback scripts against a stand-in for Docker that records what it was asked. */
 import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -14,7 +14,7 @@ import { RULES } from './script-fixtures.js';
 // Decode the exact binary protocol. Wrong framing, list order and archive facts must fail
 // even when Docker was called with the expected command name.
 const WORKER = String.raw`
-import json, os, pathlib, sys
+import hashlib, json, os, pathlib, sys
 args = sys.argv[1:]
 args = args[next(i for i, v in enumerate(args) if v.endswith('files.cli.js')) + 1:]
 command, *args = args
@@ -27,7 +27,15 @@ def frame():
     return data
 key = frame()
 if key: assert key == (root / 'key').read_bytes()
-if command == 'prune':
+if command == 'check' and args[1] == '--cumulative':
+    selected = set(frame().splitlines())
+    if not selected.issuperset(frame().splitlines()): sys.exit(23)
+    for stamp in args[2:]:
+        if frame() != (root / 'key').read_bytes(): sys.exit(23)
+        listed, journal = json.loads(frame()), frame()
+        if listed[0] != stamp or listed[3:] != [str(len(journal)), hashlib.sha256(journal).hexdigest()]: sys.exit(23)
+        if not selected.issuperset(journal.splitlines()): sys.exit(23)
+elif command == 'prune':
     for _ in range(int(args[0])):
         if frame() == b'damaged': sys.exit(23)
 elif command == 'copy':
@@ -47,7 +55,9 @@ elif command == 'finish':
 else:
     try: facts = json.loads(frame())
     except ValueError: sys.exit(23)
-    if command == 'check':
+    if command == 'check' and args[1] == '--journal':
+        if facts[0] != args[0] or facts[3:] != args[2:]: sys.exit(23)
+    elif command == 'check':
         if facts[:3] != args[:3] or args[3] != args[0] or facts[3:] != args[4:6]: sys.exit(23)
         if os.getenv('MISSING_COPY') and '--allow-missing-files' not in args:
             print('{"missing":1}', file=sys.stderr)
@@ -894,7 +904,7 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
     'stops before replay on a failed %s read, even exit 75',
     async (fail) => {
       const box = await prepared();
-      await writeFile(join(box.backups, 'journal-20990101T000000Z.jsonl'), 'newer');
+      await writeFile(join(box.backups, 'journal-20990101T000000Z.jsonl'), '{"by":"r2"}\nnewer');
       await writeFile(
         join(box.root, 'bin/cat'),
         `#!/bin/bash
@@ -937,27 +947,93 @@ exec /bin/cat "$@"
     expect(result.output).not.toContain(box.backups);
   });
 
-  it('authenticates the saved journal but accepts a newer one', async () => {
+  async function journals() {
     const box = await prepared();
-    const journal = (await box.list()).find((n) => n.endsWith('.jsonl'))!;
-    const original = await readFile(join(box.backups, journal), 'utf8');
-    await writeFile(join(box.backups, journal), 'different');
-    expect((await box.restore()).ok).toBe(false);
+    const saved = (await box.list()).find((n) => n.endsWith('.jsonl'))!;
+    const original = join(box.backups, saved);
+    const first = await readFile(original, 'utf8');
+    const list = join(
+      box.backups,
+      (await box.list()).find((n) => n.endsWith('.list.enc'))!,
+    );
+    const add = async (stamp: string, data: string) => {
+      const journal = join(box.backups, `journal-${stamp}.jsonl`);
+      const manifest = join(box.backups, `files-${stamp}.list.enc`);
+      await writeFile(journal, data);
+      const hash = createHash('sha256').update(data).digest('hex');
+      await writeFile(manifest, JSON.stringify([stamp, '0', hash, String(data.length), hash]));
+      return { journal, manifest };
+    };
+    return { ...box, original, first, list, add };
+  }
+
+  it('refuses the damaged newest journal without falling back, even for an old dump or rehearsal', async () => {
+    const box = await journals();
+    const data = box.first + 'newer\n';
+    await box.add('20990101T000000Z', data);
+    const { journal, manifest } = await box.add('20990101T000000Z.1', data);
+    await writeFile(journal, '');
+    const refused = await box.restore();
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toMatch(/bucket.*another journal.*later erasures/i);
+    await rm(box.list);
+    expect((await box.restore({}, ['--yes', '--without-files', journal])).ok).toBe(false);
+    await writeFile(journal, data.replace('newer', 'other'));
+    expect((await box.restore({ RESTORE_DB: 'drill' }, ['--without-files'])).ok).toBe(false);
+    await writeFile(journal, data);
+    await writeFile(manifest, 'damaged');
+    expect((await box.restore({}, ['--yes', '--without-files'])).ok).toBe(false);
     expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+    expect(await box.world()).toEqual(untouched);
+  });
+
+  it('checks a list next to an explicit journal even when the same-stamp dump has no list beside it', async () => {
+    const box = await journals();
+    const stamp = box.original.split('journal-').at(-1)!.split('.jsonl')[0]!;
+    const other = join(box.root, `journal-${stamp}.jsonl`);
+    await writeFile(other, '');
+    await writeFile(join(box.root, `files-${stamp}.list.enc`), await readFile(box.list));
+    await rm(box.list);
+    const result = await box.restore({ RESTORE_DB: 'drill' }, ['--without-files', other]);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('deletion journal check failed');
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+  });
+
+  it('authenticates both journals and replays the chosen one without needing its dump or copies', async () => {
+    const box = await journals();
+    const { journal } = await box.add('20990101T000000Z', box.first + 'newer\n');
+    await writeFile(box.original, 'different');
+    expect((await box.restore()).ok).toBe(false);
+    await writeFile(box.original, box.first);
+    const result = await box.restore({ RESTORE_DB: 'drill' }, [journal]);
+    expect(result.ok, result.output).toBe(true);
+    expect(result.output).not.toContain('could not be verified');
+    expect((await box.calls()).join(' ')).toContain(
+      'files.cli.js check 20990101T000000Z --journal',
+    );
+    expect(await readFile(join(box.root, 'replayed'), 'utf8')).toContain('newer');
+  });
+
+  it('requires an unverified journal to include the original and every confirmed older journal', async () => {
+    const box = await journals();
     const newer = join(box.backups, 'journal-20990101T000000Z.jsonl');
     await writeFile(newer, '');
     expect((await box.restore()).ok).toBe(false);
-    await writeFile(join(box.backups, journal), original);
-    const replayed = () => readFile(join(box.root, 'replayed'), 'utf8');
-    expect((await box.restore({ RESTORE_DB: 'drill' }, [])).ok).toBe(true);
-    expect(await replayed()).toContain(original);
-    await writeFile(newer, 'newer');
-    expect((await box.restore()).ok).toBe(true);
-    expect((await replayed()).split('\n').filter(Boolean)).toEqual([
-      original.trim(),
-      'newer',
-      original.trim(),
-    ]);
+    await rm(box.list);
+    const args = ['--without-files', '--yes'];
+    expect((await box.restore({}, args)).ok).toBe(false);
+    await box.add('20970101T000000Z', 'middle\n');
+    await box.add('20980101T000000Z', 'recent\n');
+    await writeFile(newer, box.first + 'recent\n');
+    expect((await box.restore({}, args)).ok).toBe(false);
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+    await writeFile(newer, box.first + 'middle\nrecent\n');
+    const result = await box.restore({}, args);
+    expect(result.ok, result.output).toBe(true);
+    expect(result.output).toMatch(
+      /could not be verified.*download.*files-20990101T000000Z.list.enc/i,
+    );
   });
 
   it.each<Record<string, string>>([

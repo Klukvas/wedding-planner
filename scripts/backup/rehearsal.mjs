@@ -209,16 +209,9 @@ async function noRoom() {
     'services:\n  worker:\n    tmpfs:\n      - /backup/files:size=1m,mode=1777\n',
   );
   const run = [...base, '-f', override, 'run', '--rm', '-T', '--no-deps'];
-  const args = [
-    ...run,
-    'worker',
-    'node',
-    'apps/api/dist/modules/backup/files.cli.js',
-    'copy',
-    '20300101T000000Z',
-    String(Math.floor(Date.now() / 1000) + 90),
-    '0',
-  ];
+  const cli = 'apps/api/dist/modules/backup/files.cli.js';
+  const deadline = String(Math.floor(Date.now() / 1000) + 90);
+  const args = [...run, 'worker', 'node', cli, 'copy', '20300101T000000Z', deadline, '0'];
   const result = JSON.parse(await execute('docker', args, { input: '0\n', code: 21 }));
   assert.equal(result.count, 0);
   ok('0 writes, exit 21');
@@ -280,15 +273,16 @@ async function scenario() {
   ok('1 job and file expired');
   begin('privacy erasures and newer journal');
   const changed = await seed('change');
-  const latest = await backup('changed');
-  const lines = read(backups + '/journal-' + latest.stamp + '.jsonl')
+  await backup('changed');
+  const latest = await backup('confirmed erasures');
+  const journal = backups + '/journal-' + latest.stamp + '.jsonl';
+  const list = backups + '/' + manifest(latest.stamp);
+  const saved = read(journal);
+  const kinds = saved
     .trim()
-    .split('\n');
-  assert.deepEqual(lines.map((line) => JSON.parse(line).kind).sort(), [
-    'guest',
-    'studio',
-    'wedding',
-  ]);
+    .split('\n')
+    .map((line) => JSON.parse(line).kind);
+  assert.deepEqual(kinds.sort(), ['guest', 'studio', 'wedding']);
   const kept = filter(selected, (k) => k.startsWith('weddings/kept/'));
   const missing = first.entries.filter((e) => e.key.includes(deleted));
   assert.equal(missing.length, 10);
@@ -303,8 +297,21 @@ async function scenario() {
     await seed('hide', missing[0]);
     ok('1 denied deletion, overwrite and delete marker');
   }
-  begin('RESTORE_DB');
   const live = await snapshot();
+  begin('empty newest journal');
+  writeFileSync(journal, '');
+  for (const withList of [true, false]) {
+    if (!withList) renameSync(list, dir + '/list');
+    const output = await restore({ code: 1 });
+    assert.match(output, /deletion journal check failed before stopping/);
+    assert.doesNotMatch(output, /Stopping the application/);
+    await health();
+  }
+  renameSync(dir + '/list', list);
+  writeFileSync(journal, saved);
+  await same(live);
+  ok('refused with and without list, 3 healthy services');
+  begin('RESTORE_DB');
   const report = await restore({ extra: { RESTORE_DB: 'drill' } }, true);
   assert.match(report, /"count":21,"bytes":\d+,"missing":0,"expired":0/);
   await seed('restored', undefined, true);

@@ -137,6 +137,16 @@ export class Codec {
   }
 }
 
+function same(a: Facts, b: Facts) {
+  return a.bytes === b.bytes && a.sha256 === b.sha256;
+}
+
+export function verifyJournal(list: List, id: string, journal: Facts): Manifest {
+  if (list.kind !== 'manifest' || list.stamp !== id || !same(list.journal, journal))
+    throw new InvalidList();
+  return list;
+}
+
 export function verify(
   list: List,
   id: string,
@@ -144,14 +154,7 @@ export function verify(
   journalId: string,
   journal: Facts,
 ): Manifest {
-  const same = (a: Facts, b: Facts) => a.bytes === b.bytes && a.sha256 === b.sha256;
-  if (
-    list.kind !== 'manifest' ||
-    list.stamp !== id ||
-    !same(list.dump, dump) ||
-    journalId !== id ||
-    !same(list.journal, journal)
-  )
-    throw new InvalidList();
-  return list;
+  const manifest = verifyJournal(list, journalId, journal);
+  if (journalId !== id || !same(manifest.dump, dump)) throw new InvalidList();
+  return manifest;
 }

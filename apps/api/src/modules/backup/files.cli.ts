@@ -16,6 +16,7 @@ import {
   stamp,
   unfinished,
   verify,
+  verifyJournal,
   type Entry,
   type List,
 } from './format.js';
@@ -156,6 +157,11 @@ async function main() {
   }
 
   const reader = await input(process.stdin);
+  if (command === 'check' && args[1] === '--cumulative') {
+    const { checkCumulative } = await import('./journal.js');
+    await checkCumulative(reader, args.slice(2));
+    return;
+  }
   const { codec } = reader;
   const list = await reader.list();
   if (command !== 'finish') await reader.end();
@@ -174,6 +180,11 @@ async function main() {
     return;
   }
   if (list.kind !== 'manifest') throw new InvalidList();
+  if (command === 'check' && args[1] === '--journal') {
+    exact(4);
+    verifyJournal(list, id, file(2));
+    return;
+  }
   const allowMissing = flag('--allow-missing-files');
   if (command === 'check') {
     exact(6);

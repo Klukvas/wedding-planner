@@ -31,9 +31,16 @@ for argument in "$@"; do
 done
 dump=${files[0]:-}
 [ -f "$dump" ] || die "usage: restore.sh <dump> [journal] [--yes]"
-journal=${files[1]:-$(find "$(dirname "$dump")" -maxdepth 1 -name 'journal-*.jsonl' 2>/dev/null | sort | tail -n 1)} || die "cannot find the deletion journal"
-[ -f "$journal" ] ||
-  die "no deletion journal: restoring without it would bring deleted data back; nothing was touched"
+journal_help="Download that journal and its matching list from the bucket again, or name another journal. With an older journal, later erasures would come back."
+dump_dir=$(dirname "$dump")
+journal=${files[1]:-}
+if [ -z "$journal" ]; then
+  # Compare stamps without the extension: Z.123 is later than Z in the same second.
+  for candidate in "$dump_dir"/journal-*.jsonl; do
+    if [[ ${candidate%.jsonl} > ${journal%.jsonl} ]]; then journal=$candidate; fi
+  done
+fi
+[ -f "$journal" ] || die "no deletion journal; nothing was touched. $journal_help"
 
 scratch=$(env_value RESTORE_DB)
 if [ -n "$scratch" ]; then
@@ -81,6 +88,7 @@ replaced=wedding_replaced_$suffix
 directory=$(backup_dir)
 current=
 replay=
+selected=
 notes=
 created=no
 stopped=no
@@ -149,7 +157,7 @@ on_exit() {
     cat "$log" >&2 2>/dev/null
     return "$code"
   }
-  rm -f "$current" "$notes" "$replay" "$directory"/*"$stamp"*.partial 2>/dev/null
+  rm -f "$current" "$notes" "$replay" "$selected" "$directory"/*"$stamp"*.partial 2>/dev/null
   [ "$status" != 0 ] && [ "$finished" = no ] || return 0
 
   # A surviving replay or put-back must not race the rollback or recovery.
@@ -240,8 +248,9 @@ if [ -n "$scratch" ]; then
 else
   mkdir -p "$directory" 2>/dev/null || die "cannot prepare the backup directory"
   stop_writer || die "could not stop containers of an interrupted restore. Check Docker"
-  prepare_file_worker 2>/dev/null && select_file_worker && prepare_copies 2>/dev/null &&
-    recover_files || die "file recovery did not finish. Check the database and storage before retrying"
+  if ! prepare_file_worker 2>/dev/null || ! select_file_worker || ! prepare_copies 2>/dev/null || ! recover_files; then
+    die "file recovery did not finish. Check the database and storage before retrying"
+  fi
 fi
 
 # Starting the application again recreates Caddy from the present Compose file. On a host that
@@ -256,47 +265,108 @@ id=${dump##*/}
 id=${id#db-}
 id=${id%.enc}
 id=${id%.dump}
-base=$(dirname "$dump")/files-$id.list
-for candidate in "$base" "$base.enc"; do
-  [ -e "$candidate" ] || [ -L "$candidate" ] || continue
-  [ -z "$manifest" ] && [ -f "$candidate" ] && [ ! -L "$candidate" ] ||
-    die "ambiguous or invalid file manifest; nothing was stopped"
-  manifest=$candidate
-done
+manifest_for() {
+  local base=$1/files-$2.list candidate found=
+  for candidate in "$base" "$base.enc"; do
+    [ -e "$candidate" ] || [ -L "$candidate" ] || continue
+    [ -z "$found" ] && [ -f "$candidate" ] && [ ! -L "$candidate" ] || return 1
+    found=$candidate
+  done
+  printf '%s' "$found"
+}
+
+journal_dir=$(dirname "$journal")
+journal_stamp=${journal##*/}
+journal_stamp=${journal_stamp#journal-}
+journal_stamp=${journal_stamp%.jsonl}
+stamp_pattern='^[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?$'
+manifest=$(manifest_for "$dump_dir" "$id") || die "ambiguous or invalid file manifest; nothing was stopped. $journal_help"
+if [[ -n $manifest || $id =~ $stamp_pattern ]]; then
+  [[ $journal_stamp =~ $stamp_pattern && ! $journal_stamp < $id ]] ||
+    die "invalid or older deletion journal. $journal_help"
+fi
 replay=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
 append_journal() {
   { echo && cat "$1"; } 2>/dev/null >>"$replay" || die "could not read the deletion journal"
 }
+original=$dump_dir/journal-$id.jsonl
+if [[ $journal_stamp == "$id" ]]; then original=$journal; fi
+if [[ -n $manifest || -e $original || -L $original ]]; then
+  cat 2>/dev/null "$original" >"$replay" || die "could not read the original deletion journal. $journal_help"
+fi
 if [ -z "$manifest" ]; then
   [ "$without" = yes ] || die "no file manifest. Add --without-files to restore only the database and journal. Missing uploads will not be recovered"
   say "warning: restoring without files. Missing uploads will not be recovered"
-  cat 2>/dev/null "$journal" >"$replay" || die "could not read the deletion journal"
 else
   [ "$without" = no ] || die "--without-files is only for a dump with no manifest"
   list_key=
   if [[ $manifest == *.enc ]]; then
-    [ -n "$key" ] && [[ $dump == *.enc ]] || die "check BACKUP_KEY_FILE and the encrypted backup"
+    [ -n "$key" ] && [[ $dump == *.enc ]] || die "check BACKUP_KEY_FILE and the encrypted backup. $journal_help"
     list_key=$key
   elif [[ $dump == *.enc ]]; then
-    die "an encrypted dump needs an encrypted file manifest"
+    die "an encrypted dump needs an encrypted file manifest. $journal_help"
   fi
   if [ -z "$file_tag" ]; then select_file_worker || exit 1; fi
-  journal_stamp=${journal##*/}
-  journal_stamp=${journal_stamp#journal-}
-  journal_stamp=${journal_stamp%.jsonl}
-  [[ $journal_stamp =~ ^[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?$ && ! $journal_stamp < $id ]] ||
-    die "invalid or older deletion journal"
-  original=$journal
-  if [[ $journal_stamp > $id ]]; then original=$(dirname "$dump")/journal-$id.jsonl; fi
-  cat 2>/dev/null "$original" >"$replay" || die "could not read the original deletion journal"
   check_files || {
-    file_error "$?"
+    status=$?
+    file_error "$status"
+    if [ "$status" != 20 ]; then die "dump, journal or manifest check failed. $journal_help"; fi
     die "file check failed before stopping the application. Use --allow-missing-files only for missing copies"
   }
-  if [[ $journal_stamp > $id ]]; then
-    append_journal "$journal"
-  fi
 fi
+
+check_selected() {
+  local list list_key='' facts bytes hash folder previous prior
+  local folders=("$journal_dir") history=() inputs=()
+  if [[ ! $journal_dir -ef $dump_dir ]]; then folders+=("$dump_dir"); fi
+  for folder in "${folders[@]}"; do
+    list=$(manifest_for "$folder" "$journal_stamp") || return 1
+    [ -n "$list" ] || continue
+    if [[ $list == *.enc ]]; then
+      [ -n "$key" ] || return 1
+      list_key=$key
+    fi
+    facts=$(archive_facts "${selected:-$replay}") || return 1
+    read -r bytes hash <<<"$facts"
+    frames "$list_key" "$list" | file_cli check "$journal_stamp" --journal "$bytes" "$hash"
+    return
+  done
+
+  [[ $journal_stamp != "$id" ]] || return 0
+
+  # The dump's original is already in replay. Check all other confirmed pairs in one worker.
+  for folder in "${folders[@]}"; do
+    for previous in "$folder"/journal-*.jsonl; do
+      prior=${previous##*/journal-}
+      prior=${prior%.jsonl}
+      [[ $prior =~ $stamp_pattern && $prior < $journal_stamp && ! $previous -ef $original ]] || continue
+      list=$(manifest_for "$folder" "$prior") || return 1
+      [ -n "$list" ] || continue
+      [ -f "$previous" ] || return 1
+      list_key=
+      if [[ $list == *.enc ]]; then
+        [ -n "$key" ] || return 1
+        list_key=$key
+      fi
+      history+=("$prior")
+      inputs+=("$list_key" "$list" "$previous")
+    done
+  done
+  frames "" "$selected" "$replay" "${inputs[@]}" |
+    file_cli check "$journal_stamp" --cumulative "${history[@]}" || return 1
+  say "warning: the newer deletion journal could not be verified. Download files-$journal_stamp.list.enc from the bucket to check it."
+}
+
+if [[ $journal_stamp != "$id" ]]; then
+  # Replay precisely the bytes checked, even if the download is replaced during preflight.
+  selected=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
+  cat 2>/dev/null "$journal" >"$selected" || die "could not read the selected deletion journal. $journal_help"
+fi
+if [[ -n $selected || ! $journal_dir -ef $dump_dir ]]; then
+  if [ -z "$file_tag" ]; then select_file_worker || exit 1; fi
+  check_selected || die "deletion journal check failed before stopping the application. $journal_help"
+fi
+if [ -n "$selected" ]; then append_journal "$selected"; fi
 
 remove_unfinished_dumps
 psql -c 'SELECT 1' >/dev/null ||
@@ -317,7 +387,7 @@ done
 
 echo "Checking the journal and the dump; the live database is not touched."
 on_copy worker node $cli/replay.cli.js check 2>/dev/null <"$replay" ||
-  die "the deletion journal cannot be read (or the deployed release is older than this script)"
+  die "the deletion journal cannot be read (or the deployed release is older than this script). $journal_help"
 created=yes
 [ -z "$scratch" ] || drop "$target"
 psql -c "CREATE DATABASE \"$target\"" || die "no database could be created for the copy"
@@ -354,7 +424,8 @@ if [ -n "$scratch" ]; then
   exit 0
 fi
 
-current=$(mktemp 2>/dev/null) && notes=$(mktemp 2>/dev/null) || die "cannot prepare the live journal"
+current=$(mktemp 2>/dev/null) || die "cannot prepare the live journal"
+notes=$(mktemp 2>/dev/null) || die "cannot prepare the live journal"
 
 echo "The dump is good. Stopping the application and saving the live database."
 record_writer || die "could not record the restore run"

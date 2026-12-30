@@ -80,6 +80,69 @@ it('binds the dump to the original journal even if a newer journal is available'
   expect(() => verify(list, stamp, dump, stamp, journal)).toThrow();
 });
 
+const newer = '20300103T000000Z';
+const at = '2030-01-01T00:00:00Z';
+const line = (id: string, executedAt: string | null = at) =>
+  JSON.stringify({
+    id,
+    kind: 'wedding',
+    weddingId: id,
+    requestedAt: at,
+    executeAt: at,
+    executedAt,
+  }) + '\n';
+
+function checkJournal(args: string[], frames: Buffer[]) {
+  const result = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', 'apps/api/src/modules/backup/files.cli.ts', 'check', newer, ...args],
+    {
+      cwd: repoRoot(),
+      env: { ...process.env, TSX_TSCONFIG_PATH: 'apps/api/tsconfig.json' },
+      input: Buffer.concat(frames.map(frame)),
+    },
+  );
+  expect(result.stdout.length).toBe(0);
+  return result.status;
+}
+
+it('checks just the selected journal against its own encrypted manifest', () => {
+  const saved = digest(Buffer.from(line('a')));
+  const encoded = encrypted.encode({ ...manifest, stamp: newer, journal: saved });
+  const check = (bytes: number, hash: string, list = encoded) =>
+    checkJournal(['--journal', String(bytes), hash], [secret, list]);
+  expect(check(saved.bytes, saved.sha256)).toBe(0);
+  expect(check(0, saved.sha256)).toBe(23);
+  expect(check(saved.bytes, journal.sha256)).toBe(23);
+  expect(check(saved.bytes, saved.sha256, encrypted.encode({ ...manifest, journal: saved }))).toBe(
+    23,
+  );
+  expect(check(saved.bytes, saved.sha256, encoded.subarray(1))).toBe(23);
+}, 20000);
+
+it('requires cumulative erasures across the dump and confirmed history, allowing pending requests to finish', () => {
+  const previous = Buffer.from(line('b'));
+  const list = encrypted.encode({ ...manifest, journal: digest(previous) });
+  const check = (selected: string) =>
+    checkJournal(
+      ['--cumulative', stamp],
+      [
+        Buffer.alloc(0),
+        Buffer.from(selected),
+        Buffer.from(line('a', null)),
+        secret,
+        list,
+        previous,
+      ],
+    );
+  expect(check('')).toBe(23);
+  expect(check(line('a'))).toBe(23);
+  expect(check(line('b'))).toBe(23);
+  expect(check(line('b', null) + line('a'))).toBe(23);
+  expect(check(line('b').replace('"weddingId":"b"', '"weddingId":"c"') + line('a'))).toBe(23);
+  expect(check(line('b') + line('a') + line('c'))).toBe(0);
+}, 20000);
+
 const header =
   'COPY public."StoredFile" ("studioId", purpose, "deletedAt", "storageKey", "weddingId", "originalName", "expiresAt") FROM stdin;';
 const row = ['\\N', 'site_photo', '\\N', key, 'w', 'a\\tb\\nc\\\\', '\\N'];
