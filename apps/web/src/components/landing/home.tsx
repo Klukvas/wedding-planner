@@ -241,7 +241,7 @@ export async function PricingTeaser({ locale }: { locale: Locale }) {
           <p className="mt-4">
             <Link
               href={pagePath(locale, 'pricing')}
-              className="inline-flex min-h-11 items-center gap-2 rounded-xs text-body-touch text-accent underline decoration-accent/40 underline-offset-3 hover:decoration-accent"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xs text-body-touch text-link underline decoration-link/40 underline-offset-3 hover:decoration-link"
             >
               {t('all')}
               <ArrowRight size={16} aria-hidden="true" />

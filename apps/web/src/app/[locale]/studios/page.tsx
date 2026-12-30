@@ -68,7 +68,7 @@ export default async function StudiosPage({ params }: Props) {
                 <p className="mt-2">
                   <Link
                     href="#plans"
-                    className="inline-flex min-h-11 items-center rounded-xs text-body-touch text-accent underline decoration-accent/40 underline-offset-3 hover:decoration-accent"
+                    className="inline-flex min-h-11 items-center rounded-xs text-body-touch text-link underline decoration-link/40 underline-offset-3 hover:decoration-link"
                   >
                     {t('studios.plans')}
                   </Link>

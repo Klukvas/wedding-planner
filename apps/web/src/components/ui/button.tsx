@@ -10,7 +10,7 @@ export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg' | 'guest';
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    'border-transparent bg-text text-text-on-ink hover:bg-ink-hover active:bg-ink-active disabled:hover:bg-text',
+    'border-transparent bg-action text-text-on-ink hover:bg-action-hover active:bg-action-active disabled:hover:bg-action',
   secondary:
     'border-line-strong bg-surface text-text hover:bg-surface-sunken disabled:hover:bg-surface',
   quiet:
@@ -105,12 +105,12 @@ export function ButtonLink({
   );
 }
 
-/** Text link in the accent colour, 44px high on touch. */
+/** Text link in the link colour (the accent outside the public pages), 44px high on touch. */
 export function TextLink({ className, ...props }: ComponentProps<typeof Link>) {
   return (
     <Link
       className={cx(
-        'inline-flex items-center rounded-xs text-small text-accent underline decoration-accent/40 underline-offset-3 hover:decoration-accent max-md:min-h-11',
+        'inline-flex items-center rounded-xs text-small text-link underline decoration-link/40 underline-offset-3 hover:decoration-link max-md:min-h-11',
         className,
       )}
       {...props}
