@@ -187,6 +187,13 @@ it('joins readable unlisted snapshots, skipping a damaged one in full and warnin
   expect(warnings).toBe(1);
 });
 
+it('accepts a full 16 MiB journal frame', async () => {
+  const data = Buffer.alloc(16 * 1024 ** 2, 10);
+  const reader = await input(Readable.from([frame(empty), frame(data)]));
+  expect((await reader.journal('journal')).length).toBe(data.length);
+  await reader.end();
+});
+
 it.each(['?', '-', '+', stamp])(
   'refuses oversized journal %s at its header without skipping',
   async (id) => {
@@ -375,7 +382,7 @@ it('fails the file step before publishing a journal over the restore frame limit
       stamp,
       '0',
       dump.sha256,
-      String(MAX_JOURNAL_BYTES + 1),
+      String(16 * 1024 ** 2 + 1),
       journal.sha256,
       '1',
     ],

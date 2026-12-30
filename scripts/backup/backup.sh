@@ -216,7 +216,7 @@ finish_files() {
   journal_limit=$(file_cli capabilities --journal-limit </dev/null) &&
     [[ $journal_limit =~ ^[1-9][0-9]*$ ]] || return 1
   if (( journal_bytes >= journal_limit / 2 )); then
-    echo "warning: deletion journal is $journal_bytes bytes. Upgrade before it exceeds the restore limit of $journal_limit bytes" >&2 || true
+    echo "warning: deletion journal is $journal_bytes bytes (restore limit $((journal_limit / 1048576)) MiB). Plan an upgrade now" >&2 || true
   fi
   {
     frames "$key" "$unfinished" &&

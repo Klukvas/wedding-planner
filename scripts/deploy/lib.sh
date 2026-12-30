@@ -418,16 +418,20 @@ recovery_failed() {
   exit 1
 }
 
-# Only one-off workers get this override. The live worker needs room for Chromium; file transfers
-# are sequential. A rehearsal must not even mount the live volume or inherit its S3 credentials.
+# Only file commands get the lower memory limit. Journal import and replay need the full worker.
+# All rehearsal workers must be isolated from the live volume and its S3 credentials.
 file_override=
+storage_override=
 file_tag=
 file_deadline=
 prepare_file_worker() {
   file_override=$(mktemp) || return 1
   printf 'services:\n  worker:\n    mem_limit: 512m\n' >"$file_override" || return 1
   if [ -n "${scratch:-}" ]; then
-    cat >>"$file_override" <<'YAML' || return 1
+    storage_override=$(mktemp) || return 1
+    cat >"$storage_override" <<'YAML' || return 1
+services:
+  worker:
     volumes:
       - type: tmpfs
         target: /data/storage
@@ -440,7 +444,7 @@ prepare_file_worker() {
       S3_ACCESS_KEY_ID: ''
       S3_SECRET_ACCESS_KEY: ''
 YAML
-    compose_files+=(-f "$file_override")
+    compose_files+=(-f "$storage_override")
   fi
 }
 
@@ -464,7 +468,7 @@ file_cli() {
     [ "$seconds" -gt 0 ] || return 22
     compose_prefix=(timeout -k 5 "$((seconds + 5))")
   fi
-  [ -n "${scratch:-}" ] || compose_files+=(-f "$file_override")
+  compose_files+=(-f "$file_override")
   case $1 in
     copy|check|restore)
       for name in BACKUP_S3_{BUCKET,ENDPOINT,REGION,ACCESS_KEY_ID,SECRET_ACCESS_KEY}; do
