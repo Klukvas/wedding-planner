@@ -321,6 +321,11 @@ async function capture(browser, db, keyring, locale) {
   };
   await Promise.all([cabinet(), phone(), workspace()]);
 
+  const card = await captureCards(browser, db, keyring, locale, desk);
+  for (const window of [desk, pocket, studio, card]) await window.context.close();
+}
+
+async function captureCards(browser, db, keyring, locale, desk) {
   // A family with several people who all said yes.
   const families = await db.household.findMany({
     where: { weddingId: 'syn-w1', respondedAt: { not: null } },
@@ -332,12 +337,7 @@ async function capture(browser, db, keyring, locale) {
       h.guests.length >= 3 &&
       h.guests.every((g) => g.responses.every((r) => r.status === 'attending')),
   );
-  const guest = await open(browser, locale, 390, 760);
   const token = deriveLinkToken(keyring, 'invite', `${family.id}-link`, 1);
-  await guest.page.goto(`/i/${token}`);
-  await guest.go('/g/syn-w1-public/rsvp', 'form');
-  await save(locale, 'rsvp', await guest.page.screenshot(), { width: 600 });
-
   const card = await open(browser, locale, 362, 775);
   await card.page.goto(`/i/${token}`);
   for (const key of TEMPLATE_KEYS) {
@@ -351,8 +351,7 @@ async function capture(browser, db, keyring, locale) {
     const article = card.page.locator(`[data-template="${key}"] article`).first();
     await save(locale, `card-${key}`, await article.screenshot(), { width: 520, height: 1113 });
   }
-
-  for (const window of [desk, pocket, studio, guest, card]) await window.context.close();
+  return card;
 }
 
 const config = loadConfig();

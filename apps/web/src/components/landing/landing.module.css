@@ -12,29 +12,19 @@
 }
 
 /* A screen of the product, shown as the object it is. */
-.phone,
 .art {
   overflow: hidden;
   border: 1px solid var(--color-line-strong);
   background: var(--color-surface);
   box-shadow: var(--shadow-lift);
-}
-
-.phone,
-.art {
   border-radius: 28px;
   padding: 6px;
 }
 
-.phone img,
 .art img {
   display: block;
   width: 100%;
   height: auto;
-}
-
-.phone img,
-.art img {
   border-radius: 22px;
 }
 
@@ -47,178 +37,6 @@
 
   .art img {
     border-radius: 0;
-  }
-}
-
-.card {
-  flex: none;
-  width: calc(362px * var(--s));
-  height: calc(720px * var(--s));
-  overflow: hidden;
-  box-shadow: var(--shadow-lift);
-}
-
-.cardInner {
-  display: grid;
-  width: 362px;
-  height: 720px;
-  transform: scale(var(--s));
-  transform-origin: top left;
-}
-
-/* The invitation and the guest's phone, overlapping like things laid on a table. */
-.stage {
-  display: flex;
-  justify-content: center;
-  align-items: flex-end;
-}
-
-.heroCard {
-  --s: 0.56;
-}
-
-.heroPhone {
-  position: relative;
-  width: 168px;
-  flex: none;
-  margin-left: -42px;
-  margin-bottom: -28px;
-}
-
-@media (min-width: 28rem) {
-  .heroCard {
-    --s: 0.72;
-  }
-
-  .heroPhone {
-    width: 216px;
-    margin-left: -48px;
-  }
-}
-
-@media (min-width: 56.25rem) {
-  .heroCard {
-    --s: 0.68;
-  }
-
-  .heroPhone {
-    width: 196px;
-  }
-}
-
-@media (min-width: 80rem) {
-  .heroCard {
-    --s: 0.86;
-  }
-
-  .heroPhone {
-    width: 252px;
-    margin-left: -56px;
-  }
-}
-
-/*
- * The hero settles once on arrival: the card lifts into place, the phone follows. Transform only,
- * so the largest paint is never held back by a fade.
- */
-@media (prefers-reduced-motion: no-preference) {
-  .heroCard {
-    animation: card-settle 700ms var(--ease-curve) backwards;
-  }
-
-  .heroPhone {
-    animation: phone-settle 700ms var(--ease-curve) 150ms backwards;
-  }
-}
-
-/*
- * Meanwhile the card's olive branch is drawn once, by the pen that draws the hall: the stem, then
- * the leaves along it, then the olives. Every stroke runs at one speed from its own start (a dash
- * longer than the stroke slides in), and only `backwards` holds the dash, so once each stroke has
- * run the branch is its own finished drawing again. The branch's strokes do not scale, so their
- * dashes count screen pixels: --dash is in branch units and --ink turns it into pixels at the
- * card's own scale (about 300 px of the 362 px card show the 520 units of the branch). Strokes are told apart by their place in the
- * generated markup (stem: two paths; then each leaf; the olives last); landing-motion.test.ts
- * pins the leaves where these bands start. Without the stylesheet's motion it is simply there.
- */
-@media (prefers-reduced-motion: no-preference) {
-  .heroCard :global(.botanical):first-child > * {
-    --dash: 150;
-    --ink: calc(var(--s) * 0.58px);
-    animation: pen 450ms cubic-bezier(0.45, 0, 0.25, 1) var(--pen, 0ms) backwards;
-  }
-
-  .heroCard :global(.botanical):first-child > :nth-child(-n + 2) {
-    --dash: 640;
-    animation-duration: 700ms;
-    animation-timing-function: cubic-bezier(0.4, 0, 0.6, 1);
-  }
-
-  /* Leaves in bands along the stem, each band once the stem has passed it. */
-  .heroCard :global(.botanical):first-child > :nth-child(n + 3) {
-    --pen: 180ms;
-  }
-
-  .heroCard :global(.botanical):first-child > :nth-child(n + 52) {
-    --pen: 330ms;
-  }
-
-  .heroCard :global(.botanical):first-child > :nth-child(n + 112) {
-    --pen: 480ms;
-  }
-
-  .heroCard :global(.botanical):first-child > :nth-child(n + 160) {
-    --pen: 630ms;
-  }
-
-  .heroCard :global(.botanical):first-child > :nth-child(n + 215) {
-    --pen: 780ms;
-  }
-
-  .heroCard :global(.botanical):first-child > :nth-child(n + 264) {
-    --pen: 900ms;
-  }
-
-  /* The olives hang on last. */
-  .heroCard :global(.botanical):first-child > :nth-child(n + 281) {
-    --pen: 1050ms;
-  }
-
-  .heroCard :global(.botanical):first-child > g > * {
-    --dash: 150;
-    --ink: calc(var(--s) * 0.58px);
-    animation: pen 400ms ease-out 1050ms backwards;
-  }
-}
-
-@media print {
-  .heroCard,
-  .heroPhone,
-  .heroCard * {
-    animation: none !important;
-  }
-}
-
-@keyframes pen {
-  from {
-    stroke-dasharray: calc(var(--dash) * var(--ink)) calc(var(--dash) * var(--ink));
-    stroke-dashoffset: calc(var(--dash) * var(--ink));
-  }
-  to {
-    stroke-dasharray: calc(var(--dash) * var(--ink)) calc(var(--dash) * var(--ink));
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes card-settle {
-  from {
-    transform: translateY(12px) rotate(-1.5deg);
-  }
-}
-
-@keyframes phone-settle {
-  from {
-    transform: translateX(24px);
   }
 }
 

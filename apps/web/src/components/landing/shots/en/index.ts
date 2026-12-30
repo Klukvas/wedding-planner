@@ -1,5 +1,3 @@
-import rsvpAvif from './rsvp.avif';
-import rsvpWebp from './rsvp.webp';
 import guestsAvif from './guests.avif';
 import guestsWebp from './guests.webp';
 import guestsPhoneAvif from './guests-phone.avif';
@@ -26,7 +24,6 @@ import photoCardAvif from './card-photo.avif';
 import photoCardWebp from './card-photo.webp';
 
 export const shots = {
-  rsvp: { avif: rsvpAvif, webp: rsvpWebp },
   guests: { avif: guestsAvif, webp: guestsWebp },
   guestsPhone: { avif: guestsPhoneAvif, webp: guestsPhoneWebp },
   studio: { avif: studioAvif, webp: studioWebp },

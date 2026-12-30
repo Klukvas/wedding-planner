@@ -4,7 +4,7 @@ import uk from '../messages/uk/landing.json' with { type: 'json' };
 import { expect, test } from './support/test.js';
 
 /**
- * The moving parts of the home page: the hall drawing, the reply row and the invitation slider.
+ * The moving parts of the home page: the letter, hall drawing, reply row and invitation slider.
  * The page is rendered finished; these check that motion only ever adds to it.
  */
 const words = uk.hall.drawing;
@@ -12,11 +12,26 @@ const words = uk.hall.drawing;
 const hall = (page: Page) => page.locator('section[aria-labelledby="hall-title"]');
 /** The element whose attributes say whether the drawing runs. */
 const stage = (page: Page) => hall(page).locator('svg').first().locator('xpath=..');
-const button = (page: Page, name: string) => hall(page).getByRole('button', { name });
+const button = (page: Page, name: string) => hall(page).getByRole('button', { name, exact: true });
 
 /** The slider shows its buttons once the page script has run: the sign that it is hydrated. */
 const hydrated = (page: Page) =>
   expect(page.getByRole('button', { name: uk.templates.next })).toBeVisible();
+
+/** Check the first frame directly, before a wrongly enabled slide could settle. */
+async function expectRaisedLetter(page: Page) {
+  const image = page.getByRole('img', { name: uk.hero.letterAlt });
+  const position = await image.evaluate((img) => {
+    const paper = img.closest('picture')!.parentElement!;
+    const style = getComputedStyle(paper);
+    return {
+      animation: style.animationName,
+      transform: style.transform,
+      top: img.getBoundingClientRect().top - paper.parentElement!.getBoundingClientRect().top,
+    };
+  });
+  expect(position).toEqual({ animation: 'none', transform: 'none', top: 0 });
+}
 
 const scrollTo = (page: Page, where: 'top' | 'hall') =>
   page.evaluate((target) => {
@@ -36,8 +51,15 @@ test('the hall drawing waits below the screen, plays in view and pauses off it',
   await expect(stage(page)).not.toHaveAttribute('data-paused');
   await expect(stage(page)).toHaveAttribute('data-state', 'run');
 
+  const controlBox = (name: string) =>
+    button(page, name).evaluate((el) => {
+      const element = el as HTMLElement;
+      return [element.offsetLeft, element.offsetWidth];
+    });
+  const initialBox = await controlBox(words.pause);
   await button(page, words.pause).click();
   await expect(stage(page)).toHaveAttribute('data-paused', '');
+  expect(await controlBox(words.resume)).toEqual(initialBox);
   await button(page, words.resume).click();
   await expect(stage(page)).not.toHaveAttribute('data-paused');
 
@@ -47,6 +69,7 @@ test('the hall drawing waits below the screen, plays in view and pauses off it',
   await expect(button(page, words.replay)).toBeVisible();
   await expect(stage(page)).not.toHaveAttribute('data-state');
 
+  expect(await controlBox(words.replay)).toEqual(initialBox);
   await button(page, words.replay).click();
   await expect(stage(page)).toHaveAttribute('data-state', 'run');
 });
@@ -54,6 +77,7 @@ test('the hall drawing waits below the screen, plays in view and pauses off it',
 test('with reduced motion nothing moves and the plan is finished', async ({ newDesktop }) => {
   const { page } = await newDesktop({ reducedMotion: 'reduce' });
   await page.goto('/uk');
+  await expectRaisedLetter(page);
   await hydrated(page);
   await scrollTo(page, 'hall');
   await expect(hall(page).locator('svg').first()).toBeVisible();
@@ -72,6 +96,7 @@ test('printed before any scrolling, the hall is finished and the reply shows its
   const { page } = await newDesktop();
   await page.emulateMedia({ media: 'print' });
   await page.goto('/uk');
+  await expectRaisedLetter(page);
   await hydrated(page);
   // Armed below the screen at its first frame: the state in which paper must still be finished.
   await expect(stage(page)).toHaveAttribute('data-state', 'run');
@@ -98,6 +123,7 @@ test('printed before any scrolling, the hall is finished and the reply shows its
 test('without JavaScript everything is there and no button is dead', async ({ newDesktop }) => {
   const { page } = await newDesktop({ javaScriptEnabled: false });
   await page.goto('/uk');
+  await expectRaisedLetter(page);
   await expect(hall(page).locator('svg').first()).toBeVisible();
   await expect(page.getByRole('list', { name: uk.templates.list }).locator('li')).toHaveCount(8);
   await expect(page.getByRole('button', { name: uk.templates.next })).toBeHidden();
@@ -134,6 +160,32 @@ test('the invitation slider steps with its buttons and keys', async ({ newDeskto
   await page.keyboard.press('Home');
   await expect.poll(left).toBe(0);
   await expect(prev).toHaveAttribute('aria-disabled', 'true');
+});
+
+test('the last invitation stays fully visible after a slow drag to the end', async ({
+  newDesktop,
+}) => {
+  const { page } = await newDesktop({ viewport: { width: 390, height: 844 } });
+  await page.goto('/uk');
+  await hydrated(page);
+  const list = page.getByRole('list', { name: uk.templates.list });
+  await list.scrollIntoViewIfNeeded();
+  await list.evaluate((node) => {
+    const cards = [...node.children] as HTMLElement[];
+    node.scrollLeft = cards.at(-2)!.offsetLeft - cards[0]!.offsetLeft;
+  });
+  const box = (await list.boundingBox())!;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x + 300, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 80, y, { steps: 12 });
+  await expect(list).toHaveAttribute('data-dragging', '');
+  // Hold past the flick threshold before releasing the mouse.
+  await page.waitForTimeout(120);
+  await page.mouse.up();
+  await expect(list).not.toHaveAttribute('data-dragging');
+  await expect(list.getByRole('listitem').last()).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole('button', { name: uk.templates.next })).toBeDisabled();
 });
 
 test('a mouse drag over the slider ends on a card, and the wheel still scrolls the page', async ({

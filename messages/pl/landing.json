@@ -19,11 +19,11 @@
   "signIn": "Zaloguj się",
   "start": "Zacznij za darmo",
   "hero": {
-    "lead": "Zaproszenie, które wygląda jak wydrukowane. Odpowiedzi gości bez dzwonienia. Sala, w której każdy zna swój stół.",
+    "title": "Zaproszenie, które zwraca się do każdego po imieniu",
+    "lead": "Gość otwiera zaproszenie z linku i odpowiada za całą rodzinę. Odpowiedzi, lista gości i plan sali są tutaj, w jednym miejscu.",
     "seeInvitations": "Zobacz zaproszenia",
     "fine": "Goście i odpowiedzi za darmo. Karta nie jest potrzebna.",
-    "sample": "Przykładowa, zmyślona para: szablon „{template}” i formularz odpowiedzi w telefonie gościa.",
-    "replyAlt": "Formularz odpowiedzi w telefonie: przy każdej osobie z rodziny przyciski „Będzie” i „Nie będzie”"
+    "letterAlt": "Przykładowy list w kopercie ze zwrotem „Kochani Dawid, Weronika, Aleksandra i Grzegorz”"
   },
   "sample": {
     "first": "Zofia",

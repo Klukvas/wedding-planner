@@ -1,0 +1,158 @@
+/* Shared by the home header and its first section only. */
+.ground {
+  --ground: #dbe3e6;
+  --burgundy: #6d2a3c;
+  --lower-flap: #7a3245;
+  --open-flap: #7f3548;
+  --inside: #571f2f;
+  --letter-paper: #f5f1e6;
+  --shade: 40 10 20;
+  --color-text-secondary: #3d4447;
+  --color-text-muted: #505b60;
+  --color-line: #acbabe;
+  --color-line-strong: #728187;
+  background-color: var(--ground);
+}
+
+.ground :focus-visible {
+  outline-color: var(--burgundy);
+}
+
+.layout {
+  display: grid;
+  padding-top: 1.25rem;
+  gap: 1.25rem;
+}
+
+.copy {
+  container-type: inline-size;
+}
+
+.title {
+  font-size: clamp(2.25rem, 11vw, var(--text-marketing-h1-mobile));
+  letter-spacing: -0.015em;
+  line-height: 1;
+  font-weight: 500;
+}
+
+.lead {
+  max-width: 31.25rem;
+  margin-block: 1.125rem;
+  font-size: var(--text-input);
+  line-height: 1.55;
+  text-wrap: pretty;
+  color: var(--color-text-secondary);
+}
+
+.actions {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.actions a {
+  font-size: var(--text-input);
+}
+
+.start {
+  min-width: 10rem;
+  background-color: var(--burgundy);
+  color: var(--color-text-on-ink);
+}
+
+.start:hover {
+  background-color: var(--open-flap);
+}
+
+.start:active {
+  background-color: var(--inside);
+}
+
+.see {
+  background-color: transparent;
+  border-color: var(--color-line-strong);
+}
+
+.see:hover {
+  background-color: var(--color-surface);
+}
+
+.see:active {
+  background-color: var(--color-surface-sunken);
+}
+
+@container (min-width: 30rem) {
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+
+@media (min-width: 56.25rem) {
+  .layout {
+    grid-template-columns: 49% 47%;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: clamp(2rem, 4vw, 3.5rem);
+  }
+
+  .copy {
+    padding-bottom: clamp(4rem, 19vw - 9rem, 8rem);
+  }
+
+  .title {
+    font-size: min(12.3cqw, var(--text-marketing-h1));
+  }
+
+  .lead {
+    margin-block: 1.625rem;
+    font-size: 1.0625rem;
+  }
+}
+
+/* The box ends at the cut edge. The full sheet continues behind the pocket. */
+.envelope {
+  position: relative;
+  align-self: end;
+  width: 100%;
+  max-width: 36rem;
+  justify-self: center;
+  aspect-ratio: 640 / 700;
+}
+
+.envelope svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.envelope .letter {
+  position: absolute;
+  inset: 0 0 auto;
+  margin-inline: auto;
+  width: 54.5%;
+  background-color: var(--letter-paper);
+  /* WebKit leaves horizontal streaks when repainting a moving box shadow. */
+  box-shadow: none;
+  filter: drop-shadow(0 8px 15px rgb(var(--shade) / 0.35));
+}
+
+.front {
+  filter: drop-shadow(0 -3px 8px rgb(var(--shade) / 0.3));
+}
+
+@keyframes rise {
+  from {
+    transform: translateY(45%);
+  }
+}
+
+.letter {
+  animation: rise 1.5s var(--ease-curve);
+}
+
+@media (prefers-reduced-motion: reduce), (scripting: none), print {
+  .letter {
+    animation: none;
+  }
+}

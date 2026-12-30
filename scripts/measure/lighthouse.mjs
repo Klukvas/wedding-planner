@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium, request } from '@playwright/test';
 import { fromRoot } from '@wp/config/paths';
+import landing from '../../messages/uk/landing.json' with { type: 'json' };
 import { buildHouseholds } from '../synthetic/guests.js';
 import { createRandom } from '../synthetic/random.js';
 import { address, BASE, createAccount, load, median, requireStack, writeResult } from './lib.mjs';
@@ -335,7 +336,12 @@ async function main() {
       }
     }
     for (const [path, text] of [
-      ['/uk', /Весілля,\s+зібране\s+в\s+одному\s+місці/],
+      [
+        '/uk',
+        new RegExp(
+          landing.hero.title.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'),
+        ),
+      ],
       ['/pl/pricing', /Cennik|Ceny/],
     ]) {
       const url = `${origin}${path}`;

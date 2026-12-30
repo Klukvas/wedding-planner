@@ -11,6 +11,7 @@ import { Wordmark } from '@/components/ui/wordmark';
 import { LOCALE_NAMES } from '@/lib/locales';
 import { COUNTER_HEADER, metrilarkKey } from '@/lib/metrilark/config';
 import { Counter } from './counter';
+import hero from './hero.module.css';
 import css from './landing.module.css';
 import { LanguageLinks } from './language-links';
 import { pagePath, PUBLIC_PAGES, type PublicPage } from './site';
@@ -67,7 +68,7 @@ export async function PageShell({
       >
         {common('skipToContent')}
       </a>
-      <header className="border-b border-line">
+      <header className={cx('border-b border-line', page === 'home' && hero.ground)}>
         <div className={cx(css.wrap, 'flex min-h-16 items-center justify-between gap-3')}>
           <Link href={home} className="inline-flex min-h-11 items-center rounded-xs">
             <Wordmark name={brand.name} />

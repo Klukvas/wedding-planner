@@ -5,10 +5,8 @@ import { PLAN_SEED } from '@wp/config/plans';
 import type { PricingDto } from '@wp/core/contracts/billing';
 import { CORE_TEMPLATES, TEMPLATE_KEYS } from '@wp/core/contracts/site';
 import { createTranslator } from 'next-intl';
-import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { oliveBranch } from '../src/components/botanical/olive.js';
 import { Abilities } from '../src/components/landing/abilities.js';
 import { Guests, Hall, Invitations } from '../src/components/landing/home.js';
 import {
@@ -57,14 +55,13 @@ vi.mock('@/components/ui/button', () => import('../src/components/ui/button.js')
 vi.mock('@/components/ui/badge', () => import('../src/components/ui/badge.js'));
 vi.mock('@/components/botanical/olive-branch', () => ({ OliveBranch: () => null }));
 vi.mock('@/lib/server/sales', () => ({ sales: async () => soldPlans(reply) }));
-vi.mock('../src/components/landing/sample-card.js', () => ({ SampleCard: () => null }));
 vi.mock('../src/components/landing/shots.js', () => {
   const shot = {
     avif: { src: '/a.avif', width: 4, height: 8 },
     webp: { src: '/a.webp', width: 4, height: 8 },
   };
   const cards = new Proxy({}, { get: () => shot });
-  const set = { rsvp: shot, guests: shot, guestsPhone: shot, cards };
+  const set = { guests: shot, guestsPhone: shot, cards };
   return { SHOTS: { uk: set, pl: set, en: set } };
 });
 vi.mock('next-intl/server', () => ({
@@ -104,6 +101,30 @@ describe('slider arithmetic', () => {
     expect(nearestIndex(lefts, 0)).toBe(0);
     expect(nearestIndex(lefts, 130)).toBe(1);
     expect(nearestIndex(lefts, 1000)).toBe(4);
+  });
+
+  it('settles a drag on the nearest reachable stop at 390 px', () => {
+    const end = 1610;
+    expect(currentIndex(lefts, -100, end)).toBe(0);
+    expect(currentIndex(lefts, 760, end)).toBe(3);
+    expect(currentIndex(lefts, 1548, end)).toBe(6);
+    expect(currentIndex(lefts, 1550, end)).toBe(7);
+    expect(currentIndex(lefts, end, end)).toBe(7);
+    expect(currentIndex(lefts, 2000, end)).toBe(7);
+  });
+
+  it('uses both ends of the 109 px range with four templates at 899 px', () => {
+    const four = lefts.slice(0, 4);
+    expect(currentIndex(four, 54, 109)).toBe(0);
+    expect(currentIndex(four, 55, 109)).toBe(1);
+    expect(currentIndex(four, 109, 109)).toBe(1);
+    expect(currentIndex(four, 500, 0)).toBe(0);
+  });
+
+  it('includes the end even beyond the last card start', () => {
+    const index = currentIndex(lefts, 1790, 1800);
+    expect(targetLeft(lefts, index, 1800)).toBe(1800);
+    expect(stepIndex(index, 'prev', lefts, 1800)).toBe(7);
   });
 
   it('never aims past the end of the list', () => {
@@ -328,41 +349,6 @@ describe.each(LOCALES)('home page abilities (%s)', (locale) => {
   });
 });
 
-describe('hero branch drawing', () => {
-  const sheet = readFileSync(
-    new URL('../src/components/landing/landing.module.css', import.meta.url),
-    'utf8',
-  );
-  // The olive card's top branch (templates/olive/card.tsx).
-  const strokes =
-    oliveBranch({ width: 520, height: 150, seed: 7, leaves: 17, fruits: 5 }).match(
-      /<path [^>]*\/>|<g [^>]*>.*?<\/g>/g,
-    ) ?? [];
-  // A leaf starts with its straight petiole, an olive with its curved unclassed stalk.
-  const starts = (pattern: RegExp) =>
-    strokes.flatMap((stroke, i) => (pattern.test(stroke) ? [i + 1] : []));
-  const leaves = starts(/^<path d="M[\d. -]+L[\d. -]+"\/>$/);
-  const olives = starts(/^<path d="M[^"]*Q[^"]*"\/>$/).filter((i) => strokes[i]?.startsWith('<g'));
-
-  it('starts every band of the pen on a leaf, after the two strokes of the stem', () => {
-    expect(leaves[0]).toBe(3);
-    expect(leaves).toHaveLength(18);
-    const bands = [...sheet.matchAll(/:nth-child\(n \+ (\d+)\)/g)].map((m) => Number(m[1]));
-    expect(bands.length).toBeGreaterThan(4);
-    expect(bands.at(-1)).toBe(olives[0]);
-    for (const band of bands.slice(0, -1)) expect(leaves).toContain(band);
-  });
-
-  it('draws only the branch, and leaves it finished for reduced motion and print', () => {
-    expect(sheet).toMatch(/@keyframes pen \{\s*from \{[^}]*stroke-dashoffset/);
-    expect(sheet).toMatch(/var\(--pen, 0ms\) backwards;/);
-    expect(sheet).not.toMatch(/animation:[^;]*\bpen\b[^;]*\b(forwards|both)\b/);
-    const pen = [...sheet.matchAll(/^\s*([^{}@]*)\{[^}]*animation: pen/gm)].map((m) => m[1]!);
-    for (const selector of pen) expect(selector).toContain('.heroCard :global(.botanical)');
-    expect(sheet).toMatch(/@media print \{[^@]*\.heroCard \*[^}]*animation: none !important/);
-  });
-});
-
 describe('home page words', () => {
   it('no longer carry the removed sections and pictures', () => {
     for (const words of Object.values(messages)) {
@@ -383,7 +369,13 @@ describe('home page words', () => {
   it('do not name the product: it comes from the brand alone', () => {
     const name = getBrand().name.toLowerCase();
     for (const words of Object.values(messages)) {
-      const added = JSON.stringify([words.can, words.guests, words.templates, words.hall]);
+      const added = JSON.stringify([
+        words.hero,
+        words.can,
+        words.guests,
+        words.templates,
+        words.hall,
+      ]);
       expect(added.toLowerCase()).not.toContain(name);
     }
   });

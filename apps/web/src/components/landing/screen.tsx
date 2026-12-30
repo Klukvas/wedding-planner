@@ -9,26 +9,21 @@ export interface Shot {
 
 const MOBILE = '(max-width: 899px)';
 
-/**
- * A capture of a real product screen. With `phone`, narrow windows get the phone screen instead
- * of a shrunken desktop one. Every picture has its dimensions, so nothing jumps.
- */
-export function Screen({
-  shot,
-  phone,
-  alt,
-  frame,
-  priority = false,
-  className,
-}: {
+interface ScreenProps {
   shot: Shot;
   phone?: Shot;
   alt: string;
   /** `card` is an invitation: paper has no frame and no corners. */
-  frame: 'phone' | 'art' | 'card';
+  frame: 'art' | 'card';
   priority?: boolean;
   className?: string;
-}) {
+}
+
+/**
+ * A capture of a real product screen. With `phone`, narrow windows get the phone screen instead
+ * of a shrunken desktop one. Every picture has its dimensions, so nothing jumps.
+ */
+export function Screen({ shot, phone, alt, frame, priority = false, className }: ScreenProps) {
   // A source without a size takes the img's, so only a source of another shape carries one.
   const source = (image: StaticImageData, type: string, media?: string) => {
     const own = image.width !== shot.webp.width || image.height !== shot.webp.height;
@@ -43,14 +38,7 @@ export function Screen({
     );
   };
   return (
-    <div
-      className={cx(
-        frame === 'card' && css.sheet,
-        frame === 'phone' && css.phone,
-        frame === 'art' && css.art,
-        className,
-      )}
-    >
+    <div className={cx(frame === 'card' ? css.sheet : css.art, className)}>
       <picture>
         {phone ? (
           <>

@@ -19,11 +19,11 @@
   "signIn": "Sign in",
   "start": "Start for free",
   "hero": {
-    "lead": "An invitation that looks printed. Replies without phone calls. A hall where everyone knows their table.",
+    "title": "An invitation that greets everyone by name",
+    "lead": "A guest opens the card from a link and replies for the whole family. Replies, the guest list and the hall plan all come together here, in one place.",
     "seeInvitations": "See the invitations",
     "fine": "Guests and replies are free. No card needed.",
-    "sample": "A made-up couple as an example: the “{template}” design and the reply form on a guest’s phone.",
-    "replyAlt": "The reply form on a phone: “Coming” and “Not coming” buttons beside each member of the family"
+    "letterAlt": "An example letter in an envelope that begins “Dear George, Alice, Amelia and Noah”"
   },
   "sample": {
     "first": "Sophie",
