@@ -28,8 +28,11 @@ const targets = {
 } as const satisfies Record<JournalEntry['kind'], readonly (keyof JournalEntry)[]>;
 
 export class NewerJournal extends InvalidList {
-  constructor() {
-    super('Unknown journal field or kind, possibly from a newer release');
+  constructor(source = '') {
+    super(
+      'Unknown journal field or kind, possibly from a newer release' +
+        (source ? ' in journal-' + stamp.parse(source) + '.jsonl' : ''),
+    );
   }
 }
 
@@ -108,7 +111,7 @@ function* parse(
       }
       entry = request(line, raw);
     } catch (error) {
-      if (error instanceof NewerJournal) throw error;
+      if (error instanceof NewerJournal) throw new NewerJournal(name);
       if (!damaged || !(error instanceof SyntaxError)) {
         if (name) throw new DamagedJournal(name);
         throw error;
@@ -171,7 +174,7 @@ export async function joinJournals(
   ids: string[],
   dump: Facts | undefined,
   checkCopies: (list: Manifest, codec: Codec) => Promise<void>,
-  skipped: () => void = () => {},
+  skipped: (source: string) => void = () => {},
 ) {
   if (!ids.length) throw new InvalidList();
   const rows: Rows = new Map();
@@ -191,7 +194,7 @@ export async function joinJournals(
       }
       if (!damaged) add(rows, data, name);
       else {
-        skipped();
+        skipped(name);
         // Keep the strongest evidence required for each readable request.
         for (const { entry, line } of parse(data, rows, name, () => {})) {
           const known = evidence.get(entry.id);

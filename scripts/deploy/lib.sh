@@ -263,7 +263,7 @@ dump_database() (
 list_backup_directory() {
   local entry
   backup_entries=()
-  [ -d "$1" ] && [ -x "$1" ] || return 1
+  [ ! -L "${1%/}" ] && [ -d "$1" ] && [ -x "$1" ] || return 1
   while IFS= read -r -d '' entry; do
     [ -n "$entry" ] || return 0
     backup_entries+=("$entry")
@@ -307,9 +307,15 @@ remove_runs() {
 }
 
 backup_key() {
-  local key
+  local key size
   key=$(env_value BACKUP_KEY_FILE)
-  [ -z "$key" ] || [ -s "$key" ] || die "BACKUP_KEY_FILE is empty or missing"
+  if [ -n "$key" ]; then
+    if [ ! -f "$key" ] || [ -L "$key" ] || [ ! -s "$key" ] ||
+      ! size=$(stat -c %s -- "$key" 2>/dev/null) || [ "$size" -gt 1048576 ] ||
+      ! cat "$key" >/dev/null 2>&1; then
+      die "BACKUP_KEY_FILE is empty or missing, unreadable or invalid. Check its permissions and restore the original regular key file (at most 1 MiB, no symlink)"
+    fi
+  fi
   printf '%s' "$key"
 }
 
@@ -470,8 +476,26 @@ prepare_copies() {
     -c 'chmod 700 /backup/files && chown 1000 /backup/files' </dev/null >/dev/null
 }
 
-# Keep Compose diagnostics (which can include settings) out of the log. Only the CLI's counters
-# are public. Forward credentials by name, and only to commands that need the backup bucket.
+# Run inside the exporting worker, including releases without the file CLI.
+# A dangling link must not look like a missing journal. A FIFO could block export.
+export_live_journal() {
+  local command tag=$1
+  shift
+  # Expand storage settings in the worker, not on the host.
+  # shellcheck disable=SC2016
+  command='if [ "$STORAGE_DRIVER" != s3 ]; then
+    dir=$STORAGE_DIR/journal;
+    file=$dir/deletions.jsonl;
+    [ ! -L "$dir" ] && [ ! -L "$file" ] || exit 1;
+    [ ! -e "$dir" ] || [ -d "$dir" ] || exit 1;
+    [ ! -e "$file" ] || [ -f "$file" ] || exit 1;
+  fi;
+  exec node apps/api/dist/modules/privacy/journal.cli.js export'
+  IMAGE_TAG=$tag run_once "$@" worker sh -c "${command//$'\n'/ }"
+}
+
+# Keep Compose diagnostics out of the log. Allow only counts, fixed messages
+# and validated archive names. Forward credentials by name, and only to commands that need the backup bucket.
 file_cli() {
   local compose_files=("${compose_files[@]}") args=() name value mode=rw compose_prefix=() seconds
   if [ -n "$file_deadline" ]; then
@@ -507,9 +531,12 @@ file_cli() {
         /^Invalid files-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]list([.]enc)?$/p
         /^List does not match journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl$/p
         /^Download journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl again$/p
-        /^Unknown journal field or kind, possibly from a newer release$/p
+        /^Unknown journal field or kind, possibly from a newer release( in journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl)?$/p
+        /^Dump does not match its file list$/p
+        s/^Skipped (journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl)$/warning: skipped damaged \1 without a manifest. Check against an intact local copy/p
+        /^(Missing )?Local copy [a-f0-9]{32} in [0-9]{8}$/s/$/. Check permissions and replace it with the intact regular file under BACKUP_DIR\/files/p
         s/^\{"joined":([0-9]+)\}$/Joined \1 deletion journals./p
-        /^\{"skipped":1\}$/ { s/.*/warning: skipped an unreadable deletion journal without a manifest/p; d; }
+        /^\{"skipped":1\}$/ { s/.*/warning: skipped a damaged deletion journal without a manifest/p; d; }
         /^\{"[a-z]+":[0-9]+(,"[a-z]+":[0-9]+)*\}$/p' >&2
   } 5>&1
 }
@@ -587,7 +614,8 @@ frames() {
   local path bytes
   for path in "$@"; do
     if [ -z "$path" ]; then printf '0\n' || return 1; continue; fi
-    bytes=$(wc -c <"$path") && printf '%s\n' "$bytes" && cat "$path" || return 1
+    [ -f "$path" ] && [ ! -L "$path" ] &&
+      bytes=$(wc -c <"$path") && printf '%s\n' "$bytes" && cat "$path" || return "$?"
   done
 } 2>/dev/null
 
@@ -599,33 +627,6 @@ manifest_for() {
     found=$candidate
   done
   printf '%s' "$found"
-}
-
-# Stage each optional read before emitting a length, so a failed read cannot break framing.
-unlisted_journal_frames() {
-  local journal=$1 current=$2 path
-  shift 2
-  for path in "$@"; do
-    if [[ $path -ef $journal ]]; then
-      frames "$path" || return 1
-      continue
-    fi
-    if [ -f "$path" ]; then
-      if cat "$path" 2>/dev/null | cat 2>/dev/null >"$current"; then
-        frames "$current" || return 1
-        continue
-      else
-        # A failure writing the temporary copy must never hide a readable journal.
-        [ "${PIPESTATUS[1]}" = 0 ] || return 1
-        # Keep complete lines even when reading the source failed partway through.
-        printf '\n\377' >>"$current" || return 1
-        frames "$current" || return 1
-        continue
-      fi
-    fi
-    # Send an invalid UTF-8 frame so the checker warns and excludes this read from its count.
-    printf '1\n\377' || return 1
-  done
 }
 
 archive_facts() {

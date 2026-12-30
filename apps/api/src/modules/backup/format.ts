@@ -17,6 +17,7 @@ export class NoRoom extends Error {}
 export class OutOfTime extends Error {}
 
 export const stamp = z.string().regex(/^\d{8}T\d{6}Z(?:\.\d{1,9})?$/);
+export class DumpMismatch extends InvalidList {}
 export class JournalMismatch extends InvalidList {
   constructor(id: string) {
     super('List does not match journal-' + stamp.parse(id) + '.jsonl');
@@ -161,6 +162,7 @@ export function verify(
   journal: Facts,
 ): Manifest {
   const manifest = verifyJournal(list, journalId, journal);
-  if (journalId !== id || !same(manifest.dump, dump)) throw new InvalidList();
+  if (journalId !== id) throw new InvalidList();
+  if (!same(manifest.dump, dump)) throw new DumpMismatch();
   return manifest;
 }
