@@ -17,6 +17,7 @@ const dbDir = join(repoRoot(), 'packages/db');
 const migrations = join(dbDir, 'prisma/migrations');
 // CI checks out only the current revision. The migration history includes the schema of b559a4c.
 const lastLegacy = '20261225120000_hall_parts';
+const timelineMigrations = ['20261228010000_day_contacts', '20261228020000_timeline_role_shares'];
 
 function migrate(url: string, names: string[]) {
   const input = names
@@ -65,9 +66,11 @@ it('upgrades a populated b559a4c timeline without changing the public bytes or r
     .filter((name) => /^\d{14}_/.test(name))
     .sort();
   expect(names).toContain(lastLegacy);
+  // Today's client needs current tables such as Payment while creating the scenes.
+  // Only the timeline migrations must wait for the legacy rows.
   migrate(
     url,
-    names.filter((name) => name <= lastLegacy),
+    names.filter((name) => !timelineMigrations.includes(name)),
   );
   // The legacy files were recorded under the old default product name.
   const t = await startTestApp({ env: { DATABASE_URL: url, BRAND_NAME: 'Wedding Planner' } });
@@ -91,10 +94,7 @@ it('upgrades a populated b559a4c timeline without changing the public bytes or r
   await t.db.$executeRaw`
     INSERT INTO "TimelineShare" ("id", "weddingId", "eventId", "label", "tokenHash", "keyVersion")
     VALUES (${allId}, ${day.weddingId}, NULL, 'Everyone', ${hashToken(allToken)}, ${keyring.currentVersion})`;
-  migrate(
-    url,
-    names.filter((name) => name > lastLegacy),
-  );
+  migrate(url, timelineMigrations);
   const path = '/public/timeline-shares/' + token;
   const response = await fetch(t.url + '/api/v1' + path);
   expect(response.status).toBe(200);
