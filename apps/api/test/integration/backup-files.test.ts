@@ -220,14 +220,20 @@ async function roundTrip(
 
   if (!hide) {
     const path = join(root, one.copy.slice(6));
-    cli(['prune', '2'], [manifest, second.subarray(1)], Buffer.alloc(0), 23);
+    cli(
+      ['prune', '2', stamp + '.list.enc', stamp + '.unfinished.enc'],
+      [key, manifest, key, second.subarray(1)],
+      Buffer.alloc(0),
+      23,
+      Buffer.alloc(0),
+    );
     cli(check, [manifest]);
     await truncate(path, 1);
     cli([...check, '--allow-missing-files'], [manifest], Buffer.alloc(0), 20);
     await rm(path);
     cli(check, [manifest], Buffer.alloc(0), 20);
     cli([...check, '--allow-missing-files'], [manifest]);
-    cli(['prune', '1'], [manifest]);
+    cli(['prune', '1', stamp + '.list.enc'], [key, manifest], Buffer.alloc(0), 0, Buffer.alloc(0));
   } else expect(await readdir(root)).toEqual([]);
 }
 

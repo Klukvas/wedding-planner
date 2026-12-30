@@ -19,18 +19,28 @@ export async function input(source: AsyncIterable<Buffer>) {
     }
     return true;
   }
-  async function frame(limit = MAX_LIST_BYTES) {
+  async function frame(limit = MAX_LIST_BYTES, skipOversized?: () => void) {
     let header = '';
     for (;;) {
       if (!(await more())) throw new InvalidList();
       const byte = chunk[0]!;
       chunk = chunk.subarray(1);
       if (byte === 10) break;
-      if (header.length >= 8) throw new InvalidList();
+      if (header.length >= 16) throw new InvalidList();
       header += String.fromCharCode(byte);
     }
     const size = number(header);
-    if (size > limit) throw new InvalidList();
+    if (size > limit) {
+      if (!skipOversized) throw new InvalidList();
+      for (let left = size; left > 0;) {
+        if (!(await more())) throw new InvalidList();
+        const n = Math.min(left, chunk.length);
+        chunk = chunk.subarray(n);
+        left -= n;
+      }
+      skipOversized();
+      return Buffer.alloc(0);
+    }
     // The codec consumes each frame synchronously. Reuse its allocation across the window.
     if (scratch.length < size) scratch = Buffer.allocUnsafe(size);
     const data = scratch.subarray(0, size);
@@ -65,6 +75,17 @@ export async function input(source: AsyncIterable<Buffer>) {
       while (await more()) chunk = Buffer.alloc(0);
     }
   }
+  async function* survivors(names: string[]) {
+    for (const name of names) {
+      const key = await frame(1024 ** 2);
+      if (!!key.length !== name.endsWith('.enc')) throw new InvalidList();
+      const list = new Codec(key).decode(await frame());
+      const suffix = list.kind === 'manifest' ? 'list' : 'unfinished';
+      if (name !== list.stamp + '.' + suffix + (key.length ? '.enc' : '')) throw new InvalidList();
+      yield list;
+    }
+    await end();
+  }
   async function sql() {
     const tail: Buffer[] = [];
     while (await more()) {
@@ -73,5 +94,13 @@ export async function input(source: AsyncIterable<Buffer>) {
     }
     return Buffer.concat(tail).toString('utf8');
   }
-  return { codec, frame, list: async () => codec.decode(await frame()), lists, end, sql };
+  return {
+    codec,
+    frame,
+    list: async () => codec.decode(await frame()),
+    lists,
+    survivors,
+    end,
+    sql,
+  };
 }

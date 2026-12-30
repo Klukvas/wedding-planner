@@ -65,6 +65,7 @@ export async function copyPass({
     }
   }
 
+  // Uploads always get new storage keys, so a key identifies immutable source bytes.
   const candidates = new Map<string, Entry>();
   const now = clock();
   for await (const list of previous) {

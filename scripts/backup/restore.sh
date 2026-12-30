@@ -4,7 +4,7 @@
 #        add --yes to overwrite the live database (the application is stopped for a part of it)
 #        add --without-files for a dump with no manifest, --allow-missing-files for absent copies
 #        set RESTORE_DB=name, here or in the settings file, to rehearse into a scratch database
-# Join every confirmed journal in both directories, regardless of clock order.
+# Join every readable journal in both directories, regardless of clock order.
 #
 # The dump is restored and replayed in a database of its own, which takes the live name in one
 # transaction at the very end: "wedding" is at every moment a whole database, the old or the new.
@@ -37,10 +37,13 @@ journal=${files[1]:-}
 if [ -z "$journal" ]; then
   # Compare stamps without the extension: Z.123 is later than Z in the same second.
   for candidate in "$dump_dir"/journal-*.jsonl; do
+    [[ -e $candidate || -L $candidate ]] || continue
     if [[ ${candidate%.jsonl} > ${journal%.jsonl} ]]; then journal=$candidate; fi
   done
 fi
-[ -f "$journal" ] || die "no deletion journal; nothing was touched. $journal_help"
+stamp_pattern='^[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?$'
+journal_dir=$dump_dir
+if [ -n "$journal" ]; then journal_dir=$(dirname "$journal"); fi
 
 scratch=$(env_value RESTORE_DB)
 if [ -n "$scratch" ]; then
@@ -264,17 +267,10 @@ manifest_for() {
   printf '%s' "$found"
 }
 
-journal_dir=$(dirname "$journal")
 journal_stamp=${journal##*/}
 journal_stamp=${journal_stamp#journal-}
 journal_stamp=${journal_stamp%.jsonl}
-stamp_pattern='^[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?$'
 manifest=$(manifest_for "$dump_dir" "$id") || die "ambiguous or invalid file manifest; nothing was stopped. $journal_help"
-if [[ -n $manifest || $id =~ $stamp_pattern ]]; then
-  [[ $journal_stamp =~ $stamp_pattern && ! $journal_stamp < $id ]] ||
-    die "invalid or older deletion journal. $journal_help"
-fi
-original=$dump_dir/journal-$id.jsonl
 list_key=
 if [ -z "$manifest" ]; then
   [ "$without" = yes ] || die "no file manifest. Add --without-files to restore only the database and journal. Missing uploads will not be recovered"
@@ -289,71 +285,104 @@ else
   fi
 fi
 
-# Each stamp consumes key, manifest and journal frames. A dash consumes just a journal.
-queue_journal() {
-  local path=$1 stamp=$2 list=$3 secret=
-  [ -f "$path" ] || return 1
-  if [ -n "$list" ]; then
-    if [[ $list == *.enc ]]; then
-      [ -n "$key" ] || return 1
-      secret=$key
-    fi
-    inputs+=("$secret" "$list")
-  else
-    stamp=-
+# Check each list against its neighbour, or a copy from the other directory.
+queue_pair() {
+  local list=$1 prior=$2 path=$3 folder secret=
+  for folder in "${folders[@]}"; do
+    [ ! -f "$path" ] || break
+    path=$folder/journal-$prior.jsonl
+  done
+  [ -f "$path" ] || die "Download journal-$prior.jsonl from the bucket before restoring"
+  if [[ $list == *.enc ]]; then
+    [ -n "$key" ] || return 1
+    secret=$key
   fi
-  ids+=("$stamp")
-  inputs+=("$path")
+  if [[ $prior == "$journal_stamp" && $journal -ef $path ]]; then selected_checked=yes; fi
+  ids+=("$prior")
+  inputs+=("$secret" "$list" "$path")
+  paired+=("$path")
+}
+
+# Stage each optional read before emitting a length, so a failed read cannot break framing.
+journal_frames() {
+  local path
+  frames "" "${inputs[@]}" || return 1
+  for path in "${unlisted[@]}"; do
+    if [[ $path -ef $journal ]]; then
+      frames "$path" || return 1
+      continue
+    fi
+    if [ -f "$path" ]; then
+      if cat "$path" 2>/dev/null | cat 2>/dev/null >"$current"; then
+        frames "$current" || return 1
+        continue
+      else
+        # A failure writing the temporary copy must never hide a readable journal.
+        [ "${PIPESTATUS[1]}" = 0 ] || return 1
+      fi
+    fi
+    # Send an invalid UTF-8 frame so the checker warns and excludes this read from its count.
+    printf '1\n\377' || return 1
+  done
 }
 
 join_journals() {
-  local folder path prior list facts bytes hash selected_list
-  local folders=("$dump_dir") ids=() inputs=() check=()
+  local folder path prior list facts bytes hash checked selected_checked=no selected_list=
+  local folders=("$dump_dir") ids=() inputs=() check=() paired=() unlisted=() later=()
   if [[ ! $journal_dir -ef $dump_dir ]]; then folders+=("$journal_dir"); fi
   if [ -n "$manifest" ]; then
     facts=$(archive_facts "$dump") || return 1
     read -r bytes hash <<<"$facts"
     check=(--dump "$bytes" "$hash")
-    queue_journal "$original" "$id" "$manifest" || return 1
-  elif [[ ( -e $original || -L $original ) && ! $original -ef $journal ]]; then
-    queue_journal "$original" "$id" "" || return 1
+    queue_pair "$manifest" "$id" "$dump_dir/journal-$id.jsonl" || return 1
   fi
-
+  for folder in "${folders[@]}"; do
+    for list in "$folder"/files-*.list{,.enc}; do
+      [[ -e $list || -L $list ]] || continue
+      prior=${list##*/files-}
+      prior=${prior%.enc}
+      prior=${prior%.list}
+      [[ $prior =~ $stamp_pattern ]] || continue
+      manifest_for "$folder" "$prior" >/dev/null || return 1
+      if [[ $prior == "$journal_stamp" ]]; then selected_list=$list; fi
+      [ "$list" = "$manifest" ] || queue_pair "$list" "$prior" "$folder/journal-$prior.jsonl" || return 1
+    done
+  done
+  [ -f "$journal" ] || die "no deletion journal; nothing was stopped. $journal_help"
+  if [[ -n $manifest || $id =~ $stamp_pattern ]]; then
+    [[ $journal_stamp =~ $stamp_pattern && ! $journal_stamp < $id ]] ||
+      die "invalid or older deletion journal. $journal_help"
+  fi
+  if [ -n "$selected_list" ] && [ "$selected_checked" = no ]; then
+    queue_pair "$selected_list" "$journal_stamp" "$journal" || return 1
+  fi
   for folder in "${folders[@]}"; do
     for path in "$folder"/journal-*.jsonl; do
       [[ -e $path || -L $path ]] || continue
       prior=${path##*/journal-}
       prior=${prior%.jsonl}
-      [[ $prior =~ $stamp_pattern ]] || continue
-      if [[ $folder -ef $dump_dir && $prior == "$id" ]] ||
-        [[ $folder -ef $journal_dir && ${path##*/} == "${journal##*/}" ]]; then continue; fi
-      list=$(manifest_for "$folder" "$prior") || return 1
-      if [ -z "$list" ]; then
-        say "warning: skipped a deletion journal without a manifest"
-        continue
+      [[ $prior =~ $stamp_pattern && ! $path -ef $journal ]] || continue
+      for checked in "${paired[@]}"; do [[ ! $path -ef $checked ]] || continue 2; done
+      if [[ $prior > $journal_stamp ]]; then
+        later+=("$path")
+      else
+        unlisted+=("$path")
+        ids+=('?')
       fi
-      queue_journal "$path" "$prior" "$list" || return 1
     done
   done
-
-  # The same file as the verified original is already queued. Otherwise the selected
-  # journal must prove coverage of the entire union when neither directory has its list.
-  if [[ -z $manifest || ! $journal_dir -ef $dump_dir || ${journal##*/} != "${original##*/}" ]]; then
-    selected_list=$(manifest_for "$journal_dir" "$journal_stamp") || return 1
-    if [[ -z $selected_list && ! $journal_dir -ef $dump_dir ]]; then
-      selected_list=$(manifest_for "$dump_dir" "$journal_stamp") || return 1
-    fi
-    queue_journal "$journal" "$journal_stamp" "$selected_list" || return 1
-    if [ -z "$selected_list" ]; then
-      say "warning: the selected deletion journal could not be verified. Download files-$journal_stamp.list.enc from the bucket to check it."
-    fi
+  if [ -z "$selected_list" ]; then
+    say "warning: the selected deletion journal could not be verified. Download files-$journal_stamp.list.enc from the bucket to check it."
+    ids+=(-)
+    unlisted+=("$journal")
   fi
-  frames "" "${inputs[@]}" |
+  for path in "${later[@]}"; do ids+=('?'); unlisted+=("$path"); done
+  journal_frames |
     file_cli check --journals "${check[@]}" "${ids[@]}" "${missing[@]}" |
     cat 2>/dev/null >"$replay" || return $?
-  say "Joined ${#ids[@]} deletion journals."
 }
 
+current=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
 replay=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
 if [ -z "$file_tag" ]; then select_file_worker || exit 1; fi
 join_journals || {
@@ -417,7 +446,6 @@ if [ -n "$scratch" ]; then
   exit 0
 fi
 
-current=$(mktemp 2>/dev/null) || die "cannot prepare the live journal"
 notes=$(mktemp 2>/dev/null) || die "cannot prepare the live journal"
 
 echo "The dump is good. Stopping the application and saving the live database."
@@ -430,11 +458,14 @@ exported=yes
 { run_once worker node $cli/journal.cli.js export </dev/null >"$current" 2>"$notes"; } 2>/dev/null || exported=no
 cat "$notes" >&2 2>/dev/null || die "cannot read the journal export status"
 if [ "$exported" = no ] || grep -q '^Not synced' "$notes"; then
-  # Going on would bring back what was deleted since the last copy of the journal. Unless the
-  # live database has nothing to tell: then the stored journal, read by the replay, is all.
-  ! psql -d wedding -c 'SELECT 1 FROM "DeletionRequest" LIMIT 1' >/dev/null ||
-    die "the current deletion journal could not be brought up to date (is the storage answering, is there space in TMPDIR?)"
-  say "warning: the live database has no readable deletion requests; going on with the stored journal"
+  absent=$(psql -d wedding -c "SELECT to_regclass('public.\"DeletionRequest\"') IS NULL") ||
+    die "could not check for live deletion requests"
+  if [ "$absent" = f ]; then
+    absent=$(psql -d wedding -c 'SELECT NOT EXISTS (SELECT 1 FROM public."DeletionRequest")') ||
+      die "could not read live deletion requests"
+  fi
+  [ "$absent" = t ] || die "the current deletion journal could not be brought up to date"
+  say "warning: the live database has no deletion requests; going on with the stored journal"
   [ "$exported" = yes ] || : 2>/dev/null >"$current" || die "cannot clear the failed journal export"
 fi
 # It still holds everything erased since: encrypted like any dump, and pruned by backup.sh.
@@ -442,8 +473,9 @@ dump_database "$directory/before-restore-$stamp.dump" "$key" </dev/null >/dev/nu
   die "the live database could not be saved and read back (space in the backup directory? If there is no 'wedding' database, create an empty one first)"
 
 echo "Saved the live database. Replaying the deletion journal on the restored copy."
-cat 2>/dev/null "$current" >>"$replay" || die "could not read the live deletion journal"
-on_copy worker sh -c "$import_and_replay" 2>/dev/null <"$replay" || replay_status=$?
+frames "" "$replay" "$current" | file_cli check --live | cat 2>/dev/null >"$notes" ||
+  die "the live deletion journal could not be checked against the backup"
+on_copy worker sh -c "$import_and_replay" 2>/dev/null <"$notes" || replay_status=$?
 # 75: the database is done, only the storage did not confirm every removal.
 [ "$replay_status" = 0 ] || [ "$replay_status" = 75 ] ||
   die "the deletion journal could not be replayed (exit $replay_status)"

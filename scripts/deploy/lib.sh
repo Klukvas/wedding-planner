@@ -486,7 +486,10 @@ file_cli() {
   {
     IMAGE_TAG=$file_tag run_once "${args[@]}" worker node --max-old-space-size=224 --max-semi-space-size=4 \
       apps/api/dist/modules/backup/files.cli.js "$@" \
-      2>&1 1>&5 | LC_ALL=C sed -nE '/^\{"[a-z]+":[0-9]+(,"[a-z]+":[0-9]+)*\}$/p' >&2
+      2>&1 1>&5 | LC_ALL=C sed -nE '
+        s/^\{"joined":([0-9]+)\}$/Joined \1 deletion journals./p
+        /^\{"skipped":1\}$/ { s/.*/warning: skipped an unreadable deletion journal without a manifest/p; d; }
+        /^\{"[a-z]+":[0-9]+(,"[a-z]+":[0-9]+)*\}$/p' >&2
   } 5>&1
 }
 
@@ -536,6 +539,7 @@ file_error() {
   case $1 in
     21) echo 'error: not enough room on disk for the files' ;;
     22) echo 'error: file backup time limit reached. Repeat the release or backup to resume' ;;
+    25) echo 'error: deletion journal exceeds the restore size limit. No file manifest was published' ;;
     23) echo 'error: invalid file list or archive. Check BACKUP_KEY_FILE, dump and journal' ;;
     *) echo 'error: file operation failed. Check storage, database and file copies' ;;
   esac >&2
