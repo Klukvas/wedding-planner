@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Db } from '@wp/db';
@@ -95,6 +95,34 @@ it('does not let allow-missing bypass authentication, even during rehearsal', as
     restore({ db, root, copies, codec, manifest, allowMissing: true }),
   ).rejects.toThrow();
   await expect(readFile(log())).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it.each(['file', 'directory'])(
+  'refuses a linked copy %s even when missing files are allowed',
+  async (part) => {
+    await copies.put(entry, body);
+    const [, date, name] = entry.copy.split('/');
+    const path = join(root, date!, part === 'file' ? name! : '');
+    await rename(path, path + '-saved');
+    await symlink(path + '-saved', path);
+    await expect(missingCopies(copies, [entry], codec)).rejects.toThrow(name);
+    await expect(run(true)).rejects.toThrow(name);
+    await expect(run()).rejects.toThrow(name);
+    expect(await storage.list()).toEqual([]);
+  },
+);
+
+it('identifies a local copy on read failure and same-size damage without disclosing the upload key', async () => {
+  const name = entry.copy.split('/').at(-1)!;
+  await copies.put(entry, Buffer.alloc(body.length));
+  vi.spyOn(copies, 'get').mockRejectedValueOnce(new Error(key));
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await expect(
+      restore({ db, root, copies, codec, manifest, allowMissing: false }),
+    ).rejects.toMatchObject({
+      message: 'Local copy ' + name + ' in ' + entry.copy.split('/')[1],
+    });
+  }
 });
 
 it('preflight detects truncation and recovery refuses a malformed record', async () => {

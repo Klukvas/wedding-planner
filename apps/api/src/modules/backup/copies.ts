@@ -1,4 +1,14 @@
-import { lstat, mkdir, open, readFile, readdir, rm, statfs } from 'node:fs/promises';
+import {
+  access,
+  constants,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  readdir,
+  rm,
+  statfs,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { copyName, NoRoom, type Entry, type List } from './format.js';
 
@@ -23,6 +33,19 @@ export function reserve(
   bytes: number,
 ) {
   if (bavail * bsize - bytes < Math.max(2 * 1024 ** 3, (blocks * bsize) / 10)) throw new NoRoom();
+}
+
+// Only the random copy name and its date may reach a restore diagnostic.
+export function copyLabel(copy: string) {
+  if (!copyName.test(copy)) throw new Error();
+  const [, date, name] = copy.split('/');
+  return 'Local copy ' + name + ' in ' + date;
+}
+
+export class LocalCopyError extends Error {
+  constructor(copy: string) {
+    super(copyLabel(copy));
+  }
 }
 
 // Only the files subdirectory is mounted. Its parent holds the host-owned lists.
@@ -77,7 +100,25 @@ export class Local implements Copies {
     }
   }
 
-  get(entry: Entry) {
+  // Only ENOENT is waivable. A directory listing omits links and special
+  // files, so check the actual dated directory and object named by the list.
+  async size(copy: string) {
+    const path = this.path(copy);
+    const dir = join(this.root, copy.split('/')[1]!);
+    try {
+      if (!(await lstat(dir)).isDirectory()) throw new Error();
+      const file = await lstat(path);
+      if (!file.isFile()) throw new Error();
+      await access(path, constants.R_OK);
+      return file.size;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw new LocalCopyError(copy);
+    }
+  }
+
+  async get(entry: Entry) {
+    if ((await this.size(entry.copy)) === undefined) throw new LocalCopyError(entry.copy);
     return readFile(this.path(entry.copy));
   }
 

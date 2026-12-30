@@ -14,6 +14,7 @@ directory=
 scratch=
 can_prune=no
 listing_failed=no
+history_failed=no
 keep=30
 # The bucket's lifecycle rule removes copies in under 30 days: 27 and then 1, each rounded up to
 # the next midnight UTC. A late storage adds a day or two; later than this it is not working.
@@ -27,6 +28,46 @@ warn() {
 }
 # Name the backup only after the lock, in the order journals are exported.
 stamp=$(date -u +%Y%m%dT%H%M%SZ.%N)
+
+# Release logs may include stamps, never arbitrary filenames or private paths.
+history_error() {
+  local name=${1##*/}
+  if [ "$1" = "${key:-}" ]; then name=BACKUP_KEY_FILE
+  elif ! [[ $name =~ ^(journal|files)-[0-9TZ.]+(jsonl|list|unfinished)([.]enc)?$ ]]; then name="a journal or file list"; fi
+  warn "cannot read $name completely. Check permissions and restore an intact regular file. No backups were pruned"
+}
+
+# A missing tail may contain the only reference to a copy, or the only
+# record of an erasure. Check expired files too, before choosing the newest set.
+history_readable() {
+  local file name
+  for file in "$@"; do
+    name=${file##*/}
+    case $name in
+      journal-*.jsonl|files-*.list|files-*.list.enc|files-*.unfinished|files-*.unfinished.enc) ;;
+      *) continue ;;
+    esac
+    if [ ! -f "$file" ] || [ -L "$file" ] || ! cat "$file" >/dev/null 2>&1; then
+      history_error "$file"
+      history_failed=yes
+      return 1
+    fi
+  done
+}
+
+# Files can fail between the initial check and streaming. Invalidate the
+# stream even if the last read emitted all its bytes before reporting failure.
+history_frames() {
+  local path status
+  for path in "$@"; do
+    frames "$path" || {
+      status=$?
+      if [ "$status" != 141 ]; then history_error "$path"; fi
+      printf '!'
+      return "$status"
+    }
+  done
+}
 
 # The stamp of the newest dump that has its journal, or nothing.
 newest_copy() {
@@ -80,7 +121,18 @@ remove_old_copies() {
   # A release without the CLI can still expire host files, but cannot sweep objects.
   if [ "$can_prune" = yes ]; then
     file_deadline=$(($(date +%s) + limit))
-    frames "" "${inputs[@]}" | file_cli prune "${#lists[@]}" "${lists[@]}" || return 1
+    local report index invalid='"invalid":(0|[1-9][0-9]{0,8})}'
+    if ! report=$(history_frames "" "${inputs[@]}" 2>&3 |
+        file_cli prune "${#lists[@]}" "${lists[@]}" 2>&1); then
+      # Only the host maps a worker index back to a validated filename.
+      if [[ $report =~ $invalid ]]; then
+        index=${BASH_REMATCH[1]}
+        if (( index < ${#lists[@]} )); then
+          warn "Invalid files-${lists[index]}. Check BACKUP_KEY_FILE or restore the intact list from a local copy" 2>&3
+        fi
+      fi
+      return 1
+    fi
   fi
   # Remove lists first so a surviving list always has its journal and dump.
   for file in "${expired[@]}" "${journals[@]}" "${dumps[@]}"; do
@@ -122,7 +174,9 @@ finish() {
           [[ ${file##*/} == *"$stamp"*.partial ]] || continue
           rm -f "$file" 2>/dev/null || warn "could not remove partial backups"
         done
-        remove_old_copies 2>/dev/null || warn "old local copies could not be removed. Check the backup directory"
+        if [ "$history_failed" = no ] && history_readable "${backup_entries[@]}"; then
+          remove_old_copies 3>&2 2>/dev/null || warn "old local copies could not be removed. Check the backup directory"
+        fi
       else
         echo "error: cannot list the backup directory. No backups were pruned" >&2
         [ "$status" != 0 ] || status=1
@@ -177,11 +231,17 @@ previous=()
 # The worker returns the completed part even on a transfer error or timeout. Never replace
 # a usable first pass with an empty pipe from a worker that did not start.
 copy_files() {
-  local inputs=("${previous[@]}") status=0
+  local inputs=("${previous[@]}") status=0 source_status
   if [ "${1:-}" = --second ]; then inputs=("$unfinished" "${inputs[@]}"); fi
-  frames "$key" "${inputs[@]}" 2>/dev/null |
+  history_frames "$key" "${inputs[@]}" |
     file_cli copy "$stamp" "$file_deadline" "${#inputs[@]}" "$@" |
-    cat 2>/dev/null >"$unfinished.partial" || status=$?
+    cat 2>/dev/null >"$unfinished.partial" || {
+      status=$? source_status=${PIPESTATUS[0]}
+      if [ "$source_status" != 0 ] && [ "$source_status" != 141 ]; then
+        history_failed=yes
+        return 1
+      fi
+    }
   if [ "$status" = 24 ]; then
     warn 'an earlier file list could not be read. Skipped it for reuse'
     status=0
@@ -221,6 +281,7 @@ first_pass() {
     [[ ${file##*/} == files-*.unfinished"${key:+.enc}" ]] || continue
     [ -f "$file" ] && [[ $file > $newest ]] && previous+=("$file")
   done
+  if ! history_readable "${previous[@]}"; then previous=(); fi
   copy_files
 }
 
@@ -255,18 +316,21 @@ dump=$(dump_database "$directory/db-$stamp.dump" "$key") || die "could not save 
 journal="$directory/journal-$stamp.jsonl"
 notes="$directory/journal-$stamp.log.partial"
 export_journal() {
-  IMAGE_TAG=$1 run_once worker node apps/api/dist/modules/privacy/journal.cli.js export \
-    >"$journal.partial" 2>"$notes" && ! grep -q '^Not synced' "$notes"
+  export_live_journal "$1" \
+    >"$journal.partial" 2>"$notes" || return 1
+  local status=0
+  grep '^Not synced' "$notes" >/dev/null || status=$?
+  [ "$status" = 1 ]
 } 2>/dev/null
 # The running release goes first: a newer worker may not fit a database it has not migrated yet.
 # After a rollback past a new kind of deletion, only the newer one can read the journal.
 save_journal() (
   if ! export_journal "$IMAGE_TAG"; then
     [ -n "$installing" ] && [ "$installing" != "$IMAGE_TAG" ] ||
-      die "the deletion journal could not be synced. Check storage and retry the backup"
+      die "the deletion journal could not be synced. Check storage and journal/deletions.jsonl permissions and retry the backup"
     require_images "$installing" worker
     export_journal "$installing" ||
-      die "neither the running release nor the one being installed could sync the deletion journal. Check storage and retry"
+      die "neither the running release nor the one being installed could sync the deletion journal. Check storage and journal/deletions.jsonl permissions and retry"
     echo "The release being installed exported the deletion journal"
   fi
   mv -T "$journal.partial" "$journal" 2>/dev/null

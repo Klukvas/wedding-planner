@@ -4,10 +4,11 @@ import { createDb, type Db } from '@wp/db';
 import { loadConfig } from '../../config/env.js';
 import { unlessAborted } from '../../providers/storage/storage.js';
 import { backupBucket } from './bucket.js';
-import { Local } from './copies.js';
+import { copyLabel, Local, LocalCopyError } from './copies.js';
 import { copyPass } from './copy.js';
 import { dumpRows } from './dump.js';
 import {
+  DumpMismatch,
   FORMAT,
   MAX_JOURNAL_BYTES,
   InvalidList,
@@ -86,6 +87,9 @@ async function before<T>(seconds: string, work: (signal: AbortSignal) => Promise
 async function checkCopies(list: Manifest, codec: Codec) {
   const missing = await missingCopies(location(list.location), list.entries, codec);
   report({ count: list.count, bytes: list.bytes, missing: missing.size });
+  if (args[0] === '--journals' && list.location === 'local') {
+    for (const copy of missing) console.error('Missing ' + copyLabel(copy));
+  }
   if (missing.size && !allowMissing) throw new Error();
 }
 
@@ -126,7 +130,8 @@ async function main() {
     }
     exact(1 + number(args[0]));
     const { survivors } = await input(process.stdin);
-    report({ removed: await local.prune(survivors(args.slice(1))) });
+    const kept = survivors(args.slice(1), (index) => report({ invalid: index }));
+    report({ removed: await local.prune(kept) });
     return;
   }
   const file = (i: number) => facts.parse({ bytes: number(args[i]), sha256: args[i + 1] });
@@ -137,10 +142,17 @@ async function main() {
       await import('./journal.js');
     const dump = args[1] === '--dump' ? file(2) : undefined;
     const ids = live ? ['+', '+'] : args.slice(dump ? 4 : 1);
-    let skipped = 0;
-    const rows = await joinJournals(await input(process.stdin), ids, dump, checkCopies, () => {
-      skipped++;
-    }).catch((error: unknown) => {
+    const skipped: string[] = [];
+    const rows = await joinJournals(
+      await input(process.stdin),
+      ids,
+      dump,
+      checkCopies,
+      (source) => {
+        skipped.push(source);
+      },
+    ).catch((error: unknown) => {
+      if (error instanceof DumpMismatch) console.error('Dump does not match its file list');
       if (
         error instanceof DamagedList ||
         error instanceof DamagedJournal ||
@@ -151,9 +163,12 @@ async function main() {
         console.error(error.message);
       throw error;
     });
-    for (let i = 0; i < skipped; i++) report({ skipped: 1 });
+    for (const source of skipped) {
+      if (source) console.error('Skipped journal-' + source + '.jsonl');
+      else report({ skipped: 1 });
+    }
     for (const line of rows.values()) await output(line + '\n');
-    if (!live) report({ joined: ids.length - skipped });
+    if (!live) report({ joined: ids.length - skipped.length });
     return;
   }
   const id = stamp.parse(args[0]);
@@ -252,6 +267,8 @@ async function main() {
 try {
   await main();
 } catch (error) {
+  if (error instanceof LocalCopyError && (args[0] === '--journals' || command === 'restore'))
+    console.error(error.message);
   const code =
     error instanceof NoRoom || (error as NodeJS.ErrnoException)?.code === 'ENOSPC'
       ? 21

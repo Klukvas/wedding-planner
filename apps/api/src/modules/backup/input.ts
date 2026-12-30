@@ -70,14 +70,20 @@ export async function input(source: AsyncIterable<Buffer>) {
       while (await more()) chunk = Buffer.alloc(0);
     }
   }
-  async function* survivors(names: string[]) {
-    for (const name of names) {
-      const key = await frame(1024 ** 2);
-      if (!!key.length !== name.endsWith('.enc')) throw new InvalidList();
-      const list = new Codec(key).decode(await frame());
-      const suffix = list.kind === 'manifest' ? 'list' : 'unfinished';
-      if (name !== list.stamp + '.' + suffix + (key.length ? '.enc' : '')) throw new InvalidList();
-      yield list;
+  async function* survivors(names: string[], invalid?: (index: number) => void) {
+    for (const [index, name] of names.entries()) {
+      try {
+        const key = await frame(1024 ** 2);
+        if (!!key.length !== name.endsWith('.enc')) throw new InvalidList();
+        const list = new Codec(key).decode(await frame());
+        const suffix = list.kind === 'manifest' ? 'list' : 'unfinished';
+        if (name !== list.stamp + '.' + suffix + (key.length ? '.enc' : ''))
+          throw new InvalidList();
+        yield list;
+      } catch (error) {
+        invalid?.(index);
+        throw error;
+      }
     }
     await end();
   }

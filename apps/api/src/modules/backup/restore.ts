@@ -7,18 +7,24 @@ import type { Db } from '@wp/db';
 import { UPLOAD_SETTLE_MS } from '../../infra/stored-files.js';
 import { FsStorage } from '../../providers/storage/fs.js';
 import type { StorageProvider } from '../../providers/storage/storage.js';
-import { versionKey, type Copies } from './copies.js';
+import { Local, LocalCopyError, versionKey, type Copies } from './copies.js';
 import type { Codec, Entry, Manifest } from './format.js';
 import { isUpload, live } from './selection.js';
 
 export async function missingCopies(copies: Copies, entries: Entry[], codec: Codec) {
-  const sizes = await copies.inventory();
+  const sizes = copies instanceof Local ? undefined : await copies.inventory();
   const missing = new Set<string>();
   for (const entry of entries) {
-    const size = sizes.get(versionKey(entry.copy, entry.versionId));
+    const size =
+      copies instanceof Local
+        ? await copies.size(entry.copy)
+        : sizes!.get(versionKey(entry.copy, entry.versionId));
     if (size === undefined) missing.add(entry.copy);
     // Allowing a missing copy does not authorise restoring a damaged one.
-    else if (size !== entry.bytes + codec.overhead) throw new Error();
+    else if (size !== entry.bytes + codec.overhead) {
+      if (copies instanceof Local) throw new LocalCopyError(entry.copy);
+      throw new Error();
+    }
   }
   return missing;
 }
@@ -101,7 +107,13 @@ export async function restore({
     for (const entry of needed) {
       if (missing.has(entry.copy)) continue;
       await destination?.space(remaining);
-      const data = codec.unpack(entry, await copies.get(entry));
+      let data: Buffer;
+      try {
+        data = codec.unpack(entry, await copies.get(entry));
+      } catch (error) {
+        if (copies instanceof Local) throw new LocalCopyError(entry.copy);
+        throw error;
+      }
       if (log && storage) {
         // A lost reply from put is also a write. Persist the intent before calling the provider.
         await log.appendFile(entry.key + '\n');

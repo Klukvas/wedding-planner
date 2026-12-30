@@ -30,7 +30,7 @@ for argument in "$@"; do
   esac
 done
 dump=${files[0]:-}
-[ -f "$dump" ] || die "usage: restore.sh <dump> [journal] [--yes]"
+[ -n "$dump" ] || die "usage: restore.sh <dump> [journal] [--yes]"
 journal_help="Restore damaged files from an intact local copy or a backup bucket if available. Naming another journal alone cannot repair a damaged pair. Missing later erasures may bring deleted data back."
 manifest_help="Put the original matching list beside the dump from an intact local copy or a backup bucket if available. Keep only one matching list."
 dump_dir=$(dirname "$dump")
@@ -39,12 +39,15 @@ stamp_pattern='^[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?$'
 folders=("$dump_dir")
 if [ -n "$journal" ]; then
   journal_dir=$(dirname "$journal")
-  if [[ ! $journal_dir -ef $dump_dir ]]; then folders+=("$journal_dir"); fi
+  if [[ -L $journal_dir || ! $journal_dir -ef $dump_dir ]]; then folders+=("$journal_dir"); fi
 fi
 journals=()
 lists=()
 for folder in "${folders[@]}"; do
-  list_backup_directory "$folder" || die "cannot list the dump or journal directory. Nothing was stopped"
+  role=dump
+  source_name=${dump##*/}
+  if [ "$folder" != "$dump_dir" ]; then role=journal; source_name=${journal##*/}; fi
+  list_backup_directory "$folder" || die "cannot list the $role directory for $source_name. Check its read and search permissions and use a real directory, not a link. Nothing was stopped"
   for path in "${backup_entries[@]}"; do
     case ${path##*/} in
       journal-*.jsonl) journals+=("$path") ;;
@@ -52,6 +55,9 @@ for folder in "${folders[@]}"; do
     esac
   done
 done
+dump_help="Check permissions and put an intact regular copy of ${dump##*/} in place, without a symbolic link."
+[ -f "$dump" ] && [ ! -L "$dump" ] && [ -s "$dump" ] && [ -r "$dump" ] ||
+  die "Missing, empty or unreadable dump. $dump_help"
 if [ -z "$journal" ]; then
   # Compare stamps without the extension: Z.123 is later than Z in the same second.
   for candidate in "${journals[@]}"; do
@@ -76,7 +82,7 @@ fi
 use_release api worker web migrate
 key=$(backup_key)
 if [[ $dump == *.enc ]]; then
-  [ -s "$key" ] || die "BACKUP_KEY_FILE is needed to read an encrypted dump; nothing was touched"
+  [ -s "$key" ] || die "BACKUP_KEY_FILE is needed to read ${dump##*/}. Supply the original key file. Nothing was touched"
 fi
 psql() { compose exec -T postgres psql -U wedding -d postgres -v ON_ERROR_STOP=1 -qtA "$@" </dev/null; }
 cli=apps/api/dist/modules/privacy
@@ -121,9 +127,13 @@ put_back() {
     return
   fi
   local status=0
-  frames "$list_key" "$manifest" |
+  restore_frames "$list_key" "$manifest" |
     file_cli restore "$id" "$@" "${missing[@]}" || status=$?
-  if [ "$status" != 0 ]; then file_error "$status"; return 1; fi
+  if [ "$status" != 0 ]; then
+    file_error "$status"
+    if [ "$status" = 23 ]; then say "Check ${manifest##*/} and BACKUP_KEY_FILE. $manifest_help"; fi
+    return 1
+  fi
 }
 
 finish_writer() {
@@ -297,29 +307,118 @@ prepare_file_worker 2>/dev/null || die "could not prepare the file worker"
 select_file_worker restore || exit 1
 
 check_journal_size() {
-  local bytes
-  bytes=$(stat -Lc %s -- "$1" 2>/dev/null) || die "cannot check the size of $2"
-  [ "$bytes" -le "$journal_limit" ] || die "$2 is too large for this release (limit $((journal_limit / 1048576)) MiB)"
+  local bytes label=${2:-${1##*/}}
+  if [ ! -f "$1" ] || [ -L "$1" ] || ! bytes=$(stat -c %s -- "$1" 2>/dev/null); then
+    if [ "$#" = 1 ]; then journal_read_error "$1"; fi
+    die "cannot check the size of $label. Check temporary file permissions and storage"
+  fi
+  [ "$bytes" -le "$journal_limit" ] || die "$label is too large for this release (limit $((journal_limit / 1048576)) MiB). Use a release with a higher limit. Do not truncate the journal"
 }
 
-# Check both directories before recovery, even for unselected or unreadable snapshots.
-for path in "${journals[@]}"; do
-  [ -f "$path" ] || continue
-  check_journal_size "$path" "${path##*/}"
-done
-if [ -f "$journal" ]; then check_journal_size "$journal" "${journal##*/}"; fi
+id=${dump##*/}
+id=${id#db-}
+id=${id%.enc}
+id=${id%.dump}
 
+journal_name=${journal##*/}
+journal_stamp=$journal_name
+journal_stamp=${journal_stamp#journal-}
+journal_stamp=${journal_stamp%.jsonl}
+
+list_advice() {
+  local list=$1 prior
+  prior=${list##*/files-}
+  prior=${prior%.enc}
+  prior=${prior%.list}
+  if [[ $list == "$dump_dir/files-$id.list" || $list == "$dump_dir/files-$id.list.enc" ]]; then
+    journal_help=$manifest_help
+    return
+  fi
+  journal_help="Replace ${list##*/} with an intact local copy."
+  if [[ $prior == "$journal_stamp" ]]; then
+    journal_help+=" Alternatively, put only the named list outside both folders and leave journal-$prior.jsonl in place. Without its list the selected journal must cover earlier and confirmed entries. If incomplete, select another intact journal no older than the dump."
+  else
+    journal_help+=" Move only the named list out of its folder and leave journal-$prior.jsonl in place. Keep the list outside both folders."
+  fi
+  journal_help+=" The journal's entries will be joined without a list. If the journal is damaged, any unconfirmed entry will block the restore. Return the list before the next backup to protect its file copies."
+}
+
+journal_read_error() {
+  local name=${1##*/} prior list advice paired_list=
+  prior=${name#journal-}
+  prior=${prior%.jsonl}
+  for list in "${lists[@]}"; do
+    if [[ ${list##*/} == "files-$prior.list" || ${list##*/} == "files-$prior.list.enc" ]]; then
+      paired_list=${list##*/}
+      if [[ ${list%/*} -ef ${1%/*} ]]; then break; fi
+    fi
+  done
+  advice="Cannot read $name completely. Check the permissions of the file. Replace it with an intact local regular file of the same name, without a symbolic link."
+  if [[ -n $paired_list && ! $prior < $id && -f ${1%/*}/$paired_list ]]; then
+    advice+=" Or pass a same-name copy as the second argument from another folder. The list must confirm it."
+  fi
+  if [[ -z $paired_list || $prior != "$id" ]]; then
+    advice+=" As a last resort, move $name${paired_list:+ and $paired_list} outside both folders. Erasures recorded only there will come back. Select an intact journal no older than the dump."
+    if [ -n "$paired_list" ]; then advice+=" Return the pair before the next backup to protect its file copies."; fi
+  fi
+  die "$advice"
+}
+
+list_read_error() {
+  list_advice "$1"
+  die "Cannot read ${1##*/} completely. Check permissions and use a regular file without a symbolic link. $journal_help"
+}
+
+# Refuse I/O errors even for unlisted neighbours. Only a complete read may be
+# judged as damaged content. A named replacement is checked against the list below.
+check_journal() {
+  local path=$1 prior
+  prior=${path##*/journal-}
+  prior=${prior%.jsonl}
+  if [[ $prior =~ $stamp_pattern && ${journal##*/} == "${path##*/}" && -f $journal &&
+        ! $path -ef $journal && ( -f ${path%/*}/files-$prior.list || -f ${path%/*}/files-$prior.list.enc ) ]]; then
+    return
+  fi
+  check_journal_size "$path"
+  cat "$path" >/dev/null 2>&1 || journal_read_error "$path"
+}
+
+for path in "${journals[@]}"; do check_journal "$path"; done
+if [[ -n $journal && ${journal##*/} != journal-*.jsonl && -e $journal ]]; then check_journal "$journal"; fi
+for path in "${lists[@]}"; do
+  if [ ! -f "$path" ] || [ -L "$path" ] || ! cat "$path" >/dev/null 2>&1; then list_read_error "$path"; fi
+done
+
+# The files may become unreadable between preflight and streaming. Never
+# represent a failed or partial read as a damaged journal frame.
+restore_frames() {
+  local path
+  for path in "$@"; do
+    frames "$path" || {
+      [ "$?" != 141 ] || return 1 # The checker already rejected an earlier frame.
+      case "$path" in
+        "$key") die "Cannot read BACKUP_KEY_FILE. Check permissions and supply the original key file" ;;
+        */files-*.list|*/files-*.list.enc) list_read_error "$path" ;;
+        *) journal_read_error "$path" ;;
+      esac
+    }
+  done
+}
+
+if [[ -L ${directory%/} || -L $directory/files || ( -e $directory/files && ! -d $directory/files ) ]]; then
+  die "Check BACKUP_DIR and BACKUP_DIR/files. Use regular directories without symbolic links"
+fi
 if [ -z "$scratch" ]; then
-  mkdir -p "$directory" 2>/dev/null || die "cannot prepare the backup directory"
+  mkdir -p "$directory" 2>/dev/null || die "cannot prepare the backup directory. Check BACKUP_DIR and its permissions"
 fi
 backup_entries=()
 if [ -d "$directory" ]; then
-  list_backup_directory "$directory" || die "cannot list the backup directory. Nothing was stopped"
+  list_backup_directory "$directory" || die "cannot list the backup directory. Check BACKUP_DIR permissions and use a real directory. Nothing was stopped"
 fi
 if [ -z "$scratch" ]; then
   stop_writer || die "could not stop containers of an interrupted restore. Check Docker"
   if ! prepare_copies 2>/dev/null || ! recover_files; then
-    die "file recovery did not finish. Check the database and storage before retrying"
+    die "file recovery did not finish. Check BACKUP_DIR/files permissions, the database and storage before retrying"
   fi
 fi
 
@@ -331,26 +430,21 @@ if [ -z "$scratch" ]; then
     die 'nothing was restored and nothing was stopped. Use a server that allows this setting (README, Production) or release without it.'
 fi
 
-id=${dump##*/}
-id=${id#db-}
-id=${id%.enc}
-id=${id%.dump}
-
-journal_stamp=${journal##*/}
-journal_stamp=${journal_stamp#journal-}
-journal_stamp=${journal_stamp%.jsonl}
-manifest=$(manifest_for "$dump_dir" "$id") || die "ambiguous or invalid file manifest; nothing was stopped. $manifest_help"
+manifest=$(manifest_for "$dump_dir" "$id") || die "ambiguous or invalid file manifest files-$id.list or files-$id.list.enc. Nothing was stopped. $manifest_help"
 list_key=
 if [ -z "$manifest" ]; then
-  [ "$without" = yes ] || die "no file manifest. Add --without-files to restore only the database and journal. Missing uploads will not be recovered"
-  say "warning: restoring without files. Missing uploads will not be recovered"
+  [ "$without" = yes ] || die "no file manifest (files-$id.list or files-$id.list.enc). Add --without-files to restore only the database and journal. Missing uploads will not be recovered"
+  say "warning: restoring without files (no files-$id.list or files-$id.list.enc). Missing uploads will not be recovered"
+  if [[ $id =~ $stamp_pattern && ! -f $dump_dir/journal-$id.jsonl ]]; then
+    say "warning: journal-$id.jsonl is absent beside the dump. Supply an intact local copy if available. Erasures absent from all available journals may be lost."
+  fi
 else
-  [ "$without" = no ] || die "--without-files is only for a dump with no manifest"
+  [ "$without" = no ] || die "--without-files is only for a dump with no manifest. Remove the flag to check ${manifest##*/}"
   if [[ $manifest == *.enc ]]; then
-    [ -n "$key" ] && [[ $dump == *.enc ]] || die "check BACKUP_KEY_FILE and the encrypted backup. $manifest_help"
+    [ -n "$key" ] && [[ $dump == *.enc ]] || die "check BACKUP_KEY_FILE for ${manifest##*/} and ${dump##*/}. $manifest_help"
     list_key=$key
   elif [[ $dump == *.enc ]]; then
-    die "an encrypted dump needs an encrypted file manifest. $manifest_help"
+    die "${dump##*/} needs files-$id.list.enc instead of ${manifest##*/}. $manifest_help"
   fi
 fi
 
@@ -360,7 +454,7 @@ queue_pair() {
   # The list must authenticate the named replacement. Do not read the damaged
   # neighbour a second time as an unlisted journal.
   if [[ ${journal##*/} == "journal-$prior.jsonl" && -f $journal && ! $path -ef $journal ]]; then
-    if [ -f "$path" ]; then
+    if [[ -e $path || -L $path ]]; then
       say "Checking the named journal-$prior.jsonl against the list in place of its neighbour."
       paired+=("$path")
     fi
@@ -372,7 +466,10 @@ queue_pair() {
   done
   [ -f "$path" ] || die "Missing journal-$prior.jsonl. Put an intact local copy with that name beside its list. Download journal-$prior.jsonl from the backup bucket if available. Erasures recorded only there may otherwise be lost."
   if [[ $list == *.enc ]]; then
-    [ -n "$key" ] || return 1
+    if [ -z "$key" ]; then
+      list_advice "$list"
+      die "Supply the original BACKUP_KEY_FILE for ${list##*/}. $journal_help"
+    fi
     secret=$key
   fi
   if [[ $prior == "$journal_stamp" && $journal -ef $path ]]; then selected_checked=yes; fi
@@ -385,7 +482,7 @@ join_journals() {
   local folder path prior list facts bytes hash checked selected_checked=no selected_list=
   local ids=() inputs=() check=() paired=() unlisted=() later=()
   if [ -n "$manifest" ]; then
-    facts=$(archive_facts "$dump") || return 1
+    facts=$(archive_facts "$dump") || die "Cannot read the dump. $dump_help"
     read -r bytes hash <<<"$facts"
     check=(--dump "$bytes" "$hash")
     queue_pair "$manifest" "$id" "$dump_dir/journal-$id.jsonl" || return 1
@@ -396,14 +493,15 @@ join_journals() {
     prior=${prior%.enc}
     prior=${prior%.list}
     [[ $prior =~ $stamp_pattern ]] || continue
-    manifest_for "$folder" "$prior" >/dev/null || return 1
+    manifest_for "$folder" "$prior" >/dev/null ||
+      die "Ambiguous lists files-$prior.list and files-$prior.list.enc. Keep only the intact matching list in that folder"
     if [[ $prior == "$journal_stamp" ]]; then selected_list=$list; fi
     [ "$list" = "$manifest" ] || queue_pair "$list" "$prior" "$folder/journal-$prior.jsonl" || return 1
   done
-  [ -f "$journal" ] || die "no deletion journal; nothing was stopped. Supply an intact journal no older than the dump as the second argument. $journal_help"
+  [ -f "$journal" ] && [ ! -L "$journal" ] || die "no deletion journal for ${dump##*/} (expected ${journal_name:-journal-$id.jsonl}). Nothing was stopped. Supply an intact journal no older than the dump as the second argument. $journal_help"
   if [[ -n $manifest || $id =~ $stamp_pattern ]]; then
     [[ $journal_stamp =~ $stamp_pattern && ! $journal_stamp < $id ]] ||
-      die "invalid or older deletion journal. Select journal-STAMP.jsonl with a stamp no earlier than the dump. $journal_help"
+      die "invalid or older deletion journal ${journal##*/}. Select journal-STAMP.jsonl with a stamp no earlier than the dump. $journal_help"
   fi
   if [ -n "$selected_list" ] && [ "$selected_checked" = no ]; then
     queue_pair "$selected_list" "$journal_stamp" "$journal" || return 1
@@ -412,7 +510,8 @@ join_journals() {
     prior=${path##*/journal-}
     prior=${prior%.jsonl}
     [[ $prior =~ $stamp_pattern && ! $path -ef $journal ]] || continue
-    for checked in "${paired[@]}"; do [[ ! $path -ef $checked ]] || continue 2; done
+    for checked in "${paired[@]}"; do [[ $path != "$checked" && ! $path -ef $checked ]] || continue 2; done
+    say "warning: ${path##*/} has no matching list. Restore files-$prior.list or files-$prior.list.enc if available to verify completeness."
     if [[ $prior > $journal_stamp ]]; then
       later+=("$path")
     else
@@ -421,7 +520,7 @@ join_journals() {
     fi
   done
   if [ -z "$selected_list" ]; then
-    say "warning: the selected deletion journal could not be verified. Put the original matching .list or .list.enc beside it if available. With a backup bucket, download files-$journal_stamp.list.enc to check it."
+    say "warning: the selected deletion journal could not be verified (${journal##*/}). Put the original matching .list or .list.enc beside it if available. With a backup bucket, download files-$journal_stamp.list.enc to check it."
     if [[ $journal_stamp =~ $stamp_pattern ]]; then ids+=("-$journal_stamp"); else ids+=(-); fi
     unlisted+=("$journal")
   fi
@@ -431,7 +530,7 @@ join_journals() {
     unlisted+=("$path")
   done
   local message status=0
-  { frames "" "${inputs[@]}" && unlisted_journal_frames "$journal" "$current" "${unlisted[@]}"; } |
+  restore_frames "" "${inputs[@]}" "${unlisted[@]}" |
     file_cli check --journals "${check[@]}" "${ids[@]}" "${missing[@]}" 2>"$notes" |
     cat 2>/dev/null >"$replay" || status=$?
   while IFS= read -r message; do
@@ -440,6 +539,13 @@ join_journals() {
       continue
     fi
     say "$message"
+    if [[ $message == "Local copy "* || $message == "Missing Local copy "* ]]; then
+      journal_help="Check the named copies in BACKUP_DIR/files against ${manifest##*/}."
+    elif [ "$message" = "Dump does not match its file list" ]; then
+      journal_help="${dump##*/} does not match ${manifest##*/}. $dump_help $manifest_help"
+    elif [[ $message == "Unknown journal field"* ]]; then
+      journal_help="Use a release that understands the journal format, or restore an intact local copy."
+    fi
     if [[ $message =~ ^List\ does\ not\ match\ journal-([0-9TZ.]+)\.jsonl$ ]]; then
       prior=${BASH_REMATCH[1]}
       journal_help="Replace journal-$prior.jsonl with an intact local copy of the same name, or retrieve it from the backup bucket if available."
@@ -458,12 +564,9 @@ join_journals() {
       continue
     fi
     [[ $message =~ ^Invalid\ files-([0-9TZ.]+)\.list ]] || continue
-    prior=${BASH_REMATCH[1]}
-    if [[ $prior == "$id" ]]; then
-      journal_help=$manifest_help
-    elif [[ $prior != "$journal_stamp" ]]; then
-      journal_help="Move only the named list out of its folder and leave journal-$prior.jsonl in place. Keep the list outside both folders. The journal's entries will be joined without a list. If the journal is damaged, any unconfirmed entry will block the restore."
-    fi
+    for list in "${lists[@]}"; do
+      if [ "${list##*/}" = "${message#Invalid }" ]; then list_advice "$list"; break; fi
+    done
   done <"$notes"
   return "$status"
 }
@@ -485,7 +588,7 @@ psql -c 'SELECT 1' >/dev/null ||
 # A full disk stops the database server, the live database with it: room for the copy first. The
 # live size, and four times the dump for one that holds more than the live database does.
 size=$(psql -c "SELECT coalesce(sum(pg_database_size(oid)), 0)::bigint FROM pg_database WHERE datname = 'wedding'")
-dump_size=$(wc -c 2>/dev/null <"$dump") || die "cannot read the dump"
+dump_size=$(wc -c 2>/dev/null <"$dump") || die "cannot read the dump. $dump_help"
 need=$(((size + 4 * dump_size) / 1024 + 131072))
 free=$(compose exec -T postgres df -Pk /var/lib/postgresql/data </dev/null | awk 'NR == 2 { print $4 }')
 [ -z "$free" ] || [ "$free" -ge "$need" ] ||
@@ -501,7 +604,7 @@ created=yes
 [ -z "$scratch" ] || drop "$target"
 psql -c "CREATE DATABASE \"$target\"" || die "no database could be created for the copy"
 plain "$dump" | compose exec -T postgres pg_restore -U wedding -d "$target" --no-owner --exit-on-error ||
-  die "the dump cannot be restored: wrong BACKUP_KEY_FILE, a damaged file, not a dump, no space left or a stopped server"
+  die "the dump cannot be restored: wrong BACKUP_KEY_FILE, a damaged file, not a dump, no space left or a stopped server. $dump_help"
 # Any other database would restore as well as ours does, another Prisma application's too: ours has
 # our first migration and core tables. Asked before our migrations touch the copy.
 unchecked="the restored copy could not be checked: does the database server answer? Nothing was touched"
@@ -516,7 +619,7 @@ if [ "$ours" = t ]; then
       AND to_jsonb(m) ->> 'finished_at' IS NOT NULL AND to_jsonb(m) ->> 'rolled_back_at' IS NULL") ||
     die "$unchecked"
 fi
-[ "$ours" = t ] || die "this is not a dump of this application; nothing was touched"
+[ "$ours" = t ] || die "${dump##*/} is not a dump of this application. Supply an intact application dump"
 on_copy migrate </dev/null ||
   die "the restored copy could not be migrated"
 
@@ -541,18 +644,23 @@ compose stop web api worker </dev/null || die "the application could not be stop
 # What the live system knows may be newer than any backup.
 # Export always reads storage last (a missing object is an empty journal), even if sync
 # failed because a replacement database has no tables. A failed read cannot be waived.
-{ run_once --pull never worker node $cli/journal.cli.js export </dev/null >"$current" 2>"$notes"; } 2>/dev/null ||
-  die "could not read the live deletion journal. Repeat the restore when storage answers"
+{ export_live_journal "$IMAGE_TAG" --pull never </dev/null >"$current" 2>"$notes"; } 2>/dev/null ||
+  die "could not read the live deletion journal (journal/deletions.jsonl). Check storage permissions, restore an intact regular file if damaged and check temporary space. Repeat the restore when storage answers"
 check_journal_size "$current" "live journal/deletions.jsonl"
-cat "$notes" >&2 2>/dev/null || die "cannot read the journal export status"
-if grep -q '^Not synced' "$notes"; then
+if [ ! -s "$current" ]; then
+  say "warning: journal/deletions.jsonl exported no entries. Check storage if you expected live erasures."
+fi
+sync_status=0
+grep '^Not synced' "$notes" >/dev/null 2>&1 || sync_status=$?
+if [ "$sync_status" -gt 1 ]; then die "cannot read the journal/deletions.jsonl export status. Check temporary storage"; fi
+if [ "$sync_status" = 0 ]; then
   absent=$(psql -d wedding -c "SELECT to_regclass('public.\"DeletionRequest\"') IS NULL") ||
     die "could not check for live deletion requests"
   if [ "$absent" = f ]; then
     absent=$(psql -d wedding -c 'SELECT NOT EXISTS (SELECT 1 FROM public."DeletionRequest")') ||
       die "could not read live deletion requests"
   fi
-  [ "$absent" = t ] || die "the current deletion journal could not be brought up to date"
+  [ "$absent" = t ] || die "the current deletion journal could not be brought up to date. Check journal/deletions.jsonl permissions and the database"
   say "warning: the live database has no deletion requests; going on with the stored journal"
 fi
 # It still holds everything erased since: encrypted like any dump, and pruned by backup.sh.
@@ -561,7 +669,7 @@ dump_database "$directory/before-restore-$stamp.dump" "$key" </dev/null >/dev/nu
 
 echo "Saved the live database. Replaying the deletion journal on the restored copy."
 frames "" "$replay" "$current" | file_cli check --live | cat 2>/dev/null >"$notes" ||
-  die "the live deletion journal could not be checked against the backup (journal/deletions.jsonl)"
+  die "the live deletion journal could not be checked against the backup (journal/deletions.jsonl). Check temporary storage and compare the live journal with intact local copies before retrying"
 check_journal_size "$notes" "the joined live deletion journal"
 on_copy worker sh -c "$import_and_replay" 2>/dev/null <"$notes" || replay_status=$?
 # 75: the database is done, only the storage did not confirm every removal.

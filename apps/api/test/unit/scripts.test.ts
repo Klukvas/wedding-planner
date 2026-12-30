@@ -9,6 +9,7 @@ import {
   readFile,
   rename,
   rm,
+  symlink,
   truncate,
   utimes,
   writeFile,
@@ -172,8 +173,9 @@ case "$*" in
   *'files.cli.js recover') rm -f "$state/backups/files/restore.log" ;;
   *'files.cli.js '*)
     if [ -n "$SCAN_ARGS" ]; then echo "$BACKUP_S3_SECRET_ACCESS_KEY $BACKUP_S3_ACCESS_KEY_ID" >&2; fi
-    if [[ "$REAL_JOURNALS" && "$*" == *'files.cli.js check '* ]]; then
-      while [[ $1 != check ]]; do shift; done
+    if [[ "$REAL_JOURNALS" && "$*" == *'files.cli.js check '* ]] ||
+       [[ "$REAL_PRUNE" && "$*" == *'files.cli.js prune '* ]]; then
+      while [[ $1 != check && $1 != prune ]]; do shift; done
       export TSX_TSCONFIG_PATH=apps/api/tsconfig.json
       exec node --import tsx apps/api/src/modules/backup/files.cli.ts "$@"
     fi
@@ -243,6 +245,21 @@ async function sandbox(settings: string[] = [], release: string | null = 'r2') {
   );
   const log = join(root, 'docker.log');
   await writeFile(log, '');
+  // Exercise the same uid for the permission probe and the scripts even in a root CI container.
+  let identity: { uid?: number; gid?: number } = {};
+  const denyRead = async (path: string, directory = false) => {
+    if (process.getuid!() === 0) {
+      identity = { uid: 65534, gid: 65534 };
+      await promisify(execFile)('chown', ['-R', '65534:65534', root]);
+    }
+    await chmod(path, directory ? 0o100 : 0);
+    const exec = promisify(execFile);
+    expect((await exec('id', ['-u'], identity)).stdout.trim()).not.toBe('0');
+    await expect(exec(directory ? 'ls' : 'cat', [path], identity)).rejects.toMatchObject({
+      code: directory ? 2 : 1,
+      stderr: expect.stringContaining('Permission denied'),
+    });
+  };
   const run = async (script: string, args: string[] = [], env: Record<string, string> = {}) => {
     try {
       // A process group of its own, so that a test can signal it as a terminal would.
@@ -257,6 +274,7 @@ async function sandbox(settings: string[] = [], release: string | null = 'r2') {
         'setsid',
         [...command, fromRoot(script), ...args],
         {
+          ...identity,
           env: {
             PATH: `${bin}:${process.env.PATH}`,
             ENV_FILE: envFile,
@@ -284,7 +302,22 @@ async function sandbox(settings: string[] = [], release: string | null = 'r2') {
     temporary: (await read('temporary')) !== null,
     replaced: (await read('replaced')) !== null,
   });
-  return { root, backups: backups!, run, calls, world, list: () => readdir(backups!) };
+  return { root, backups: backups!, denyRead, run, calls, world, list: () => readdir(backups!) };
+}
+
+// Emit a valid prefix before signalling an I/O error, optionally only on the streaming read.
+async function failRead(root: string) {
+  await writeFile(
+    join(root, 'bin/cat'),
+    `#!/bin/bash
+if [[ $1 == "$PARTIAL" && ( -z $STREAM_ONLY || -p /dev/stdout ) ]]; then
+  head -c 1 "$1"
+  exit 1
+fi
+exec /bin/cat "$@"
+`,
+    { mode: 0o755 },
+  );
 }
 
 // Even root can see a partial directory listing followed by an I/O error.
@@ -425,6 +458,77 @@ describe('backup and restore', { timeout: 15_000 }, () => {
       expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
     },
   );
+
+  it.each([
+    'journal-20000101T000000Z.jsonl',
+    'journal-20990101T000000Z.jsonl',
+    'files-20000101T000000Z.list.enc',
+    'files-20990101T000000Z.list.enc',
+    'files-20000101T000000Z.unfinished',
+  ])('does not prune through unreadable history (%s)', async (name) => {
+    const box = await monitored();
+    const old = 'before-restore-20000101T000000Z.dump';
+    await writeFile(join(box.backups, old), 'keep');
+    const file = join(box.backups, name);
+    await writeFile(file, 'blocked');
+    await box.denyRead(file);
+    const result = await box.run(BACKUP);
+    expect(result.output).toContain(name);
+    expect(result.output).toMatch(/permissions/i);
+    expect(result.output).not.toContain(box.root);
+    expect(await box.list()).toEqual(expect.arrayContaining([name, old]));
+    expect((await box.calls()).join(' ')).not.toContain('files.cli.js prune');
+    expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+  });
+
+  it.each(['journal-20000101T000000Z.jsonl', 'files-20000101T000000Z.list'])(
+    'preserves every generation after a partial read of %s even without a worker',
+    async (name) => {
+      const box = await monitored();
+      const file = join(box.backups, name);
+      const old = 'before-restore-20000101T000000Z.dump';
+      await writeFile(join(box.backups, old), 'keep');
+      await writeFile(file, 'partway');
+      await failRead(box.root);
+      const result = await box.run(BACKUP, [], { PARTIAL: file, OLD_WORKER: 'r2' });
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain(name);
+      expect(await box.list()).toEqual(expect.arrayContaining([old, name]));
+      expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+    },
+  );
+
+  it('preserves old backups when a previously readable list fails during the prune stream', async () => {
+    const box = await monitored();
+    const name = 'files-20990101T000000Z.list';
+    const old = 'before-restore-20000101T000000Z.dump';
+    const file = join(box.backups, name);
+    await writeFile(file, 'partway');
+    await writeFile(join(box.backups, old), 'keep');
+    await failRead(box.root);
+    const result = await box.run(BACKUP, [], { PARTIAL: file, STREAM_ONLY: '1' });
+    expect(result.output).toContain('cannot read ' + name);
+    expect(await box.list()).toEqual(expect.arrayContaining([old, name]));
+    expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+  });
+
+  it('names a retained list rejected by the real prune worker', async () => {
+    const box = await sandbox();
+    const name = 'files-20990101T000000Z.list';
+    const old = 'before-restore-20000101T000000Z.dump';
+    await writeFile(join(box.backups, name), 'damaged');
+    await writeFile(join(box.backups, old), 'keep');
+    const result = await box.run(BACKUP, [], {
+      REAL_PRUNE: '1',
+      BACKUP_FILES_DIR: join(box.backups, 'files'),
+      FAIL_AT: 'files.cli.js copy',
+      DUMP_FAILS: '1',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('Invalid ' + name);
+    expect(result.output).not.toContain(box.root);
+    expect(await box.list()).toEqual(expect.arrayContaining([old, name]));
+  });
 
   it('skips damaged earlier lists, warns monitoring and still finishes the new set', async () => {
     const box = await monitored();
@@ -922,6 +1026,26 @@ grep -qF -f "$(dirname "$DOCKER_LOG")/ping" && echo pinged >>"$DOCKER_LOG"
     }
   });
 
+  it('checks the live filesystem journal before export, including dangling links', async () => {
+    const box = await sandbox();
+    expect((await box.run(BACKUP)).ok).toBe(true);
+    const line = (await box.calls()).find((call) => call.includes('journal.cli.js export'))!;
+    const command = line.split(' worker sh -c ')[1]!;
+    const path = join(box.root, 'journal/deletions.jsonl');
+    await mkdir(join(box.root, 'journal'));
+    await writeFile(join(box.root, 'bin/node'), '#!/bin/sh\necho exported\n', { mode: 0o755 });
+    const run = () =>
+      promisify(execFile)('/bin/sh', ['-c', command], {
+        env: { STORAGE_DRIVER: 'fs', STORAGE_DIR: box.root, PATH: join(box.root, 'bin') },
+      });
+    expect((await run()).stdout).toContain('exported');
+    await symlink(join(box.root, 'absent'), path);
+    await expect(run()).rejects.toMatchObject({ code: 1 });
+    await rm(path);
+    await mkdir(path);
+    await expect(run()).rejects.toMatchObject({ code: 1 });
+  });
+
   it('rejects a stale journal even when the exporter exits successfully', async () => {
     const box = await sandbox(['BACKUP_KEY_FILE=$ROOT/key', 'BACKUP_S3_BUCKET=copies']);
     const result = await box.run(BACKUP, [], { NOT_SYNCED: '1' });
@@ -1211,6 +1335,262 @@ exec /bin/cat "$@"
     };
     return { ...box, name, middle, erased, env, journal: join(box.backups, name) };
   }
+
+  it.each(['manual', 'clock rollback', 'second directory'])(
+    'blocks an unreadable failed-step journal before recovery and stop (%s)',
+    async (scenario) => {
+      const box = await localNeighbour();
+      const { journal, name, middle, env } = box;
+      await rm(join(box.backups, `files-${middle}.list`));
+      const latest = 'journal-20990101T000000Z.jsonl';
+      const original = box.dump.replace('/db-', '/journal-').replace('.dump', '.jsonl');
+      const args = scenario === 'manual' ? [original] : [];
+      if (scenario === 'second directory') {
+        const selected = join(box.root, latest);
+        await rename(join(box.backups, latest), selected);
+        await rename(journal, join(box.root, name));
+        args.push(selected);
+      }
+      const path = scenario === 'second directory' ? join(box.root, name) : journal;
+      await box.denyRead(path);
+      const refused = await box.restore({ ...env, RESTORE_DB: '' }, [...args, '--yes']);
+      expect(refused.ok).toBe(false);
+      expect(refused.output).toContain(name);
+      expect(refused.output).toMatch(/permissions/i);
+      expect(refused.output).toMatch(/erasures recorded only there will come back/i);
+      expect(refused.output).not.toContain(box.root);
+      expect((await box.calls()).join(' ')).not.toMatch(/ recover| stop |CREATE DATABASE| import/);
+    },
+  );
+
+  it('does not treat a partial source read as a completely read damaged journal', async () => {
+    const box = await localNeighbour();
+    await rm(join(box.backups, `files-${box.middle}.list`));
+    await writeFile(box.journal, '\n' + box.erased);
+    await failRead(box.root);
+    const refused = await box.restore({ ...box.env, PARTIAL: box.journal }, []);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain(box.name);
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE| import/);
+  });
+
+  it.each(['neighbour', 'manual', 'automatic', 'dump'])(
+    'names an unreadable listed journal and accepts a verified replacement (%s)',
+    async (role) => {
+      const box = await localNeighbour();
+      const { journal, name, env, erased } = box;
+      const original = box.dump.replace('/db-', '/journal-').replace('.dump', '.jsonl');
+      const file = role === 'dump' ? original : journal;
+      const basename = file.split('/').at(-1)!;
+      const replacement = join(box.root, basename);
+      await writeFile(replacement, await readFile(file));
+      if (role === 'automatic') {
+        await rm(join(box.backups, 'journal-20990101T000000Z.jsonl'));
+        await rm(join(box.backups, 'files-20990101T000000Z.list'));
+      }
+      await box.denyRead(file);
+      const refused = await box.restore(env, role === 'manual' ? [journal] : []);
+      expect(refused.ok).toBe(false);
+      expect(refused.output).toContain(basename);
+      expect(refused.output).toMatch(/permissions/i);
+      expect(refused.output).toMatch(/same name/i);
+      expect(refused.output).toMatch(/second argument.*another folder/i);
+      if (role === 'dump') expect(refused.output).not.toMatch(/last resort/i);
+      else expect(refused.output).toContain(`files-${box.middle}.list`);
+      expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE| import/);
+      const restored = await box.restore(env, [replacement]);
+      expect(restored.ok, restored.output).toBe(true);
+      expect(await readFile(join(box.root, 'replayed'), 'utf8')).toBe(erased);
+      if (role !== 'neighbour') return;
+      await chmod(journal, 0o600);
+      expect((await box.restore(env, [])).ok).toBe(true);
+      await rename(replacement, journal);
+      expect((await box.restore(env, [])).ok).toBe(true);
+      await box.denyRead(journal);
+      const saved = join(box.root, 'aside');
+      await mkdir(saved);
+      const list = `files-${box.middle}.list`;
+      await rename(journal, join(saved, name));
+      await rename(join(box.backups, list), join(saved, list));
+      expect((await box.restore(env, [])).ok).toBe(true);
+      expect(await readFile(join(box.root, 'replayed'), 'utf8')).toBe('');
+    },
+  );
+
+  it('gives the same local recovery for a damaged automatically or manually selected list', async () => {
+    const box = await localNeighbour();
+    const { env, erased, journal, middle } = box;
+    await rm(join(box.backups, 'journal-20990101T000000Z.jsonl'));
+    await rm(join(box.backups, 'files-20990101T000000Z.list'));
+    const list = `files-${middle}.list`;
+    await writeFile(join(box.backups, list), 'damaged');
+    for (const args of [[], [journal]]) {
+      const refused = await box.restore(env, args);
+      expect(refused.ok).toBe(false);
+      expect(refused.output).toContain(list);
+      expect(refused.output).toMatch(/outside both folders/i);
+      expect(refused.output).toContain(`leave ${box.name} in place`);
+    }
+    await rename(join(box.backups, list), join(box.root, 'saved'));
+    const restored = await box.restore(env, []);
+    expect(restored.ok, restored.output).toBe(true);
+    expect(await readFile(join(box.root, 'replayed'), 'utf8')).toBe(erased);
+  });
+
+  it.each(['dump', 'list', 'journal', 'key'])(
+    'identifies an unreadable %s without revealing the directory',
+    async (role) => {
+      const box = await journals();
+      const file = {
+        dump: box.dump,
+        list: box.list,
+        journal: box.original,
+        key: join(box.root, 'key'),
+      }[role]!;
+      await box.denyRead(file);
+      const refused = await box.restore();
+      expect(refused.ok).toBe(false);
+      expect(refused.output).toContain(
+        role === 'key' ? 'BACKUP_KEY_FILE' : file.split('/').at(-1)!,
+      );
+      expect(refused.output).toMatch(/permissions/i);
+      expect(refused.output).not.toContain(box.root);
+      expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+    },
+  );
+
+  it.each(['dump', 'list', 'journal', 'key'])('refuses a symlink for the %s', async (role) => {
+    const box = await journals();
+    const file = {
+      dump: box.dump,
+      list: box.list,
+      journal: box.original,
+      key: join(box.root, 'key'),
+    }[role]!;
+    const saved = join(box.root, 'intact');
+    await rename(file, saved);
+    await symlink(saved, file);
+    const refused = await box.restore();
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain(role === 'key' ? 'BACKUP_KEY_FILE' : file.split('/').at(-1)!);
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+  });
+
+  it.each(['list', 'journal'])(
+    'names a %s that fails while streaming after preflight',
+    async (role) => {
+      const box = await localNeighbour();
+      const name = role === 'journal' ? box.name : `files-${box.middle}.list`;
+      await failRead(box.root);
+      const result = await box.restore(
+        { ...box.env, PARTIAL: join(box.backups, name), STREAM_ONLY: '1' },
+        [],
+      );
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('Cannot read ' + name + ' completely');
+      expect(result.output).toMatch(/permissions/i);
+      expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE| import/);
+    },
+  );
+
+  it.each(['manual', 'automatic'])('blocks an unreadable unlisted %s selection', async (role) => {
+    const box = await localNeighbour();
+    const file = join(box.backups, 'journal-20990101T000000Z.jsonl');
+    await rm(join(box.backups, 'files-20990101T000000Z.list'));
+    await box.denyRead(file);
+    const result = await box.restore(box.env, role === 'manual' ? [file] : []);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('journal-20990101T000000Z.jsonl');
+    expect(result.output).not.toMatch(/second argument.*another folder/i);
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE| import/);
+  });
+
+  it('names a completely read damaged neighbour that can safely be skipped', async () => {
+    const box = await localNeighbour();
+    const name = 'journal-20000101T000000Z.jsonl';
+    await writeFile(join(box.backups, name), box.erased + '{');
+    const result = await box.restore(box.env, []);
+    expect(result.ok, result.output).toBe(true);
+    expect(result.output).toContain('skipped damaged ' + name);
+    expect(await readFile(join(box.root, 'replayed'), 'utf8')).toBe(box.erased);
+  });
+
+  it.each(['dump', 'journal'])(
+    'names the unlistable %s directory and offers local advice',
+    async (role) => {
+      const box = await localNeighbour();
+      const folder = join(box.root, 'other');
+      await mkdir(folder);
+      const selected = join(folder, 'journal-20990101T000000Z.jsonl');
+      await writeFile(selected, '');
+      const blocked = role === 'dump' ? box.backups : folder;
+      try {
+        await box.denyRead(blocked, true);
+        const args = [selected, '--yes'];
+        const env = { ...box.env, RESTORE_DB: '' };
+        const result = await box.restore(env, args);
+        expect(result.ok).toBe(false);
+        expect(result.output).toContain('cannot list the ' + role + ' directory');
+        expect(result.output).toMatch(/permissions/i);
+        expect(result.output).not.toContain(box.root);
+        expect((await box.calls()).join(' ')).not.toMatch(/ recover| stop |CREATE DATABASE/);
+      } finally {
+        await chmod(blocked, 0o700);
+      }
+    },
+  );
+
+  it('identifies the dump and list on a checksum mismatch', async () => {
+    const box = await localNeighbour();
+    await writeFile(box.dump, 'wrong dump');
+    const result = await box.restore(box.env, []);
+    expect(result.ok).toBe(false);
+    const dump = box.dump.split('/').at(-1)!;
+    expect(result.output).toContain(dump);
+    expect(result.output).toContain(dump.replace('db-', 'files-').replace('.dump', '.list'));
+    expect(result.output).not.toContain(box.root);
+  });
+
+  it.each(['missing', 'unreadable', 'linked', 'truncated'])(
+    'names a %s local copy before stop',
+    async (mode) => {
+      const box = await localNeighbour();
+      const stamp = box.dump.split('/db-').at(-1)!.split('.dump')[0]!;
+      const codec = new Codec(Buffer.alloc(0));
+      const { entry, body } = codec.pack(
+        'weddings/w/site/p/480.avif',
+        Buffer.from('image'),
+        new Date(),
+      );
+      const list = codec.encode({
+        ...unfinished(stamp, 'local', [entry]),
+        kind: 'manifest',
+        dump: digest(await readFile(box.dump)),
+        journal: digest(Buffer.alloc(0)),
+        gone: 0,
+      });
+      await writeFile(join(box.backups, `files-${stamp}.list`), list);
+      const [, day, name] = entry.copy.split('/');
+      const copy = join(box.backups, entry.copy);
+      await mkdir(join(box.backups, 'files', day!));
+      if (mode === 'linked') await symlink(box.dump, copy);
+      if (mode === 'truncated') await writeFile(copy, '');
+      if (mode === 'unreadable') {
+        await writeFile(copy, body);
+        await box.denyRead(copy);
+      }
+      const result = await box.restore(
+        box.env,
+        mode === 'missing' ? [] : ['--allow-missing-files'],
+      );
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain(name);
+      expect(result.output).toContain('BACKUP_DIR/files');
+      expect(result.output).not.toContain(box.root);
+      expect(result.output).not.toContain(entry.key);
+      expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE| import/);
+    },
+  );
 
   it('uses only a list-confirmed named replacement for a damaged neighbour without a bucket', async () => {
     const box = await localNeighbour();
