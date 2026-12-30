@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the shipped Caddyfiles against fake upstreams on a private network: which upstream gets a
 # request, the body limits, the headers the API trusts, the error answers on /api, forms sent
-# before a page's scripts have loaded, the www redirect and the smoke check of a deploy.
+# before a page's scripts have loaded, the www redirect, a stand's previous name and the smoke
+# check of a deploy.
 # caddy-logs.sh calls it, so CI runs it with the other Caddy checks. Answers stay out of the output:
 # they carry the generated secret.
 set -euo pipefail
@@ -29,6 +30,11 @@ studio=studio.routes.test
 www=www.$host
 # A second site at a test stand's address, whose www the fake API refuses, as the real one does.
 refused=203-0-113-7.sslip.io
+# A stand's previous name, and what compose hands Caddy in its place when none is set.
+old=old.$host
+placeholder=$(awk '$1 == "OLD_SITE:" {print $2}' docker-compose.test.yml)
+placeholder=${placeholder#*:-}
+placeholder=${placeholder%\}}
 KiB=1024
 MiB=$((1024 * 1024))
 
@@ -84,10 +90,10 @@ CONFIG
 }
 
 wait_ready() {
-  local _ site=${1:-$host}
+  local _ site=${1:-$host} expected=${2:-200}
   for _ in $(seq 1 100); do
     hit "https://$site:$port/api/v1/ready"
-    [ "$status" = 200 ] && return 0
+    [ "$status" = "$expected" ] && return 0
     sleep 0.1
   done
   return 1
@@ -101,6 +107,8 @@ hit() {
     --resolve "$host:$port:127.0.0.1" --resolve "$studio:$port:127.0.0.1" \
     --resolve "$www:$port:127.0.0.1" --resolve "$www:$http_port:127.0.0.1" \
     --resolve "$refused:$port:127.0.0.1" --resolve "www.$refused:$port:127.0.0.1" \
+    --resolve "$old:$port:127.0.0.1" --resolve "$old:$http_port:127.0.0.1" \
+    --resolve "$host:$http_port:127.0.0.1" --resolve "$studio:$http_port:127.0.0.1" \
     -D "$work/headers" -o "$work/body" -w '%{http_code}' "$@" 2>/dev/null) || true
   status=${status:-000}
   seen=$(tr -d '\r' <"$work/headers" | awk 'tolower($1) == "x-seen:" {sub(/^[^:]*: /, ""); print}')
@@ -359,6 +367,17 @@ asked() { docker logs "$name-api" 2>&1 | grep -cF -- "tls-check?domain=$1\"" || 
 # obtained <container> <name>: how many lines of certificate work for <name> the proxy logged.
 obtained() { docker logs "$1" 2>&1 | grep -cF -- "\"identifier\":\"$2\"" || true; }
 
+# A count of 0 also comes from a log that could not be read. So silence about a name is shown by
+# one read of the log that names another: silent <container> <named> <never named>.
+silent() {
+  docker logs "$1" >"$work/silent" 2>&1 || return 1
+  grep -qF -- "$2" "$work/silent" && ! grep -qF -- "$3" "$work/silent"
+}
+# asked_only <name> <other>: the API was asked about <name>, never about <other>.
+asked_only() { silent "$name-api" "tls-check?domain=$1\"" "tls-check?domain=$2\""; }
+# obtained_only <container> <name> <other>: certificate work for <name>, none for <other>.
+obtained_only() { silent "$1" "\"identifier\":\"$2\"" "\"identifier\":\"$3\""; }
+
 # moved_to <address>: a redirect there that nothing behind the proxy saw. Port 80 may answer with
 # 301 or 308; www itself must keep the method, so only 308.
 moved_to() { [[ $status =~ ^30[18]$ ]] && [ "$(header_of location)" = "$1" ] && [ -z "$seen" ]; }
@@ -383,7 +402,66 @@ check_www() {
   check 'a link with a token is sent on whole' redirected_to "https://$host/i/$token"
   hit --path-as-is --request-target //evil.test/x "$base/"
   check 'a path such as //host stays on the site' redirected_to "https://$host//evil.test/x"
+  # A stand's stand-in for an old name shares port 80 with these redirects.
+  for server in $host $studio; do
+    hit "http://$server:$http_port/p?q=1"
+    check 'http answers as in production' moved_to "https://$server/p?q=1"
+  done
   server=$host
+}
+
+# stays_home: an answer came, with no address that leads away from the site.
+stays_home() {
+  local to
+  to=$(header_of location)
+  [ "$status" != 000 ] && { [ -z "$to" ] || [[ $to == "https://$host/"* ]]; }
+}
+
+# A stand that moved answers on its previous name only by sending a visitor on to the new one.
+# That name gets its certificate at start, as the site's own does, and the API is never asked.
+check_old() {
+  local file=$1 base
+  stage="$role old name startup"
+  container "$role-old" "$file" -p 127.0.0.1::443 -p 127.0.0.1::80 -e SITE_ADDRESS=$host \
+    -e OLD_SITE=$old -e 'OLD_SITE_TLS=tls internal' -e 'CADDY_TLS=tls internal' \
+    -e CADDY_ISSUER=internal -e GATE_BASIC=dGVzdDp0ZXN0 -e "INTERNAL_API_SECRET=$secret"
+  docker start "$name-$role-old" >/dev/null
+  port=$(docker port "$name-$role-old" 443/tcp)
+  port=${port##*:}
+  http_port=$(docker port "$name-$role-old" 80/tcp)
+  http_port=${http_port##*:}
+  base=https://$old:$port
+  server=$old
+  wait_ready
+  wait_ready "$old" 308
+  hit "$base/p/a?q=1&r=2"
+  check 'it goes to the site, path and query kept' redirected_to "https://$host/p/a?q=1&r=2"
+  check 'out of the index' [ "$(header_of x-robots-tag)" = 'noindex, nofollow' ]
+  check 'and never kept by a browser' [ "$(header_of cache-control)" = no-store ]
+  form "$base/login?next=%2Fapp"
+  check 'a form keeps its method and reaches nobody' redirected_to "https://$host/login?next=%2Fapp"
+  hit "$base/i/$token"
+  check 'a link with a token is sent on whole' redirected_to "https://$host/i/$token"
+  hit -H 'X-Forwarded-Host: evil.test' "$base/x"
+  check 'a forwarded Host changes nothing' redirected_to "https://$host/x"
+  hit --http1.1 --request-target "https://$old/x" -H 'Host: evil.test' "$base/"
+  check 'nor does a forged Host' redirected_to "https://$host/x"
+  hit -H 'Host: evil.test' "$base/x"
+  check 'nor another Host on its connection' stays_home
+  hit --path-as-is --request-target //evil.test/x "$base/"
+  check 'a path such as //evil.test/x stays on the site' redirected_to "https://$host//evil.test/x"
+  # Caddy writes the backslash escaped.
+  hit --path-as-is --request-target '/\evil.test/x' "$base/"
+  check 'a path such as /\evil.test/x stays on the site' redirected_to "https://$host/%5Cevil.test/x"
+  hit "http://$old:$http_port/p?q=1"
+  check 'http goes to https on the old name, and from there on' moved_to "https://$old/p?q=1"
+  # www on this proxy is asked about on its first visit, which shows the API's log was read.
+  hit "https://$www:$port/p"
+  check 'the API was never asked about it, though about www' asked_only "$www" "$old"
+  check 'its certificate was made at start' [ "$(obtained "$name-$role-old" "$old")" -gt 0 ]
+  hit "https://$host:$port/en"
+  check 'the site itself still works' reached web /en
+  docker rm -f "$name-$role-old" >/dev/null
 }
 
 # When the API refuses www, its handshake fails, no certificate is stored for it, and the site
@@ -393,6 +471,7 @@ check_refused() {
   stage="$role refused www startup"
   before=$(asked "www.$refused")
   container "$role-refused" "$file" -p 127.0.0.1::443 -e SITE_ADDRESS=$refused \
+    -e OLD_SITE="$placeholder" -e OLD_SITE_TLS= \
     -e 'CADDY_TLS=tls internal' -e CADDY_ISSUER=internal -e GATE_BASIC=dGVzdDp0ZXN0 \
     -e "INTERNAL_API_SECRET=$secret"
   docker start "$name-$role-refused" >/dev/null
@@ -431,6 +510,7 @@ check_proxy() {
   stage="$role startup"
   asked_www=$(asked "$www")
   container "$role" "$file" -p 127.0.0.1::443 -p 127.0.0.1::80 -e SITE_ADDRESS=$host \
+    -e OLD_SITE="$placeholder" -e OLD_SITE_TLS= \
     -e 'CADDY_TLS=tls internal' -e CADDY_ISSUER=internal -e GATE_BASIC=dGVzdDp0ZXN0 \
     -e "INTERNAL_API_SECRET=$secret"
   docker start "$name-$role" >/dev/null
@@ -461,8 +541,13 @@ check_proxy() {
   check 'the deploy smoke check passes' smoke_passes
   check_down
   check_secret
+  check 'nothing is asked about the stand-in for an old name, though about www' \
+    asked_only "$www" "${placeholder#*://}"
+  check 'nor is a certificate made for it, though for the site' \
+    obtained_only "$name-$role" "$host" "${placeholder#*://}"
   docker rm -f "$name-$role" >/dev/null
   check_refused "$file"
+  if [ "$role" = stand ]; then check_old "$file"; fi
 }
 
 run() {
@@ -470,6 +555,7 @@ run() {
   secret=$(openssl rand -hex 24)
   mark=$(openssl rand -hex 8)
   token=$(openssl rand -hex 12)
+  [ -n "$placeholder" ]
   docker network create "$name" >"$work/network"
   upstreams
   docker start "$name-api" "$name-web" >/dev/null
@@ -478,4 +564,4 @@ run() {
 }
 
 run
-echo 'ok   Caddy production and stand routes, body limits, trusted headers, API errors, forms, www and smoke'
+echo 'ok   Caddy production and stand routes, body limits, trusted headers, API errors, forms, www, old name and smoke'

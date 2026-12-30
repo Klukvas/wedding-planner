@@ -23,6 +23,11 @@ services:
   caddy:
     environment:
       GATE_BASIC: ${GATE_BASIC:?set GATE_BASIC}
+      # The stand's previous name, which only redirects here (README, «Тестовый стенд»). Unset, a
+      # plain-http name nobody asks for stands in, without TLS: Caddy reads an empty site address
+      # as a catch-all, and a name served over HTTPS would get a certificate.
+      OLD_SITE: ${OLD_SITE_ADDRESS:-http://old-address.invalid}
+      OLD_SITE_TLS: ${OLD_SITE_ADDRESS:+${CADDY_TLS:-}}
     volumes:
       - ./deploy/Caddyfile.test:/etc/caddy/Caddyfile:ro
 

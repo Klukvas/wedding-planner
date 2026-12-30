@@ -115,6 +115,8 @@ async function exercise() {
   }
   // www only redirects, and its log is cut before the token like every other.
   await probe('/i/' + marker + 'www', 308, '/i/', 'www.' + host);
+  // So does a stand's old name.
+  if (role === 'stand') await probe('/i/' + marker + 'old', 308, '/i/', 'old.' + host);
   await probe('/api/v1/public/finder/' + marker + 'slug/search', 200, '/api/v1/public/finder/');
   await probe('/api/v1/guest/' + marker + '/media/' + marker + '/photo', 200, '/api/v1/guest/');
   await probe('/g/' + encode(marker), 200, '');

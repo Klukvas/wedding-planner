@@ -41,6 +41,7 @@ check_proxy() {
     done
     exit 1'
   create "$role" "$file" -p 127.0.0.1::443 -e SITE_ADDRESS=logs.test \
+    -e OLD_SITE=old.logs.test -e 'OLD_SITE_TLS=tls internal' \
     -e 'CADDY_TLS=tls internal' -e CADDY_ISSUER=internal -e GATE_BASIC=dGVzdDp0ZXN0 \
     -e "INTERNAL_API_SECRET=$marker"
   docker start "$name-$role" >/dev/null
@@ -64,8 +65,9 @@ run() {
 }
 CONFIG
   create upstream "$work/upstream" --network-alias api --network-alias web --network-alias mailpit
-  # The stand normally emits only errors. Exercise both loggers with the same filter, www included.
-  awk '{print} /^(\(stand\)|https:\/\/www\.\{\$SITE_ADDRESS\}) \{/ {print "\tlog"}' \
+  # The stand normally emits only errors. Exercise both loggers with the same filter, www and the
+  # old name included.
+  awk '{print} /^(\(stand\)|https:\/\/www\.\{\$SITE_ADDRESS\}|\{\$OLD_SITE\}) \{/ {print "\tlog"}' \
     deploy/Caddyfile.test >"$work/stand"
   awk '/^\tlog default \{/{skip=1} !skip {print} /^\t\}/{skip=0}' deploy/Caddyfile >"$work/control"
   check_proxy production deploy/Caddyfile

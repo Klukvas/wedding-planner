@@ -123,6 +123,32 @@ describe('the www name', () => {
   });
 });
 
+describe("a stand's previous name", () => {
+  const compose = readFileSync(fromRoot('docker-compose.test.yml'), 'utf8');
+
+  it('only redirects to the site, path and query kept, never cached or indexed', () => {
+    expect(block(stand, '{$OLD_SITE} {')).toBe(
+      '{$OLD_SITE} {\n\t{$OLD_SITE_TLS}\n\theader X-Robots-Tag "noindex, nofollow"\n' +
+        '\theader Cache-Control no-store\n\tredir https://{$SITE_ADDRESS}{uri} 308\n}\n',
+    );
+    expect(snippet(stand, 'stand')).toContain('\theader X-Robots-Tag "noindex, nofollow"\n');
+  });
+
+  it('is not in production', () => {
+    expect(production).not.toContain('OLD_SITE');
+    expect(readFileSync(fromRoot('docker-compose.prod.yml'), 'utf8')).not.toContain('OLD_SITE');
+  });
+
+  // Caddy takes an empty site address for a catch-all, and a name it serves over HTTPS gets a
+  // certificate. Unset or empty, the name is one nobody asks for, over plain HTTP, without TLS.
+  it('comes from compose to Caddy alone, with a harmless stand-in when unset', () => {
+    const caddy = compose.slice(compose.indexOf('\n  caddy:\n'), compose.indexOf('\nvolumes:'));
+    expect(caddy).toContain('      OLD_SITE: ${OLD_SITE_ADDRESS:-http://old-address.invalid}\n');
+    expect(caddy).toContain('      OLD_SITE_TLS: ${OLD_SITE_ADDRESS:+${CADDY_TLS:-}}\n');
+    expect(compose.match(/OLD_SITE_ADDRESS/g)).toHaveLength(2);
+  });
+});
+
 describe('the routes of uploads', () => {
   it('are the multipart routes of the API, and nothing else', () => {
     const routes = uploadRoutes();
