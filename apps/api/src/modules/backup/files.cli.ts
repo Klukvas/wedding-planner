@@ -9,6 +9,7 @@ import { copyPass } from './copy.js';
 import { dumpRows } from './dump.js';
 import {
   FORMAT,
+  MAX_LIST_BYTES,
   InvalidList,
   NoRoom,
   OutOfTime,
@@ -116,22 +117,25 @@ async function main() {
       );
       return;
     }
-    exact(1);
-    const { lists } = await input(process.stdin);
-    report({ removed: await local.prune(lists(number(args[0]))) });
+    exact(1 + number(args[0]));
+    const { survivors } = await input(process.stdin);
+    report({ removed: await local.prune(survivors(args.slice(1))) });
     return;
   }
   const file = (i: number) => facts.parse({ bytes: number(args[i]), sha256: args[i + 1] });
-  if (command === 'check' && args[0] === '--journals') {
+  if (command === 'check' && (args[0] === '--journals' || args[0] === '--live')) {
+    const live = args[0] === '--live';
+    if (live) exact(1);
     const { joinJournals } = await import('./journal.js');
     const dump = args[1] === '--dump' ? file(2) : undefined;
-    const rows = await joinJournals(
-      await input(process.stdin),
-      args.slice(dump ? 4 : 1),
-      dump,
-      checkCopies,
-    );
+    const ids = live ? ['+', '+'] : args.slice(dump ? 4 : 1);
+    let skipped = 0;
+    const rows = await joinJournals(await input(process.stdin), ids, dump, checkCopies, () => {
+      skipped++;
+      report({ skipped: 1 });
+    });
     for (const { line } of rows.values()) await output(line);
+    if (!live) report({ joined: ids.length - skipped });
     return;
   }
   const id = stamp.parse(args[0]);
@@ -187,10 +191,15 @@ async function main() {
     if (args.length !== 5) exact(6);
     if (list.kind !== 'unfinished') throw new InvalidList();
     const sql = await reader.sql();
+    const journal = file(3);
+    if (journal.bytes > MAX_LIST_BYTES) {
+      process.exitCode = 25;
+      return;
+    }
     const checkCoverage = async () => coverage(dumpRows(sql), list.entries, await live(database()));
     const gone =
       args[5] === undefined ? await checkCoverage() : await before(args[5], checkCoverage);
-    const manifest = { ...list, kind: 'manifest' as const, dump: file(1), journal: file(3), gone };
+    const manifest = { ...list, kind: 'manifest' as const, dump: file(1), journal, gone };
     await output(codec.encode(manifest));
     report({ count: list.count, bytes: list.bytes, gone });
     return;

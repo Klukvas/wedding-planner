@@ -4,7 +4,14 @@ import { repoRoot } from '@wp/config/paths';
 import { randomBytes } from 'node:crypto';
 import { expect, it } from 'vitest';
 import { dumpRows } from '../../src/modules/backup/dump.js';
-import { Codec, digest, InvalidList, unfinished, verify } from '../../src/modules/backup/format.js';
+import {
+  Codec,
+  digest,
+  InvalidList,
+  MAX_LIST_BYTES,
+  unfinished,
+  verify,
+} from '../../src/modules/backup/format.js';
 import { input } from '../../src/modules/backup/input.js';
 import { joinJournals } from '../../src/modules/backup/journal.js';
 import { active, coverage } from '../../src/modules/backup/selection.js';
@@ -157,6 +164,114 @@ it('rejects opposed outcomes within a line, within one journal and across verifi
     23,
   );
 }, 30000);
+
+it('joins readable unlisted snapshots, skipping a damaged one in full and warning once', async () => {
+  const frames = [
+    empty,
+    Buffer.from(line('a')),
+    Buffer.from(line('b') + '{'),
+    Buffer.from(line('c')),
+  ];
+  const reader = await input(Readable.from(frames.map(frame)));
+  let warnings = 0;
+  const rows = await joinJournals(
+    reader,
+    ['?', '?', '?'],
+    undefined,
+    async () => {},
+    () => {
+      warnings++;
+    },
+  );
+  expect([...rows.keys()]).toEqual(['a', 'c']);
+  expect(warnings).toBe(1);
+  const bytes = await input(
+    Readable.from([empty, Buffer.from('oversized'), Buffer.from('next')].map(frame)),
+  );
+  expect(
+    await bytes.frame(4, () => {
+      warnings++;
+    }),
+  ).toEqual(empty);
+  expect(await bytes.frame()).toEqual(Buffer.from('next'));
+  expect(warnings).toBe(2);
+});
+
+it('requires coverage of earlier unlisted entries and adds later ones even with an explicit selection', () => {
+  const done = Buffer.from(line('a'));
+  const later = Buffer.from(line('b'));
+  checkJournal(['?', '-'], [done, empty], 23);
+  checkJournal(['?', '-'], [done, Buffer.from('{')], 20);
+  checkJournal(['?', '?'], [done, Buffer.from(cancelled)], 23);
+  expect(checkJournal(['?', '-', '?'], [done, done, later], 0)).toBe(line('a') + line('b'));
+}, 30000);
+
+it('checks identity and terminal outcomes again when joining the live storage journal', () => {
+  const live = (text: string, status: number) => {
+    const result = spawnSync(
+      process.execPath,
+      ['--import', 'tsx', 'apps/api/src/modules/backup/files.cli.ts', 'check', '--live'],
+      {
+        cwd: repoRoot(),
+        env: { ...process.env, TSX_TSCONFIG_PATH: 'apps/api/tsconfig.json' },
+        input: Buffer.concat([empty, Buffer.from(line('a')), Buffer.from(text)].map(frame)),
+      },
+    );
+    expect(result.status, result.stderr.toString()).toBe(status);
+    return result.stdout.toString();
+  };
+  expect(live(cancelled, 23)).toBe('');
+  expect(live(line('a').replace('"weddingId":"a"', '"weddingId":"b"'), 23)).toBe('');
+  expect(live(line('a', null) + line('b'), 0)).toBe(line('a') + line('b'));
+}, 30000);
+
+it.each([
+  ['wedding', 'weddingId'],
+  ['retention', 'weddingId'],
+  ['studio', 'studioId'],
+  ['account', 'userId'],
+  ['guest', 'weddingId'],
+  ['guest', 'guestId'],
+  ['dietary_withdrawal', 'weddingId'],
+  ['dietary_withdrawal', 'guestId'],
+  ['day_contact', 'weddingId'],
+  ['day_contact', 'dayContactId'],
+] as const)('rejects an execution of %s without %s', async (kind, field) => {
+  const request = {
+    ...JSON.parse(line('a')),
+    kind,
+    guestId: 'g',
+    userId: 'u',
+    studioId: 's',
+    dayContactId: kind === 'day_contact' ? '01900123-4567-789a-8bcd-0123456789ab' : null,
+  };
+  for (const value of [null, undefined, '  ', 4]) {
+    const data = JSON.stringify({ ...request, [field]: value });
+    const reader = await input(Readable.from([empty, ...confirmed(data)].map(frame)));
+    await expect(joinJournals(reader, [stamp], undefined, async () => {})).rejects.toThrow();
+  }
+});
+
+it('fails the file step before publishing a journal over the restore frame limit', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      'apps/api/src/modules/backup/files.cli.ts',
+      'finish',
+      stamp,
+      '0',
+      dump.sha256,
+      String(MAX_LIST_BYTES + 1),
+      journal.sha256,
+      '1',
+    ],
+    { cwd: repoRoot(), input: Buffer.concat([frame(empty), frame(plain.encode(list))]) },
+  );
+  expect(result.status, result.stderr.toString()).toBe(25);
+  expect(result.stdout.length).toBe(0);
+});
 
 it('accepts all application request transitions, including cancellation followed by a new request', async () => {
   for (const kind of ['account', 'wedding']) {
@@ -338,8 +453,9 @@ it.each(['prune', 'copy'])(
     import { readFileSync } from 'node:fs';
     const wire = readFileSync(0);
     async function* pipe() {
-      yield wire.subarray(0, 3);
-      for (let i = 0; i < 30; i++) yield wire.subarray(3);
+      const prune = process.argv[1] === 'prune';
+      yield prune ? frame(Buffer.alloc(0)) : wire.subarray(0, 3);
+      for (let i = 0; i < 30; i++) yield prune ? wire : wire.subarray(3);
     }
     const copies = new Local('.');
     const sizes = new Map();
@@ -347,7 +463,7 @@ it.each(['prune', 'copy'])(
     const reader = await input(pipe());
     copies.inventory = async () => inventory;
     if (process.argv[1] === 'prune') {
-      await copies.prune(reader.lists(30));
+      await copies.prune(reader.survivors(Array(30).fill(stamp + '.unfinished.enc')));
     } else {
       for (let i = 0; i < 70000; i++) {
         inventory.set('files/20300101/' + String(i).padStart(32,'0'), 29);

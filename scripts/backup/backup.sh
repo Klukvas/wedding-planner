@@ -47,36 +47,45 @@ newest_copy() {
 # dump with its journal stays even when older: after a run of failures it is the only way back.
 # A copied file keeps its name but not its time: the name says when the data was taken.
 remove_old_copies() {
-  local cutoff file name kept set_stamp failed=0 dated lists=() file_deadline
+  local cutoff file name kept set_stamp failed=0 dated lists=() inputs=() expired=() secret file_deadline
   cutoff=$(date -u -d "$keep days ago" +%Y%m%dT%H%M%SZ) || return 1
   kept=$(newest_copy)
   set_stamp=$(newest_copy set)
   for file in "$directory"/{db,journal,before-restore,files}-*; do
+    [ -e "$file" ] || [ -L "$file" ] || continue
     name=${file##*/}
-    [ -f "$file" ] && [[ $name =~ ^(db|journal|before-restore|files)-([0-9]{8}T[0-9]{6}Z) ]] || continue
-    case $name in "db-$kept.dump" | "db-$kept.dump.enc" | "journal-$kept.jsonl") continue ;; esac
-    case $name in
-      "db-$set_stamp.dump"|"db-$set_stamp.dump.enc"|"journal-$set_stamp.jsonl"|\
-      "files-$set_stamp.list"|"files-$set_stamp.list.enc") continue ;;
-    esac
-    if [[ ${BASH_REMATCH[2]} < $cutoff ]]; then rm -f "$file" || failed=1; fi
+    if [ -f "$file" ] && [[ $name =~ ^(db|journal|before-restore|files)-([0-9]{8}T[0-9]{6}Z) ]] &&
+      [[ ${BASH_REMATCH[2]} < $cutoff ]]; then
+      case $name in
+        "db-$kept.dump"|"db-$kept.dump.enc"|"journal-$kept.jsonl") ;;
+        "db-$set_stamp.dump"|"db-$set_stamp.dump.enc"|"journal-$set_stamp.jsonl") ;;
+        "files-$set_stamp.list"|"files-$set_stamp.list.enc") ;;
+        *) expired+=("$file"); continue ;;
+      esac
+    fi
+    [ "$can_prune" = yes ] || continue
+    case $name in files-*.list|files-*.list.enc|files-*.unfinished|files-*.unfinished.enc) ;; *) continue ;; esac
+    name=${name#files-}
+    [[ $name =~ ^[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.](list|unfinished)([.]enc)?$ ]] || return 1
+    [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    secret=
+    if [[ $name == *.enc ]]; then secret=$key; fi
+    lists+=("$name")
+    inputs+=("$secret" "$file")
   done
+  # Validate all survivors before removing either local objects or expired host files.
+  # A release without the CLI can still expire host files, but cannot sweep objects.
+  if [ "$can_prune" = yes ]; then
+    file_deadline=$(($(date +%s) + limit))
+    frames "" "${inputs[@]}" | file_cli prune "${#lists[@]}" "${lists[@]}" || return 1
+  fi
+  for file in "${expired[@]}"; do rm -f "$file" || failed=1; done
   # Only names without a date fall back to the file time; the loop above has the dated ones.
   dated='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z*'
   find "$directory" -maxdepth 1 -type f \
     \( -name 'db-*' -o -name 'journal-*' -o -name 'before-restore-*' -o -name 'files-*' \) \
     ! -name "db-$dated" ! -name "journal-$dated" ! -name "before-restore-$dated" ! -name "files-$dated" \
     -mtime +"$keep" -delete || failed=1
-  # A release without the CLI can still expire dated host files. It cannot decide which
-  # local objects to remove. The worker decodes every remaining list before deleting any.
-  if [ "$failed" = 0 ] && [ "$can_prune" = yes ]; then
-    for file in "$directory"/files-*.{list,unfinished}{,.enc}; do
-      [ -e "$file" ] || [ -L "$file" ] || continue
-      lists+=("$file")
-    done
-    file_deadline=$(($(date +%s) + limit))
-    frames "$key" "${lists[@]}" | file_cli prune "${#lists[@]}" || failed=1
-  fi
   return "$failed"
 }
 

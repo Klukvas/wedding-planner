@@ -287,6 +287,15 @@ async function scenario() {
     ok('1 denied deletion, overwrite and delete marker');
   }
   const live = await snapshot();
+  begin('missing newest journal');
+  renameSync(journal, dir + '/saved-journal');
+  const refused = await restore({ code: 1 });
+  assert.ok(refused.includes('Download ' + basename(journal)));
+  assert.doesNotMatch(refused, /Stopping the application/);
+  renameSync(dir + '/saved-journal', journal);
+  await health();
+  await same(live);
+  ok('missing journal named, 0 live changes');
   begin('empty newest journal');
   writeFileSync(journal, '');
   for (const withList of [true, false]) {

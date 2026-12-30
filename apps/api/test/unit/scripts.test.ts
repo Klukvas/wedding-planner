@@ -35,9 +35,9 @@ if command == 'check' and args[0] == '--journals':
     if dump: args = args[3:]
     joined = {}
     for i, stamp in enumerate(args):
-        if stamp == '-':
+        if stamp in ('-', '?'):
             journal = frame()
-            if i == len(args) - 1 and not set(journal.splitlines()).issuperset(joined): sys.exit(23)
+            if stamp == '-' and not set(journal.splitlines()).issuperset(joined): sys.exit(23)
         else:
             key = frame()
             if key: assert key == (root / 'key').read_bytes()
@@ -49,11 +49,18 @@ if command == 'check' and args[0] == '--journals':
                     print('{"missing":1}', file=sys.stderr)
                     sys.exit(20)
         joined.update(dict.fromkeys(journal.splitlines()))
+    print(json.dumps({'joined': len(args)}, separators=(',', ':')), file=sys.stderr)
     if os.getenv('REPLACE'): pathlib.Path(os.environ['REPLACE']).write_text('replacement')
     for line in joined: sys.stdout.buffer.write(line + b'\n')
+elif command == 'check' and args == ['--live']:
+    sys.stdout.buffer.write(frame() + frame())
 elif command == 'prune':
-    for _ in range(int(args[0])):
-        if frame() == b'damaged': sys.exit(23)
+    assert not key and len(args) == int(args[0]) + 1
+    for name in args[1:]:
+        assert frame() == ((root / 'key').read_bytes() if name.endswith('.enc') else b'')
+        data = frame()
+        assert data == (root / 'backups' / ('files-' + name)).read_bytes()
+        if data == b'damaged': sys.exit(23)
 elif command == 'copy':
     lists = [frame() for _ in range(int(args[2]))]
     if '--second' in args: assert lists.pop(0) == b'progress'
@@ -129,6 +136,8 @@ case "$*" in
     printf '%s\\n' '{' '  "services": {' '    "caddy": {' '      "sysctls": {' \\
       '        "net.ipv4.tcp_rmem": "4096 65536 262144"' '      }' '    }' '  }' '}' ;;
   *_prisma_migrations*) echo t ;;
+  *'SELECT to_regclass('*DeletionRequest*) echo "\${TABLE_ABSENT:-f}" ;;
+  *'SELECT NOT EXISTS ('*DeletionRequest*) echo "\${TABLE_EMPTY:-f}" ;;
   *' df -Pk '*) printf 'Filesystem\\nx 1 1 %s 1%% /data\\n' "\${DB_FREE_KB:-99999999}" ;;
   *'psql'*) [ -z "\${QUERY_FAILS:-}" ] && echo "\${HELD_ROWS:-0}" ;;
   *'pg_dump'*) [ -z "\${DUMP_FAILS:-}" ] && echo 'PGDMP secret-row' ;;
@@ -138,7 +147,7 @@ case "$*" in
   *'files.cli.js recover') rm -f "$state/backups/files/restore.log" ;;
   *'files.cli.js '*)
     if [ -n "$SCAN_ARGS" ]; then echo "$BACKUP_S3_SECRET_ACCESS_KEY $BACKUP_S3_ACCESS_KEY_ID" >&2; fi
-    if [[ "$REAL_JOURNALS" && "$*" == *'files.cli.js check --journals '* ]]; then
+    if [[ "$REAL_JOURNALS" && "$*" == *'files.cli.js check '* ]]; then
       while [[ $1 != check ]]; do shift; done
       export TSX_TSCONFIG_PATH=apps/api/tsconfig.json
       exec node --import tsx apps/api/src/modules/backup/files.cli.ts "$@"
@@ -151,6 +160,7 @@ case "$*" in
   *'journal.cli.js import'*) cat >"$state/replayed" ;;
   *'pg_restore'*) cat >/dev/null ;;
   *'journal.cli.js export'*)
+    if [ -n "$LIVE_JOURNAL" ]; then echo "$LIVE_JOURNAL"; exit 0; fi
     # 1 for every release, or the tags of the releases that cannot sync.
     case " \${NOT_SYNCED:-} " in
       '  ') ;;
@@ -537,6 +547,36 @@ exec /usr/bin/mv "$@"
     }
   });
 
+  it('sends each surviving list with its own key, stamp and kind across an encryption change', async () => {
+    const box = await monitored();
+    const old = ['20990101T000000Z.list', '20990102T000000Z.unfinished.enc'];
+    for (const name of old) await writeFile(join(box.backups, 'files-' + name), name);
+    const result = await box.run(BACKUP);
+    expect(result.ok, result.output).toBe(true);
+    expect(result.output).not.toContain('old local copies could not be removed');
+    const prune = (await box.calls()).find((call) => call.includes('files.cli.js prune'))!;
+    for (const name of old) expect(prune).toContain(name);
+  });
+
+  it('defers host expiration until the worker accepts every surviving list', async () => {
+    const box = await sandbox();
+    const old = 'before-restore-20000101T000000Z.dump';
+    await writeFile(join(box.backups, old), 'previous');
+    const result = await box.run(BACKUP, [], { FAIL_AT: 'files.cli.js prune', FAIL_CODE: '23' });
+    expect(result.output).toContain('old local copies could not be removed');
+    expect(await box.list()).toContain(old);
+  });
+
+  it('keeps the pair and reports a failed file step when the journal exceeds the restore limit', async () => {
+    const box = await monitored();
+    const result = await box.run(BACKUP, [], { FAIL_AT: 'files.cli.js finish', FAIL_CODE: '25' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('deletion journal exceeds the restore size limit');
+    expect((await box.list()).join(' ')).not.toMatch(/\.list|\.partial/);
+    expect((await box.calls()).filter((line) => line.includes(' s3 cp '))).toHaveLength(2);
+    expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+  });
+
   it('keeps both newest exceptions and passes only surviving lists to pruning', async () => {
     const box = await sandbox();
     const names = (year: number) => [
@@ -834,6 +874,7 @@ const STEPS = [
   ['reading the current journal', 'journal.cli.js export'],
   ['taking the safety copy', 'pg_dump'],
   ['reading the safety copy back', 'pg_restore -f /dev/null'],
+  ['checking the live journal', 'files.cli.js check --live'],
   ['replaying the journal', 'journal.cli.js import'],
   ['putting back files', 'files.cli.js restore'],
   ['swapping the databases', 'RENAME TO "wedding_replaced_'],
@@ -868,7 +909,7 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
     expect(result.ok, result.output).toBe(true);
     const calls = await box.calls();
     const steps = [
-      'files.cli.js check',
+      'files.cli.js check --journals',
       'stop web api worker',
       'journal.cli.js import',
       'files.cli.js restore',
@@ -1005,10 +1046,110 @@ exec /bin/cat "$@"
       expect(replay).toContain('erased before rollback');
       expect(replay).toContain(box.first);
       if (legacy) expect(replay).toContain('after selected');
-      expect(replay).not.toMatch(/unconfirmed|replacement/);
-      expect(result.output).toContain('Joined ' + (legacy ? 4 : 3) + ' deletion journals');
-      expect(result.output).toMatch(/warning:.*skipped.*manifest/);
-      expect((await box.calls()).filter((c) => c.includes('files.cli.js check'))).toHaveLength(1);
+      expect(replay).toContain('unconfirmed');
+      expect(replay).not.toContain('replacement');
+      expect(result.output).toContain('Joined ' + (legacy ? 5 : 4) + ' deletion journals');
+      expect(result.output).not.toMatch(/warning:.*skipped.*manifest/);
+      expect(
+        (await box.calls()).filter((c) => c.includes('files.cli.js check --journals')),
+      ).toHaveLength(1);
+    },
+  );
+
+  it.each([true, false])(
+    'requires a journal for each list in either directory (encrypted %s)',
+    async (encrypted) => {
+      const box = await journals();
+      const selected = await box.add('20990101T000000Z', '', box.root);
+      const stamp = '20010101T000000Z.1';
+      const folder = encrypted ? box.backups : box.root;
+      const other = await box.add(stamp, 'erased', folder);
+      await rm(other.journal);
+      if (!encrypted) {
+        await writeFile(other.manifest.slice(0, -4), await readFile(other.manifest));
+        await rm(other.manifest);
+      }
+      const refused = await box.restore({}, [selected.journal, '--yes']);
+      expect(refused.ok).toBe(false);
+      expect(refused.output).toContain('Download journal-' + stamp + '.jsonl');
+      expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+      await writeFile(
+        join(encrypted ? box.root : box.backups, 'journal-' + stamp + '.jsonl'),
+        'erased',
+      );
+      const result = await box.restore({ RESTORE_DB: 'drill' }, [selected.journal]);
+      expect(result.ok, result.output).toBe(true);
+      expect(await readFile(join(box.root, 'replayed'), 'utf8')).toContain('erased');
+    },
+  );
+
+  it('checks the named replacement for a missing original against the dump list', async () => {
+    const box = await journals();
+    const named = join(box.root, box.original.split('/').at(-1)!);
+    await rm(box.original);
+    await writeFile(named, 'wrong');
+    expect((await box.restore({}, [named, '--yes'])).ok).toBe(false);
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+    await writeFile(named, box.first);
+    const result = await box.restore({ RESTORE_DB: 'drill' }, [named]);
+    expect(result.ok, result.output).toBe(true);
+    expect(result.output).not.toContain('could not be verified');
+  });
+
+  it('joins a failed-step journal, skips only unreadable neighbours and refuses an incomplete selection', async () => {
+    const box = await journals();
+    await rm(box.list);
+    const at = '2030-01-01T00:00:00Z';
+    const done =
+      JSON.stringify({
+        id: 'a',
+        kind: 'wedding',
+        weddingId: 'w',
+        requestedAt: at,
+        executeAt: at,
+        executedAt: at,
+      }) + '\n';
+    await writeFile(box.original, '');
+    const failed = join(box.root, 'journal-20980101T000000Z.jsonl');
+    const selected = join(box.root, 'journal-20990101T000000Z.jsonl');
+    await writeFile(failed, done);
+    await writeFile(selected, '');
+    const env = { REAL_JOURNALS: '1', RESTORE_DB: 'drill' };
+    const args = ['--without-files', selected];
+    expect((await box.restore(env, args)).ok).toBe(false);
+    await writeFile(selected, 'broken');
+    expect((await box.restore(env, args)).ok).toBe(false);
+    expect((await box.calls()).join(' ')).not.toContain('CREATE DATABASE');
+    await writeFile(selected, done);
+    await writeFile(join(box.backups, 'journal-20010101T000000Z.jsonl'), 'broken');
+    const result = await box.restore(env, args);
+    expect(result.ok, result.output).toBe(true);
+    expect(result.output).toMatch(/warning:.*skipped.*manifest/);
+    expect(result.output).toContain('Joined 3 deletion journals');
+    expect(await readFile(join(box.root, 'replayed'), 'utf8')).toBe(done);
+  });
+
+  it.each(['identity', 'outcome'])(
+    'rolls back a live journal %s conflict before import',
+    async (conflict) => {
+      const box = await journals();
+      await rm(box.list);
+      const at = '2030-01-01T00:00:00Z';
+      const request = { id: 'a', kind: 'wedding', weddingId: 'w', requestedAt: at, executeAt: at };
+      const done = { ...request, executedAt: at };
+      await writeFile(box.original, JSON.stringify(done));
+      const live =
+        conflict === 'identity' ? { ...done, weddingId: 'other' } : { ...request, cancelledAt: at };
+      const result = await box.restore({ REAL_JOURNALS: '1', LIVE_JOURNAL: JSON.stringify(live) }, [
+        '--yes',
+        '--without-files',
+      ]);
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('live deletion journal could not be checked');
+      const calls = (await box.calls()).join(' ');
+      expect(calls).toMatch(/stop web api worker .*check --live .*up -d --wait/);
+      expect(calls).not.toMatch(/journal.cli.js import|RENAME TO/);
+      expect(await box.world()).toEqual(untouched);
     },
   );
 
@@ -1324,12 +1465,27 @@ exec /bin/cat "$@"
     expect(await box.world()).toEqual(untouched);
   });
 
-  it('goes on with the stored journal when the live database has lost its requests', async () => {
-    const box = await prepared();
-    const result = await box.restore({ NOT_SYNCED: '1', FAIL_AT: 'FROM "DeletionRequest"' });
-    expect(result).toMatchObject({ ok: true });
-    expect(await box.world()).toEqual(restored);
-  });
+  it.each(['TABLE_ABSENT', 'TABLE_EMPTY'])(
+    'goes on with the stored journal only after proving %s',
+    async (proof) => {
+      const box = await prepared();
+      const result = await box.restore({ NOT_SYNCED: '1', [proof]: 't' });
+      expect(result.ok, result.output).toBe(true);
+      expect(await box.world()).toEqual(restored);
+    },
+  );
+
+  it.each(['SELECT to_regclass(', 'FROM public."DeletionRequest"'])(
+    'refuses a failed live deletion probe at %s',
+    async (step) => {
+      const box = await prepared();
+      const result = await box.restore({ NOT_SYNCED: '1', FAIL_AT: step, TABLE_EMPTY: 't' });
+      expect(result.ok).toBe(false);
+      expect(result.output).toMatch(/could not .*live deletion requests/);
+      expect((await box.calls()).join(' ')).not.toMatch(/journal.cli.js import|RENAME TO/);
+      expect(await box.world()).toEqual(untouched);
+    },
+  );
 });
 
 describe('a rehearsal asked for in the settings file', () => {

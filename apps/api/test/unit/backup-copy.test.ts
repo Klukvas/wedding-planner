@@ -7,7 +7,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { Bucket } from '../../src/modules/backup/bucket.js';
 import { Local, reserve, versionKey } from '../../src/modules/backup/copies.js';
 import { copyPass } from '../../src/modules/backup/copy.js';
-import { Codec, NoRoom, unfinished, type Entry } from '../../src/modules/backup/format.js';
+import {
+  Codec,
+  digest,
+  InvalidList,
+  NoRoom,
+  unfinished,
+  type Entry,
+} from '../../src/modules/backup/format.js';
 import { Readable } from 'node:stream';
 import { input } from '../../src/modules/backup/input.js';
 import { retention } from '../../src/modules/backup/retention.js';
@@ -232,4 +239,46 @@ it('skips damaged history during copy but never sweeps after an unreadable frame
   expect(entries).toHaveLength(1);
   await expect(copies.prune((await wire()).lists(2))).rejects.toThrow();
   expect((await copies.inventory()).size).toBe(1);
+});
+
+it('prunes mixed plain and encrypted survivors only after checking every stamp and kind', async () => {
+  const copies = new Local(await directory());
+  const secret = randomBytes(32);
+  const empty = Buffer.alloc(0);
+  const plain = new Codec(empty);
+  const encrypted = new Codec(secret);
+  const entries = [];
+  for (const format of [plain, encrypted, plain]) {
+    const { entry, body } = format.pack(key, data, new Date(time));
+    await copies.put(entry, body);
+    entries.push(entry);
+  }
+  const later = '20300102T000000Z';
+  const kept = plain.encode({
+    ...unfinished(stamp, 'local', [entries[0]!]),
+    kind: 'manifest',
+    dump: digest(data),
+    journal: digest(empty),
+    gone: 0,
+  });
+  const partial = encrypted.encode(unfinished(later, 'local', [entries[1]!]));
+  const prune = async (name: string) => {
+    const frames = [empty, empty, kept, secret, partial].flatMap((b) => [
+      Buffer.from(b.length + '\n'),
+      b,
+    ]);
+    const reader = await input(Readable.from(frames));
+    return copies.prune(reader.survivors([stamp + '.list', name]));
+  };
+  for (const name of [stamp + '.unfinished.enc', later + '.list.enc', later + '.unfinished']) {
+    await expect(prune(name)).rejects.toThrow(InvalidList);
+    expect((await copies.inventory()).size).toBe(3);
+  }
+  expect(await prune(later + '.unfinished.enc')).toBe(1);
+  expect([...(await copies.inventory()).keys()].sort()).toEqual(
+    entries
+      .slice(0, 2)
+      .map((e) => e.copy)
+      .sort(),
+  );
 });
