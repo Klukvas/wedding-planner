@@ -17,6 +17,11 @@ export class NoRoom extends Error {}
 export class OutOfTime extends Error {}
 
 export const stamp = z.string().regex(/^\d{8}T\d{6}Z(?:\.\d{1,9})?$/);
+export class JournalMismatch extends InvalidList {
+  constructor(id: string) {
+    super('List does not match journal-' + stamp.parse(id) + '.jsonl');
+  }
+}
 const size = z.int().nonnegative();
 export const facts = z.strictObject({ bytes: size, sha256: z.string().regex(/^[a-f0-9]{64}$/) });
 export const copyName = /^files\/\d{8}\/[a-f0-9]{32}$/;
@@ -143,8 +148,8 @@ function same(a: Facts, b: Facts) {
 }
 
 export function verifyJournal(list: List, id: string, journal: Facts): Manifest {
-  if (list.kind !== 'manifest' || list.stamp !== id || !same(list.journal, journal))
-    throw new InvalidList();
+  if (list.kind !== 'manifest' || list.stamp !== id) throw new InvalidList();
+  if (!same(list.journal, journal)) throw new JournalMismatch(id);
   return list;
 }
 

@@ -1173,6 +1173,113 @@ exec /bin/cat "$@"
     },
   );
 
+  async function localNeighbour() {
+    const box = await prepared([]);
+    const stamp = box.dump.split('/db-').at(-1)!.split('.dump')[0]!;
+    const at = '2030-01-01T00:00:00Z';
+    const erased =
+      JSON.stringify({
+        id: 'a',
+        kind: 'wedding',
+        weddingId: 'w',
+        requestedAt: at,
+        executeAt: at,
+        executedAt: at,
+      }) + '\n';
+    const middle = '20980101T000000Z.123';
+    const dump = digest(await readFile(box.dump));
+    const codec = new Codec(Buffer.alloc(0));
+    for (const id of [stamp, middle, '20990101T000000Z']) {
+      const data = Buffer.from(id === middle ? erased : '');
+      await writeFile(join(box.backups, `journal-${id}.jsonl`), data);
+      await writeFile(
+        join(box.backups, `files-${id}.list`),
+        codec.encode({
+          ...unfinished(id, 'local', []),
+          kind: 'manifest',
+          dump,
+          journal: digest(data),
+          gone: 0,
+        }),
+      );
+    }
+    const name = `journal-${middle}.jsonl`;
+    const env = {
+      REAL_JOURNALS: '1',
+      RESTORE_DB: 'drill',
+      BACKUP_FILES_DIR: join(box.backups, 'files'),
+    };
+    return { ...box, name, middle, erased, env, journal: join(box.backups, name) };
+  }
+
+  it('uses only a list-confirmed named replacement for a damaged neighbour without a bucket', async () => {
+    const box = await localNeighbour();
+    const { name, journal, env, erased } = box;
+    await writeFile(journal, '{');
+    const refused = await box.restore(env, []);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain(name);
+    expect(refused.output).toMatch(/replace.*same name/i);
+    expect(refused.output).toMatch(/second argument.*another folder/i);
+    expect(refused.output).not.toContain(box.root);
+    const replacement = join(box.root, name);
+    await writeFile(replacement, erased.replace('"w"', '"x"'));
+    const wrong = await box.restore(env, [replacement]);
+    expect(wrong.ok).toBe(false);
+    expect(wrong.output).toContain(name);
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+    await writeFile(replacement, erased);
+    const restored = await box.restore(env, [replacement]);
+    expect(restored.ok, restored.output).toBe(true);
+    expect(restored.output).toContain(name);
+    expect(restored.output).not.toContain('skipped');
+    expect(await readFile(join(box.root, 'replayed'), 'utf8')).toBe(erased);
+    expect(await readFile(journal, 'utf8')).toBe('{');
+    await rename(replacement, journal);
+    expect((await box.restore(env, [])).ok).toBe(true);
+  });
+
+  it('explains the loss and refuses an unconfirmed erasure after setting aside only the list', async () => {
+    const box = await localNeighbour();
+    const { journal, middle, env, erased } = box;
+    const list = `files-${middle}.list`;
+    await writeFile(journal, erased + '{');
+    const refused = await box.restore(env, []);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain(list);
+    expect(refused.output).toMatch(/erasures.*lost/i);
+    expect(refused.output).toMatch(/leave .*jsonl in place/i);
+    expect(refused.output).toMatch(/unconfirmed entry.*block/i);
+    await rename(join(box.backups, list), join(box.root, list));
+    const damaged = await box.restore(env, []);
+    expect(damaged.ok).toBe(false);
+    expect(damaged.output).toContain(box.name);
+    expect(damaged.output).toMatch(/intact local copy/i);
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+    await writeFile(journal, erased.trimEnd());
+    const restored = await box.restore(env, []);
+    expect(restored.ok, restored.output).toBe(true);
+    expect(await readFile(join(box.root, 'replayed'), 'utf8')).toBe(erased);
+  });
+
+  it('gives local instructions for a missing journal and never substitutes an unlisted namesake', async () => {
+    const box = await localNeighbour();
+    const { journal, name, middle, env } = box;
+    const other = join(box.root, name);
+    await rename(journal, other);
+    const missing = await box.restore(env, []);
+    expect(missing.ok).toBe(false);
+    expect(missing.output).toContain(name);
+    expect(missing.output).toMatch(/intact local copy.*beside its list/i);
+    await rename(join(box.backups, `files-${middle}.list`), join(box.root, 'saved'));
+    await rename(other, journal);
+    await writeFile(other, '');
+    const unlisted = await box.restore(env, [other]);
+    expect(unlisted.ok).toBe(false);
+    expect(unlisted.output).toMatch(/could not be verified.*original matching .list/i);
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+  });
+
   it('keeps the erasure after moving only the damaged neighbouring list without a bucket', async () => {
     const box = await prepared([]);
     const stamp = box.dump.split('/db-').at(-1)!.split('.dump')[0]!;

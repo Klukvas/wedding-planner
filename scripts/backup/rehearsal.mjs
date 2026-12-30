@@ -212,6 +212,14 @@ async function noRoom() {
 async function scenario() {
   if (remote) await seed('init');
   await up();
+  const ports = new Set();
+  for (const target of ['80', '443']) {
+    const binding = (await compose('port', 'caddy', target)).trim();
+    assert.match(binding, /^127\.0\.0\.1:[1-9]\d*$/);
+    ports.add(binding.split(':')[1]);
+  }
+  assert.equal(ports.size, 2);
+  ok('loopback ports ' + [...ports].join(' '));
   await health();
   const { retired, deleted } = await seed('seed');
   const original = await seed('hashes');
