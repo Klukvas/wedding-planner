@@ -506,7 +506,10 @@ try_file_worker() {
     (require_images "$1" worker) 2>/dev/null || return 1
   fi
   file_tag=$1
-  if answer=$(file_cli capabilities </dev/null) && [ "$answer" = 1 ]; then return 0; fi
+  if answer=$(file_cli capabilities --restore </dev/null) && [[ $answer == '1 '* ]]; then
+    journal_limit=${answer#1 }
+    [[ $journal_limit =~ ^[1-9][0-9]*$ ]] && return 0
+  fi
   file_tag=
   return 1
 }

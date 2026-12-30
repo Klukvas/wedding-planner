@@ -82,7 +82,7 @@ source "$BOX/controls"
 if [[ $COMPOSE_PROJECT_NAME || $COMPOSE_EXTRA_FILE || $POSTGRES_PASSWORD || $BACKUP_DIR || $DOCKER_HOST ]]; then exit 48; fi
 echo "$IMAGE_TAG $*" >>"$BOX/docker.log"
 ${proxyCheck}
-if [[ "$IMAGE_TAG" == "$OLD" && "$*" == *'files.cli.js capabilities' ]]; then exit 1; fi
+if [[ "$IMAGE_TAG" == "$OLD" && "$*" == *'files.cli.js capabilities'* ]]; then exit 1; fi
 # Like the real client: the message names the bucket, the code does not.
 refuse() {
   echo "An error occurred ($1) when calling the operation: refused for backup-bucket" >&2

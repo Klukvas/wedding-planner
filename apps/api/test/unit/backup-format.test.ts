@@ -169,7 +169,7 @@ it('joins readable unlisted snapshots, skipping a damaged one in full and warnin
   const frames = [
     empty,
     Buffer.from(line('a')),
-    Buffer.from(line('b', null) + '{}\n' + line('c') + '{'),
+    Buffer.from(line('a', null) + '{}\n' + line('c') + '{'),
     Buffer.from(line('c')),
   ];
   const reader = await input(Readable.from(frames.map(frame)));
@@ -235,6 +235,63 @@ it('requires every readable execution in a damaged snapshot, including after bad
     await expect(join(history)).rejects.toThrow();
   }
   expect([...(await join(line('a') + line('b'))).keys()]).toEqual(['a', 'b']);
+});
+
+it('requires evidence for a cancellation or new pending request in a damaged journal', async () => {
+  const join = async (history: string, ...damaged: string[]) =>
+    joinJournals(
+      await input(
+        Readable.from(
+          [empty, Buffer.from(history), ...damaged.map((row) => Buffer.from('{\n' + row))].map(
+            frame,
+          ),
+        ),
+      ),
+      ['+', ...damaged.map(() => '?' + stamp)],
+      undefined,
+      async () => {},
+    );
+  const pending = line('a', null);
+  const message = 'Download journal-' + stamp + '.jsonl again';
+  await expect(join(pending, cancelled)).rejects.toThrow(message);
+  await expect(join(line('a'), cancelled)).rejects.toThrow(message);
+  await expect(join('', pending)).rejects.toThrow(message);
+  await expect(
+    join(line('a').replace('"weddingId":"a"', '"weddingId":"b"'), pending),
+  ).rejects.toThrow(message);
+  for (const order of [
+    [pending, cancelled],
+    [cancelled, pending],
+  ]) {
+    await expect(join(pending, ...order)).rejects.toThrow(message);
+    await expect(join(cancelled, ...order)).resolves.toHaveProperty('size', 1);
+  }
+});
+
+it('names the journal for semantic errors before or after a broken line', async () => {
+  const bad = line('a').replace(/"executeAt":"[^"]+",/, '');
+  for (const [id, frames] of [
+    ['?' + stamp, [Buffer.from(bad)]],
+    ['?' + stamp, [Buffer.from('{\n' + bad)]],
+    ['-' + stamp, [Buffer.from(bad)]],
+    [stamp, confirmed(bad)],
+    ['?' + stamp, [Buffer.from(line('a') + cancelled)]],
+  ] as const) {
+    const reader = await input(Readable.from([empty, ...frames].map(frame)));
+    await expect(joinJournals(reader, [id], undefined, async () => {})).rejects.toThrow(
+      'Download journal-' + stamp + '.jsonl again',
+    );
+  }
+});
+
+it('reports the restore format and journal limit in one probe', () => {
+  const result = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', 'apps/api/src/modules/backup/files.cli.ts', 'capabilities', '--restore'],
+    { cwd: repoRoot(), env: { ...process.env, TSX_TSCONFIG_PATH: 'apps/api/tsconfig.json' } },
+  );
+  expect(result.status).toBe(0);
+  expect(result.stdout.toString()).toBe('1 ' + MAX_JOURNAL_BYTES + '\n');
 });
 
 async function checkEntry(fields: Record<string, unknown>, optional = false) {

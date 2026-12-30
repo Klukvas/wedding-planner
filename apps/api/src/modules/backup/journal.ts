@@ -39,6 +39,10 @@ export class DamagedJournal extends InvalidList {
   }
 }
 
+function invalidJournal(name: string) {
+  return name ? new DamagedJournal(name) : new InvalidList();
+}
+
 const date = z.iso.datetime({ offset: true });
 const dates = new Set(['requestedAt', 'executeAt', 'cancelledAt', 'executedAt']);
 
@@ -68,14 +72,20 @@ function request(line: string, raw: unknown) {
   return entry;
 }
 
-function* parse(data: Buffer, rows: Rows, damaged?: () => void, required?: Set<string>) {
+function* parse(
+  data: Buffer,
+  rows: Rows,
+  name: string,
+  damaged?: () => void,
+  required?: Set<string>,
+) {
   for (let at = 0; at < data.length;) {
     const lf = data.indexOf(10, at);
     const bytes = data.subarray(at, lf < 0 ? data.length : lf);
     at += bytes.length + 1;
     if (!bytes.length) continue;
     if (!isUtf8(bytes)) {
-      if (!damaged) throw new InvalidList();
+      if (!damaged) throw invalidJournal(name);
       damaged();
       continue;
     }
@@ -92,11 +102,15 @@ function* parse(data: Buffer, rows: Rows, damaged?: () => void, required?: Set<s
       }
       entry = request(line, raw);
     } catch (error) {
-      if (!damaged || !(error instanceof SyntaxError)) throw error;
+      if (error instanceof NewerJournal) throw error;
+      if (!damaged || !(error instanceof SyntaxError)) {
+        if (name) throw new DamagedJournal(name);
+        throw error;
+      }
     }
     if (entry) yield { entry, line };
     else if (damaged) damaged();
-    else throw new InvalidList();
+    else throw invalidJournal(name);
   }
 }
 
@@ -106,20 +120,31 @@ function read(line: string) {
   return parseJournal(line)[0]!;
 }
 
-function add(rows: Rows, data: Buffer, selected = false) {
+// A pending request can already have an outcome in another snapshot.
+function covers(found: JournalEntry, required: JournalEntry) {
+  return isDeepStrictEqual(
+    found,
+    required.executedAt || required.cancelledAt
+      ? required
+      : { ...required, executedAt: found.executedAt, cancelledAt: found.cancelledAt },
+  );
+}
+
+function add(rows: Rows, data: Buffer, name: string, selected = false) {
   // The selection must account for each known outcome, even if it contains duplicate ids.
   const required = selected ? new Set(rows.keys()) : undefined;
-  for (const { entry, line } of parse(data, rows, undefined, required)) {
+  for (const { entry, line } of parse(data, rows, name, undefined, required)) {
     const previous = rows.get(entry.id);
     const known = previous && read(previous);
     if (known) {
       // Only the outcome can change. Never let a repeated id redirect an erasure.
       const { executedAt, cancelledAt } = known;
-      if (!isDeepStrictEqual(known, { ...entry, executedAt, cancelledAt })) throw new InvalidList();
+      if (!isDeepStrictEqual(known, { ...entry, executedAt, cancelledAt }))
+        throw invalidJournal(name);
       const [merged] = mergeJournal([known], [entry]);
-      if (merged!.executedAt && merged!.cancelledAt) throw new InvalidList();
+      if (merged!.executedAt && merged!.cancelledAt) throw invalidJournal(name);
       if (executedAt || cancelledAt) {
-        if (!isDeepStrictEqual(known, merged)) throw new InvalidList();
+        if (!isDeepStrictEqual(known, merged)) throw invalidJournal(name);
         if (entry.executedAt || entry.cancelledAt) required?.delete(entry.id);
         continue;
       }
@@ -127,13 +152,13 @@ function add(rows: Rows, data: Buffer, selected = false) {
     required?.delete(entry.id);
     rows.set(entry.id, line);
   }
-  if (required?.size) throw new InvalidList();
+  if (required?.size) throw invalidJournal(name);
 }
 
 /**
  * The dump pair comes first. A stamp consumes key, list and journal frames. A single
  * journal is optional (? followed by its stamp), required (+), or the unverified
- * selection (-). Only later optional snapshots can follow the selection.
+ * selection (- with its stamp when available). Only later optional snapshots can follow it.
  */
 export async function joinJournals(
   reader: Awaited<ReturnType<typeof input>>,
@@ -144,7 +169,7 @@ export async function joinJournals(
 ) {
   if (!ids.length) throw new InvalidList();
   const rows: Rows = new Map();
-  const executions = new Map<string, { line: string; stamp: string }>();
+  const evidence = new Map<string, { line: string; stamp: string }>();
   for (const [index, id] of ids.entries()) {
     if (id.startsWith('?')) {
       if (index === 0 && dump) throw new InvalidList();
@@ -152,31 +177,36 @@ export async function joinJournals(
       let damaged = false;
       const data = await reader.journal(name ? 'journal-' + name + '.jsonl' : 'deletion journal');
       // Validate before changing the union. Even the last line can be damaged.
-      const scan = parse(data, rows, () => {
+      const scan = parse(data, rows, name, () => {
         damaged = true;
       });
       while (!damaged && !scan.next().done) {
         // Discard each request. Rescan the same frame once we know how to use it.
       }
-      if (!damaged) add(rows, data);
+      if (!damaged) add(rows, data, name);
       else {
         skipped();
-        // Identical known executions are already covered. All others need a witness.
-        for (const { entry, line } of parse(data, rows, () => {})) {
-          if (!entry.executedAt) continue;
-          const known = executions.get(entry.id);
-          if (known && !isDeepStrictEqual(read(known.line), entry)) throw new DamagedJournal(name);
-          executions.set(entry.id, { line, stamp: name });
+        // Keep the strongest evidence required for each readable request.
+        for (const { entry, line } of parse(data, rows, name, () => {})) {
+          const known = evidence.get(entry.id);
+          if (known) {
+            const previous = read(known.line);
+            if (covers(previous, entry)) continue;
+            if (!covers(entry, previous)) throw new DamagedJournal(name);
+          }
+          evidence.set(entry.id, { line, stamp: name });
         }
       }
       continue;
     }
-    if (id === '-' || id === '+') {
+    if (id.startsWith('-') || id === '+') {
       if (index === 0 && dump) throw new InvalidList();
-      const selected = id === '-' && ids.slice(index + 1).every((next) => next.startsWith('?'));
+      const selected =
+        id.startsWith('-') && ids.slice(index + 1).every((next) => next.startsWith('?'));
+      const source = id.length > 1 ? stamp.parse(id.slice(1)) : '';
       const name =
-        id === '-' ? 'selected journal' : index ? 'live journal/deletions.jsonl' : 'joined journal';
-      add(rows, await reader.journal(name), selected);
+        id !== '+' ? 'selected journal' : index ? 'live journal/deletions.jsonl' : 'joined journal';
+      add(rows, await reader.journal(name), source, selected);
       continue;
     }
     const codec = new Codec(await reader.frame(1024 ** 2));
@@ -185,13 +215,13 @@ export async function joinJournals(
     if (index === 0 && dump) {
       await checkCopies(verify(list, id, dump, id, digest(data)), codec);
     } else verifyJournal(list, id, digest(data));
-    add(rows, data);
+    add(rows, data, id);
   }
   await reader.end();
-  for (const [key, execution] of executions) {
+  for (const [key, required] of evidence) {
     const found = rows.get(key);
-    if (!found || !isDeepStrictEqual(read(found), read(execution.line)))
-      throw new DamagedJournal(execution.stamp);
+    if (!found || !covers(read(found), read(required.line)))
+      throw new DamagedJournal(required.stamp);
   }
   return rows;
 }
