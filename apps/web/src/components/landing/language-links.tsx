@@ -32,11 +32,11 @@ export function LanguageLinks({
             aria-current={locale === current ? 'true' : undefined}
             onClick={() => setLocaleCookie(locale)}
             className={cx(
-              'group flex h-11 min-w-11 items-center rounded-m px-2 text-small text-text-muted hover:text-text aria-[current]:text-text',
+              'group flex h-11 min-w-11 items-center rounded-m px-2 text-small text-text-muted hover:text-nav aria-[current]:text-nav',
               stacked ? 'justify-start' : 'justify-center',
             )}
           >
-            <span className="border-b border-transparent py-0.5 group-aria-[current]:border-text">
+            <span className="border-b border-transparent py-0.5 group-aria-[current]:border-nav">
               {stacked ? LOCALE_NAMES[locale].name : LOCALE_NAMES[locale].short}
             </span>
           </a>

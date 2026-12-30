@@ -35,6 +35,11 @@
   --color-warn-soft: #f2e7cc;
   --color-guide: #b3471f;
   --color-scrim: rgb(34 32 28 / 0.4);
+  /* Burgundy of the public pages: the envelope and, inside .palette-public, the roles below. */
+  --color-burgundy: #6d2a3c;
+  --color-burgundy-light: #7f3548;
+  --color-burgundy-mid: #7a3245;
+  --color-burgundy-dark: #571f2f;
 
   --font-*: initial;
   --font-ui: 'Golos Text', 'Golos Text Fallback', system-ui, sans-serif;
@@ -153,6 +158,30 @@
     0.988,
     1
   );
+}
+
+/*
+ * Roles of the main action, links, navigation and focus. Inline, so that each one is resolved on
+ * the element that uses it: without a palette it is today's token (a studio accent included),
+ * inside .palette-public it is burgundy.
+ */
+@theme inline {
+  --color-action: var(--palette-action, var(--color-text));
+  --color-action-hover: var(--palette-action-hover, var(--color-ink-hover));
+  --color-action-active: var(--palette-action-active, var(--color-ink-active));
+  --color-link: var(--palette-link, var(--color-accent));
+  --color-nav: var(--palette-nav, var(--color-text));
+  --color-focus: var(--palette-focus, var(--color-accent));
+}
+
+/* The product's public pages: home, studios, pricing and its own sign-in pages. */
+.palette-public {
+  --palette-action: var(--color-burgundy);
+  --palette-action-hover: var(--color-burgundy-light);
+  --palette-action-active: var(--color-burgundy-dark);
+  --palette-link: var(--color-burgundy);
+  --palette-nav: var(--color-burgundy);
+  --palette-focus: var(--color-burgundy);
 }
 
 :root {

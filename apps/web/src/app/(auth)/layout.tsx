@@ -9,6 +9,7 @@ import { BrandTheme } from '@/components/access/brand-theme';
 import { subdomainBrand } from '@/components/access/subdomain-brand';
 import { StationeryCard } from '@/components/auth/stationery-card';
 import { LanguageRow } from '@/components/shell/language-row';
+import { cx } from '@/components/ui/cx';
 import { Wordmark } from '@/components/ui/wordmark';
 import { ClientMessages } from '@/i18n/client-messages';
 
@@ -25,8 +26,14 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
   const brand = getBrand();
   // On a studio's own address the studio is the host: none of the product's name or slogan.
   const studio = await subdomainBrand();
+  // The product's burgundy; a studio's address keeps the studio's accent instead.
   const page = (
-    <div className="grid min-h-dvh md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div
+      className={cx(
+        'grid min-h-dvh md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]',
+        !studio && 'palette-public',
+      )}
+    >
       <div className="flex min-h-dvh flex-col px-4 md:px-10">
         <header className="flex h-16 items-center justify-between gap-4 md:h-20">
           {studio ? (

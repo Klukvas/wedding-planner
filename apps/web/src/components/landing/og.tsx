@@ -8,9 +8,18 @@ import { ImageResponse } from 'next/og';
 import { getTranslations } from 'next-intl/server';
 import { oliveBranch } from '@/components/botanical/olive';
 import { drawing, OG_SIZE } from '@/templates/og/shared';
-import { getTemplate } from '@/templates/registry';
 
 const SUBSETS = ['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext'];
+
+/** The renderer reads no CSS: copies of tokens.css, kept equal by public-palette.test.ts. */
+export const PREVIEW_COLORS = {
+  bg: '#f4f0e7',
+  paper: '#faf7ef',
+  line: '#cbc3b0',
+  ink: '#22201c',
+  muted: '#68635a',
+  branch: '#6d2a3c',
+} as const;
 
 // The renderer keeps one file per family, so each script subset is a family of its own.
 const fonts = () =>
@@ -31,15 +40,14 @@ const fonts = () =>
 
 export async function landingPreview(locale: Locale): Promise<ImageResponse> {
   const t = await getTranslations({ locale, namespace: 'landing' });
-  const { tokens } = getTemplate('olive');
   return new ImageResponse(
     <div
       style={{
         display: 'flex',
         ...OG_SIZE,
         padding: 26,
-        background: tokens.bg,
-        color: tokens.ink,
+        background: PREVIEW_COLORS.bg,
+        color: PREVIEW_COLORS.ink,
         fontFamily: SUBSETS.join(', '),
       }}
     >
@@ -50,8 +58,8 @@ export async function landingPreview(locale: Locale): Promise<ImageResponse> {
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          background: tokens.paper,
-          border: `2px solid ${tokens.rule}`,
+          background: PREVIEW_COLORS.paper,
+          border: `2px solid ${PREVIEW_COLORS.line}`,
         }}
       >
         <img
@@ -61,7 +69,7 @@ export async function landingPreview(locale: Locale): Promise<ImageResponse> {
           src={drawing(
             520,
             150,
-            tokens.accent,
+            PREVIEW_COLORS.branch,
             1.1,
             oliveBranch({ width: 520, height: 150, seed: 21, leaves: 17, fruits: 5 }),
           )}
@@ -81,7 +89,7 @@ export async function landingPreview(locale: Locale): Promise<ImageResponse> {
         >
           {t('title')}
         </div>
-        <div style={{ display: 'flex', marginTop: 30, fontSize: 34, color: tokens.inkMuted }}>
+        <div style={{ display: 'flex', marginTop: 30, fontSize: 34, color: PREVIEW_COLORS.muted }}>
           {`${getBrand().name} · ${t('meta.ogKicker')}`}
         </div>
       </div>

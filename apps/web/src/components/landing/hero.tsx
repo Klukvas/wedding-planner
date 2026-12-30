@@ -12,8 +12,8 @@ function Envelope({ locale, alt }: { locale: Locale; alt: string }) {
   return (
     <div className={css.envelope}>
       <svg viewBox="0 0 640 700" aria-hidden="true">
-        <path fill="var(--open-flap)" d="M0 322 320 80 640 322Z" />
-        <path fill="var(--inside)" d="M0 320H640V700H0Z" />
+        <path fill="var(--color-burgundy-light)" d="M0 322 320 80 640 322Z" />
+        <path fill="var(--color-burgundy-dark)" d="M0 320H640V700H0Z" />
       </svg>
       <Screen
         shot={SHOTS[locale].cards.letter}
@@ -23,8 +23,8 @@ function Envelope({ locale, alt }: { locale: Locale; alt: string }) {
         priority
       />
       <svg viewBox="0 0 640 700" aria-hidden="true" className={css.front}>
-        <path fill="var(--burgundy)" d="M0 320 320 555 640 320V700H0Z" />
-        <path fill="var(--lower-flap)" d="M0 770 290 528Q320 507 350 528L640 770Z" />
+        <path fill="var(--color-burgundy)" d="M0 320 320 555 640 320V700H0Z" />
+        <path fill="var(--color-burgundy-mid)" d="M0 770 290 528Q320 507 350 528L640 770Z" />
       </svg>
     </div>
   );
@@ -33,7 +33,7 @@ function Envelope({ locale, alt }: { locale: Locale; alt: string }) {
 export async function Hero({ locale }: { locale: Locale }) {
   const t = await getTranslations({ locale, namespace: 'landing' });
   return (
-    <section aria-labelledby="hero-title" className={cx(css.ground, 'overflow-hidden')}>
+    <section aria-labelledby="hero-title" className="overflow-hidden">
       <div className={cx(landing.wrap, css.layout)}>
         <div className={css.copy}>
           <h1 id="hero-title" className={cx(css.title, 'font-display')}>
@@ -44,7 +44,7 @@ export async function Hero({ locale }: { locale: Locale }) {
             <ButtonLink href="/register" variant="primary" size="guest" className={css.start}>
               {t('start')}
             </ButtonLink>
-            <ButtonLink href="#invitations" size="guest" className={css.see}>
+            <ButtonLink href="#invitations" size="guest">
               {t('hero.seeInvitations')}
             </ButtonLink>
           </div>

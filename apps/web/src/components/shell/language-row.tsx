@@ -38,9 +38,9 @@ export function LanguageRow({
             // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- The root layout (lang, dictionaries) only renders anew on a full load.
             window.location.assign(`/${locale}`);
           }}
-          className="group flex h-11 min-w-11 items-center justify-center rounded-m px-1 text-small text-text-muted hover:text-text aria-pressed:text-text"
+          className="group flex h-11 min-w-11 items-center justify-center rounded-m px-1 text-small text-text-muted hover:text-nav aria-pressed:text-nav"
         >
-          <span className="border-b border-transparent py-0.5 group-aria-pressed:border-text">
+          <span className="border-b border-transparent py-0.5 group-aria-pressed:border-nav">
             {LOCALE_NAMES[locale].short}
           </span>
         </button>

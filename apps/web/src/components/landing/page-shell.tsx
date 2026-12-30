@@ -11,13 +11,12 @@ import { Wordmark } from '@/components/ui/wordmark';
 import { LOCALE_NAMES } from '@/lib/locales';
 import { COUNTER_HEADER, metrilarkKey } from '@/lib/metrilark/config';
 import { Counter } from './counter';
-import hero from './hero.module.css';
 import css from './landing.module.css';
 import { LanguageLinks } from './language-links';
 import { pagePath, PUBLIC_PAGES, type PublicPage } from './site';
 
 const navLink =
-  'inline-flex min-h-11 min-w-11 items-center rounded-xs text-small text-text-secondary underline-offset-6 hover:text-text hover:underline aria-[current=page]:text-text aria-[current=page]:underline';
+  'inline-flex min-h-11 min-w-11 items-center rounded-xs text-small text-text-secondary underline-offset-6 hover:text-nav hover:underline aria-[current=page]:text-nav aria-[current=page]:underline';
 
 /** Header, content and footer shared by the public marketing pages. */
 export async function PageShell({
@@ -60,15 +59,15 @@ export async function PageShell({
   const languages = { current: locale, path: PUBLIC_PAGES[page], label: common('language') };
 
   return (
-    <div className="flex min-h-dvh flex-col">
+    <div className="palette-public flex min-h-dvh flex-col">
       {counterKey ? <Counter projectKey={counterKey} /> : null}
       <a
         href="#content"
-        className="sr-only z-20 rounded-m bg-text px-4 py-3 text-text-on-ink focus:not-sr-only focus:absolute focus:top-2 focus:left-2"
+        className="sr-only z-20 rounded-m bg-action px-4 py-3 text-text-on-ink focus:not-sr-only focus:absolute focus:top-2 focus:left-2"
       >
         {common('skipToContent')}
       </a>
-      <header className={cx('border-b border-line', page === 'home' && hero.ground)}>
+      <header className="border-b border-line">
         <div className={cx(css.wrap, 'flex min-h-16 items-center justify-between gap-3')}>
           <Link href={home} className="inline-flex min-h-11 items-center rounded-xs">
             <Wordmark name={brand.name} />

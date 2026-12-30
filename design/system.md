@@ -9,6 +9,7 @@ Implementation target: semantic tokens in `apps/web/src/styles/tokens.css`. Comp
 - Two registers, one family. Guest pages are printed stationery: serif, air, hairlines. The cabinet is a quiet tool: one grotesque, dense rows, tabular numerals.
 - Hierarchy comes from type size, space and 1px rules, not from cards and shadows. A container appears only when its content is a separate object (table, guest card, sheet).
 - One accent per surface. Ink is the primary action colour; moss marks success and selection; vermilion belongs to editor guides only.
+- Two palettes on one beige ground. The product's public pages (home, studios, pricing and its own sign-in pages) speak in burgundy, the colour of the envelope on the first screen: main buttons, links, current navigation and focus. The cabinet, the editor, guest pages and invitations stay ink and moss, because they are a tool and the couple's own stationery, and burgundy there would compete with the invitation. Moss keeps its meaning ("done", "yes", selected) on every page, the public ones included.
 - No gradients, glass, coloured shadows, emoji, or rows of identical icon cards. No invented numbers or quotes.
 
 ## 2. Colour tokens
@@ -39,6 +40,25 @@ Implementation target: semantic tokens in `apps/web/src/styles/tokens.css`. Comp
 | `--color-guide` | `#B3471F` | snap lines, distance hints, "declined" share of a meter |
 
 Measured contrast (text on background): text on bg 14.3:1; secondary 8.8:1; muted 5.2:1 on bg, 4.8:1 on sunken; accent 6.9:1; danger 6.7:1; warn 6.4:1; control against bg 3.3:1 (meets 3:1 for non-text). `--color-guide` is for lines and marks, not for text on sunken (4.4:1).
+
+### Public palette
+
+Burgundy, each value named once: `--color-burgundy` `#6D2A3C` (action, link, nav, focus, envelope front), `--color-burgundy-light` `#7F3548` (hover, open flap), `--color-burgundy-mid` `#7A3245` (lower flap), `--color-burgundy-dark` `#571F2F` (active, inside of the envelope).
+
+Components never name a palette; they use roles. A role is resolved on the element that uses it (`@theme inline`): outside `.palette-public` it is today's token, inside it is burgundy. Only `PageShell` and the `(auth)` layout without a studio set `.palette-public`; on a studio's own address the layout keeps the studio's accent.
+
+| Role | Default | `.palette-public` | Use |
+|---|---|---|---|
+| `--color-action` | `--color-text` | `--color-burgundy` | primary button fill, skip link |
+| `--color-action-hover` | `--color-ink-hover` | `--color-burgundy-light` | primary hover |
+| `--color-action-active` | `--color-ink-active` | `--color-burgundy-dark` | primary active |
+| `--color-link` | `--color-accent` | `--color-burgundy` | text links |
+| `--color-nav` | `--color-text` | `--color-burgundy` | current and hovered nav item, current language |
+| `--color-focus` | `--color-accent` | `--color-burgundy` | focus ring |
+
+Measured contrast of the public palette: burgundy text on bg 9.0:1, surface 9.8:1, paper 9.6:1, sunken 8.3:1; hover burgundy on bg 7.4:1; button text on burgundy 9.8:1, on hover 8.0:1, on active 12.3:1; focus ring on bg 9.0:1. A disabled primary (45% opacity) is 2.4:1 (ink: 2.8:1), allowed for disabled controls; its reason stays visible next to it. Danger against burgundy is only 1.35:1, so an error is never told by colour: it always carries the `AlertCircle` icon and its text (`FieldError`, `InlineError`). The letter on the first screen (`#F5F1E6`) is nearly the ground, so it has a 1px `line-strong` line and a neutral `filter: drop-shadow` (never a box shadow on the moving sheet: WebKit leaves streaks).
+
+The link preview (`components/landing/og.tsx`) is drawn without CSS, so it keeps hex copies of bg, paper, line-strong, text, muted and burgundy; a test keeps them equal to the tokens.
 
 Studio brand: the studio supplies `--color-accent`. Accept it only if it reaches 4.5:1 against `--color-surface`; derive `accent-soft` by mixing 12% accent into surface.
 
@@ -75,7 +95,7 @@ Weights: 500 for emphasis in UI, 600 only for panel counters. No bold serif. Let
 - Breakpoints: mobile under 900px; narrow desktop 900 to 1279 (secondary table columns and toolbar labels drop); full from 1280. Verified widths: 320, 360, 768, 1024, 1440; guest pages also 1920. No page sets a minimum width: at 320 (WCAG 1.4.10) the page never scrolls sideways; only tab rows, the template shelf and two-dimensional content do, inside their own area.
 - Cabinet frame: sidebar 232px, content padding 32/40 (20/16 mobile), bottom tab bar 64px. Editor: top bar 56, context bar 48, guest panel 264px.
 - Touch targets: 44x44px minimum under 900px. Small glyphs (checkbox, seat) get a 44px hit area through the wrapping label or hit shape.
-- Focus: `outline: 2px solid var(--color-accent); outline-offset: 2px` on `:focus-visible`, on every interactive element including plan objects.
+- Focus: `outline: 2px solid` the `--color-focus` role (moss; burgundy on the public pages, 9.0:1 on bg), `outline-offset: 2px` on `:focus-visible`, on every interactive element including plan objects.
 - Icons: lucide only, stroke 1.5, sizes 14 (inline status), 16 (buttons), 18 (nav, toolbar), 20 (mobile bars). Icon-only controls carry `aria-label`.
 
 ## 5. Motion
@@ -94,7 +114,7 @@ Every component defines default, hover, focus-visible, active, disabled and, whe
 
 ### Button
 Anatomy: optional 16px icon, label, gap 8. Heights: `xs` 28 (desktop inline only), `sm` 32 (toolbars), `md` 40, `lg` 48; guest primary 52. Under 900px every size has a 44px hit height. Radius 6, weight 500, no wrap.
-- `primary`: ink fill, on-ink text. One per view. Hover `#38352F`, active `#141310`.
+- `primary`: `--color-action` fill, on-ink text. One per view. Ink in the cabinet (hover `#38352F`, active `#141310`), burgundy on the public pages (hover burgundy-light, active burgundy-dark).
 - `secondary`: surface fill, line-strong border. Hover sunken.
 - `quiet`: no border, secondary text. Hover sunken.
 - `destructive`: danger text with line-strong border; danger fill only inside a confirmation dialog.
