@@ -1,0 +1,389 @@
+// Linux controller. Keep command output private, including reconciliation and Docker errors.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import {
+  appendFileSync,
+  existsSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:http';
+import { basename } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+
+const [dir, project] = process.argv.slice(2);
+assert.match(project, /^wp-drill-[a-f0-9]{16}-(fs|s3)$/);
+assert.match(dir, /^(?:\/private)?\/tmp\/wp-drill\.[a-zA-Z0-9]{10}\/(fs|s3)$/);
+const driver = basename(dir);
+const remote = driver === 's3';
+const backups = dir + '/backups';
+const file = dir + '/settings';
+const read = (path) => readFileSync(path, 'utf8');
+const settings = read(file);
+const values = Object.fromEntries(
+  settings
+    .trim()
+    .split('\n')
+    .map((line) => line.split('=')),
+);
+assert.equal(values.COMPOSE_PROJECT_NAME, project);
+assert.equal(values.COMPOSE_EXTRA_FILE, 'docker-compose.test.yml');
+assert.equal(values.BACKUP_DIR, backups);
+assert.equal(values.RELEASE_DIR, dir + '/releases');
+assert.equal(values.STORAGE_DRIVER, driver);
+assert.equal(values.IMAGE_PREFIX + '-' + driver, project);
+assert.equal(values.BACKUP_S3_BUCKET, remote ? project + '-copies' : undefined);
+assert.equal(values.BACKUP_S3_ENDPOINT, remote ? 'http://minio:9000' : undefined);
+assert.deepEqual(readdirSync(backups), []);
+const record = backups + '/files/restore.log';
+const suffix = remote ? '.enc' : '';
+const env = { ...process.env, ENV_FILE: file, COMPOSE_PROJECT_NAME: project, TMPDIR: dir };
+const base = [
+  'compose',
+  '--env-file',
+  file,
+  '-p',
+  project,
+  '-f',
+  'docker-compose.prod.yml',
+  '-f',
+  'docker-compose.test.yml',
+];
+const log = dir + '/checks.log';
+let step = 'startup';
+function begin(name) {
+  step = name;
+  console.log(driver, name);
+  appendFileSync(log, '\n--- ' + name + ' ---\n');
+}
+function ok(info) {
+  console.log('ok', driver, step, info);
+}
+const check = (actual, expected, reason) => assert.ok(isDeepStrictEqual(actual, expected), reason);
+
+async function execute(cmd, args, { input = '', extra = {}, code = 0, signal } = {}) {
+  const child = spawn(cmd, args, { env: { ...env, ...extra }, timeout: 600000 });
+  let out = '',
+    err = '',
+    sent = false;
+  child.stdout.on('data', (data) => (out += data));
+  child.stderr.on('data', (data) => (err += data));
+  child.stdin.on('error', () => {});
+  child.stdin.end(input);
+  // A second intent proves that the first put returned. Signal the actual restore shell,
+  // leaving any surviving Compose writer for the release's own recovery path.
+  const timer =
+    signal &&
+    setInterval(() => {
+      if (sent || !existsSync(record)) return;
+      try {
+        if (read(record).split('\n').length >= 3) sent = child.kill(signal);
+      } catch (e) {
+        if (e.code !== 'ENOENT') throw e;
+      }
+    }, 2);
+  const [status, killed] = await once(child, 'close').finally(() => clearInterval(timer));
+  appendFileSync(log, out + err + '\nexit ' + (killed || status) + '\n');
+  if (signal) {
+    assert.ok(sent, 'missed put-back window');
+    assert.ok(!out.includes('Putting the restored database in place'), 'signal after put-back');
+  }
+  if (signal === 'SIGKILL') assert.equal(killed, signal);
+  else assert.equal(status, code, 'unexpected exit ' + (killed || status));
+  return out + (cmd === 'docker' ? '' : err);
+}
+const docker = (...args) => execute('docker', args);
+const compose = (...args) => docker(...base, ...args);
+const up = () => compose('up', '-d', '--wait', '--no-build');
+async function seed(command, data, scratch = false) {
+  const target = '/app/apps/api/rehearsal-seed.mjs';
+  const mount = process.cwd() + '/scripts/backup/rehearsal-seed.mjs:' + target + ':ro';
+  const url = 'postgresql://wedding:' + values.POSTGRES_PASSWORD + '@postgres:5432/drill';
+  const extra = scratch ? { DATABASE_URL: url } : {};
+  const args = [...base, 'run', '--rm', '--no-deps', '-T', '-v', mount];
+  if (scratch) args.push('-e', 'DATABASE_URL');
+  args.push('worker', 'node', target, command, project);
+  appendFileSync(log, 'seed ' + command + '\n');
+  const output = await execute('docker', args, { input: JSON.stringify(data), extra });
+  return JSON.parse(output.trim().split('\n').at(-1));
+}
+const pings = [];
+const monitor = createServer((request, response) => {
+  pings.push(request.url);
+  response.end();
+});
+const names = () => readdirSync(backups).sort();
+const dumpNames = () => names().filter((n) => n.startsWith('db-') && n.endsWith('.dump' + suffix));
+const manifest = (stamp) => 'files-' + stamp + '.list' + suffix;
+const results = [];
+async function backup(label, failure = false, args = []) {
+  const previous = dumpNames();
+  const start = Date.now();
+  pings.length = 0;
+  const text = await execute('scripts/backup/backup.sh', args, { code: failure ? 1 : 0 });
+  const ms = Date.now() - start;
+  for (const value of [dir, project, values.POSTGRES_PASSWORD, values.S3_SECRET_ACCESS_KEY].filter(
+    Boolean,
+  ))
+    assert.ok(!text.includes(value), 'private backup output');
+  const added = dumpNames().filter((n) => !previous.includes(n));
+  assert.equal(added.length, 1, 'expected one new dump');
+  const stamp = added[0].split('.dump')[0].slice(3);
+  const list = manifest(stamp);
+  assert.equal(names().includes(list), !failure, 'manifest publication');
+  assert.deepEqual(pings, [failure ? '/backup/fail' : '/backup']);
+  if (failure) {
+    assert.match(text, /file operation failed/);
+    const journal = 'journal-' + stamp + '.jsonl';
+    assert.equal(names().includes(journal), label === 'gap');
+    if (remote) {
+      const uploaded = (await inventory()).map(([key]) => key);
+      assert.ok(uploaded.includes(added[0]) && !uploaded.includes(list));
+      assert.equal(uploaded.includes(journal), label === 'gap');
+    }
+    return;
+  }
+  assert.ok(names().includes('journal-' + stamp + '.jsonl'));
+  const data = await seed('manifest', {
+    key: remote ? read(dir + '/key') : '',
+    list: readFileSync(backups + '/' + list).toString('base64'),
+  });
+  assert.equal(data.kind, 'manifest');
+  assert.equal(data.stamp, stamp);
+  assert.equal(data.gone, 0);
+  results.push({ driver, backup: label, files: data.count, bytes: data.bytes, ms });
+  return { stamp, entries: data.entries, dump: backups + '/' + added[0], text };
+}
+async function inventory() {
+  if (remote) return seed('versions');
+  return readdirSync(backups + '/files', { recursive: true })
+    .filter((n) => n.includes('/'))
+    .sort();
+}
+async function health() {
+  const services = ['api', 'worker', 'web'];
+  const ids = (await compose('ps', '-q', ...services)).trim().split('\n');
+  assert.equal(ids.length, 3);
+  const states = await docker('inspect', '--format', '{{.State.Health.Status}}', ...ids);
+  assert.ok(
+    states
+      .trim()
+      .split('\n')
+      .every((s) => s === 'healthy'),
+    'unhealthy service',
+  );
+}
+async function snapshot() {
+  // Ignore pg_dump's random restrict token and physical row ordering.
+  const dump = ['pg_dump', '-U', 'wedding', '--data-only', '--inserts', 'wedding'];
+  const sql = await compose('exec', '-T', 'postgres', ...dump);
+  const rows = sql
+    .split('\n')
+    .filter((line) => /^(INSERT |SELECT pg_catalog.setval)/.test(line))
+    .sort();
+  assert.ok(rows.length > 10);
+  return {
+    db: createHash('sha256').update(rows.join('\n')).digest('hex'),
+    files: await seed('hashes'),
+    journals: names()
+      .filter((n) => n.startsWith('journal-'))
+      .map((n) => read(backups + '/' + n)),
+  };
+}
+async function same(before, newJournal = false) {
+  const after = await snapshot();
+  if (newJournal) check(after.journals.pop(), before.journals.at(-1), 'recovery journal');
+  check(after.db, before.db, 'database changed');
+  check(after.files, before.files, 'live storage changed');
+  check(after.journals, before.journals, 'saved journals changed');
+  assert.ok(!existsSync(record) && !existsSync(backups + '/.restore-run'));
+}
+async function noRoom() {
+  // Use a real, small filesystem for the CLI. Never fill a host or Docker disk.
+  const override = dir + '/small.yml';
+  writeFileSync(
+    override,
+    'services:\n  worker:\n    tmpfs:\n      - /backup/files:size=1m,mode=1777\n',
+  );
+  const run = [...base, '-f', override, 'run', '--rm', '-T', '--no-deps'];
+  const args = [
+    ...run,
+    'worker',
+    'node',
+    'apps/api/dist/modules/backup/files.cli.js',
+    'copy',
+    '20300101T000000Z',
+    String(Math.floor(Date.now() / 1000) + 90),
+    '0',
+  ];
+  const result = JSON.parse(await execute('docker', args, { input: '0\n', code: 21 }));
+  assert.equal(result.count, 0);
+  ok('0 writes, exit 21');
+}
+
+async function scenario() {
+  if (remote) await seed('init');
+  await up();
+  await health();
+  const { retired, deleted } = await seed('seed');
+  const original = await seed('hashes');
+  assert.equal(Object.keys(original).length, 45);
+  ok('2 weddings, 2 guests, 1 studio, 45 objects');
+  begin('first backup');
+  const first = await backup('first');
+  const selected = Object.fromEntries(
+    first.entries.map(({ key, bytes, sha256 }) => [key, { bytes, sha256 }]),
+  );
+  const filter = (map, keep) =>
+    Object.fromEntries(Object.entries(map).filter(([key]) => keep(key)));
+  check(
+    selected,
+    filter(
+      original,
+      (k) => !k.includes(retired) && !k.includes('/exports/') && !k.endsWith('/pending.pdf'),
+    ),
+    'backup selection',
+  );
+  assert.equal(first.entries.length, 33);
+  const before = await inventory();
+  assert.equal(before.length, remote ? 36 : 33);
+  ok('33 copies, 12 excluded');
+  begin('unchanged backup');
+  const current = dir + '/releases/current';
+  writeFileSync(current, 'legacy');
+  const second = await backup('repeat', false, ['--installing', 'drill']).finally(() =>
+    writeFileSync(current, 'drill'),
+  );
+  assert.match(second.text, /release being installed will back up files/);
+  const byKey = (a, b) => a.key.localeCompare(b.key);
+  check([...second.entries].sort(byKey), [...first.entries].sort(byKey), 'reused entries');
+  const copies = (list) => (remote ? list.filter(([k]) => k.startsWith('files/')) : list);
+  check(copies(await inventory()), copies(before), 'physical copies');
+  ok('--installing fallback, 0 new copies');
+  begin('retention');
+  await seed('age');
+  ok('7-day refresh, 30-day expiry, 1 shared copy retained');
+  begin('disk reserve');
+  await noRoom();
+  const restore = (options = {}, scratch = false) =>
+    execute('scripts/backup/restore.sh', scratch ? [first.dump] : [first.dump, '--yes'], options);
+  begin('missing print export');
+  await seed('lose-export');
+  assert.match(await restore(), /"expired":1/);
+  await seed('expired');
+  ok('1 job and file expired');
+  begin('privacy erasures and newer journal');
+  const changed = await seed('change');
+  const latest = await backup('changed');
+  const lines = read(backups + '/journal-' + latest.stamp + '.jsonl')
+    .trim()
+    .split('\n');
+  assert.deepEqual(lines.map((line) => JSON.parse(line).kind).sort(), [
+    'guest',
+    'studio',
+    'wedding',
+  ]);
+  const kept = filter(selected, (k) => k.startsWith('weddings/kept/'));
+  const missing = first.entries.filter((e) => e.key.includes(deleted));
+  assert.equal(missing.length, 10);
+  assert.equal(Object.keys(changed).length, 22);
+  assert.notEqual(
+    changed['weddings/kept/contracts/original.pdf'].sha256,
+    original['weddings/kept/contracts/original.pdf'].sha256,
+  );
+  ok('3 erasures, 10 deleted variants, 10 new');
+  if (remote) {
+    begin('locked version');
+    await seed('hide', missing[0]);
+    ok('1 denied deletion, overwrite and delete marker');
+  }
+  begin('RESTORE_DB');
+  const live = await snapshot();
+  const report = await restore({ extra: { RESTORE_DB: 'drill' } }, true);
+  assert.match(report, /"count":21,"bytes":\d+,"missing":0,"expired":0/);
+  await seed('restored', undefined, true);
+  await same(live);
+  ok('21 verified, 0 changes to rows, hashes or journals');
+  if (!remote) {
+    const path = backups + '/' + missing.at(-1).copy;
+    for (const mode of ['missing', 'damaged']) {
+      begin(mode + ' local copy');
+      const data = readFileSync(path);
+      if (mode === 'damaged') writeFileSync(path, Buffer.alloc(data.length));
+      else renameSync(path, dir + '/saved');
+      const output = await restore({ code: 1 });
+      assert.ok(
+        output.includes(
+          mode === 'missing' ? 'file check failed before stopping' : 'files could not be restored',
+        ),
+      );
+      if (mode === 'damaged') writeFileSync(path, data);
+      else renameSync(dir + '/saved', path);
+      await health();
+      await same(live);
+      ok('1 refusal, 3 healthy services');
+    }
+  }
+  for (const signal of ['SIGTERM', 'SIGKILL']) {
+    begin(signal + ' during put-back');
+    const output = await restore({ signal, code: 143 });
+    if (signal === 'SIGKILL') {
+      assert.ok(existsSync(record));
+      assert.match((await backup('recovery')).text, /"removed":[1-9]/);
+    } else assert.match(output, /Terminated/);
+    await same(live, signal === 'SIGKILL');
+    ok('previous database, 0 stray files');
+  }
+  begin('live restore after recovery');
+  await restore();
+  await health();
+  check(await seed('restored'), { ...kept, ...changed }, 'live restore hashes');
+  ok('10 recovered, 22 untouched');
+  begin('empty storage');
+  await seed('empty');
+  await restore();
+  await health();
+  const recovered = await seed('restored');
+  check(
+    filter(recovered, (k) => !k.startsWith('journal/')),
+    kept,
+    'empty restore hashes',
+  );
+  ok('21 recovered, 3 erasures replayed');
+  begin('missing required AVIF');
+  const gap = await seed('gap');
+  await backup('gap', true).finally(() => seed('fill', gap));
+  ok('1 dump, 1 journal, 0 manifests, /fail received');
+  begin('unreadable storage');
+  const access = (mode) => compose('exec', '-T', '-u', '0', 'api', 'chmod', mode, '/data/storage');
+  try {
+    if (remote)
+      writeFileSync(file, settings.replace(/^S3_ACCESS_KEY_ID=.*$/m, 'S3_ACCESS_KEY_ID=invalid'));
+    else await access('000');
+    await backup('failure', true);
+  } finally {
+    if (remote) writeFileSync(file, settings);
+    else await access('755');
+  }
+  ok('1 dump, 0 manifests, /fail received');
+}
+
+try {
+  monitor.listen(0, '127.0.0.1');
+  await once(monitor, 'listening');
+  env.BACKUP_PING_URL = 'http://127.0.0.1:' + monitor.address().port + '/backup';
+  await scenario();
+} catch (error) {
+  appendFileSync(log, error.stack + '\n');
+  const line = error.stack.match(/rehearsal\.mjs:\d+/)?.[0];
+  const code = error.message.match(/^unexpected exit (?:\d+|SIG[A-Z]+)/)?.[0];
+  console.error('FAIL', driver, step, code ?? error.name, line, 'see checks.log with --keep');
+  process.exitCode = 1;
+} finally {
+  monitor.close();
+  console.table(results);
+}
