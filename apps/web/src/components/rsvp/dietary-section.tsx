@@ -71,6 +71,7 @@ export function StoredNote({
 export function DietarySection({
   people,
   personName,
+  note,
   consent,
   busy,
   onText,
@@ -79,6 +80,9 @@ export function DietarySection({
 }: {
   people: readonly Person[];
   personName: (person: Person) => string;
+  /** Who sees the note: the text the consent is given to. */
+  note: 'noteStudio' | 'noteIndependent';
+  /** Ticked for the text on the screen now. */
   consent: boolean;
   busy: string | null;
   onText: (personKey: string, text: string) => void;
@@ -138,7 +142,7 @@ export function DietarySection({
         label={<span className="text-body-touch">{t('dietary.consent')}</span>}
       />
       <p id={`${id}-note`} className="text-caption text-text-muted">
-        {t('dietary.note')}
+        {t(`dietary.${note}`)}
       </p>
       <p role="status" className="text-small text-warn empty:hidden">
         {typed && !consent ? t('dietary.notSaved') : ''}

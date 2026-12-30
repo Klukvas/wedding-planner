@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, ApiError } from '@/lib/api/client';
+import { guestConsent, isAccepted } from '@/lib/dietary-consent';
 import { readDraft, useDraft } from '@/lib/query/draft';
 import { PersonalLink, type PersonalLinkLabels } from '../invitation/personal-link';
 import { SummaryList } from '../invitation/summary-list';
@@ -99,6 +100,7 @@ export function RsvpForm({
   const companions = form.people.filter((p) => p.id === null);
   const canAdd = view.plusOnes.remaining > companions.length;
   const closed = view.answers !== 'open';
+  const consentText = guestConsent(view.studioConnected, locale);
 
   useEffect(() => {
     if (done) thanks.current?.focus();
@@ -166,7 +168,9 @@ export function RsvpForm({
       if (changed) return;
     }
     if (code === 'plus_one_limit') await reload().catch(() => undefined);
-    setProblem({ kind: 'error', text: `${errors(code)} ${t('kept')}` });
+    // The refresh it asks for does not bring a typed dietary note back, so nothing is promised.
+    const kept = code === 'consent_text_changed' ? '' : ` ${t('kept')}`;
+    setProblem({ kind: 'error', text: `${errors(code)}${kept}` });
   };
 
   // Focus moves once the notice is on the page: it is hidden while empty, and the button that
@@ -630,10 +634,13 @@ export function RsvpForm({
             <DietarySection
               people={form.people}
               personName={personName}
-              consent={form.consent}
+              note={consentText.note}
+              consent={isAccepted(form.consent, consentText.shown)}
               busy={withdrawing}
               onText={(key, dietary) => patch(key, () => ({ dietary }))}
-              onConsent={(consent) => setForm((current) => ({ ...current, consent }))}
+              onConsent={(ticked) =>
+                setForm((current) => ({ ...current, consent: ticked ? consentText.shown : null }))
+              }
               onWithdraw={withdraw}
             />
             <label className="grid gap-1.5">

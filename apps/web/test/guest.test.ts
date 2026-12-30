@@ -117,9 +117,11 @@ describe('reply form', () => {
   it('never sends dietary text without the ticked consent', () => {
     const form = answered(formFromView(view), 0, 'peanuts');
     expect(JSON.stringify(toRequest(form, view, 'uk'))).not.toContain('peanuts');
-    expect(toRequest({ ...form, consent: true }, view, 'uk').guests[0]?.dietary).toEqual({
+    const shown = { version: 'guest-studio-2', locale: 'uk' as const };
+    expect(toRequest({ ...form, consent: shown }, view, 'uk').guests[0]?.dietary).toEqual({
       text: 'peanuts',
       consent: true,
+      consentVersion: 'guest-studio-2',
     });
   });
 

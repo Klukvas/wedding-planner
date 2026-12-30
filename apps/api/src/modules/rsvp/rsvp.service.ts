@@ -218,6 +218,7 @@ export class RsvpService {
         text: dietary.text,
         source: 'guest',
         locale: input.locale,
+        consentVersion: dietary.consentVersion,
       });
       if (changed) changes.push(dietaryChange(guest));
     }

@@ -22,7 +22,14 @@ const personAnswers = {
   needsTransfer: z.boolean().optional(),
   needsLodging: z.boolean().optional(),
   /** Omitted keeps what is stored; withdrawal has its own endpoint. */
-  dietary: z.object({ text: dietaryTextSchema, consent: z.boolean() }).optional(),
+  dietary: z
+    .object({
+      text: dietaryTextSchema,
+      consent: z.boolean(),
+      /** The text that was on the screen, in the reply's `locale`; an older page omits it. */
+      consentVersion: z.string().max(40).optional(),
+    })
+    .optional(),
 };
 
 /** Sent with every guest change, so a page left over from another family cannot write. */
@@ -102,6 +109,11 @@ export const guestViewSchema = z.strictObject({
   householdPublicId: z.string(),
   householdVersion: z.number(),
   householdName: z.string(),
+  /**
+   * A studio team takes part, so the dietary text names it. Optional because an older API
+   * leaves it out; a missing value counts as connected.
+   */
+  studioConnected: z.boolean().optional(),
   wedding: z.strictObject({
     partner1Name: z.string(),
     partner2Name: z.string(),

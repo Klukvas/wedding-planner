@@ -17,8 +17,6 @@ export const AGE_GROUPS = ['adult', 'infant', 'child', 'teen'] as const;
 export const GUEST_SIDES = ['partner1', 'partner2', 'both'] as const;
 export const RSVP_STATUSES = ['pending', 'attending', 'declined'] as const;
 export const LINK_STATUSES = ['none', 'active', 'revoked'] as const;
-/** Version of the consent wording stored with every dietary note. */
-export const DIETARY_CONSENT_VERSION = '1';
 
 export const ageGroupSchema = z.enum(AGE_GROUPS);
 export const rsvpStatusSchema = z.enum(RSVP_STATUSES);
@@ -250,6 +248,8 @@ export const dietaryInputSchema = z.object({
   text: dietaryTextSchema,
   /** "I am responsible for this person and they agree": without it nothing is stored. */
   consentAttested: z.boolean(),
+  /** The text that was on the screen; an older page omits it. */
+  consent: z.object({ version: z.string().max(40), locale: localeSchema }).optional(),
 });
 export const dietaryListSchema = z.strictObject({
   notes: z.array(
