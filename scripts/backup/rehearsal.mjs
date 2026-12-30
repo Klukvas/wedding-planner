@@ -9,6 +9,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
@@ -42,17 +43,8 @@ assert.deepEqual(readdirSync(backups), []);
 const record = backups + '/files/restore.log';
 const suffix = remote ? '.enc' : '';
 const env = { ...process.env, ENV_FILE: file, COMPOSE_PROJECT_NAME: project, TMPDIR: dir };
-const base = [
-  'compose',
-  '--env-file',
-  file,
-  '-p',
-  project,
-  '-f',
-  'docker-compose.prod.yml',
-  '-f',
-  'docker-compose.test.yml',
-];
+const stack = ['-f', 'docker-compose.prod.yml', '-f', 'docker-compose.test.yml'];
+const base = ['compose', '--env-file', file, '-p', project, ...stack];
 const log = dir + '/checks.log';
 let step = 'startup';
 function begin(name) {
@@ -66,6 +58,7 @@ function ok(info) {
 const check = (actual, expected, reason) => assert.ok(isDeepStrictEqual(actual, expected), reason);
 
 async function execute(cmd, args, { input = '', extra = {}, code = 0, signal } = {}) {
+  const start = Date.now();
   const child = spawn(cmd, args, { env: { ...env, ...extra }, timeout: 600000 });
   let out = '',
     err = '',
@@ -87,6 +80,7 @@ async function execute(cmd, args, { input = '', extra = {}, code = 0, signal } =
       }
     }, 2);
   const [status, killed] = await once(child, 'close').finally(() => clearInterval(timer));
+  if (cmd.endsWith('/restore.sh')) results.push({ driver, restore: step, ms: Date.now() - start });
   appendFileSync(log, out + err + '\nexit ' + (killed || status) + '\n');
   if (signal) {
     assert.ok(sent, 'missed put-back window');
@@ -106,6 +100,11 @@ async function seed(command, data, scratch = false) {
   const extra = scratch ? { DATABASE_URL: url } : {};
   const args = [...base, 'run', '--rm', '--no-deps', '-T', '-v', mount];
   if (scratch) args.push('-e', 'DATABASE_URL');
+  // Inspect the bucket even while the failure scenario denies access to live storage.
+  if (command === 'versions') {
+    args.push('-e', 'S3_ACCESS_KEY_ID');
+    extra.S3_ACCESS_KEY_ID = values.BACKUP_S3_ACCESS_KEY_ID;
+  }
   args.push('worker', 'node', target, command, project);
   appendFileSync(log, 'seed ' + command + '\n');
   const output = await execute('docker', args, { input: JSON.stringify(data), extra });
@@ -251,7 +250,10 @@ async function scenario() {
   assert.equal(first.entries.length, 33);
   const before = await inventory();
   assert.equal(before.length, remote ? 36 : 33);
-  ok('33 copies, 12 excluded');
+  const stored = remote
+    ? before.reduce((n, [k, , size]) => n + (k.startsWith('files/') ? size : 0), 0)
+    : before.reduce((n, k) => n + statSync(backups + '/files/' + k).size, 0);
+  ok(`33 copies, ${stored} bytes, 12 excluded`);
   begin('unchanged backup');
   const current = dir + '/releases/current';
   writeFileSync(current, 'legacy');
@@ -339,13 +341,13 @@ async function scenario() {
     ok('previous database, 0 stray files');
   }
   begin('live restore after recovery');
-  await restore();
+  assert.match(await restore(), /"count":10,"bytes":\d+,"missing":0/);
   await health();
   check(await seed('restored'), { ...kept, ...changed }, 'live restore hashes');
   ok('10 recovered, 22 untouched');
   begin('empty storage');
   await seed('empty');
-  await restore();
+  assert.match(await restore(), /"count":21,"bytes":\d+,"missing":0/);
   await health();
   const recovered = await seed('restored');
   check(

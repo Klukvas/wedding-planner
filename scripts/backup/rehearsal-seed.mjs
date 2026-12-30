@@ -85,15 +85,21 @@ async function bucket() {
   if (command === 'versions') {
     const result = await send(s3.ListObjectVersionsCommand);
     assert.ok(!result.IsTruncated);
-    return result.Versions.map((v) => [v.Key, v.VersionId]).sort();
+    return result.Versions.map((v) => [v.Key, v.VersionId, v.Size]).sort();
   }
   const { copy: Key, versionId: VersionId } = await json(process.stdin);
   const version = { Key, VersionId };
+  const get = async () => (await send(s3.GetObjectCommand, version)).Body.transformToByteArray();
+  const original = await get();
   const locked = await send(s3.GetObjectRetentionCommand, version);
   assert.equal(locked.Retention.Mode, 'COMPLIANCE');
+  // This MinIO release reports a retention refusal as InvalidRequest, not AccessDenied.
   await assert.rejects(
     send(s3.DeleteObjectCommand, version),
-    (e) => e.$metadata?.httpStatusCode === 403,
+    (e) =>
+      e.$metadata?.httpStatusCode === 400 &&
+      e.Code === 'InvalidRequest' &&
+      e.message === 'Object is WORM protected and cannot be overwritten',
   );
   const Body = Buffer.from('replacement');
   const ContentMD5 = createHash('md5').update(Body).digest('base64');
@@ -105,6 +111,7 @@ async function bucket() {
   assert.ok(versions.DeleteMarkers.some((m) => m.IsLatest && m.Key === Key));
   assert.ok(versions.Versions.some((v) => v.VersionId === replacement.VersionId));
   assert.ok(versions.Versions.some((v) => v.VersionId === VersionId));
+  assert.deepEqual(await get(), original);
   return true;
 }
 
