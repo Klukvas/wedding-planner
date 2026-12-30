@@ -260,20 +260,25 @@ copy_files() {
 }
 
 first_pass() {
-  local file newest=
-  if ! list_backup_directory "$directory"; then
+  local file status newest=
+  # Even if the host directory cannot be listed, the S3 export still needs a verifier.
+  if list_backup_directory "$directory"; then
+    remove_unfinished_dumps
+  else
     listing_failed=yes
-    return 1
   fi
-  remove_unfinished_dumps
-  if ! stop_writer || ! prepare_file_worker 2>/dev/null || ! select_file_worker ||
-    ! prepare_copies 2>/dev/null || ! recover_files; then
+  if prepare_file_worker 2>/dev/null && select_file_worker && [ "$listing_failed" = no ] &&
+    stop_writer && prepare_copies 2>/dev/null && recover_files; then
+    can_prune=yes
+  else
+    status=$?
+    if [ "$(date +%s)" -ge "$file_deadline" ]; then status=22; fi
     if [ -f "$directory/.restore-run" ]; then
-      echo "error: interrupted file restore still needs recovery. Check Docker, database and storage" >&2
+      history_failed=yes
+      echo "error: interrupted file restore still needs recovery. Check Docker, database and storage. No backups were pruned" >&2
     fi
-    return 1
+    return "$status"
   fi
-  can_prune=yes
   # Each completed pass already carries forward reusable copies. Keep memory independent of
   # the number of successful backups; include any progress made since the last complete one.
   for file in "${backup_entries[@]}"; do
@@ -312,11 +317,27 @@ finish_files() {
   rm -f "$unfinished" 2>/dev/null || warn 'could not remove the unfinished file list'
 }
 
+# A cancelled read may have reached neither the worker's error handler nor its final report.
+file_failed() {
+  file_status=$1
+  case $1 in
+    22|124|137)
+      file_status=22
+      # Slow copying alone must not keep old backups forever: they would fill the disk. The
+      # newest complete set stays in any case. A clean-up that did not finish is different.
+      if [ "$can_prune" = no ]; then
+        history_failed=yes
+        warn "File step timed out before the clean-up of an earlier run. No backups were pruned"
+      fi ;;
+    20)
+      if [[ -n $bucket || $live_driver == s3 ]]; then s3_read_failed; fi ;;
+  esac
+}
+
 # File errors must never cost us the dump or the deletion journal.
 file_status=0
 live_driver=$(env_value STORAGE_DRIVER)
-first_pass || file_status=$?
-if [ "$file_status" = 20 ] && [[ -n $bucket || $live_driver == s3 ]]; then s3_read_failed; fi
+first_pass || file_failed "$?"
 remaining=$((file_deadline - $(date +%s)))
 dump=$(dump_database "$directory/db-$stamp.dump" "$key") || die "could not save and verify the database dump"
 journal="$directory/journal-$stamp.jsonl"
@@ -339,14 +360,17 @@ save_journal() (
       die "neither the running release nor the one being installed could sync the deletion journal. Check storage and journal/deletions.jsonl permissions and retry"
     echo "The release being installed exported the deletion journal"
   fi
+  if [ "$live_driver" = s3 ]; then
+    check_s3_export "$journal.partial" ||
+      die "cannot verify the exported deletion journal against S3. Check the live storage and retry"
+  fi
   mv -T "$journal.partial" "$journal" 2>/dev/null
 )
 if save_journal; then
   echo "Written ${dump##*/} and ${journal##*/}"
   if [ "$file_status" = 0 ]; then
     file_deadline=$(($(date +%s) + remaining))
-    finish_files || file_status=$?
-    if [ "$file_status" = 20 ] && [[ -n $bucket || $live_driver == s3 ]]; then s3_read_failed; fi
+    finish_files || file_failed "$?"
   fi
 else
   if [ "$live_driver" = s3 ]; then s3_read_failed; fi

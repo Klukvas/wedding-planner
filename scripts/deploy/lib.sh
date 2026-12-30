@@ -483,9 +483,7 @@ export_live_journal() {
   shift
   # Expand storage settings in the worker, not on the host.
   # shellcheck disable=SC2016
-  command='if [ "$STORAGE_DRIVER" = s3 ]; then
-    exec node apps/api/dist/modules/backup/journal.cli.js export;
-  else
+  command='if [ "$STORAGE_DRIVER" != s3 ]; then
     dir=$STORAGE_DIR/journal;
     file=$dir/deletions.jsonl;
     [ ! -L "$dir" ] && [ ! -L "$file" ] || exit 1;
@@ -494,6 +492,12 @@ export_live_journal() {
   fi;
   exec node apps/api/dist/modules/privacy/journal.cli.js export'
   IMAGE_TAG=$tag run_once "$@" worker sh -c "${command//$'\n'/ }"
+}
+
+# The dump and journal still run if the copy budget was exhausted.
+check_s3_export() {
+  local file_deadline=
+  [ -n "$file_tag" ] && frames "" "$1" | file_cli probe --export >/dev/null
 }
 
 # Keep Compose diagnostics out of the log. Allow only counts, fixed messages
@@ -521,7 +525,7 @@ file_cli() {
     DATABASE_URL="postgresql://wedding:$(env_value POSTGRES_PASSWORD)@postgres:5432/$target"
     args+=(-e DATABASE_URL)
   fi
-  if [ "$1" != capabilities ] && [ "$1" != expire ]; then
+  if [ "$1" != capabilities ] && [ "$1" != expire ] && [ "$1" != probe ]; then
     if [ -n "${scratch:-}" ] || [ "$1" = check ]; then mode=ro; fi
     args+=(-v "$directory/files:/backup/files:$mode" -e BACKUP_FILES_DIR=/backup/files)
   fi
@@ -536,6 +540,7 @@ file_cli() {
         /^Unknown journal field or kind, possibly from a newer release( in journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl)?$/p
         /^Dump does not match its file list$/p
         s/^Skipped (journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl)$/warning: skipped damaged \1 without a manifest. Check against an intact local copy/p
+        /^Cannot list live storage[.] Check listing permissions$/p
         /^(Cannot verify|Missing) S3 (live bucket listing|live upload|backup bucket versions|backup copy version)$/p
         /^(Missing )?Local copy [a-f0-9]{32} in [0-9]{8}$/s/$/. Check permissions and replace it with the intact regular file under BACKUP_DIR\/files/p
         s/^\{"joined":([0-9]+)\}$/Joined \1 deletion journals./p
@@ -551,8 +556,10 @@ try_file_worker() {
     (require_images "$1" worker) 2>/dev/null || return 1
   fi
   file_tag=$1
-  if answer=$(file_cli capabilities --restore </dev/null) && [[ $answer == '1 '* ]]; then
+  if answer=$(file_cli capabilities --restore --probe </dev/null) &&
+    [[ $answer == '1 '*' probe' ]]; then
     journal_limit=${answer#1 }
+    journal_limit=${journal_limit% probe}
     [[ $journal_limit =~ ^[1-9][0-9]*$ ]] && return 0
   fi
   file_tag=
@@ -594,20 +601,16 @@ select_file_worker() {
     echo "The release being installed will back up files"
     return 0
   fi
-  if [ "${1:-}" = restore ] || [ -f "$directory/.restore-run" ]; then
-    if local_file_worker 2>/dev/null; then
-      echo "Using local worker release $file_tag for file operations. Running release remains $IMAGE_TAG." >&2
-      return 0
-    fi
-    echo "error: no compatible local file worker. Restore the worker image of a release with the file tool without deploying it." >&2
-    if [ "$stack_target" = production ]; then
-      echo "Use its saved RELEASE_DIR/<sha>.json and images.worker digest: docker pull $image_prefix-worker@<digest> then docker tag $image_prefix-worker@<digest> $image_prefix-worker:<sha>. Retry without changing current." >&2
-    else
-      echo "Load the saved worker for the release recorded in previous with docker load -i worker.tar (tag $image_prefix-worker:<previous>). Retry without changing current." >&2
-    fi
-    return 1
+  if local_file_worker 2>/dev/null; then
+    echo "Using local worker release $file_tag for file operations. Running release remains $IMAGE_TAG." >&2
+    return 0
   fi
-  echo "error: no compatible file backup tool in the available worker images" >&2
+  echo "error: no compatible local file worker. Load an authorised worker image with the file tool and live storage probe without deploying it." >&2
+  if [ "$stack_target" = production ]; then
+    echo "Use its saved RELEASE_DIR/<sha>.json and images.worker digest: docker pull $image_prefix-worker@<digest> then docker tag $image_prefix-worker@<digest> $image_prefix-worker:<sha>. Retry without changing current." >&2
+  else
+    echo "Load the saved worker for the release recorded in previous with docker load -i worker.tar (tag $image_prefix-worker:<previous>). Retry without changing current." >&2
+  fi
   return 1
 }
 
@@ -675,7 +678,7 @@ stop_writer() {
 recover_files() {
   stop_writer || return 1
   # Only the worker can see restore.log and any outstanding remote writes inside files/.
-  [ -n "$file_tag" ] && record_writer && file_cli recover </dev/null || return 1
+  [ -n "$file_tag" ] && record_writer && file_cli recover </dev/null || return $?
   rm -f "$directory/.restore-run" 2>/dev/null
 }
 

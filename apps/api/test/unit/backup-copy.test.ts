@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AppError } from '@wp/core/errors';
@@ -18,7 +18,13 @@ import {
 import { Readable } from 'node:stream';
 import { input } from '../../src/modules/backup/input.js';
 import { retention } from '../../src/modules/backup/retention.js';
+import { sourceSizes, storage } from '../../src/modules/backup/source.js';
 import { FsStorage } from '../../src/providers/storage/fs.js';
+
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof import('node:fs/promises')>();
+  return { ...fs, readdir: vi.fn(fs.readdir) };
+});
 
 const dirs: string[] = [];
 async function directory() {
@@ -344,4 +350,16 @@ it('refuses reuse when the listed backup version has the wrong size', async () =
     }),
   ).rejects.toThrow('S3 backup copy version');
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it('distinguishes an absent upload root from a vanished directory during a recursive walk', async () => {
+  const config = { driver: 'fs' as const, dir: join(await directory(), 'uploads') };
+  const source = storage(config);
+  const list = () => sourceSizes(config, source, new Set([key]), signal);
+  expect((await list()).sizes.size).toBe(0);
+  await source.put(key, data, 'image/png');
+  const missing = Object.assign(new Error(), { code: 'ENOENT', path: join(config.dir, 'gone') });
+  vi.mocked(readdir).mockRejectedValueOnce(missing);
+  await expect(list()).rejects.toBe(missing);
+  expect((await list()).sizes).toEqual(sizes);
 });

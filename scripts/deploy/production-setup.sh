@@ -214,13 +214,14 @@ check_storage() (
 
   # Tried as an attacker would, with and without the governance bypass. Only a refusal passes.
   check_locked() {
-    local version bypass bytes
+    local version bypass reply
     version=$(aws s3api head-object --bucket "$bucket" --key "$probe" --query VersionId --output text </dev/null) &&
       [[ $version =~ ^[A-Za-z0-9._~+=-]{1,1024}$ && $version != None && $version != null ]] || problem 'version check'
     # A delete marker must not keep a restore from reading the version named in its manifest.
-    bytes=$(aws s3api get-object --bucket "$bucket" --key "$probe" --version-id "$version" \
-      --query ContentLength --output text /dev/null </dev/null) &&
-      [ "$bytes" = "${#sample}" ] || problem 'read by version'
+    # The CLI writes the sample first, then the length (None for a chunked response).
+    reply=$(aws s3api get-object --bucket "$bucket" --key "$probe" --version-id "$version" \
+      --query '[ContentLength]' --output text /dev/stdout </dev/null) &&
+      [[ $reply == "$sample${#sample}" || $reply == "${sample}None" ]] || problem 'read by version'
     for bypass in '' --bypass-governance-retention; do
       if aws s3api delete-object --bucket "$bucket" --key "$probe" --version-id "$version" $bypass \
         </dev/null >/dev/null; then

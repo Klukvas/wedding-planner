@@ -1,6 +1,9 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, rm, stat, symlink, truncate } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, truncate } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -12,6 +15,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { repoRoot } from '@wp/config/paths';
 import { testDatabaseUrl } from '@wp/config/runtime';
+import { createDb } from '@wp/db';
 import sharp from 'sharp';
 import { afterEach, expect, it } from 'vitest';
 import { Codec, digest } from '../../src/modules/backup/format.js';
@@ -175,6 +179,81 @@ it('backs up a new volume before and after the empty upload directory is created
   await rm(dir);
   await mkdir(dir);
   await emptyBackup(storage);
+}, 60000);
+
+it('runs both S3 file passes and checks the running exporter’s rows before day contacts', async () => {
+  await start();
+  const scratch = 'wp_legacy_' + randomUUID().replaceAll('-', '');
+  const url = new URL(testDatabaseUrl());
+  url.pathname = '/' + scratch;
+  const dbDir = join(repoRoot(), 'packages/db');
+  const migrations = join(dbDir, 'prisma/migrations');
+  const names = (await readdir(migrations))
+    .filter((name) => /^\d{14}_/.test(name) && name < '20261228010000_day_contacts')
+    .sort();
+  const sql = await Promise.all(
+    names.map((name) => readFile(join(migrations, name, 'migration.sql'), 'utf8')),
+  );
+  await t.db.$executeRawUnsafe('CREATE DATABASE ' + scratch);
+  const legacy = createDb({ url: url.href });
+  const requests: string[] = [];
+  let stored = '';
+  const server = createServer((req, res) => {
+    const list = req.url!.includes('list-type');
+    requests.push(req.method + (list ? ' list' : ' journal'));
+    res.end(
+      list ? '<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>' : stored,
+    );
+  });
+  try {
+    execFileSync(join(dbDir, 'node_modules/.bin/prisma'), ['db', 'execute', '--stdin'], {
+      cwd: dbDir,
+      env: { ...process.env, DATABASE_URL: url.href, WP_SKIP_DOTENV: '1' },
+      input: sql.join('\n'),
+      stdio: 'pipe',
+    });
+    await legacy.$executeRaw`INSERT INTO "DeletionRequest" ("id", "kind", "weddingId", "executeAt", "executedAt")
+      VALUES ('a', 'wedding', 'w', now(), now())`;
+    const [{ row }] = await legacy.$queryRaw<
+      [{ row: object }]
+    >`SELECT row_to_json(d) AS row FROM "DeletionRequest" d`;
+    expect(row).not.toHaveProperty('dayContactId');
+    stored = JSON.stringify(row) + '\n';
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const run = async (args: string[], frames: Buffer[]) => {
+      const result = promisify(execFile)(
+        process.execPath,
+        ['--import', 'tsx', 'apps/api/src/modules/backup/files.cli.ts', ...args],
+        {
+          cwd: repoRoot(),
+          timeout: 15000,
+          encoding: 'buffer',
+          env: {
+            ...env,
+            DATABASE_URL: url.href,
+            TSX_TSCONFIG_PATH: 'apps/api/tsconfig.json',
+            STORAGE_DRIVER: 's3',
+            S3_BUCKET: 'live',
+            S3_ACCESS_KEY_ID: 'test',
+            S3_SECRET_ACCESS_KEY: 'test',
+            S3_ENDPOINT: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+          },
+        },
+      );
+      result.child.stdin!.end(Buffer.concat(frames.map(frame)));
+      return (await result).stdout;
+    };
+    const first = await run(['copy', stamp, deadline(), '0'], [key]);
+    await run(['probe', '--export'], [Buffer.alloc(0), Buffer.from(stored)]);
+    const second = await run(['copy', stamp, deadline(), '1', '--second'], [key, first]);
+    expect(codec.decode(second)).toMatchObject({ count: 0, kind: 'unfinished' });
+    expect(requests).toEqual(['GET list', 'GET journal', 'GET list']);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await legacy.$disconnect();
+    await t.db.$executeRawUnsafe('DROP DATABASE ' + scratch);
+  }
 }, 60000);
 
 async function roundTrip(

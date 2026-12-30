@@ -100,13 +100,36 @@ const allowMissing = flag('--allow-missing-files');
 async function main() {
   if (command === 'capabilities') {
     if (flag('--restore')) {
+      const probe = flag('--probe');
       exact(0);
-      console.log(FORMAT, MAX_JOURNAL_BYTES);
+      console.log(FORMAT, MAX_JOURNAL_BYTES, ...(probe ? ['probe'] : []));
       return;
     }
     const limit = flag('--journal-limit');
     exact(0);
     console.log(limit ? MAX_JOURNAL_BYTES : FORMAT);
+    return;
+  }
+  if (command === 'probe') {
+    const checkExport = flag('--export');
+    exact(0);
+    const { checkLiveJournal } = await import('./journal.js');
+    const config = loadConfig().storage;
+    const source = storage(config);
+    if (checkExport) {
+      if (config.driver !== 's3') throw new InvalidList();
+      const reader = await input(process.stdin);
+      // A backup keeps an oversized pair. The restore limit is enforced at finish and preflight.
+      const exported = await reader.frame();
+      await reader.end();
+      await checkLiveJournal(config, source, exported);
+    } else {
+      await checkLiveJournal(config, source);
+      await source.list().catch((error: unknown) => {
+        console.error('Cannot list live storage. Check listing permissions');
+        throw error;
+      });
+    }
     return;
   }
   if (command === 'expire') {

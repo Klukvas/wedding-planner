@@ -583,9 +583,8 @@ join_journals || {
 
 check_journal_size "$replay" "the joined deletion journal"
 if [ -z "$scratch" ]; then
-  IMAGE_TAG=$file_tag run_once --pull never worker node apps/api/dist/modules/backup/journal.cli.js check \
-    </dev/null >/dev/null 2>&1 ||
-    die "cannot read the live deletion journal (journal/deletions.jsonl). Check storage permissions, size and contents. Nothing was stopped"
+  file_cli probe </dev/null >/dev/null ||
+    die "cannot verify live storage and journal/deletions.jsonl. Check listing and read permissions, size and contents. Nothing was stopped"
 fi
 remove_unfinished_dumps
 psql -c 'SELECT 1' >/dev/null ||
@@ -649,11 +648,13 @@ compose stop web api worker </dev/null || die "the application could not be stop
 # What the live system knows may be newer than any backup.
 # Export always reads storage last (a missing object is an empty journal), even if sync
 # failed because a replacement database has no tables. A failed read cannot be waived.
-export_tag=$IMAGE_TAG
-if [ "$(env_value STORAGE_DRIVER)" = s3 ]; then export_tag=$file_tag; fi
-{ export_live_journal "$export_tag" --pull never </dev/null >"$current" 2>"$notes"; } 2>/dev/null ||
+{ export_live_journal "$IMAGE_TAG" --pull never </dev/null >"$current" 2>"$notes"; } 2>/dev/null ||
   die "could not read the live deletion journal (journal/deletions.jsonl). Check storage permissions, restore an intact regular file if damaged and check temporary space. Repeat the restore when storage answers"
 check_journal_size "$current" "live journal/deletions.jsonl"
+if [ "$(env_value STORAGE_DRIVER)" = s3 ]; then
+  check_s3_export "$current" ||
+    die "cannot verify the exported deletion journal against S3. Check the live storage and retry"
+fi
 if [ ! -s "$current" ]; then
   say "warning: journal/deletions.jsonl exported no entries. Check storage if you expected live erasures."
 fi
