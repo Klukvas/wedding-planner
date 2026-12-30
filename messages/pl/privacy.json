@@ -31,8 +31,8 @@
     "title": "Zgody",
     "body": "O kim zapisana jest notatka o diecie lub alergii i na jakiej podstawie.",
     "empty": "Nie ma zapisanych notatek o dietach i alergiach.",
-    "guest": "Zgodę wyraził gość {date}",
-    "couple": "Dodane przez parę z potwierdzeniem zgody {date}",
+    "guest": "Zgodę wyrażono przez link z rodzinnego zaproszenia {date}",
+    "couple": "Zgodę potwierdzono w panelu {date}",
     "withdraw": "Notatkę można usunąć w karcie gościa na liście.",
     "open": "Otwórz listę gości",
     "showAll": "Pokaż wszystkie ({count})"

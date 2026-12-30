@@ -298,7 +298,7 @@ function Consents({ weddingId, day }: { weddingId: string; day: (iso: string) =>
               <li key={note.guestId} className="border-b border-line py-2 last:border-b-0">
                 <span className="block">{note.guestName}</span>
                 <span className="block text-caption text-text-muted">
-                  {t(note.consentSource, { date: day(note.consentAt) })}
+                  {t(note.consentSource, { date: day(note.consentAt).replace(' ', '\u00a0') })}
                 </span>
               </li>
             ))}
