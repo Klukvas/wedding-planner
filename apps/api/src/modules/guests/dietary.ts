@@ -1,5 +1,9 @@
 import type { Locale } from '@wp/config/locales';
-import { DIETARY_CONSENT_VERSION } from '@wp/core/contracts/guests';
+import { AppError } from '@wp/core/errors';
+import {
+  DIETARY_CONSENT_VERSIONS,
+  LEGACY_DIETARY_CONSENT_VERSION,
+} from '@wp/core/guests/consent-versions';
 import type { ConsentSource, Prisma } from '@wp/db';
 import { dropDietExports } from '../privacy/diet-exports.js';
 
@@ -11,7 +15,17 @@ export interface DietaryEntry {
   text: string;
   source: ConsentSource;
   userId?: string;
+  /** Language of the consent text that was on the screen. */
   locale: Locale;
+  /** Name of that text; an older page sends none. */
+  consentVersion?: string;
+}
+
+function acceptedVersion(source: ConsentSource, version: string | undefined): string {
+  if (version === undefined) return LEGACY_DIETARY_CONSENT_VERSION;
+  if (!DIETARY_CONSENT_VERSIONS[source].includes(version))
+    throw new AppError('consent_text_changed');
+  return version;
 }
 
 /**
@@ -19,12 +33,14 @@ export interface DietaryEntry {
  * whether the stored text changed.
  */
 export async function saveDietary(tx: Tx, entry: DietaryEntry): Promise<boolean> {
+  // Checked before the stored text is read, so a refusal never tells whether a text matched.
+  const consentVersion = acceptedVersion(entry.source, entry.consentVersion);
   const current = await tx.dietaryNote.findUnique({ where: { guestId: entry.guestId } });
   if (current?.text === entry.text) return false;
   const data = {
     text: entry.text,
     consentAt: new Date(),
-    consentVersion: DIETARY_CONSENT_VERSION,
+    consentVersion,
     consentSource: entry.source,
     consentByUserId: entry.userId ?? null,
     consentLocale: entry.locale,

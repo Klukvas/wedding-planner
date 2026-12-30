@@ -51,7 +51,8 @@ export class DietaryService {
         text: input.text,
         source: 'couple',
         userId: caller.session.user.id,
-        locale: caller.session.user.locale,
+        locale: input.consent?.locale ?? caller.session.user.locale,
+        consentVersion: input.consent?.version,
       }),
     );
   }

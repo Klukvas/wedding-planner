@@ -10,8 +10,9 @@ import type {
   HouseholdDto,
 } from '@wp/core/contracts/guests';
 import { Plus, Trash2 } from 'lucide-react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { Disclosure } from '@/components/wedding/disclosure';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -25,6 +26,7 @@ import { Stepper } from '@/components/ui/stepper';
 import { useToast } from '@/components/ui/toast';
 import { api } from '@/lib/api/client';
 import { ApiError } from '@/lib/api/error';
+import { coupleDietaryBody } from '@/lib/dietary-consent';
 import { LOCALE_NAMES } from '@/lib/locales';
 import { readDraft, useDraft } from '@/lib/query/draft';
 import { useErrorText } from '@/lib/query/use-error-text';
@@ -97,6 +99,8 @@ export function HouseholdForm(props: HouseholdFormProps) {
   const { weddingId, household, events, partners, groups, dietary, formId } = props;
   const t = useTranslations('guests');
   const common = useTranslations('common');
+  // The attestation is read in the language of this screen.
+  const screenLocale = useLocale() as Locale;
   const label = useEventLabel();
   const errorText = useErrorText();
   const toast = useToast();
@@ -183,7 +187,8 @@ export function HouseholdForm(props: HouseholdFormProps) {
       const before = savedDietary.current.get(g.id ?? '') ?? '';
       if (!g.id || text === before) continue;
       const path = `${weddingPath(weddingId)}/guests/${g.id}/dietary`;
-      if (text) await api(path, { method: 'PUT', body: { text, consentAttested: g.consent } });
+      const body = coupleDietaryBody(text, g.consent, screenLocale);
+      if (text) await api(path, { method: 'PUT', body });
       else await api(path, { method: 'DELETE' });
       savedDietary.current.set(g.id, text);
     }
@@ -550,13 +555,13 @@ export function HouseholdForm(props: HouseholdFormProps) {
         icon={Plus}
         onClick={() => {
           const key = crypto.randomUUID();
-          set('guests', [...draft.guests, blankGuest(key, draft.guests.at(-1))]);
-          requestAnimationFrame(() => {
-            const inputs = document
-              .getElementById(formId)
-              ?.querySelectorAll<HTMLInputElement>('fieldset input[autocapitalize="words"]');
-            inputs?.[inputs.length - 2]?.focus();
-          });
+          // Focus within the click itself: a later focus would pull away a person who has
+          // already moved on to another field, and the rest of their typing with them.
+          flushSync(() => set('guests', [...draft.guests, blankGuest(key, draft.guests.at(-1))]));
+          const inputs = document
+            .getElementById(formId)
+            ?.querySelectorAll<HTMLInputElement>('fieldset input[autocapitalize="words"]');
+          inputs?.[inputs.length - 2]?.focus();
         }}
       >
         {t('form.addPerson')}

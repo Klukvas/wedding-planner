@@ -1,4 +1,5 @@
 import type { GuestViewDto, SubmitRsvpInput } from '@wp/core/contracts/rsvp';
+import { guestConsent, isAccepted, type DietaryConsent } from '../../lib/dietary-consent';
 
 /**
  * What the reply form holds, and how it becomes a request. Pure, so the rules that protect a
@@ -32,13 +33,14 @@ export interface Person {
 export interface Form {
   people: Person[];
   message: string;
-  consent: boolean;
+  /** The text the box was ticked under; it counts only while that text is shown. */
+  consent: DietaryConsent | null;
 }
 
 export function formFromView(view: GuestViewDto): Form {
   return {
     message: view.message ?? '',
-    consent: false,
+    consent: null,
     people: view.guests.map((guest) => ({
       key: guest.id,
       id: guest.id,
@@ -95,9 +97,12 @@ export function mergeForms(
   companionsLeft: number,
 ): { form: Form; changedByOthers: string[] } {
   const changedByOthers: string[] = [];
+  let consent = mine.consent;
   const people = theirs.people.map((person) => {
     const before = base.people.find((p) => p.id === person.id);
     const own = mine.people.find((p) => p.id === person.id);
+    // A withdrawal is not to be undone by a tick given before it.
+    if (before?.hasDietary && !person.hasDietary) consent = null;
     if (!before || !own) {
       changedByOthers.push(person.firstName);
       return person;
@@ -144,7 +149,7 @@ export function mergeForms(
     // Keys in the order of `formFromView`: unsent changes are found by comparing as text.
     form: {
       message: pick(base.message, mine.message, theirs.message),
-      consent: mine.consent,
+      consent,
       people: [...people, ...added],
     },
     changedByOthers,
@@ -154,6 +159,8 @@ export function mergeForms(
 export type RsvpBody = Omit<SubmitRsvpInput, 'idempotencyKey'>;
 
 export function toRequest(form: Form, view: GuestViewDto, locale: RsvpBody['locale']): RsvpBody {
+  const { shown } = guestConsent(view.studioConnected, locale);
+  const consent = isAccepted(form.consent, shown) ? form.consent : null;
   const answers = (person: Person) => ({
     responses: view.events.flatMap((event) => {
       const answer = person.answers[event.id];
@@ -171,8 +178,10 @@ export function toRequest(form: Form, view: GuestViewDto, locale: RsvpBody['loca
     needsTransfer: person.transfer,
     needsLodging: person.lodging,
     // Without the ticked box the text stays on this page and is never sent.
-    ...(form.consent && person.dietary.trim()
-      ? { dietary: { text: person.dietary.trim(), consent: true } }
+    ...(consent && person.dietary.trim()
+      ? {
+          dietary: { text: person.dietary.trim(), consent: true, consentVersion: consent.version },
+        }
       : {}),
   });
   const names = (person: Person) => ({
@@ -198,7 +207,7 @@ export function toRequest(form: Form, view: GuestViewDto, locale: RsvpBody['loca
 /** The part of a reply that may be kept in the browser: diet notes and consent are not. */
 export const withoutPrivate = (form: Form): Form => ({
   ...form,
-  consent: false,
+  consent: null,
   people: form.people.map((p) => ({ ...p, dietary: '' })),
 });
 

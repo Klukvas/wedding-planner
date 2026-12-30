@@ -69,5 +69,5 @@ export async function openInvitation(page: Page, api: Api, base: string) {
   await page.getByRole('link', { name: invitation.envelope.open }).click();
   const reply = page.getByRole('link', { name: invitation.reply.cta });
   await expect(reply).toBeVisible();
-  return { reply };
+  return { reply, guestId: family.guests[0].id as string };
 }

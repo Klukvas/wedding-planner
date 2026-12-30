@@ -35,6 +35,7 @@ export const ERROR_STATUS = {
   currency_locked: 409,
   unlink_on_hold: 409,
   consent_required: 400,
+  consent_text_changed: 409,
   payload_too_large: 413,
   unsupported_file: 415,
   rate_limited: 429,

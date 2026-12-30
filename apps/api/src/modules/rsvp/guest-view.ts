@@ -22,7 +22,16 @@ export async function guestView(
   const household = await db.household.findUniqueOrThrow({
     where: { id: householdId },
     include: {
-      wedding: true,
+      wedding: {
+        include: {
+          // An active link always has its studio; the name is not needed here.
+          studioLinks: {
+            where: { unlinkedAt: null, studioId: { not: null } },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      },
       messages: { orderBy: { updatedAt: 'desc' }, take: 1 },
       guests: {
         where: { deletedAt: null },
@@ -48,6 +57,7 @@ export async function guestView(
     householdPublicId: household.publicId,
     householdVersion: household.version,
     householdName: household.name,
+    studioConnected: wedding.studioLinks.length > 0,
     wedding: {
       partner1Name: wedding.partner1Name,
       partner2Name: wedding.partner2Name,
