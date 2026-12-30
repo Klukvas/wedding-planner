@@ -9,7 +9,7 @@ import { copyPass } from './copy.js';
 import { dumpRows } from './dump.js';
 import {
   FORMAT,
-  MAX_LIST_BYTES,
+  MAX_JOURNAL_BYTES,
   InvalidList,
   NoRoom,
   OutOfTime,
@@ -22,7 +22,7 @@ import {
   type Entry,
   type List,
 } from './format.js';
-import { input, number } from './input.js';
+import { input, number, OversizedJournal } from './input.js';
 import { expireExports, missingCopies, recover, restore, syncStorage } from './restore.js';
 import { retention } from './retention.js';
 import { coverage, live } from './selection.js';
@@ -63,7 +63,7 @@ function report(counts: Record<string, number>) {
   console.error(JSON.stringify(counts));
 }
 
-function output(data: Buffer) {
+function output(data: Buffer | string) {
   return new Promise<void>((resolve, reject) =>
     process.stdout.write(data, (error) => (error ? reject(error) : resolve())),
   );
@@ -92,8 +92,9 @@ const allowMissing = flag('--allow-missing-files');
 
 async function main() {
   if (command === 'capabilities') {
+    const limit = flag('--journal-limit');
     exact(0);
-    console.log(FORMAT);
+    console.log(limit ? MAX_JOURNAL_BYTES : FORMAT);
     return;
   }
   if (command === 'expire') {
@@ -133,12 +134,16 @@ async function main() {
     const rows = await joinJournals(await input(process.stdin), ids, dump, checkCopies, () => {
       skipped++;
     }).catch((error: unknown) => {
-      if (error instanceof DamagedJournal || error instanceof NewerJournal)
+      if (
+        error instanceof DamagedJournal ||
+        error instanceof NewerJournal ||
+        error instanceof OversizedJournal
+      )
         console.error(error.message);
       throw error;
     });
     for (let i = 0; i < skipped; i++) report({ skipped: 1 });
-    for (const { line } of rows.values()) await output(line);
+    for (const line of rows.values()) await output(line + '\n');
     if (!live) report({ joined: ids.length - skipped });
     return;
   }
@@ -196,7 +201,7 @@ async function main() {
     if (list.kind !== 'unfinished') throw new InvalidList();
     const sql = await reader.sql();
     const journal = file(3);
-    if (journal.bytes > MAX_LIST_BYTES) {
+    if (journal.bytes > MAX_JOURNAL_BYTES) {
       process.exitCode = 25;
       return;
     }

@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fromRoot } from '@wp/config/paths';
+import { MAX_JOURNAL_BYTES } from '../../src/modules/backup/format.js';
 
 // The parent owns the terminal. Answers travel over a pipe, never in the test runner's argv.
 const PTY = String.raw`
@@ -470,6 +471,7 @@ export function mappings(text: string): Node {
 export const fileWorker = `
   'run --rm --pull never --user 0 --network none '*'/backup/files'*) ;;
   *'files.cli.js capabilities') echo 1 ;;
+  *'files.cli.js capabilities --journal-limit') echo ${MAX_JOURNAL_BYTES} ;;
   *'files.cli.js copy '*) cat >/dev/null; echo unfinished ;;
   *'files.cli.js finish '*) cat >/dev/null; echo manifest ;;
   *'files.cli.js check --journals '*)

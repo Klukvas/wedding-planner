@@ -8,7 +8,7 @@ import {
   Codec,
   digest,
   InvalidList,
-  MAX_LIST_BYTES,
+  MAX_JOURNAL_BYTES,
   unfinished,
   verify,
 } from '../../src/modules/backup/format.js';
@@ -185,17 +185,26 @@ it('joins readable unlisted snapshots, skipping a damaged one in full and warnin
   );
   expect([...rows.keys()]).toEqual(['a', 'c']);
   expect(warnings).toBe(1);
-  const bytes = await input(
-    Readable.from([empty, Buffer.from('oversized'), Buffer.from('next')].map(frame)),
-  );
-  expect(
-    await bytes.frame(4, () => {
-      warnings++;
-    }),
-  ).toEqual(empty);
-  expect(await bytes.frame()).toEqual(Buffer.from('next'));
-  expect(warnings).toBe(2);
 });
+
+it.each(['?', '-', '+', stamp])(
+  'refuses oversized journal %s at its header without skipping',
+  async (id) => {
+    async function* wire() {
+      yield frame(empty);
+      if (id === stamp) {
+        yield frame(secret);
+        yield frame(encrypted.encode(manifest));
+      }
+      yield Buffer.from(String(MAX_JOURNAL_BYTES + 1) + '\n');
+      throw new Error('read past the oversized header');
+    }
+    const reader = await input(wire());
+    await expect(joinJournals(reader, [id], undefined, async () => {})).rejects.toThrow(
+      /too large for this release/,
+    );
+  },
+);
 
 it('requires every readable execution in a damaged snapshot, including after bad UTF-8', async () => {
   const damaged = Buffer.concat([
@@ -288,6 +297,27 @@ it('requires coverage of earlier unlisted entries and adds later ones even with 
   expect(checkJournal(['?', '-', '?'], [done, done, later], 0)).toBe(line('a') + line('b'));
 }, 30000);
 
+it('refuses an oversized live frame without writing a partial replay', () => {
+  const result = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', 'apps/api/src/modules/backup/files.cli.ts', 'check', '--live'],
+    {
+      cwd: repoRoot(),
+      env: { ...process.env, TSX_TSCONFIG_PATH: 'apps/api/tsconfig.json' },
+      input: Buffer.concat([
+        frame(empty),
+        frame(Buffer.from(line('a'))),
+        Buffer.from(String(MAX_JOURNAL_BYTES + 1) + '\n'),
+      ]),
+    },
+  );
+  expect(result.status).toBe(23);
+  expect(result.stderr.toString()).toContain(
+    'live journal/deletions.jsonl is too large for this release',
+  );
+  expect(result.stdout.length).toBe(0);
+});
+
 it('checks identity and terminal outcomes again when joining the live storage journal', () => {
   const live = (text: string, status: number) => {
     const result = spawnSync(
@@ -345,7 +375,7 @@ it('fails the file step before publishing a journal over the restore frame limit
       stamp,
       '0',
       dump.sha256,
-      String(MAX_LIST_BYTES + 1),
+      String(MAX_JOURNAL_BYTES + 1),
       journal.sha256,
       '1',
     ],
@@ -382,8 +412,8 @@ it('accepts all application request transitions, including cancellation followed
           undefined,
           async () => {},
         );
-        expect(rows.get('1')?.line.toString()).toBe(order[1] ?? pending);
-        expect(rows.get('2')?.line.toString()).toBe(order[3] ?? order[2]);
+        expect(rows.get('1')).toBe((order[1] ?? pending).trimEnd());
+        expect(rows.get('2')).toBe((order[3] ?? order[2])?.trimEnd());
       }
     }
   }
@@ -464,6 +494,41 @@ it('accepts only legitimate widths and formats in the exact folder, requiring bo
 
 // A separate process measures the worker's peak resident memory, including native buffers.
 const worker = ['--max-old-space-size=224', '--max-semi-space-size=4', '--import', 'tsx'];
+it('joins cumulative optional snapshots and the selection within a small heap', () => {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--max-old-space-size=80',
+      ...worker.slice(1),
+      '--input-type=module',
+      '-e',
+      String.raw`
+      import { input } from './apps/api/src/modules/backup/input.ts';
+      import { joinJournals } from './apps/api/src/modules/backup/journal.ts';
+      const data = Buffer.alloc(12 * 1024 ** 2);
+      const at = '2030-01-01T00:00:00Z';
+      let length = 0;
+      for (let i = 0; i < 60000; i++) {
+        length += data.write(JSON.stringify({id:String(i),kind:'wedding',weddingId:'w',
+          requestedAt:at,executeAt:at,executedAt:at})+'\n', length);
+      }
+      async function* wire() {
+        yield Buffer.from('0\n');
+        for (let i = 0; i < 4; i++) {
+          yield Buffer.from(length+'\n');
+          yield data.subarray(0,length);
+        }
+      }
+      const rows = await joinJournals(await input(wire()), ['+', '?', '?', '-'], undefined, async () => {});
+      console.log(rows.size);
+    `,
+    ],
+    { cwd: repoRoot(), env: { ...process.env, TSX_TSCONFIG_PATH: 'apps/api/tsconfig.json' } },
+  );
+  expect(result.status, result.stderr.toString()).toBe(0);
+  expect(result.stdout.toString().trim()).toBe('60000');
+}, 30000);
+
 const large = String.raw`
   import { Codec, unfinished } from './apps/api/src/modules/backup/format.ts';
   import { input } from './apps/api/src/modules/backup/input.ts';

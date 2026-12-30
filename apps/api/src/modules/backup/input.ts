@@ -1,4 +1,6 @@
-import { Codec, InvalidList, MAX_LIST_BYTES } from './format.js';
+import { Codec, InvalidList, MAX_JOURNAL_BYTES, MAX_LIST_BYTES } from './format.js';
+
+export class OversizedJournal extends InvalidList {}
 
 export function number(value: string | undefined) {
   if (!value || !/^(0|[1-9]\d*)$/.test(value) || !Number.isSafeInteger(Number(value)))
@@ -19,7 +21,7 @@ export async function input(source: AsyncIterable<Buffer>) {
     }
     return true;
   }
-  async function frame(limit = MAX_LIST_BYTES, skipOversized?: () => void) {
+  async function frame(limit = MAX_LIST_BYTES, journal?: string) {
     let header = '';
     for (;;) {
       if (!(await more())) throw new InvalidList();
@@ -31,18 +33,11 @@ export async function input(source: AsyncIterable<Buffer>) {
     }
     const size = number(header);
     if (size > limit) {
-      if (!skipOversized) throw new InvalidList();
-      for (let left = size; left > 0;) {
-        if (!(await more())) throw new InvalidList();
-        const n = Math.min(left, chunk.length);
-        chunk = chunk.subarray(n);
-        left -= n;
-      }
-      skipOversized();
-      return Buffer.alloc(0);
+      if (journal) throw new OversizedJournal(journal + ' is too large for this release');
+      throw new InvalidList();
     }
     // The codec consumes each frame synchronously. Reuse its allocation across the window.
-    if (scratch.length < size) scratch = Buffer.allocUnsafe(size);
+    if (scratch.length < size) scratch = Buffer.allocUnsafe(size > limit / 2 ? limit : size);
     const data = scratch.subarray(0, size);
     for (let at = 0; at < size;) {
       if (!(await more())) throw new InvalidList();
@@ -97,6 +92,7 @@ export async function input(source: AsyncIterable<Buffer>) {
   return {
     codec,
     frame,
+    journal: (name: string) => frame(MAX_JOURNAL_BYTES, name),
     list: async () => codec.decode(await frame()),
     lists,
     survivors,
