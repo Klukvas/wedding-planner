@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { cp, mkdir, readFile, rm, stat } from 'node:fs/promises';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
-import { proof, release, runner, second, services, third } from './script-fixtures.js';
+import { fileWorker, proof, release, runner, second, services, third } from './script-fixtures.js';
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -81,6 +81,8 @@ case "$*" in
     if [[ "$*" == *'{{.Os}}'* ]]; then echo 'id linux/amd64'; else echo id; fi ;;
   'inspect --format '*) if [ "$4" = "$WRONG" ]; then echo bad; else echo id; fi ;;
   *' logs '*) echo private ;;
+  *' pg_restore '*) cat >/dev/null ;;
+${fileWorker}
   *' config --format json caddy')
     printf '%s\\n' '{' '  "services": {' '    "caddy": {' '      "sysctls": {' \\
       '        "net.ipv4.tcp_rmem": "4096 65536 262144"' '      }' '    }' '  }' '}' ;;
@@ -553,6 +555,8 @@ case "$*" in
   'run --rm --pull never --network '*)
     if [[ -n "$REFUSE" && "$*" == *--sysctl* ]]; then echo 'docker: Error response from daemon: refused' >&2; exit 125; fi ;;
   *' pg_dump '*) [ -z "$FAIL_BACKUP" ] ;;
+  *' pg_restore '*) cat >/dev/null ;;
+${fileWorker}
   *' up '*) [ -z "$FAIL_UP" ] ;;
 esac
 `;

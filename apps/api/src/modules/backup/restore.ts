@@ -66,6 +66,7 @@ interface Restore {
   manifest: Manifest;
   // Rehearsals have no live provider, even for reads.
   storage?: StorageProvider;
+  destination?: Pick<Copies, 'space'>;
   allowMissing: boolean;
 }
 
@@ -76,18 +77,22 @@ export async function restore({
   codec,
   manifest,
   storage,
+  destination,
   allowMissing,
 }: Restore) {
   const { keys } = await live(db);
   const existing = new Set(storage ? await storage.list() : []);
   const needed = manifest.entries.filter((e) => keys.has(e.key) && !existing.has(e.key));
   const missing = allowMissing ? await missingCopies(copies, needed, codec) : new Set<string>();
+  // Reserve room on the live volume, which may be quite separate from the backup disk.
+  let remaining = needed.reduce((n, e) => n + (missing.has(e.copy) ? 0 : e.bytes), 0);
   const log = storage ? await open(join(root, record), 'wx', 0o600) : undefined;
   let bytes = 0;
   try {
     if (log) await syncDirectory(root);
     for (const entry of needed) {
       if (missing.has(entry.copy)) continue;
+      await destination?.space(remaining);
       const data = codec.unpack(entry, await copies.get(entry));
       if (log && storage) {
         // A lost reply from put is also a write. Persist the intent before calling the provider.
@@ -105,6 +110,7 @@ export async function restore({
         await storage.put(entry.key, data, type);
       }
       bytes += data.length;
+      remaining -= data.length;
     }
     const expired = storage ? await expireExports(db, existing) : 0;
     return { count: needed.length - missing.size, bytes, missing: missing.size, expired };

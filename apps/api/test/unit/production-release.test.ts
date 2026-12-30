@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  fileWorker,
   proof,
   redirect,
   release,
@@ -139,6 +140,7 @@ case "$*" in
     sleep 0.06
     echo dump ;;
   *' pg_restore '*) cat >/dev/null ;;
+${fileWorker}
   *'journal.cli.js export'*)
     echo "end $IMAGE_TAG" >>"$BOX/order"
     # 1 for every release, or the tags of the releases that cannot sync.
@@ -213,6 +215,7 @@ case "$*" in
   *' cp caddy:'*) [ -f "$BOX/running" ] && echo certificate >"\${!#}" ;;
   *' pg_dump '*) echo dump ;;
   *' pg_restore '*) cat >/dev/null ;;
+${fileWorker}
   *'journal.cli.js export'*)
     echo "export by $IMAGE_TAG" >>"$BOX/docker.log"
     [ "$IMAGE_TAG" != "$NOT_SYNCED" ] || echo 'Not synced: Error' >&2 ;;
@@ -848,7 +851,7 @@ exec /usr/bin/mv "$@"
       'warning: jq is not installed, so the Object Lock and the lifecycle rule of the backup bucket were not checked',
     );
     expect(result.output).toContain('Uploaded the dump and the journal off-site');
-    expect((await readdir(box.path('var/backups'))).length).toBe(before + 2);
+    expect((await readdir(box.path('var/backups'))).length).toBe(before + 3);
     expect((await box.read('pings')).trim().endsWith('/fail"')).toBe(true);
   });
 
@@ -1129,6 +1132,7 @@ exec /usr/bin/date "$@"
     await box.write('var/backups/test.dump', 'copy');
     const restored = await box.exec('scripts/backup/restore.sh', { RESTORE_DB: 'drill' }, [
       'var/backups/test.dump',
+      '--without-files',
     ]);
     expect(restored.ok).toBe(false);
     expect(await box.read('checked')).toBe('newest\n');

@@ -170,6 +170,7 @@ async function main() {
   if (command === 'restore') {
     const rehearsal = flag('--rehearsal');
     exact(1);
+    const config = rehearsal ? undefined : loadConfig().storage;
     report(
       await restore({
         db: database(),
@@ -177,7 +178,8 @@ async function main() {
         codec,
         copies: location(list.location),
         manifest: list,
-        storage: rehearsal ? undefined : storage(loadConfig().storage),
+        storage: config && storage(config),
+        destination: config?.driver === 'fs' ? new Local(config.dir) : undefined,
         allowMissing,
       }),
     );

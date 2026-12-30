@@ -8,9 +8,11 @@ umask 077
 source "$(dirname "$0")/../deploy/lib.sh"
 # The same rules for the bucket as setup.
 source "$(dirname "$0")/../deploy/setup-lib.sh"
-lock_production
+lock_settings
 
 directory=
+scratch=
+can_prune=no
 keep=30
 # The bucket's lifecycle rule removes copies in under 30 days: 27 and then 1, each rounded up to
 # the next midnight UTC. A late storage adds a day or two; later than this it is not working.
@@ -33,6 +35,9 @@ newest_copy() {
     stamp=${stamp%.jsonl}
     [[ $stamp =~ ^[0-9]{8}T[0-9]{6}Z[.0-9]*$ ]] && [ -f "$file" ] || continue
     [ -f "$directory/db-$stamp.dump.enc" ] || [ -f "$directory/db-$stamp.dump" ] || continue
+    if [ "${1:-}" = set ]; then
+      [ -f "$directory/files-$stamp.list" ] || [ -f "$directory/files-$stamp.list.enc" ] || continue
+    fi
     if [[ $stamp > $newest ]]; then newest=$stamp; fi
   done
   printf '%s' "$newest"
@@ -42,21 +47,35 @@ newest_copy() {
 # dump with its journal stays even when older: after a run of failures it is the only way back.
 # A copied file keeps its name but not its time: the name says when the data was taken.
 remove_old_copies() {
-  local cutoff file name kept failed=0 dated
+  local cutoff file name kept set_stamp failed=0 dated lists=()
   cutoff=$(date -u -d "$keep days ago" +%Y%m%dT%H%M%SZ) || return 1
   kept=$(newest_copy)
-  for file in "$directory"/{db,journal,before-restore}-*; do
+  set_stamp=$(newest_copy set)
+  for file in "$directory"/{db,journal,before-restore,files}-*; do
     name=${file##*/}
-    [ -f "$file" ] && [[ $name =~ ^(db|journal|before-restore)-([0-9]{8}T[0-9]{6}Z) ]] || continue
+    [ -f "$file" ] && [[ $name =~ ^(db|journal|before-restore|files)-([0-9]{8}T[0-9]{6}Z) ]] || continue
     case $name in "db-$kept.dump" | "db-$kept.dump.enc" | "journal-$kept.jsonl") continue ;; esac
+    case $name in
+      "db-$set_stamp.dump"|"db-$set_stamp.dump.enc"|"journal-$set_stamp.jsonl"|\
+      "files-$set_stamp.list"|"files-$set_stamp.list.enc") continue ;;
+    esac
     if [[ ${BASH_REMATCH[2]} < $cutoff ]]; then rm -f "$file" || failed=1; fi
   done
   # Only names without a date fall back to the file time; the loop above has the dated ones.
   dated='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z*'
   find "$directory" -maxdepth 1 -type f \
-    \( -name 'db-*' -o -name 'journal-*' -o -name 'before-restore-*' \) \
-    ! -name "db-$dated" ! -name "journal-$dated" ! -name "before-restore-$dated" \
+    \( -name 'db-*' -o -name 'journal-*' -o -name 'before-restore-*' -o -name 'files-*' \) \
+    ! -name "db-$dated" ! -name "journal-$dated" ! -name "before-restore-$dated" ! -name "files-$dated" \
     -mtime +"$keep" -delete || failed=1
+  # A release without the CLI can still expire dated host files. It cannot decide which
+  # local objects to remove. The worker decodes every remaining list before deleting any.
+  if [ "$failed" = 0 ] && [ "$can_prune" = yes ]; then
+    for file in "$directory"/files-*.{list,unfinished}{,.enc}; do
+      [ -e "$file" ] || [ -L "$file" ] || continue
+      lists+=("$file")
+    done
+    frames "$key" "${lists[@]}" | file_cli prune "${#lists[@]}" || failed=1
+  fi
   return "$failed"
 }
 
@@ -70,12 +89,13 @@ finish() {
   trap '' INT TERM HUP PIPE
   if [ -n "$directory" ]; then
     rm -f "$directory"/*"$stamp"*.partial
-    remove_runs
-    if [ -d "$directory" ] && ! remove_old_copies; then
+    if ! remove_runs; then warned=yes; can_prune=no; fi
+    if [ -d "$directory" ] && ! remove_old_copies 2>/dev/null; then
       warned=yes
       echo 'warning: old local copies could not be removed. Check the backup directory' >&2
     fi
   fi
+  [ -z "$file_override" ] || rm -f "$file_override"
   [ -n "$monitor" ] || return 0
   # The exit trap also runs when the static check rejects the monitoring URL.
   if ! [[ $monitor =~ ^https?://[a-zA-Z0-9._:/@+=,%\&~-]+$ ]]; then
@@ -93,7 +113,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 trap 'exit 141' PIPE
-# Only deploy.sh names the release it is installing. A plain run, by hand or by cron, has none.
+# A release names the tag it is installing. A plain run, by hand or by cron, has none.
 installing=
 if [ "${1:-}" = --installing ]; then
   installing=${2:-}
@@ -107,34 +127,102 @@ use_release worker
 mkdir -p "$directory"
 require_key_file
 bucket=$(env_value BACKUP_S3_BUCKET)
-if [ -n "$bucket" ] && [ -z "$(env_value BACKUP_KEY_FILE)" ]; then
+key=$(env_value BACKUP_KEY_FILE)
+if [ -n "$bucket" ] && [ -z "$key" ]; then
   die "BACKUP_KEY_FILE is required with BACKUP_S3_BUCKET: no plain dump leaves this server"
 fi
 
 remove_unfinished_dumps
-dump=$(dump_database "$directory/db-$stamp.dump")
+limit=18000
+[ -z "$installing" ] || limit=900
+file_deadline=$(($(date +%s) + limit))
+manifest="$directory/files-$stamp.list${key:+.enc}"
+unfinished="$directory/files-$stamp.unfinished${key:+.enc}"
+previous=()
 
+# The worker returns the completed part even on a transfer error or timeout. Never replace
+# a usable first pass with an empty pipe from a worker that did not start.
+copy_files() {
+  local inputs=("${previous[@]}") status=0
+  if [ "${1:-}" = --second ]; then inputs=("$unfinished" "${inputs[@]}"); fi
+  frames "$key" "${inputs[@]}" 2>/dev/null |
+    file_cli copy "$stamp" "$file_deadline" "${#inputs[@]}" "$@" >"$unfinished.partial" || status=$?
+  case $status in
+    0|20|21|22)
+      if [ -s "$unfinished.partial" ]; then
+        mv -T "$unfinished.partial" "$unfinished" || return 1
+      elif [ "$status" = 0 ]; then return 1; fi ;;
+  esac
+  return "$status"
+}
+
+first_pass() {
+  local file newest=
+  if ! stop_writer || ! prepare_copies 2>/dev/null || ! prepare_file_worker || ! select_file_worker || ! recover_files; then
+    if [ -e "$directory/files/restore.log" ] || [ -f "$directory/.restore-run" ]; then
+      echo "error: interrupted file restore still needs recovery. Check Docker, database and storage" >&2
+    fi
+    return 1
+  fi
+  can_prune=yes
+  # Each completed pass already carries forward reusable copies. Keep memory independent of
+  # the number of successful backups; include any progress made since the last complete one.
+  for file in "$directory"/files-*.list"${key:+.enc}"; do
+    [ -f "$file" ] && [[ $file > $newest ]] && newest=$file
+  done
+  if [ -n "$newest" ]; then previous+=("$newest"); fi
+  for file in "$directory"/files-*.unfinished"${key:+.enc}"; do
+    [ -f "$file" ] && [[ $file > $newest ]] && previous+=("$file")
+  done
+  copy_files
+}
+
+finish_files() {
+  local db_facts journal_facts db_bytes db_hash journal_bytes journal_hash
+  copy_files --second || return $?
+  db_facts=$(archive_facts "$dump") && journal_facts=$(archive_facts "$journal") || return 1
+  read -r db_bytes db_hash <<<"$db_facts"
+  read -r journal_bytes journal_hash <<<"$journal_facts"
+  {
+    frames "$key" "$unfinished" &&
+      plain "$dump" | compose exec -T postgres pg_restore --data-only --table=StoredFile -f -
+  } 2>/dev/null | file_cli finish "$stamp" "$db_bytes" "$db_hash" "$journal_bytes" "$journal_hash" "$file_deadline" \
+    >"$manifest.partial" || return $?
+  [ -s "$manifest.partial" ] && mv -T "$manifest.partial" "$manifest" || return 1
+  rm -f "$unfinished" || warn 'could not remove the unfinished file list'
+}
+
+# File errors must never cost us the dump or the deletion journal.
+file_status=0
+first_pass || file_status=$?
+dump=$(dump_database "$directory/db-$stamp.dump")
 journal="$directory/journal-$stamp.jsonl"
 notes="$directory/journal-$stamp.log.partial"
-# export_journal <tag>: succeeds only when the worker of that release brought the journal up to date.
 export_journal() {
   IMAGE_TAG=$1 run_once worker node apps/api/dist/modules/privacy/journal.cli.js export \
     >"$journal.partial" 2>"$notes" && ! grep -q '^Not synced' "$notes"
 }
 # The running release goes first: a newer worker may not fit a database it has not migrated yet.
 # After a rollback past a new kind of deletion, only the newer one can read the journal.
-if ! export_journal "$IMAGE_TAG"; then
-  [ -n "$installing" ] && [ "$installing" != "$IMAGE_TAG" ] ||
-    die "the deletion journal could not be synced. Check storage and retry the backup"
-  require_images "$installing" worker
-  export_journal "$installing" ||
-    die "neither the running release nor the one being installed could sync the deletion journal. Check storage and retry"
-  echo "The release being installed exported the deletion journal"
+save_journal() (
+  if ! export_journal "$IMAGE_TAG"; then
+    [ -n "$installing" ] && [ "$installing" != "$IMAGE_TAG" ] ||
+      die "the deletion journal could not be synced. Check storage and retry the backup"
+    require_images "$installing" worker
+    export_journal "$installing" ||
+      die "neither the running release nor the one being installed could sync the deletion journal. Check storage and retry"
+    echo "The release being installed exported the deletion journal"
+  fi
+  mv -T "$journal.partial" "$journal"
+)
+if save_journal; then
+  echo "Written ${dump##*/} and ${journal##*/}"
+  if [ "$file_status" = 0 ]; then finish_files || file_status=$?; fi
+else
+  echo 'error: only the dump was saved. There is no synced deletion journal for it' >&2
+  journal=
 fi
-rm -f "$notes"
-# restore.sh takes the newest journal: a half-written one must never be it.
-mv "$journal.partial" "$journal"
-echo "Written ${dump##*/} and ${journal##*/}"
+if [ "$file_status" != 0 ]; then file_error "$file_status"; fi
 
 if [ -n "$bucket" ]; then
   access_id=$(env_value BACKUP_S3_ACCESS_KEY_ID)
@@ -207,30 +295,36 @@ if [ -n "$bucket" ]; then
 
   # Nothing here deletes in the bucket. A late copy only warns: the backup itself succeeded.
   check_offsite() {
-    local listed line cutoff
+    local listed cutoff
     check_rules
-    cutoff=$(date -u -d "$overdue days ago" +%s)
+    cutoff=$(date -u -d "$overdue days ago" +%Y-%m-%dT%H:%M:%S)
     if ! listed=$(aws s3api list-object-versions --bucket "$bucket" --output text \
       --query 'Versions[].[LastModified]'); then
       warn 'the off-site copies could not be listed. Check BACKUP_S3_BUCKET'
       return 0
     fi
-    while IFS= read -r line; do
-      [[ -n $line && $line != None ]] || continue
-      line=$(date -u -d "$line" +%s 2>/dev/null) || line=0
-      if [ "$line" -lt "$cutoff" ]; then
-        warn "off-site copies older than $overdue days remain. Check the lifecycle rule of the backup bucket"
-        return 0
-      fi
-    done <<<"$listed"
+    # The client prints UTC ISO times. Compare whole seconds, reading all versions in one go.
+    if ! LC_ALL=C awk -v cutoff="$cutoff" '
+      !NF || $0 == "None" { next }
+      !/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/ ||
+        substr($0,1,19) < cutoff { exit 1 }' <<<"$listed"; then
+      warn "off-site copies older than $overdue days remain. Check the lifecycle rule of the backup bucket"
+    fi
   }
 
   upload "${dump##*/}"
-  upload "${journal##*/}"
-  echo 'Uploaded the dump and the journal off-site'
+  if [ -n "$journal" ]; then
+    upload "${journal##*/}"
+    echo 'Uploaded the dump and the journal off-site'
+    if [ "$file_status" = 0 ]; then upload "${manifest##*/}"; fi
+  else
+    echo 'Uploaded only the dump off-site'
+  fi
   check_offsite
 fi
 
+[ -n "$journal" ] && [ "$file_status" = 0 ] || exit 1
+echo 'File backup complete'
 # The backup is complete: a signal from here on changes nothing.
 trap '' INT TERM HUP PIPE
 complete=yes
