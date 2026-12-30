@@ -15,6 +15,10 @@ scratch=
 can_prune=no
 listing_failed=no
 history_failed=no
+s3_read_failed() {
+  history_failed=yes
+  warn "S3 read failed. No backups were pruned"
+}
 keep=30
 # The bucket's lifecycle rule removes copies in under 30 days: 27 and then 1, each rounded up to
 # the next midnight UTC. A late storage adds a day or two; later than this it is not working.
@@ -310,7 +314,9 @@ finish_files() {
 
 # File errors must never cost us the dump or the deletion journal.
 file_status=0
+live_driver=$(env_value STORAGE_DRIVER)
 first_pass || file_status=$?
+if [ "$file_status" = 20 ] && [[ -n $bucket || $live_driver == s3 ]]; then s3_read_failed; fi
 remaining=$((file_deadline - $(date +%s)))
 dump=$(dump_database "$directory/db-$stamp.dump" "$key") || die "could not save and verify the database dump"
 journal="$directory/journal-$stamp.jsonl"
@@ -340,8 +346,10 @@ if save_journal; then
   if [ "$file_status" = 0 ]; then
     file_deadline=$(($(date +%s) + remaining))
     finish_files || file_status=$?
+    if [ "$file_status" = 20 ] && [[ -n $bucket || $live_driver == s3 ]]; then s3_read_failed; fi
   fi
 else
+  if [ "$live_driver" = s3 ]; then s3_read_failed; fi
   echo 'error: only the dump was saved. There is no synced deletion journal for it' >&2
   journal=
 fi
@@ -426,14 +434,22 @@ if [ -n "$bucket" ]; then
     if ! listed=$(aws s3api list-object-versions --bucket "$bucket" --output text \
       --query 'Versions[].[LastModified]'); then
       warn 'the off-site copies could not be listed. Check BACKUP_S3_BUCKET'
+      s3_read_failed
       return 0
     fi
     # The client prints UTC ISO times. Compare whole seconds, reading all versions in one go.
-    if ! LC_ALL=C awk -v cutoff="$cutoff" '
+    local status=0
+    LC_ALL=C awk -v cutoff="$cutoff" '
       !NF || $0 == "None" { next }
       !/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]/ ||
-        substr($0,1,19) < cutoff { exit 1 }' <<<"$listed"; then
+        NF != 1 { bad=1; exit 2 }
+      substr($0,1,19) < cutoff { late=1 }
+      END { if (late && !bad) exit 1 }' <<<"$listed" || status=$?
+    if [ "$status" = 1 ]; then
       warn "off-site copies older than $overdue days remain. Check the lifecycle rule of the backup bucket"
+    elif [ "$status" != 0 ]; then
+      warn 'the backup bucket version listing is damaged'
+      s3_read_failed
     fi
   }
 

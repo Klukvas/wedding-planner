@@ -7,6 +7,7 @@ import type { Db } from '@wp/db';
 import { UPLOAD_SETTLE_MS } from '../../infra/stored-files.js';
 import { FsStorage } from '../../providers/storage/fs.js';
 import type { StorageProvider } from '../../providers/storage/storage.js';
+import { S3ReadError } from './bucket.js';
 import { Local, LocalCopyError, versionKey, type Copies } from './copies.js';
 import type { Codec, Entry, Manifest } from './format.js';
 import { isUpload, live } from './selection.js';
@@ -23,7 +24,7 @@ export async function missingCopies(copies: Copies, entries: Entry[], codec: Cod
     // Allowing a missing copy does not authorise restoring a damaged one.
     else if (size !== entry.bytes + codec.overhead) {
       if (copies instanceof Local) throw new LocalCopyError(entry.copy);
-      throw new Error();
+      throw new S3ReadError('backup copy version');
     }
   }
   return missing;
@@ -112,6 +113,7 @@ export async function restore({
         data = codec.unpack(entry, await copies.get(entry));
       } catch (error) {
         if (copies instanceof Local) throw new LocalCopyError(entry.copy);
+        if (copies.location === 'bucket') throw new S3ReadError('backup copy version');
         throw error;
       }
       if (log && storage) {

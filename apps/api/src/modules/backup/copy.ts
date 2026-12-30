@@ -1,6 +1,8 @@
 import { AppError } from '@wp/core/errors';
+import { S3Storage } from '../../providers/storage/s3.js';
 import type { StorageProvider } from '../../providers/storage/storage.js';
-import { present, type Copies } from './copies.js';
+import { S3ReadError } from './bucket.js';
+import { present, versionKey, type Copies } from './copies.js';
 import { InvalidList, type Codec, type Entry, type List } from './format.js';
 
 export function reusable(e: Entry, now: Date) {
@@ -42,7 +44,12 @@ export async function copyPass({
 }: Pass) {
   if (copies.location === 'bucket' && !codec.overhead) throw new InvalidList();
   const inventory = await copies.inventory(signal);
-  const exists = (e: Entry) => present(inventory, e, codec.overhead);
+  const exists = (e: Entry) => {
+    if (present(inventory, e, codec.overhead)) return true;
+    if (copies.location === 'bucket' && inventory.has(versionKey(e.copy, e.versionId)))
+      throw new S3ReadError('backup copy version');
+    return false;
+  };
   async function intact(entry: Entry) {
     if (!exists(entry)) return false;
     if (copies.location === 'bucket') return true;
@@ -93,9 +100,16 @@ export async function copyPass({
   for (const [key, bytes] of pending) {
     signal.throwIfAborted();
     await copies.space(remaining);
-    const data = await read(source, key, signal);
+    const data = await read(source, key, signal).catch((error: unknown) => {
+      if (source instanceof S3Storage && !(error instanceof S3ReadError))
+        throw new S3ReadError('live upload');
+      throw error;
+    });
     if (data) {
-      if (data.length !== bytes) throw new Error();
+      if (data.length !== bytes) {
+        if (source instanceof S3Storage) throw new S3ReadError('live upload');
+        throw new Error();
+      }
       const { entry, body } = codec.pack(key, data, clock());
       await copies.put(entry, body, signal);
       entries.push(entry);

@@ -483,7 +483,9 @@ export_live_journal() {
   shift
   # Expand storage settings in the worker, not on the host.
   # shellcheck disable=SC2016
-  command='if [ "$STORAGE_DRIVER" != s3 ]; then
+  command='if [ "$STORAGE_DRIVER" = s3 ]; then
+    exec node apps/api/dist/modules/backup/journal.cli.js export;
+  else
     dir=$STORAGE_DIR/journal;
     file=$dir/deletions.jsonl;
     [ ! -L "$dir" ] && [ ! -L "$file" ] || exit 1;
@@ -534,6 +536,7 @@ file_cli() {
         /^Unknown journal field or kind, possibly from a newer release( in journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl)?$/p
         /^Dump does not match its file list$/p
         s/^Skipped (journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl)$/warning: skipped damaged \1 without a manifest. Check against an intact local copy/p
+        /^(Cannot verify|Missing) S3 (live bucket listing|live upload|backup bucket versions|backup copy version)$/p
         /^(Missing )?Local copy [a-f0-9]{32} in [0-9]{8}$/s/$/. Check permissions and replace it with the intact regular file under BACKUP_DIR\/files/p
         s/^\{"joined":([0-9]+)\}$/Joined \1 deletion journals./p
         /^\{"skipped":1\}$/ { s/.*/warning: skipped a damaged deletion journal without a manifest/p; d; }

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -37,6 +37,8 @@ const day = 86_400_000;
 const codec = new Codec(randomBytes(32));
 const data = randomBytes(12);
 const signal = new AbortController().signal;
+const metadata = { $metadata: { httpStatusCode: 200 } };
+const versionPage = { ...metadata, Name: 'private', Prefix: 'files/', IsTruncated: false };
 const sizes = new Map([[key, data.length]]);
 
 it('keeps the newest pair and complete set beyond 30 days but drops old unfinished work', () => {
@@ -59,6 +61,7 @@ it('paginates versions, ignores delete markers, pins GET and sends a checksum fo
     .fn()
     .mockResolvedValueOnce({ VersionId: 'first' })
     .mockResolvedValueOnce({
+      ...versionPage,
       IsTruncated: true,
       NextKeyMarker: entry.copy,
       NextVersionIdMarker: 'second',
@@ -66,13 +69,16 @@ it('paginates versions, ignores delete markers, pins GET and sends a checksum fo
       DeleteMarkers: [{ Key: entry.copy }],
     })
     .mockResolvedValueOnce({
+      ...versionPage,
       Versions: [{ Key: entry.copy, Size: body.length, VersionId: 'first' }],
     })
     .mockResolvedValueOnce({
+      ...metadata,
+      VersionId: 'first',
       ContentLength: body.length,
       Body: { transformToByteArray: async () => body },
     });
-  const bucket = new Bucket({ send }, randomUUID());
+  const bucket = new Bucket({ send }, 'private');
   await bucket.put(entry, body);
   expect(send.mock.calls[0]![0].input).toMatchObject({
     ContentMD5: createHash('md5').update(body).digest('base64'),
@@ -100,6 +106,7 @@ it.each([
   const send = vi
     .fn()
     .mockResolvedValueOnce({
+      ...versionPage,
       Versions: [{ Key: entry.copy, VersionId: 'v1', Size: data.length + 28 }],
     })
     .mockResolvedValue({ VersionId: 'v2' });
@@ -107,7 +114,7 @@ it.each([
   await copyPass({
     source,
     sizes,
-    copies: new Bucket({ send }, randomUUID()),
+    copies: new Bucket({ send }, 'private'),
     codec,
     entries,
     signal,
@@ -281,4 +288,60 @@ it('prunes mixed plain and encrypted survivors only after checking every stamp a
       .map((e) => e.copy)
       .sort(),
   );
+});
+
+it.each([
+  {},
+  { IsTruncated: false, Versions: [{ Key: 'copy', VersionId: 'v', Size: -1 }] },
+  { IsTruncated: true, NextKeyMarker: 'copy' },
+])('never treats a damaged version page as proof of absence %#', async (page) => {
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce({ ...versionPage, IsTruncated: undefined, ...page })
+    .mockResolvedValue(versionPage);
+  await expect(new Bucket({ send }, 'private').inventory()).rejects.toThrow();
+});
+
+it.each(['short', 'marker', 'wrong version', 'missing version', 'range'])(
+  'rejects a %s versioned GET before decoding',
+  async (mode) => {
+    const { entry, body } = codec.pack(key, data, new Date(time));
+    const send = vi.fn().mockResolvedValue({
+      ...metadata,
+      VersionId:
+        mode === 'missing version' ? undefined : mode === 'wrong version' ? 'old' : 'pinned',
+      ContentLength: body.length,
+      ContentRange: mode === 'range' ? 'bytes 0-39/50' : undefined,
+      DeleteMarker: mode === 'marker',
+      Body: {
+        destroy: vi.fn(),
+        transformToByteArray: async () => (mode === 'short' ? body.subarray(1) : body),
+      },
+    });
+    await expect(
+      new Bucket({ send }, 'private').get({ ...entry, versionId: 'pinned' }),
+    ).rejects.toThrow();
+  },
+);
+
+it('refuses reuse when the listed backup version has the wrong size', async () => {
+  const source = new FsStorage(await directory());
+  const entry = { ...codec.pack(key, data, new Date(time)).entry, versionId: 'pinned' };
+  const send = vi.fn().mockResolvedValueOnce({
+    ...versionPage,
+    Versions: [{ Key: entry.copy, VersionId: 'pinned', Size: 0 }],
+  });
+  await expect(
+    copyPass({
+      source,
+      sizes,
+      codec,
+      entries: [],
+      signal,
+      copies: new Bucket({ send }, 'private'),
+      previous: [unfinished(stamp, 'bucket', [entry])],
+      clock: () => new Date(time),
+    }),
+  ).rejects.toThrow('S3 backup copy version');
+  expect(send).toHaveBeenCalledTimes(1);
 });

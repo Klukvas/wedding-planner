@@ -24,6 +24,7 @@ afterEach(async () => {
 async function s3(
   answer: (request: IncomingMessage, response: ServerResponse) => void,
   timeoutMs?: number,
+  backupReads = false,
 ) {
   const server = createServer((request, response) => {
     request.resume();
@@ -40,6 +41,7 @@ async function s3(
     forcePathStyle: true,
     createMissingBucket: false,
     timeoutMs,
+    backupReads,
   });
 }
 
@@ -173,4 +175,62 @@ describe('scheduled scans', () => {
       failed: ['hung'],
     });
   }, 5_000);
+});
+
+describe('backup reads of live S3 storage', () => {
+  const journal = 'journal/deletions.jsonl';
+  it.each([403, 500])('never accepts NoSuchKey with status %i as absence', async (status) => {
+    const storage = await s3(
+      (_req, res) => {
+        res.writeHead(status);
+        res.end('<Error><Code>NoSuchKey</Code></Error>');
+      },
+      3000,
+      true,
+    );
+    await expect(storage.get(journal)).rejects.toMatchObject({
+      $metadata: { httpStatusCode: status },
+    });
+  });
+
+  it('accepts only a missing key, including a current delete marker, not a missing bucket', async () => {
+    let code = 'NoSuchBucket';
+    const storage = await s3(
+      (_req, res) => {
+        res.writeHead(404, { 'x-amz-delete-marker': 'true' });
+        res.end('<Error><Code>' + code + '</Code></Error>');
+      },
+      1000,
+      true,
+    );
+    await expect(storage.get(journal)).rejects.toMatchObject({ name: 'NoSuchBucket' });
+    code = 'NoSuchKey';
+    await expect(storage.get(journal)).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it.each(['partial', 'no length', 'cut', 'timeout'])('rejects a %s journal body', async (mode) => {
+    const storage = await s3(
+      (_req, res) => {
+        if (mode === 'partial') res.writeHead(206, { 'content-length': '0' });
+        else if (mode === 'no length') res.writeHead(200, { 'transfer-encoding': 'chunked' });
+        else res.writeHead(200, { 'content-length': '10' });
+        if (mode === 'timeout') res.write('abc');
+        else if (mode === 'cut') {
+          res.write('abc');
+          res.socket?.end();
+        } else res.end();
+      },
+      500,
+      true,
+    );
+    await expect(storage.get(journal)).rejects.toThrow();
+  });
+
+  it.each(['', '<ListBucketResult/>', LIST, LIST.replace('false', 'true')])(
+    'refuses an incomplete live inventory %#',
+    async (xml) => {
+      const storage = await s3((_req, res) => res.end(xml), 1000, true);
+      await expect(storage.list()).rejects.toThrow();
+    },
+  );
 });

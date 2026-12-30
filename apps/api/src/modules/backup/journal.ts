@@ -164,6 +164,12 @@ function add(rows: Rows, data: Buffer, name: string, selected = false) {
   if (required?.size) throw invalidJournal(name);
 }
 
+export function liveEntries(data: Buffer) {
+  const rows: Rows = new Map();
+  add(rows, data, '');
+  return Array.from(rows.values(), read);
+}
+
 /**
  * The dump pair comes first. A stamp consumes key, list and journal frames. A single
  * journal is optional (? followed by its stamp), required (+), or the unverified

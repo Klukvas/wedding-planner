@@ -10,13 +10,21 @@ import { limited, STORAGE_LIMITS } from '../../providers/storage/storage.js';
 import { versionKey, type Copies } from './copies.js';
 import type { Entry } from './format.js';
 
+export class S3ReadError extends Error {
+  constructor(
+    role: 'live bucket listing' | 'live upload' | 'backup bucket versions' | 'backup copy version',
+  ) {
+    super('Cannot verify S3 ' + role);
+  }
+}
+
 export function backupBucket(env: NodeJS.ProcessEnv) {
   const {
     BACKUP_S3_BUCKET: bucket,
     BACKUP_S3_ACCESS_KEY_ID: accessKeyId,
     BACKUP_S3_SECRET_ACCESS_KEY: secretAccessKey,
   } = env;
-  if (!bucket || !accessKeyId || !secretAccessKey) throw new Error();
+  if (!bucket || !accessKeyId || !secretAccessKey) throw new S3ReadError('backup bucket versions');
   const client = new S3Client({
     endpoint: env.BACKUP_S3_ENDPOINT || undefined,
     region: env.BACKUP_S3_REGION || 'us-east-1',
@@ -35,7 +43,13 @@ export class Bucket implements Copies {
     private readonly bucket: string,
   ) {}
 
-  async inventory(signal?: AbortSignal) {
+  inventory(signal?: AbortSignal) {
+    return this.versions(signal).catch(() => {
+      throw new S3ReadError('backup bucket versions');
+    });
+  }
+
+  private async versions(signal?: AbortSignal) {
     const sizes = new Map<string, number>();
     let KeyMarker: string | undefined;
     let VersionIdMarker: string | undefined;
@@ -51,13 +65,31 @@ export class Bucket implements Copies {
           { abortSignal },
         ),
       );
+      if (
+        typeof page.IsTruncated !== 'boolean' ||
+        page.$metadata.httpStatusCode !== 200 ||
+        page.Name !== this.bucket ||
+        page.Prefix !== 'files/'
+      )
+        throw new Error();
       for (const v of page.Versions ?? []) {
-        if (!v.Key || !v.VersionId || v.Size === undefined) throw new Error();
+        if (
+          !v.Key ||
+          !v.VersionId ||
+          v.Size === undefined ||
+          !Number.isSafeInteger(v.Size) ||
+          v.Size < 0
+        )
+          throw new Error();
         sizes.set(versionKey(v.Key, v.VersionId), v.Size);
       }
-      if (!page.IsTruncated) return sizes;
+      if (!page.IsTruncated) {
+        if (page.NextKeyMarker || page.NextVersionIdMarker) throw new Error();
+        return sizes;
+      }
       if (
         !page.NextKeyMarker ||
+        !page.NextVersionIdMarker ||
         (page.NextKeyMarker === KeyMarker && page.NextVersionIdMarker === VersionIdMarker)
       )
         throw new Error();
@@ -99,13 +131,22 @@ export class Bucket implements Copies {
       );
       const body = result.Body!;
       const stop = () => (body as Readable).destroy();
-      if (abortSignal.aborted || result.ContentLength !== entry.bytes + 28) {
+      if (
+        abortSignal.aborted ||
+        result.ContentLength !== entry.bytes + 28 ||
+        result.VersionId !== entry.versionId ||
+        result.DeleteMarker ||
+        result.ContentRange ||
+        result.$metadata.httpStatusCode !== 200
+      ) {
         stop();
         throw new Error();
       }
       abortSignal.addEventListener('abort', stop, { once: true });
       try {
-        return Buffer.from(await body.transformToByteArray());
+        const data = Buffer.from(await body.transformToByteArray());
+        if (data.length !== result.ContentLength) throw new Error();
+        return data;
       } finally {
         abortSignal.removeEventListener('abort', stop);
       }

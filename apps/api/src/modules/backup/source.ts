@@ -1,18 +1,29 @@
-import { stat } from 'node:fs/promises';
+import { lstat, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
 import type { AppConfig } from '../../config/env.js';
 import { FsStorage } from '../../providers/storage/fs.js';
-import { S3Storage } from '../../providers/storage/s3.js';
+import { checkBackupPage, S3Storage } from '../../providers/storage/s3.js';
 import { limited, STORAGE_LIMITS, type StorageProvider } from '../../providers/storage/storage.js';
+import { S3ReadError } from './bucket.js';
 import { isUpload } from './selection.js';
 
 type Config = AppConfig['storage'];
 
+class LiveBucket extends S3Storage {
+  override async list(prefix?: string, signal?: AbortSignal) {
+    try {
+      return await super.list(prefix, signal);
+    } catch {
+      throw new S3ReadError('live bucket listing');
+    }
+  }
+}
+
 export function storage(config: Config): StorageProvider {
   return config.driver === 'fs'
     ? new FsStorage(config.dir)
-    : new S3Storage({ ...config, createMissingBucket: false });
+    : new LiveBucket({ ...config, createMissingBucket: false, backupReads: true });
 }
 
 // StorageProvider.list discards sizes. Keep the sizes from the same S3 pages to avoid a HEAD per key.
@@ -36,6 +47,12 @@ export async function sourceSizes(
     return false;
   };
   if (config.driver === 'fs') {
+    // FsStorage.list treats ENOENT as an unused directory, including a dangling link.
+    try {
+      if (!(await lstat(config.dir)).isDirectory()) throw new Error();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
     for (const key of await source.list(undefined, signal)) {
       signal.throwIfAborted();
       if (!selected(key)) continue;
@@ -66,17 +83,14 @@ export async function sourceSizes(
             { abortSignal },
           ),
         );
+        checkBackupPage(page, token);
         for (const item of page.Contents ?? []) {
-          if (!item.Key || item.Size === undefined) throw new Error();
-          if (selected(item.Key)) sizes.set(item.Key, item.Size);
+          if (selected(item.Key!)) sizes.set(item.Key!, item.Size!);
         }
-        if (
-          page.IsTruncated &&
-          (!page.NextContinuationToken || page.NextContinuationToken === token)
-        )
-          throw new Error();
         token = page.NextContinuationToken;
       } while (token);
+    } catch {
+      throw new S3ReadError('live bucket listing');
     } finally {
       client.destroy();
     }
