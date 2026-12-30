@@ -330,8 +330,20 @@ async function scenario() {
       begin(mode + ' local copy');
       const data = readFileSync(path);
       if (mode === 'damaged') writeFileSync(path, Buffer.alloc(data.length));
-      else renameSync(path, dir + '/saved');
-      const output = await restore({ code: 1 });
+      else {
+        renameSync(path, dir + '/saved');
+        // Exercise recovery and preflight after a rollback without starting the legacy images.
+        writeFileSync(dir + '/releases/previous', 'drill');
+        writeFileSync(current, 'legacy');
+      }
+      const output = await restore({ code: 1 }).finally(() => {
+        if (mode === 'missing') {
+          assert.equal(read(current), 'legacy');
+          writeFileSync(current, 'drill');
+          renameSync(dir + '/releases/previous', dir + '/saved-previous');
+        }
+      });
+      if (mode === 'missing') assert.match(output, /Using local worker release drill/);
       assert.ok(
         output.includes(
           mode === 'missing' ? 'file check failed before stopping' : 'files could not be restored',

@@ -71,8 +71,8 @@ cli=apps/api/dist/modules/privacy
 prefix=$(printf 'IMAGE_TAG=%q ENV_FILE=%q docker compose --env-file %q' \
   "$IMAGE_TAG" "$ENV_FILE" "$ENV_FILE")$(printf ' %q' "${compose_files[@]}")
 if [ "$stack_target" = production ]; then prefix="IMAGE_PREFIX=$image_prefix $prefix"; fi
-start_command="$prefix up -d --wait --no-build"
-run_command() { printf '%s run --rm --no-deps worker node %s/%s.cli.js' "$prefix" "$cli" "$1"; }
+start_command="$prefix up -d --wait --no-build --pull never"
+run_command() { printf '%s run --rm --no-deps --pull never worker node %s/%s.cli.js' "$prefix" "$cli" "$1"; }
 sql_command() { printf "%s exec -T postgres psql -U wedding -d postgres -c '%s'" "$prefix" "$1"; }
 
 # swap <new name of the live database> <the database that becomes live>
@@ -123,12 +123,49 @@ finish_writer() {
 
 on_copy() {
   DATABASE_URL="postgresql://wedding:$(env_value POSTGRES_PASSWORD)@postgres:5432/$target" \
-    run_once -e DATABASE_URL "$@" >/dev/null 2>&1
+    run_once --pull never -e DATABASE_URL "$@" >/dev/null 2>&1
 }
 
 say() { printf '%s\n' "$@" >&2; }
 # A step may have these redirected when it is interrupted.
 exec 3>&1 4>&2
+
+# Never reverse a swap while a writer may still be running. The operator can follow
+# the same sequence once Docker answers, even if the database was unreachable too.
+writer_recovery_commands() {
+  local swapped=0
+  if [ "$swapping" = yes ]; then
+    swapped=$(psql -c "SELECT 1 FROM pg_database WHERE datname = '$replaced'") || swapped=unknown
+  fi
+  say "error: could not stop the restore writer. The application may be stopped."
+  case "$swapped" in
+    1) say "State: 'wedding' is the restored database. The previous database is $replaced." ;;
+    unknown) say "State: database server unavailable. If $replaced exists, it is the previous database. Otherwise 'wedding' is the previous database." ;;
+    *) say "State: 'wedding' is the previous database. The temporary copy is $target." ;;
+  esac
+  say "Next, when Docker answers, stop this run and verify that the second command prints nothing:" \
+    "  docker ps -aq --filter label=$run_label | xargs -r docker rm -f" \
+    "  docker ps -aq --filter label=$run_label" \
+    "  $prefix up -d --wait --no-build --pull never postgres" \
+    "  $(sql_command 'SELECT datname FROM pg_database')"
+  if [ "$committed" = yes ]; then
+    say "The application already started. Keep the restored database." \
+      "  $(run_command reconcile)"
+    [ "$replay_status" = 0 ] || say "  $(run_command replay)"
+    say "  $(sql_command "DROP DATABASE IF EXISTS \"$replaced\" WITH (FORCE)")"
+  else
+    if [ "$swapping" = yes ]; then
+      say "Only if $replaced is listed, put the previous database back:" \
+        "  $prefix stop web api worker" \
+        "  $(sql_command "ALTER DATABASE wedding RENAME TO \"$target\"; ALTER DATABASE \"$replaced\" RENAME TO wedding")"
+    fi
+    say "With the previous database under 'wedding', remove the temporary copy:" \
+      "  $(sql_command "DROP DATABASE IF EXISTS \"$target\" WITH (FORCE)")"
+  fi
+  say "Recover recorded writes before restarting:" \
+    "  ENV_FILE=$(printf '%q' "$ENV_FILE") $(printf '%q' "$ROOT/scripts/backup/backup.sh")" \
+    "  $start_command"
+}
 
 # Whatever ended the script: put the live database and the application back, and say where
 # things stand. Never anything that was committed: the started application may already be in use.
@@ -153,8 +190,9 @@ on_exit() {
   [ "$status" != 0 ] && [ "$finished" = no ] || return 0
 
   # A surviving replay or put-back must not race the rollback or recovery.
-  if [ "$writer" = yes ] && ! stop_writer; then
-    say "error: could not stop a restore container. Check Docker before retrying recovery."
+  if [ "$writer" = yes ] && ! stop_writer_for_rollback; then
+    writer=blocked
+    writer_recovery_commands
     return
   fi
   if [ "$committed" = yes ]; then
@@ -208,7 +246,7 @@ on_exit() {
   finish_writer || true
   local application="was not stopped"
   if [ "$stopped" = yes ]; then
-    if ! compose up -d --wait --no-build </dev/null; then
+    if ! compose up -d --wait --no-build --pull never </dev/null; then
       say "State: the live database is as it was before, but the application did not start." \
         "Next: $start_command"
       return
@@ -223,7 +261,7 @@ on_exit() {
 }
 cleanup() {
   on_exit
-  remove_runs
+  if [ "$writer" != blocked ]; then remove_runs; fi
   # Also covers an uncertain swap or a committed restore that still needs recovery.
   finish_writer
   rm -f "$file_override" 2>/dev/null
@@ -240,7 +278,7 @@ if [ -n "$scratch" ]; then
 else
   mkdir -p "$directory" 2>/dev/null || die "cannot prepare the backup directory"
   stop_writer || die "could not stop containers of an interrupted restore. Check Docker"
-  if ! prepare_file_worker 2>/dev/null || ! select_file_worker || ! prepare_copies 2>/dev/null || ! recover_files; then
+  if ! prepare_file_worker 2>/dev/null || ! select_file_worker restore || ! prepare_copies 2>/dev/null || ! recover_files; then
     die "file recovery did not finish. Check the database and storage before retrying"
   fi
 fi
@@ -257,15 +295,6 @@ id=${dump##*/}
 id=${id#db-}
 id=${id%.enc}
 id=${id%.dump}
-manifest_for() {
-  local base=$1/files-$2.list candidate found=
-  for candidate in "$base" "$base.enc"; do
-    [ -e "$candidate" ] || [ -L "$candidate" ] || continue
-    [ -z "$found" ] && [ -f "$candidate" ] && [ ! -L "$candidate" ] || return 1
-    found=$candidate
-  done
-  printf '%s' "$found"
-}
 
 journal_stamp=${journal##*/}
 journal_stamp=${journal_stamp#journal-}
@@ -301,29 +330,6 @@ queue_pair() {
   ids+=("$prior")
   inputs+=("$secret" "$list" "$path")
   paired+=("$path")
-}
-
-# Stage each optional read before emitting a length, so a failed read cannot break framing.
-journal_frames() {
-  local path
-  frames "" "${inputs[@]}" || return 1
-  for path in "${unlisted[@]}"; do
-    if [[ $path -ef $journal ]]; then
-      frames "$path" || return 1
-      continue
-    fi
-    if [ -f "$path" ]; then
-      if cat "$path" 2>/dev/null | cat 2>/dev/null >"$current"; then
-        frames "$current" || return 1
-        continue
-      else
-        # A failure writing the temporary copy must never hide a readable journal.
-        [ "${PIPESTATUS[1]}" = 0 ] || return 1
-      fi
-    fi
-    # Send an invalid UTF-8 frame so the checker warns and excludes this read from its count.
-    printf '1\n\377' || return 1
-  done
 }
 
 join_journals() {
@@ -367,7 +373,7 @@ join_journals() {
         later+=("$path")
       else
         unlisted+=("$path")
-        ids+=('?')
+        ids+=("?$prior")
       fi
     done
   done
@@ -376,15 +382,19 @@ join_journals() {
     ids+=(-)
     unlisted+=("$journal")
   fi
-  for path in "${later[@]}"; do ids+=('?'); unlisted+=("$path"); done
-  journal_frames |
+  for path in "${later[@]}"; do
+    prior=${path##*/journal-}
+    ids+=("?${prior%.jsonl}")
+    unlisted+=("$path")
+  done
+  { frames "" "${inputs[@]}" && unlisted_journal_frames "$journal" "$current" "${unlisted[@]}"; } |
     file_cli check --journals "${check[@]}" "${ids[@]}" "${missing[@]}" |
     cat 2>/dev/null >"$replay" || return $?
 }
 
 current=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
 replay=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
-if [ -z "$file_tag" ]; then select_file_worker || exit 1; fi
+if [ -z "$file_tag" ]; then select_file_worker restore || exit 1; fi
 join_journals || {
   status=$?
   file_error "$status"
@@ -454,10 +464,12 @@ writer=yes
 stopped=yes
 compose stop web api worker </dev/null || die "the application could not be stopped"
 # What the live system knows may be newer than any backup.
-exported=yes
-{ run_once worker node $cli/journal.cli.js export </dev/null >"$current" 2>"$notes"; } 2>/dev/null || exported=no
+# Export always reads storage last (a missing object is an empty journal), even if sync
+# failed because a replacement database has no tables. A failed read cannot be waived.
+{ run_once --pull never worker node $cli/journal.cli.js export </dev/null >"$current" 2>"$notes"; } 2>/dev/null ||
+  die "could not read the live deletion journal. Repeat the restore when storage answers"
 cat "$notes" >&2 2>/dev/null || die "cannot read the journal export status"
-if [ "$exported" = no ] || grep -q '^Not synced' "$notes"; then
+if grep -q '^Not synced' "$notes"; then
   absent=$(psql -d wedding -c "SELECT to_regclass('public.\"DeletionRequest\"') IS NULL") ||
     die "could not check for live deletion requests"
   if [ "$absent" = f ]; then
@@ -466,7 +478,6 @@ if [ "$exported" = no ] || grep -q '^Not synced' "$notes"; then
   fi
   [ "$absent" = t ] || die "the current deletion journal could not be brought up to date"
   say "warning: the live database has no deletion requests; going on with the stored journal"
-  [ "$exported" = yes ] || : 2>/dev/null >"$current" || die "cannot clear the failed journal export"
 fi
 # It still holds everything erased since: encrypted like any dump, and pruned by backup.sh.
 dump_database "$directory/before-restore-$stamp.dump" "$key" </dev/null >/dev/null ||
@@ -485,7 +496,7 @@ put_back || die "files could not be restored"
 echo "Putting the restored database in place of the live one."
 swapping=yes
 swap "$replaced" "$target" || die "the restored database could not take the place of the live one"
-compose up -d --wait --no-build </dev/null || die "the application did not start on the restored database"
+compose up -d --wait --no-build --pull never </dev/null || die "the application did not start on the restored database"
 committed=yes
 finish_writer || exit 1
 drop "$replaced" ||
@@ -496,7 +507,7 @@ drop "$replaced" ||
 # withdrawal of a diet note would find them. Never in a rehearsal, whose database is not the one
 # the storage belongs to.
 reconciled=yes
-run_once worker node $cli/reconcile.cli.js </dev/null || reconciled=no
+run_once --pull never worker node $cli/reconcile.cli.js </dev/null || reconciled=no
 
 # A disk that filled after the swap stops the database: not to be taken for a storage failure.
 answers=yes

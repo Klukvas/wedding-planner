@@ -126,14 +126,18 @@ async function main() {
   if (command === 'check' && (args[0] === '--journals' || args[0] === '--live')) {
     const live = args[0] === '--live';
     if (live) exact(1);
-    const { joinJournals } = await import('./journal.js');
+    const { joinJournals, DamagedJournal, NewerJournal } = await import('./journal.js');
     const dump = args[1] === '--dump' ? file(2) : undefined;
     const ids = live ? ['+', '+'] : args.slice(dump ? 4 : 1);
     let skipped = 0;
     const rows = await joinJournals(await input(process.stdin), ids, dump, checkCopies, () => {
       skipped++;
-      report({ skipped: 1 });
+    }).catch((error: unknown) => {
+      if (error instanceof DamagedJournal || error instanceof NewerJournal)
+        console.error(error.message);
+      throw error;
     });
+    for (let i = 0; i < skipped; i++) report({ skipped: 1 });
     for (const { line } of rows.values()) await output(line);
     if (!live) report({ joined: ids.length - skipped });
     return;

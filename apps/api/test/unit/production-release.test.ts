@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { cp, mkdir, readdir, rm, stat, symlink } from 'node:fs/promises';
+import { cp, mkdir, readdir, rm, stat, symlink, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -82,6 +82,7 @@ source "$BOX/controls"
 if [[ $COMPOSE_PROJECT_NAME || $COMPOSE_EXTRA_FILE || $POSTGRES_PASSWORD || $BACKUP_DIR || $DOCKER_HOST ]]; then exit 48; fi
 echo "$IMAGE_TAG $*" >>"$BOX/docker.log"
 ${proxyCheck}
+if [[ "$IMAGE_TAG" == "$OLD" && "$*" == *'files.cli.js capabilities' ]]; then exit 1; fi
 # Like the real client: the message names the bucket, the code does not.
 refuse() {
   echo "An error occurred ($1) when calling the operation: refused for backup-bucket" >&2
@@ -1120,6 +1121,40 @@ exec /usr/bin/mv "$@"
     expect(result.ok).toBe(false);
     expect(await box.read('running')).toBe('stopped\n');
     expect(existsSync(box.path(state + 'current'))).toBe(false);
+  });
+
+  it('chooses the most recent verified local worker without publishing a release', async () => {
+    const box = await installed();
+    expect((await box.run(release)).ok).toBe(true);
+    const pointers = await box.pointers();
+    for (const [i, tag] of [third, second, 'd'.repeat(40)].entries()) {
+      const path = state + tag + '.json';
+      await box.write(path, JSON.stringify(proof(tag)));
+      await utimes(box.path(path), 100 + i, 100 + i);
+      if (i < 2) await box.write('images/wedding-planner-production-worker:' + tag, 'local');
+    }
+    await box.write('var/backups/test.dump', 'copy');
+    const probe = async (bad: string) => {
+      await box.controls({ OLD: release, BAD_TAG: bad });
+      await box.write('docker.log', '');
+      // The fixture deliberately stops at journal preflight.
+      const result = await box.exec('scripts/backup/restore.sh', { RESTORE_DB: 'drill' }, [
+        'var/backups/test.dump',
+        '--without-files',
+      ]);
+      expect(result.ok).toBe(false);
+      expect(await box.pointers()).toEqual(pointers);
+      expect(await box.read('running')).toBe(release + '\n');
+      const log = await box.read('docker.log');
+      expect(log).not.toMatch(/ pull | build | tag | up | stop /);
+      return { log, output: result.output };
+    };
+    const selected = await probe('');
+    expect(selected.output).toContain('Using local worker release ' + second);
+    expect(selected.log).toMatch(new RegExp(second + ' compose .*files.cli.js check --journals'));
+    const refused = await probe('1');
+    expect(refused.output).toContain('images.worker');
+    expect(refused.log).not.toContain('files.cli.js check');
   });
 
   it('timestamps backups and selects the newest restore journal only after locking', async () => {

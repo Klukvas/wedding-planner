@@ -169,7 +169,7 @@ it('joins readable unlisted snapshots, skipping a damaged one in full and warnin
   const frames = [
     empty,
     Buffer.from(line('a')),
-    Buffer.from(line('b') + '{'),
+    Buffer.from(line('b', null) + '{}\n' + line('c') + '{'),
     Buffer.from(line('c')),
   ];
   const reader = await input(Readable.from(frames.map(frame)));
@@ -195,6 +195,88 @@ it('joins readable unlisted snapshots, skipping a damaged one in full and warnin
   ).toEqual(empty);
   expect(await bytes.frame()).toEqual(Buffer.from('next'));
   expect(warnings).toBe(2);
+});
+
+it('requires every readable execution in a damaged snapshot, including after bad UTF-8', async () => {
+  const damaged = Buffer.concat([
+    Buffer.from(line('a')),
+    Buffer.from([255, 10]),
+    Buffer.from(line('b') + '{'),
+  ]);
+  const join = async (history: string) =>
+    joinJournals(
+      await input(Readable.from([empty, damaged, Buffer.from(history)].map(frame))),
+      ['?', '+'],
+      undefined,
+      async () => {},
+    );
+  for (const history of [
+    line('a'),
+    line('b'),
+    line('a') + line('b', null),
+    line('a') + line('b').replace('"weddingId":"b"', '"weddingId":"c"'),
+  ]) {
+    await expect(join(history)).rejects.toThrow();
+  }
+  expect([...(await join(line('a') + line('b'))).keys()]).toEqual(['a', 'b']);
+});
+
+async function checkEntry(fields: Record<string, unknown>, optional = false) {
+  const reader = await input(
+    Readable.from([empty, Buffer.from(JSON.stringify(fields))].map(frame)),
+  );
+  return joinJournals(reader, [optional ? '?' : '+'], undefined, async () => {});
+}
+
+it.each([
+  'account',
+  'wedding',
+  'retention',
+  'studio',
+  'guest',
+  'dietary_withdrawal',
+  'day_contact',
+])('checks targets and possible outcomes for %s, including legacy snapshots', async (kind) => {
+  const entry = {
+    ...JSON.parse(line('a')),
+    kind,
+    studioId: 's',
+    userId: 'u',
+    guestId: 'g',
+    requestedByUserId: null,
+    ...(kind === 'day_contact' ? { dayContactId: '01900123-4567-789a-8bcd-0123456789ab' } : {}),
+  };
+  await expect(checkEntry(entry)).resolves.toHaveProperty('size', 1);
+  for (const cancelledAt of [null, at]) {
+    const waiting = { ...entry, cancelledAt, executedAt: null };
+    if (kind === 'wedding' || kind === 'account') {
+      await expect(checkEntry(waiting)).resolves.toHaveProperty('size', 1);
+      await expect(checkEntry({ ...waiting, weddingId: null, userId: null })).rejects.toThrow();
+    } else await expect(checkEntry(waiting)).rejects.toThrow();
+  }
+});
+
+it('checks persisted scalar types, including non-target fields, and flags future formats', async () => {
+  const entry = JSON.parse(line('a'));
+  for (const field of [
+    'id',
+    'kind',
+    'studioId',
+    'guestId',
+    'userId',
+    'requestedByUserId',
+    'dayContactId',
+    'requestedAt',
+    'executeAt',
+    'executedAt',
+    'cancelledAt',
+  ]) {
+    await expect(checkEntry({ ...entry, [field]: 42 })).rejects.toThrow();
+  }
+  await expect(checkEntry({ ...entry, kind: ['wedding'] })).rejects.toThrow();
+  for (const optional of [true, false]) {
+    await expect(checkEntry({ ...entry, extra: null }, optional)).rejects.toThrow(/newer release/);
+  }
 });
 
 it('requires coverage of earlier unlisted entries and adds later ones even with an explicit selection', () => {

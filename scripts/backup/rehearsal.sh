@@ -171,11 +171,15 @@ SETTINGS
     echo 'Building release images'
     compose build api worker migrate web >"$dir/build.log" 2>&1 || fail 'build (see build.log with --keep)'
     # The web image has Node but neither worker CLI. Stand in for the previous release.
-    ref=$prefix-worker:legacy
-    ids=$(docker_cli image ls -q "$ref")
-    [[ -z $ids ]] || fail 'legacy image tag already exists'
-    docker_cli tag "$prefix-web:drill" "$ref"
-    images="$images $ref"
+    for service in api web worker migrate; do
+      ref=$prefix-$service:legacy
+      ids=$(docker_cli image ls -q "$ref")
+      [[ -z $ids ]] || fail 'legacy image tag already exists'
+      source_service=$service
+      if [[ $service == worker ]]; then source_service=web; fi
+      docker_cli tag "$prefix-$source_service:drill" "$ref"
+      images="$images $ref"
+    done
   else
     compose up --no-build -d --wait postgres >"$dir/postgres.log" 2>&1 || fail 'postgres'
     minio=$dir/minio.cid

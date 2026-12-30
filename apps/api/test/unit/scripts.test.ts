@@ -35,7 +35,7 @@ if command == 'check' and args[0] == '--journals':
     if dump: args = args[3:]
     joined = {}
     for i, stamp in enumerate(args):
-        if stamp in ('-', '?'):
+        if stamp == '-' or stamp.startswith('?'):
             journal = frame()
             if stamp == '-' and not set(journal.splitlines()).issuperset(joined): sys.exit(23)
         else:
@@ -155,6 +155,9 @@ case "$*" in
     python3 "$state/worker.py" "$@" || exit $?
     ;;
   'ps -aq '*)
+    if [[ -f "$state/failed" && "$STOP_FAILURE" ]]; then
+      if [[ $STOP_FAILURE == always || ! -f "$state/retried" ]]; then touch "$state/retried"; exit 1; fi
+    fi
     if [ -f "$state/survivor" ] && [[ "$*" == *"$(cat "$state/survivor")"* ]]; then echo writer; fi ;;
   'rm -f writer') rm "$state/survivor" ;;
   *'journal.cli.js import'*) cat >"$state/replayed" ;;
@@ -597,6 +600,37 @@ exec /usr/bin/mv "$@"
       'old local copies could not be removed',
     );
   });
+
+  it.each(['remove', 'refuse'])(
+    'expires the list before its journal and dump (%s)',
+    async (mode) => {
+      const box = await sandbox();
+      const names = [
+        'files-20000101T000000Z.list.enc',
+        'journal-20000101T000000Z.jsonl',
+        'db-20000101T000000Z.dump.enc',
+      ];
+      for (const name of names) await writeFile(join(box.backups, name), 'old');
+      await writeFile(
+        join(box.root, 'bin/rm'),
+        `#!/bin/bash
+case "$2" in
+  *20000101T000000Z*)
+    echo "\${2##*/}" >>"$(dirname "$DOCKER_LOG")/removed"
+    if [[ $2 == *.list.enc && $MODE == refuse ]]; then exit 1; fi ;;
+esac
+exec /bin/rm "$@"
+`,
+        { mode: 0o755 },
+      );
+      const result = await box.run(BACKUP, [], { MODE: mode });
+      expect(result.ok, result.output).toBe(true);
+      const removed = await readFile(join(box.root, 'removed'), 'utf8');
+      expect(removed.trim().split('\n')).toEqual(mode === 'remove' ? names : names.slice(0, 1));
+      const left = await box.list();
+      expect(names.filter((name) => left.includes(name))).toEqual(mode === 'remove' ? [] : names);
+    },
+  );
 
   it('locks the stand through pruning and shares one five-hour deadline across both passes and coverage', async () => {
     const box = await sandbox();
@@ -1096,6 +1130,53 @@ exec /bin/cat "$@"
     expect(result.output).not.toContain('could not be verified');
   });
 
+  it('names a damaged failed-step journal when its readable erasure would be lost', async () => {
+    const box = await journals();
+    await rm(box.list);
+    await writeFile(box.original, '');
+    const at = '2030-01-01T00:00:00Z';
+    const done = JSON.stringify({
+      id: 'a',
+      kind: 'wedding',
+      weddingId: 'w',
+      requestedAt: at,
+      executeAt: at,
+      executedAt: at,
+    });
+    const name = 'journal-20990101T000000Z.jsonl';
+    await writeFile(join(box.backups, name), done + '\n{');
+    const result = await box.restore({ REAL_JOURNALS: '1' }, [
+      box.original,
+      '--without-files',
+      '--yes',
+    ]);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('Download ' + name + ' again');
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+  });
+
+  it('identifies a possible newer journal format before import', async () => {
+    const box = await journals();
+    await rm(box.list);
+    const at = '2030-01-01T00:00:00Z';
+    await writeFile(
+      box.original,
+      JSON.stringify({
+        id: 'a',
+        kind: 'wedding',
+        weddingId: 'w',
+        requestedAt: at,
+        executeAt: at,
+        executedAt: at,
+        futureField: null,
+      }),
+    );
+    const result = await box.restore({ REAL_JOURNALS: '1' }, ['--without-files', '--yes']);
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('newer release');
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+  });
+
   it('joins a failed-step journal, skips only unreadable neighbours and refuses an incomplete selection', async () => {
     const box = await journals();
     await rm(box.list);
@@ -1290,6 +1371,72 @@ exec /bin/cat "$@"
     },
   );
 
+  it.each(['restore', 'backup'])(
+    'uses the previous local worker for interrupted recovery during %s',
+    async (operation) => {
+      const box = await prepared();
+      await writeFile(join(box.root, 'releases/previous'), 'r1\n');
+      await writeFile(join(box.backups, '.restore-run'), 'wedding.script-run=100-200\n');
+      await writeFile(join(box.backups, 'files/restore.log'), 'pending');
+      const env = { OLD_WORKER: 'r2' };
+      const result =
+        operation === 'restore' ? await box.restore(env) : await box.run(BACKUP, [], env);
+      expect(result.ok, result.output).toBe(true);
+      expect(result.output).toContain('Using local worker release r1');
+      const calls = await box.calls();
+      expect(calls.some((line) => /^tag=r1 .*--pull never .*files.cli.js recover/.test(line))).toBe(
+        true,
+      );
+      expect(
+        calls
+          .filter((line) => line.startsWith('tag=r1 '))
+          .every((line) => line.includes('files.cli.js')),
+      ).toBe(true);
+      expect(calls.join(' ')).not.toMatch(/ pull | build /);
+      expect(await readFile(join(box.root, 'releases/current'), 'utf8')).toBe('r2\n');
+      expect(await box.list()).not.toContain('.restore-run');
+      if (operation === 'restore') {
+        expect(calls.find((line) => line.endsWith('DATABASE_URL migrate'))).toMatch(/^tag=r2 /);
+        expect(calls.find((line) => line.includes(' up -d --wait'))).toMatch(/^tag=r2 /);
+        expect(await box.world()).toEqual(restored);
+      }
+    },
+  );
+
+  it('explains how to load a missing worker without deploying over lost files', async () => {
+    const box = await prepared();
+    await writeFile(join(box.root, 'releases/previous'), 'r3\n');
+    const result = await box.restore({ OLD_WORKER: 'r2' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(/docker load .*without changing current/);
+    expect((await box.calls()).join(' ')).not.toMatch(/ pull | build | stop |CREATE DATABASE/);
+    expect(await box.world()).toEqual(untouched);
+  });
+
+  it.each(['once', 'always'])(
+    'retries writer shutdown when startup failed and the stop probe fails %s',
+    async (failure) => {
+      const box = await prepared();
+      const result = await box.restore({ FAIL_AT: 'up -d --wait', STOP_FAILURE: failure });
+      expect(result.ok).toBe(false);
+      const calls = (await box.calls()).join(' ').split(' up -d --wait')[1]!;
+      expect(calls.match(/ps -aq/g)!.length).toBeGreaterThan(1);
+      if (failure === 'once') {
+        expect(calls).toContain('ALTER DATABASE "wedding_replaced_');
+        expect(await box.world()).toEqual(untouched);
+      } else {
+        expect(result.output).toMatch(/'wedding' is the restored database.*wedding_replaced_/);
+        expect(result.output).toMatch(
+          /docker ps -aq --filter label=wedding.script-run=.*docker rm -f/,
+        );
+        expect(result.output).toMatch(/ALTER DATABASE "wedding_replaced_.*RENAME TO wedding/);
+        expect(result.output).toContain('up -d --wait --no-build');
+        expect(await box.list()).toContain('.restore-run');
+        expect(await box.world()).toMatchObject({ live: 'new', replaced: true, app: 'down' });
+      }
+    },
+  );
+
   it('keeps the recovery record and refuses another writer if the old one cannot be stopped', async () => {
     const box = await prepared();
     const marker = 'wedding.script-run=100-200\n';
@@ -1464,6 +1611,18 @@ exec /bin/cat "$@"
     expect(result.ok).toBe(false);
     expect(await box.world()).toEqual(untouched);
   });
+
+  it.each(['TABLE_ABSENT', 'TABLE_EMPTY'])(
+    'requires a successful storage read even with %s',
+    async (proof) => {
+      const box = await prepared();
+      const result = await box.restore({ FAIL_AT: 'journal.cli.js export', [proof]: 't' });
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('Repeat the restore when storage answers');
+      expect((await box.calls()).join(' ')).not.toMatch(/journal.cli.js import|RENAME TO/);
+      expect(await box.world()).toEqual(untouched);
+    },
+  );
 
   it.each(['TABLE_ABSENT', 'TABLE_EMPTY'])(
     'goes on with the stored journal only after proving %s',

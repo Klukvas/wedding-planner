@@ -484,29 +484,77 @@ file_cli() {
   fi
   # Leave room inside 512 MiB for the database client, binary frames and crypto buffers.
   {
-    IMAGE_TAG=$file_tag run_once "${args[@]}" worker node --max-old-space-size=224 --max-semi-space-size=4 \
+    IMAGE_TAG=$file_tag run_once --pull never "${args[@]}" worker node --max-old-space-size=224 --max-semi-space-size=4 \
       apps/api/dist/modules/backup/files.cli.js "$@" \
       2>&1 1>&5 | LC_ALL=C sed -nE '
+        /^Download journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl again$/p
+        /^Unknown journal field or kind, possibly from a newer release$/p
         s/^\{"joined":([0-9]+)\}$/Joined \1 deletion journals./p
         /^\{"skipped":1\}$/ { s/.*/warning: skipped an unreadable deletion journal without a manifest/p; d; }
         /^\{"[a-z]+":[0-9]+(,"[a-z]+":[0-9]+)*\}$/p' >&2
   } 5>&1
 }
 
+try_file_worker() {
+  local answer
+  [ -n "$1" ] || return 1
+  if [ "$1" != "$IMAGE_TAG" ]; then
+    (require_images "$1" worker) 2>/dev/null || return 1
+  fi
+  file_tag=$1
+  if answer=$(file_cli capabilities </dev/null) && [ "$answer" = 1 ]; then return 0; fi
+  file_tag=
+  return 1
+}
+
+# Only a stand's previous pointer or a saved production release can authorize a
+# different worker. Production tags must still resolve to the recorded digest.
+local_file_worker() {
+  local state previous repo repo_id records tag proof digest expected actual
+  state=$(state_dir) || return 1
+  if [ "$stack_target" = test ]; then
+    previous=$(read_pointer "$state/previous" test) && [ "$previous" != "$IMAGE_TAG" ] &&
+      try_file_worker "$previous"
+    return
+  fi
+  source "$ROOT/scripts/deploy/manifest.sh" || return 1
+  repo=$(jq -er .repository "$state/$IMAGE_TAG.json") &&
+    repo_id=$(jq -er .repository_id "$state/$IMAGE_TAG.json") &&
+    validate_manifest "$repo" "$repo_id" "$IMAGE_TAG" <"$state/$IMAGE_TAG.json" >/dev/null || return 1
+  # deploy publishes one file per successful release. A rollback changes only the pointers.
+  records=$(find "$state" -maxdepth 1 -type f -name '*.json' -printf '%T@ %f\n' | LC_ALL=C sort -rn) || return 1
+  while read -r _ tag; do
+    tag=${tag%.json}
+    [[ $tag =~ ^[0-9a-f]{40}$ && $tag != "$IMAGE_TAG" ]] || continue
+    actual=$(docker image inspect --format '{{.Id}}' "$image_prefix-worker:$tag") || continue
+    proof=$(validate_manifest "$repo" "$repo_id" "$tag" <"$state/$tag.json") || continue
+    digest=$(jq -er .images.worker <<<"$proof") || continue
+    expected=$(docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$image_prefix-worker@$digest") || continue
+    [ -n "$actual" ] && [ "$expected" = "$actual linux/amd64" ] || continue
+    try_file_worker "$tag" && return 0
+  done <<<"$records"
+  return 1
+}
+
 select_file_worker() {
-  local tag answer
-  for tag in "$IMAGE_TAG" "${installing:-}"; do
-    [ -n "$tag" ] && [ "$tag" != "$file_tag" ] || continue
-    file_tag=$tag
-    if [ "$tag" != "$IMAGE_TAG" ]; then
-      (require_images "$tag" worker) 2>/dev/null || continue
-    fi
-    if answer=$(file_cli capabilities </dev/null) && [ "$answer" = 1 ]; then
-      [ "$tag" = "$IMAGE_TAG" ] || echo "The release being installed will back up files"
+  if try_file_worker "$IMAGE_TAG"; then return 0; fi
+  if [ "${1:-}" != restore ] && [ "${installing:-}" != "$IMAGE_TAG" ] && try_file_worker "${installing:-}"; then
+    echo "The release being installed will back up files"
+    return 0
+  fi
+  if [ "${1:-}" = restore ] || [ -f "$directory/.restore-run" ]; then
+    if local_file_worker 2>/dev/null; then
+      echo "Using local worker release $file_tag for file operations. Running release remains $IMAGE_TAG." >&2
       return 0
     fi
-  done
-  file_tag=
+    echo "error: no compatible local file worker. Restore the worker image of a release with the file tool without deploying it." >&2
+    if [ "$stack_target" = production ]; then
+      echo "Use its saved RELEASE_DIR/<sha>.json and images.worker digest: docker pull $image_prefix-worker@<digest> then docker tag $image_prefix-worker@<digest> $image_prefix-worker:<sha>. Retry without changing current." >&2
+    else
+      echo "Load the saved worker for the release recorded in previous with docker load -i worker.tar (tag $image_prefix-worker:<previous>). Retry without changing current." >&2
+    fi
+    return 1
+  fi
   echo "error: no compatible file backup tool in the available worker images" >&2
   return 1
 }
@@ -520,6 +568,43 @@ frames() {
     bytes=$(wc -c <"$path") && printf '%s\n' "$bytes" && cat "$path" || return 1
   done
 } 2>/dev/null
+
+manifest_for() {
+  local base=$1/files-$2.list candidate found=
+  for candidate in "$base" "$base.enc"; do
+    [ -e "$candidate" ] || [ -L "$candidate" ] || continue
+    [ -z "$found" ] && [ -f "$candidate" ] && [ ! -L "$candidate" ] || return 1
+    found=$candidate
+  done
+  printf '%s' "$found"
+}
+
+# Stage each optional read before emitting a length, so a failed read cannot break framing.
+unlisted_journal_frames() {
+  local journal=$1 current=$2 path
+  shift 2
+  for path in "$@"; do
+    if [[ $path -ef $journal ]]; then
+      frames "$path" || return 1
+      continue
+    fi
+    if [ -f "$path" ]; then
+      if cat "$path" 2>/dev/null | cat 2>/dev/null >"$current"; then
+        frames "$current" || return 1
+        continue
+      else
+        # A failure writing the temporary copy must never hide a readable journal.
+        [ "${PIPESTATUS[1]}" = 0 ] || return 1
+        # Keep complete lines even when reading the source failed partway through.
+        printf '\n\377' >>"$current" || return 1
+        frames "$current" || return 1
+        continue
+      fi
+    fi
+    # Send an invalid UTF-8 frame so the checker warns and excludes this read from its count.
+    printf '1\n\377' || return 1
+  done
+}
 
 archive_facts() {
   local hash bytes
@@ -566,4 +651,13 @@ recover_files() {
   # Only the worker can see restore.log and any outstanding remote writes inside files/.
   [ -n "$file_tag" ] && record_writer && file_cli recover </dev/null || return 1
   rm -f "$directory/.restore-run" 2>/dev/null
+}
+
+stop_writer_for_rollback() {
+  local attempt
+  for attempt in 1 2 3 4; do
+    stop_writer && return 0
+    [ "$attempt" = 4 ] || sleep 1
+  done
+  return 1
 }

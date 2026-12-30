@@ -51,7 +51,9 @@ remove_old_copies() {
   cutoff=$(date -u -d "$keep days ago" +%Y%m%dT%H%M%SZ) || return 1
   kept=$(newest_copy)
   set_stamp=$(newest_copy set)
-  for file in "$directory"/{db,journal,before-restore,files}-*; do
+  # Brace expansion preserves this order in expired[]. A surviving list always
+  # needs its journal, including when pruning stops between two removals.
+  for file in "$directory"/{files,journal,db,before-restore}-*; do
     [ -e "$file" ] || [ -L "$file" ] || continue
     name=${file##*/}
     if [ -f "$file" ] && [[ $name =~ ^(db|journal|before-restore|files)-([0-9]{8}T[0-9]{6}Z) ]] &&
@@ -79,7 +81,20 @@ remove_old_copies() {
     file_deadline=$(($(date +%s) + limit))
     frames "" "${inputs[@]}" | file_cli prune "${#lists[@]}" "${lists[@]}" || return 1
   fi
-  for file in "${expired[@]}"; do rm -f "$file" || failed=1; done
+  for file in "${expired[@]}"; do
+    case ${file##*/} in
+      journal-*.jsonl|db-*.dump|db-*.dump.enc)
+        name=${file##*/}
+        name=${name#*-}
+        name=${name%.enc}
+        name=$directory/files-${name%.*}.list
+        if [[ -e $name || -L $name || -e $name.enc || -L $name.enc ]]; then
+          failed=1
+          continue
+        fi ;;
+    esac
+    rm -f "$file" || failed=1
+  done
   # Only names without a date fall back to the file time; the loop above has the dated ones.
   dated='[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z*'
   find "$directory" -maxdepth 1 -type f \
