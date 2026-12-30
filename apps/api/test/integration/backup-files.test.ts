@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, rm, truncate } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, symlink, truncate } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -141,12 +141,49 @@ async function uploads() {
   return { f, picture, retired, image, media };
 }
 
+async function emptyBackup(storage: StorageProvider) {
+  const id = '20291231T000000Z';
+  expect(await storage.list()).toEqual([]);
+  const first = cli(['copy', id, deadline(), '0']);
+  const { dump, sql } = await archive();
+  const journal = Buffer.alloc(0);
+  const second = cli(['copy', id, deadline(), '1', '--second'], [first]);
+  const manifest = cli(['finish', id, ...facts(dump), ...facts(journal)], [second], sql);
+  expect(codec.decode(manifest)).toMatchObject({
+    kind: 'manifest',
+    count: 0,
+    bytes: 0,
+    gone: 0,
+    entries: [],
+    journal: digest(journal),
+  });
+  cli(['check', id, ...facts(dump), id, ...facts(journal)], [manifest]);
+  cli(['restore', id, '--rehearsal'], [manifest]);
+  cli(['restore', id], [manifest]);
+  cli(['recover']);
+  expect(await storage.list()).toEqual([]);
+  return manifest;
+}
+
+it('backs up a new volume before and after the empty upload directory is created', async () => {
+  const storage = await start();
+  const dir = env.STORAGE_DIR!;
+  await expect(stat(dir)).rejects.toMatchObject({ code: 'ENOENT' });
+  await emptyBackup(storage);
+  await symlink(join(root, 'unreachable'), dir);
+  cli(['copy', stamp, deadline(), '0'], [], Buffer.alloc(0), 20);
+  await rm(dir);
+  await mkdir(dir);
+  await emptyBackup(storage);
+}, 60000);
+
 async function roundTrip(
   storage: StorageProvider,
   hide?: (copy: string, versionId: string) => Promise<void>,
 ) {
+  const empty = await emptyBackup(storage);
   const { f, picture, retired, image, media } = await uploads();
-  const first = cli(['copy', stamp, deadline(), '0']);
+  const first = cli(['copy', stamp, deadline(), '1'], [empty]);
   expect(codec.decode(first).count).toBe(6);
   const fresh = cli(['copy', stamp, deadline(), '1'], [first.subarray(1)], Buffer.alloc(0), 24);
   expect(codec.decode(fresh).count).toBe(6);

@@ -221,11 +221,35 @@ async function scenario() {
   assert.equal(ports.size, 2);
   ok('loopback ports ' + [...ports].join(' '));
   await health();
+  begin('first backup before uploads');
+  check(await seed('hashes'), {}, 'expected no uploads or journal');
+  const empty = await backup('empty');
+  assert.deepEqual(empty.entries, []);
+  const emptyJournal = 'journal-' + empty.stamp + '.jsonl';
+  assert.equal(read(backups + '/' + emptyJournal), '');
+  const initial = await inventory();
+  check(
+    remote ? initial.map(([key]) => key) : initial,
+    remote ? [basename(empty.dump), manifest(empty.stamp), emptyJournal].sort() : [],
+    'empty backup inventory',
+  );
+  for (const scratch of [true, false]) {
+    const report = await execute(
+      'scripts/backup/restore.sh',
+      scratch ? [empty.dump] : [empty.dump, '--yes'],
+      scratch ? { extra: { RESTORE_DB: 'drill' } } : {},
+    );
+    assert.match(report, /"count":0,"bytes":0,"missing":0,"expired":0/);
+    await health();
+    check(await seed('hashes'), {}, 'empty restore wrote files');
+  }
+  ok('0 copies, dump and empty journal, success ping, scratch and live restore');
+  begin('first uploads');
   const { retired, deleted } = await seed('seed');
   const original = await seed('hashes');
   assert.equal(Object.keys(original).length, 45);
   ok('2 weddings, 2 guests, 1 studio, 45 objects');
-  begin('first backup');
+  begin('first backup after uploads');
   const first = await backup('first');
   const selected = Object.fromEntries(
     first.entries.map(({ key, bytes, sha256 }) => [key, { bytes, sha256 }]),
@@ -241,7 +265,7 @@ async function scenario() {
   );
   assert.equal(first.entries.length, 33);
   const before = await inventory();
-  assert.equal(before.length, remote ? 36 : 33);
+  assert.equal(before.length, initial.length + (remote ? 36 : 33));
   const stored = remote
     ? before.reduce((n, [k, , size]) => n + (k.startsWith('files/') ? size : 0), 0)
     : before.reduce((n, k) => n + statSync(backups + '/files/' + k).size, 0);
@@ -326,12 +350,12 @@ async function scenario() {
   writeFileSync(backups + '/' + manifest(future), Buffer.from(stale, 'base64'));
   const report = await restore({ extra: { RESTORE_DB: 'drill' } }, true);
   assert.match(report, /"count":21,"bytes":\d+,"missing":0,"expired":0/);
-  assert.match(report, /Joined 5 deletion journals/);
+  assert.match(report, /Joined 6 deletion journals/);
   renameSync(later, dir + '/stale');
   renameSync(backups + '/' + manifest(future), dir + '/stale-list');
   await seed('restored', undefined, true);
   await same(live);
-  ok('5 journals joined, 3 erasures, 21 verified, 0 live changes');
+  ok('6 journals joined, 3 erasures, 21 verified, 0 live changes');
   if (!remote) {
     const path = backups + '/' + missing.at(-1).copy;
     for (const mode of ['missing', 'damaged']) {
@@ -401,11 +425,15 @@ async function scenario() {
       writeFileSync(file, settings.replace(/^S3_ACCESS_KEY_ID=.*$/m, 'S3_ACCESS_KEY_ID=invalid'));
     else await access('000');
     await backup('failure', true);
+    const refusal = await restore({ code: 1 });
+    assert.match(refusal, /journal\/deletions.jsonl/);
+    assert.doesNotMatch(refusal, /Stopping the application/);
+    await health();
   } finally {
     if (remote) writeFileSync(file, settings);
     else await access('755');
   }
-  ok('1 dump, 0 manifests, /fail received');
+  ok('1 dump, 0 manifests, /fail received, live restore refused before stop');
 }
 
 try {

@@ -3,7 +3,7 @@ import { buffer } from 'node:stream/consumers';
 import { createDb, type Db } from '@wp/db';
 import { loadConfig } from '../../config/env.js';
 import { unlessAborted } from '../../providers/storage/storage.js';
-import { backupBucket } from './bucket.js';
+import { backupBucket, S3ReadError } from './bucket.js';
 import { copyLabel, Local, LocalCopyError } from './copies.js';
 import { copyPass } from './copy.js';
 import { dumpRows } from './dump.js';
@@ -90,6 +90,8 @@ async function checkCopies(list: Manifest, codec: Codec) {
   if (args[0] === '--journals' && list.location === 'local') {
     for (const copy of missing) console.error('Missing ' + copyLabel(copy));
   }
+  if (missing.size && list.location === 'bucket' && args[0] === '--journals')
+    console.error('Missing S3 backup copy version');
   if (missing.size && !allowMissing) throw new Error();
 }
 
@@ -267,6 +269,7 @@ async function main() {
 try {
   await main();
 } catch (error) {
+  if (error instanceof S3ReadError) console.error(error.message);
   if (error instanceof LocalCopyError && (args[0] === '--journals' || command === 'restore'))
     console.error(error.message);
   const code =

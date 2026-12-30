@@ -6,6 +6,7 @@ import {
   GetObjectCommand,
   HeadObjectCommand,
   ListObjectsV2Command,
+  type ListObjectsV2CommandOutput,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -21,8 +22,23 @@ export interface S3Options {
   forcePathStyle: boolean;
   /** Convenience for local MinIO; production buckets are provisioned by the owner. */
   createMissingBucket: boolean;
+  /** Backup workers must prove absence before omitting or replacing data. */
+  backupReads?: boolean;
   /** Overrides every time limit; for tests. */
   timeoutMs?: number;
+}
+
+// An empty HTTP response can deserialize to a successful page with no fields.
+export function checkBackupPage(page: ListObjectsV2CommandOutput, token?: string) {
+  if (
+    page.$metadata.httpStatusCode !== 200 ||
+    typeof page.IsTruncated !== 'boolean' ||
+    page.KeyCount !== (page.Contents?.length ?? 0) ||
+    page.IsTruncated !== !!page.NextContinuationToken ||
+    (token && page.NextContinuationToken === token) ||
+    page.Contents?.some(({ Key, Size }) => !Key || !Number.isSafeInteger(Size) || Size! < 0)
+  )
+    throw new Error();
 }
 
 const errorName = (error: unknown) => (error as { name?: string }).name;
@@ -106,10 +122,22 @@ export class S3Storage implements StorageProvider {
         const stop = () => body.destroy(options.abortSignal.reason as Error);
         options.abortSignal.addEventListener('abort', stop, { once: true });
         if (options.abortSignal.aborted) stop();
-        return Buffer.from(await out.Body!.transformToByteArray());
+        const data = Buffer.from(await out.Body!.transformToByteArray());
+        if (
+          this.options.backupReads &&
+          (out.$metadata.httpStatusCode !== 200 ||
+            out.DeleteMarker ||
+            out.ContentRange ||
+            out.ContentLength !== data.length)
+        )
+          throw new Error();
+        return data;
       });
     } catch (error) {
-      if (errorName(error) === 'NoSuchKey') throw new AppError('not_found');
+      const status = (error as { $metadata?: { httpStatusCode?: number } }).$metadata
+        ?.httpStatusCode;
+      if (errorName(error) === 'NoSuchKey' && (!this.options.backupReads || status === 404))
+        throw new AppError('not_found');
       throw error;
     }
   }
@@ -148,6 +176,7 @@ export class S3Storage implements StorageProvider {
           options,
         ),
       );
+      if (this.options.backupReads) checkBackupPage(page, token);
       if (page.IsTruncated && (!page.NextContinuationToken || page.NextContinuationToken === token))
         throw new Error();
       yield (page.Contents ?? []).map((object) => object.Key!);

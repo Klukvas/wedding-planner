@@ -187,6 +187,12 @@ case "$*" in
     fi
     if [ -f "$state/survivor" ] && [[ "$*" == *"$(cat "$state/survivor")"* ]]; then echo writer; fi ;;
   'rm -f writer') rm "$state/survivor" ;;
+  *'backup/journal.cli.js check')
+    if [[ "$PROBE_STORAGE" ]]; then
+      export TSX_TSCONFIG_PATH=apps/api/tsconfig.json NODE_ENV=test WP_SKIP_DOTENV=1
+      export STORAGE_DIR="$state/storage"
+      exec node --import tsx apps/api/src/modules/backup/journal.cli.ts check
+    fi ;;
   *'journal.cli.js import'*) cat >"$state/replayed" ;;
   *'pg_restore'*) cat >/dev/null ;;
   *'journal.cli.js export'*)
@@ -428,6 +434,25 @@ describe('backup and restore', { timeout: 15_000 }, () => {
     );
     return box;
   }
+
+  it.each(['files.cli.js copy', 'journal.cli.js export', 'list-object-versions'])(
+    'keeps every expired file after a failed S3 read at %s',
+    async (step) => {
+      const box = await monitored();
+      const old = 'before-restore-20000101T000000Z.dump';
+      await writeFile(join(box.backups, old), 'saved');
+      const result = await box.run(BACKUP, [], {
+        STORAGE_DRIVER: 's3',
+        FAIL_AT: step,
+        FAIL_CODE: '20',
+      });
+      expect(result.ok).toBe(step === 'list-object-versions');
+      expect(result.output).toContain('No backups were pruned');
+      expect((await box.calls()).join(' ')).not.toContain('files.cli.js prune');
+      expect(await box.list()).toContain(old);
+      expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+    },
+  );
 
   it.each(['initial', 'publication', 'pruning'])(
     'fails the file step without deleting anything on a partial %s listing',
@@ -1146,6 +1171,47 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
   /** The live database is only ever renamed. */
   const dropsLive = (calls: string[]) =>
     calls.filter((line) => /DROP DATABASE( IF EXISTS)? "?wedding"?( |;|$)/.test(line));
+
+  it.each(['fs', 's3'])(
+    'checks the live %s journal read-only before any application stop',
+    async (driver) => {
+      const box = await prepared([]);
+      const dir = join(box.root, 'storage/journal');
+      await mkdir(dir, { recursive: true });
+      const file = join(dir, 'deletions.jsonl');
+      await writeFile(file, 'broken');
+      const requests: string[] = [];
+      const server = createServer((req, res) => {
+        requests.push(req.method + ' ' + req.url);
+        res.writeHead(403);
+        res.end('<Error><Code>NoSuchKey</Code></Error>');
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        const result = await box.restore({
+          PROBE_STORAGE: '1',
+          STORAGE_DRIVER: driver,
+          S3_ENDPOINT: 'http://127.0.0.1:' + (server.address() as AddressInfo).port,
+          S3_BUCKET: 'live',
+          S3_ACCESS_KEY_ID: 'test',
+          S3_SECRET_ACCESS_KEY: 'test',
+        });
+        expect(result.ok, result.output).toBe(false);
+        expect(result.output).toContain('journal/deletions.jsonl');
+        const calls = (await box.calls()).join(' ');
+        expect(calls).toContain('backup/journal.cli.js check');
+        expect(calls).not.toMatch(/ stop |journal.cli.js export|journal.cli.js import|RENAME TO/);
+        expect(await box.world()).toEqual(untouched);
+        expect(await readFile(file, 'utf8')).toBe('broken');
+        if (driver === 's3')
+          expect(requests).toEqual([expect.stringMatching(/^GET .*journal\/deletions.jsonl/)]);
+        else expect(requests).toEqual([]);
+      } finally {
+        server.closeAllConnections();
+        server.close();
+      }
+    },
+  );
 
   it('checks before stopping, puts back after replay, then clears the record against the live database', async () => {
     const box = await prepared();
