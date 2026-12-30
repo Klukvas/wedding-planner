@@ -14,6 +14,8 @@
   "not_found": "Nie ma takiej strony. Wróć i spróbuj innego linku.",
   "conflict": "Dane zostały już zmienione. Odśwież stronę i powtórz czynność.",
   "email_taken": "Konto z tym adresem e-mail już istnieje. Zaloguj się lub zresetuj hasło.",
+  "terms_required": "Zaakceptuj regulamin, aby utworzyć konto.",
+  "documents_changed": "Dokumenty się zmieniły. Odśwież stronę, zapoznaj się z nimi i ponownie zaakceptuj regulamin.",
   "subdomain_taken": "Ten adres jest zajęty. Wybierz inny.",
   "stale_version": "Ktoś właśnie to zmienił. Pokazujemy nową wersję.",
   "seat_taken": "To miejsce zostało właśnie zajęte. Wybierz inne.",

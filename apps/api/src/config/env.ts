@@ -1,8 +1,10 @@
 import { tmpdir } from 'node:os';
 import { getBrand, type Brand } from '@wp/config/brand';
 import { getFeatures, type Features } from '@wp/config/features';
+import { LEGAL_DOCUMENTS, type LegalDocuments } from '@wp/config/legal';
 import { fromRoot } from '@wp/config/paths';
 import * as runtime from '@wp/config/runtime';
+import { legalDocumentsSchema } from '@wp/core/contracts/legal-documents';
 import { parseKeyring, type Keyring } from '@wp/core/tokens';
 import { z } from 'zod';
 import { parseSender } from '../providers/mail/sender.js';
@@ -74,6 +76,7 @@ export interface AppConfig {
   logLevel: RawEnv['LOG_LEVEL'];
   brand: Brand;
   features: Features;
+  legalDocuments: LegalDocuments | null;
   webOrigin: string;
   extraOrigins: string[];
   apiPort: number;
@@ -223,7 +226,10 @@ function webOrigin(source: NodeJS.ProcessEnv, strict: boolean): string {
   return url.origin;
 }
 
-export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
+export function loadConfig(
+  source: NodeJS.ProcessEnv = process.env,
+  documents: unknown = LEGAL_DOCUMENTS,
+): AppConfig {
   const parsed = schema.safeParse(source);
   if (!parsed.success) {
     throw new ConfigError(parsed.error.issues.map((i) => i.path.join('.')));
@@ -367,6 +373,17 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     else problems.push(message);
   }
 
+  let legalDocuments: LegalDocuments | null = null;
+  if (features.legalDocuments) {
+    const result = legalDocumentsSchema.safeParse(documents);
+    if (result.success) legalDocuments = result.data;
+    else {
+      problems.push(
+        'FEATURE_LEGAL_DOCUMENTS requires valid LEGAL_DOCUMENTS in config/legal.ts for every locale (non-empty versions and HTTPS URLs without queries or credentials)',
+      );
+    }
+  }
+
   if (strict) checkDeployment(source, features, problems);
   const brand = getBrand(source);
   if (mail.driver === 'brevo') {
@@ -388,6 +405,7 @@ export function loadConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
     logLevel: env.LOG_LEVEL,
     brand,
     features,
+    legalDocuments,
     webOrigin: webOrigin(source, strict),
     extraOrigins: (env.EXTRA_ORIGINS ?? '')
       .split(',')

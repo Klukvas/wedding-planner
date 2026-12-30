@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { Type } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
+import type { LegalDocuments } from '@wp/config/legal';
 import { testDatabaseUrl, testRedisUrl } from '@wp/config/runtime';
 import type { Db } from '@wp/db';
 import type { Redis } from 'ioredis';
@@ -32,6 +33,7 @@ export interface TestApp {
 
 export interface TestAppOptions {
   env?: Record<string, string>;
+  legalDocuments?: LegalDocuments;
   controllers?: Type[];
   log?: (line: string) => void;
 }
@@ -39,17 +41,20 @@ export interface TestAppOptions {
 export async function startTestApp(options: TestAppOptions = {}): Promise<TestApp> {
   const root = await mkdtemp(join(tmpdir(), 'wp-api-'));
   const mailDir = join(root, 'mail');
-  const config = loadConfig({
-    NODE_ENV: 'test',
-    LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? 'silent',
-    DATABASE_URL: testDatabaseUrl(),
-    REDIS_URL: testRedisUrl(),
-    MAIL_DIR: mailDir,
-    // Every test couple gets a mail at registration; the limiter has its own test.
-    MAIL_RATE_PER_SECOND: '500',
-    STORAGE_DIR: join(root, 'storage'),
-    ...options.env,
-  });
+  const config = loadConfig(
+    {
+      NODE_ENV: 'test',
+      LOG_LEVEL: process.env.TEST_LOG_LEVEL ?? 'silent',
+      DATABASE_URL: testDatabaseUrl(),
+      REDIS_URL: testRedisUrl(),
+      MAIL_DIR: mailDir,
+      // Every test couple gets a mail at registration; the limiter has its own test.
+      MAIL_RATE_PER_SECOND: '500',
+      STORAGE_DIR: join(root, 'storage'),
+      ...options.env,
+    },
+    options.legalDocuments,
+  );
   const logger = createLogger(config.logLevel, options.log ? { write: options.log } : undefined);
   const module = await Test.createTestingModule({
     imports: [AppModule.forRoot(config, logger)],

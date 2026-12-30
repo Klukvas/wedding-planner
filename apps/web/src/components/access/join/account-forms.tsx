@@ -3,8 +3,13 @@
 import { LIMITS } from '@wp/config/limits';
 import type { Locale } from '@wp/config/locales';
 import type { MeResponse } from '@wp/core/contracts/auth';
+import type { LegalDocumentsDto } from '@wp/core/contracts/legal-documents';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState } from 'react';
+import {
+  RegistrationDocuments,
+  useRegistrationDocuments,
+} from '@/components/auth/registration-documents';
 import { registrationOpen } from '@/components/auth/registration-sales';
 import { text, useAuthForm } from '@/components/auth/use-auth-form';
 import { Button, TextLink } from '@/components/ui/button';
@@ -16,16 +21,21 @@ import { api } from '@/lib/api/client';
 import { hasLocaleCookie, setLocaleCookie } from '@/lib/locale-cookie';
 import { checkEmail, checkNewPassword, checkPassword, checkRequired } from '@/lib/validation';
 
+interface RegistrationProps {
+  documents: LegalDocumentsDto | null;
+  onClosed?: () => void;
+}
+
 /**
  * Sign-in and sign-up in place: the invitation secret stays in this page's address and never
  * travels through a return parameter.
  */
-export function AccountForms({ onClosed }: { onClosed?: () => void }) {
+export function AccountForms(props: RegistrationProps) {
   const t = useTranslations('access.join');
   const [mode, setMode] = useState<'register' | 'login'>('register');
   return (
     <div className="grid gap-4">
-      {mode === 'register' ? <RegisterFields onClosed={onClosed} /> : <LoginFields />}
+      {mode === 'register' ? <RegisterFields {...props} /> : <LoginFields />}
       <p className="flex flex-wrap items-center justify-center gap-x-2 text-text-muted">
         {t(mode === 'register' ? 'haveAccount' : 'noAccount')}
         <Button
@@ -41,34 +51,32 @@ export function AccountForms({ onClosed }: { onClosed?: () => void }) {
   );
 }
 
-function RegisterFields({ onClosed }: { onClosed?: () => void }) {
+function RegisterFields({ documents, onClosed }: RegistrationProps) {
   const t = useTranslations('auth');
   const locale = useLocale() as Locale;
   const hydrated = useHydrated();
-  const { formProps, field, failure, busy } = useAuthForm({
+  const legal = useRegistrationDocuments(documents, locale);
+  const { submitRef } = legal;
+  const { formProps, field, failure, failureRef, busy, setBusy } = useAuthForm({
+    revealInvalidField: Boolean(legal.shown),
     check: (data) => ({
       name: checkRequired(text(data, 'name'), 'nameRequired'),
       email: checkEmail(text(data, 'email')),
       password: checkNewPassword(text(data, 'password')),
+      terms: legal.check(data),
     }),
     send: async (data) => {
       if (onClosed && !(await registrationOpen())) return onClosed();
-      await api('/auth/register', {
-        method: 'POST',
-        body: {
-          name: text(data, 'name'),
-          email: text(data, 'email'),
-          password: text(data, 'password'),
-          locale,
-        },
-      });
+      if (!(await legal.register(data))) return setBusy(false);
       setLocaleCookie(locale);
       window.location.reload();
     },
   });
   return (
     <form {...formProps}>
-      {failure ? <InlineError>{failure.text}</InlineError> : null}
+      {failure ? (
+        <InlineError ref={legal.shown ? failureRef : undefined}>{failure.text}</InlineError>
+      ) : null}
       <Field label={t('register.name')} {...field('name')}>
         <Input name="name" autoComplete="name" maxLength={80} />
       </Field>
@@ -93,7 +101,16 @@ function RegisterFields({ onClosed }: { onClosed?: () => void }) {
           maxLength={LIMITS.passwordMaxLength}
         />
       </Field>
-      <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!hydrated}>
+      <RegistrationDocuments state={legal} busy={busy} {...field('terms')} />
+      <Button
+        ref={submitRef}
+        type="submit"
+        variant="primary"
+        size="lg"
+        block
+        loading={busy}
+        disabled={!hydrated || legal.blocked}
+      >
         {t('register.submit')}
       </Button>
     </form>

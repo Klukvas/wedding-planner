@@ -14,6 +14,8 @@
   "not_found": "There is nothing here. Go back and try another link.",
   "conflict": "The data has changed. Refresh the page and try again.",
   "email_taken": "An account with this e-mail exists. Sign in or reset the password.",
+  "terms_required": "Accept the Terms of Use to create an account.",
+  "documents_changed": "The documents have changed. Refresh the page, review them and accept the terms again.",
   "subdomain_taken": "This address is taken. Choose another one.",
   "stale_version": "Someone just changed this. We are showing the new version.",
   "seat_taken": "Someone else has just taken this seat. Choose another one.",

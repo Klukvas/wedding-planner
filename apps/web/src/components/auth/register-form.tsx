@@ -2,6 +2,7 @@
 
 import { LIMITS } from '@wp/config/limits';
 import type { Locale } from '@wp/config/locales';
+import type { LegalDocumentsDto } from '@wp/core/contracts/legal-documents';
 import { useLocale, useTranslations } from 'next-intl';
 import { useRef, useState } from 'react';
 import { Button, ButtonLink, TextLink } from '@/components/ui/button';
@@ -17,6 +18,7 @@ import { useSalesNoticeFocus } from '@/components/billing/sales-notice';
 import { api } from '@/lib/api/client';
 import { setLocaleCookie } from '@/lib/locale-cookie';
 import { checkEmail, checkNewPassword, checkRequired } from '@/lib/validation';
+import { RegistrationDocuments, useRegistrationDocuments } from './registration-documents';
 import { registrationOpen } from './registration-sales';
 import { AuthHeading } from './auth-heading';
 import { text, useAuthForm } from './use-auth-form';
@@ -25,14 +27,18 @@ type Role = 'couple' | 'organiser';
 
 export function RegisterForm({
   initialRole,
+  documents,
   availability,
 }: {
   initialRole: Role;
+  documents: LegalDocumentsDto | null;
   availability: 'open' | 'closed' | 'unknown';
 }) {
   const t = useTranslations('auth');
   const locale = useLocale() as Locale;
   const hydrated = useHydrated();
+  const legal = useRegistrationDocuments(documents, locale);
+  const { submitRef } = legal;
   const [role, setRole] = useState<Role>(initialRole);
   // The account and the studio are two calls; a failed second one must not repeat the first.
   const registered = useRef(false);
@@ -47,7 +53,8 @@ export function RegisterForm({
         ? t('register.unknown')
         : null;
 
-  const { formProps, field, failure, busy, setBusy } = useAuthForm({
+  const { formProps, field, failure, failureRef, busy, setBusy } = useAuthForm({
+    revealInvalidField: Boolean(legal.shown) && !studioPending,
     check: (data) => ({
       name: checkRequired(text(data, 'name'), 'nameRequired'),
       ...(organiser
@@ -55,6 +62,7 @@ export function RegisterForm({
         : undefined),
       email: checkEmail(text(data, 'email')),
       password: registered.current ? null : checkNewPassword(text(data, 'password')),
+      terms: registered.current ? null : legal.check(data),
     }),
     send: async (data) => {
       if (organiser && !(await registrationOpen())) {
@@ -63,15 +71,7 @@ export function RegisterForm({
         return;
       }
       if (!registered.current) {
-        await api('/auth/register', {
-          method: 'POST',
-          body: {
-            email: text(data, 'email'),
-            password: text(data, 'password'),
-            name: text(data, 'name'),
-            locale,
-          },
-        });
+        if (!(await legal.register(data))) return setBusy(false);
         registered.current = true;
         setLocaleCookie(locale);
       }
@@ -123,6 +123,7 @@ export function RegisterForm({
       <form {...formProps}>
         {failure ? (
           <InlineError
+            ref={legal.shown ? failureRef : undefined}
             action={
               failure.code === 'email_taken' ? (
                 <TextLink href="/login">{t('register.login')}</TextLink>
@@ -191,7 +192,18 @@ export function RegisterForm({
             maxLength={LIMITS.passwordMaxLength}
           />
         </Field>
-        <Button type="submit" variant="primary" size="lg" block loading={busy} disabled={!hydrated}>
+        {studioPending ? null : (
+          <RegistrationDocuments state={legal} busy={busy} {...field('terms')} />
+        )}
+        <Button
+          ref={submitRef}
+          type="submit"
+          variant="primary"
+          size="lg"
+          block
+          loading={busy}
+          disabled={!hydrated || (!studioPending && legal.blocked)}
+        >
           {t('register.submit')}
         </Button>
       </form>

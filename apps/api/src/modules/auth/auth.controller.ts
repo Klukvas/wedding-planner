@@ -11,6 +11,7 @@ import {
   type MeResponse,
   type SessionDto,
 } from '@wp/core/contracts/auth';
+import type { LegalDocumentsDto } from '@wp/core/contracts/legal-documents';
 import { AppError } from '@wp/core/errors';
 import type { User } from '@wp/db';
 import type { Request, Response } from 'express';
@@ -53,6 +54,13 @@ export class AuthController {
     this.cookies.set(response, SESSION_COOKIE, session.token, session.expiresAt);
     this.cookies.set(response, CSRF_COOKIE, me.csrfToken, session.expiresAt, false);
     return me;
+  }
+
+  @Public()
+  @Get('documents')
+  documents(): LegalDocumentsDto {
+    const documents = this.config.legalDocuments;
+    return documents ? { enabled: true, documents } : { enabled: false };
   }
 
   @Public()

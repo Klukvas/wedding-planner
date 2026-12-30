@@ -50,6 +50,17 @@ describe('plan seed', () => {
 });
 
 describe('feature flags', () => {
+  it('keeps legal documents off unless explicitly enabled', () => {
+    expect(getFeatures({}).legalDocuments).toBe(false);
+    expect(getFeatures({ FEATURE_LEGAL_DOCUMENTS: 'on' }).legalDocuments).toBe(true);
+  });
+
+  it.each(['constructor', '__proto__'])('rejects inherited switch names like %s', (value) => {
+    expect(() => getFeatures({ FEATURE_LEGAL_DOCUMENTS: value })).toThrow(
+      'FEATURE_LEGAL_DOCUMENTS',
+    );
+  });
+
   it('are overridable per environment', () => {
     expect(featureEnvName('planVersions')).toBe('FEATURE_PLAN_VERSIONS');
     expect(getFeatures({ FEATURE_BUDGET: 'off', FEATURE_ANNUAL_BILLING: 'on' })).toMatchObject({

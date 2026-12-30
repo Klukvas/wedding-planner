@@ -313,7 +313,9 @@ describe.each(LOCALES)('sales-off screens in %s', (locale) => {
 
   it('explains organiser registration before showing any account form', async () => {
     const form = (initialRole: 'couple' | 'organiser', availability: 'open' | 'closed') =>
-      render(createElement(RegisterForm, { initialRole, availability }));
+      render(
+        createElement(RegisterForm, { initialRole, availability, documents: { enabled: false } }),
+      );
     const direct = await form('organiser', 'closed');
     const { default: auth } = await import(`../../../messages/${locale}/auth.json`);
     expect(direct).not.toContain('<form');
@@ -338,6 +340,7 @@ describe.each(LOCALES)('sales-off screens in %s', (locale) => {
           token: 'test',
           account: signedIn ? account : null,
           linkState: 'closed',
+          documents: { enabled: false },
         }),
         client,
       );

@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import type { Locale } from '@wp/config/locales';
+import type { LegalDocumentsDto } from '@wp/core/contracts/legal-documents';
 import type { InvitePreviewDto } from '@wp/core/contracts/team';
 import { Check } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -47,8 +48,10 @@ export function JoinScreen({
   token,
   account,
   linkState,
+  documents,
 }: {
   token: string;
+  documents: LegalDocumentsDto | null;
   account: Account | null;
   linkState: 'open' | 'closed' | 'unknown';
 }) {
@@ -171,6 +174,7 @@ export function JoinScreen({
         <>
           <p className="mb-4">{t('sameEmail')}</p>
           <AccountForms
+            documents={documents}
             onClosed={data.kind === 'studio_link' ? () => setClosed(true) : undefined}
           />
         </>

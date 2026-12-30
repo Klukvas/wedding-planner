@@ -1,14 +1,16 @@
 model User {
-  id              String    @id @default(uuid(7))
-  email           String    @unique
-  passwordHash    String
-  name            String
-  locale          Locale    @default(uk)
-  emailVerifiedAt DateTime? @db.Timestamptz(3)
-  termsVersion    String?
-  termsAcceptedAt DateTime? @db.Timestamptz(3)
-  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+  id                   String    @id @default(uuid(7))
+  email                String    @unique
+  passwordHash         String
+  name                 String
+  locale               Locale    @default(uk)
+  emailVerifiedAt      DateTime? @db.Timestamptz(3)
+  termsVersion         String?
+  termsAcceptedAt      DateTime? @db.Timestamptz(3)
+  termsAcceptedLocale  Locale?
+  privacyNoticeVersion String?
+  createdAt            DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime  @updatedAt @db.Timestamptz(3)
 
   sessions            Session[]
   emailTokens         EmailToken[]
