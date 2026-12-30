@@ -21,7 +21,8 @@ export function nearestIndex(lefts: readonly number[], left: number): number {
 /** Where to scroll to show card `index` first; never past the end of the list. */
 export function targetLeft(lefts: readonly number[], index: number, max: number): number {
   if (lefts.length === 0) return 0;
-  const clamped = Math.min(Math.max(index, 0), lefts.length - 1);
+  if (index >= lefts.length) return Math.max(max, 0);
+  const clamped = Math.max(index, 0);
   return Math.min(Math.max(lefts[clamped]!, 0), Math.max(max, 0));
 }
 
@@ -31,16 +32,16 @@ export function targetLeft(lefts: readonly number[], index: number, max: number)
  */
 export function lastReachable(lefts: readonly number[], max: number): number {
   const index = lefts.findIndex((left) => left >= max - SLACK);
-  return index === -1 ? lefts.length - 1 : index;
+  // If no card reaches the end, give the end its own step.
+  return index === -1 ? lefts.length : index;
 }
 
-/**
- * The card a step counts from when none is aimed at. At the end of the row the clamped position
- * can lie nearest to a card that is half hidden; counting from the first card fully in view
- * instead makes Previous bring back exactly the card before it.
- */
+/** Compare reachable stops, including the end even when it falls between card starts. */
 export function currentIndex(lefts: readonly number[], left: number, max: number): number {
-  return atEnd(left, max) ? lastReachable(lefts, max) : nearestIndex(lefts, left);
+  const last = lastReachable(lefts, max);
+  const stops = lefts.slice(0, last).map((_, index) => targetLeft(lefts, index, max));
+  stops.push(Math.max(max, 0));
+  return nearestIndex(stops, left);
 }
 
 export type SliderKey = 'ArrowLeft' | 'ArrowRight' | 'Home' | 'End';

@@ -98,7 +98,16 @@ export function Play({
             className={cx('print:hidden', !label && 'invisible')}
             onClick={() => dispatch({ type: 'toggle' })}
           >
-            {labels[label ?? 'pause']}
+            <span className="grid">
+              {(['pause', 'resume', 'replay'] as const).map((key) => (
+                <span
+                  key={key}
+                  className={cx('col-start-1 row-start-1', key !== label && 'invisible')}
+                >
+                  {labels[key]}
+                </span>
+              ))}
+            </span>
           </Button>
         </div>
       ) : null}

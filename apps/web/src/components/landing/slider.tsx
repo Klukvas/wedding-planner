@@ -24,7 +24,6 @@ import {
   currentIndex,
   dragMark,
   isSliderKey,
-  nearestIndex,
   stepIndex,
   targetLeft,
   type DragMark,
@@ -189,9 +188,9 @@ function useMouseDrag(list: RefObject<HTMLUListElement | null>, go: (index: numb
     // Every end lets the mark go, a still press included; only a drag scrolls on to a card.
     if (!mark.release() || !state) return;
     const node = event.currentTarget;
-    const { lefts } = measure(node);
+    const { lefts, max } = measure(node);
     const speed = event.timeStamp - state.lastT > REST ? 0 : state.speed;
-    go(nearestIndex(lefts, node.scrollLeft - speed * CARRY));
+    go(currentIndex(lefts, node.scrollLeft - speed * CARRY, max));
   };
 
   return { onPointerDown, onPointerMove, onPointerUp: onPointerEnd, onPointerCancel: onPointerEnd };
