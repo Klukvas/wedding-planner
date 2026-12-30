@@ -73,5 +73,5 @@ export async function input(source: AsyncIterable<Buffer>) {
     }
     return Buffer.concat(tail).toString('utf8');
   }
-  return { codec, list: async () => codec.decode(await frame()), lists, end, sql };
+  return { codec, frame, list: async () => codec.decode(await frame()), lists, end, sql };
 }
