@@ -472,5 +472,12 @@ export const fileWorker = `
   *'files.cli.js capabilities') echo 1 ;;
   *'files.cli.js copy '*) cat >/dev/null; echo unfinished ;;
   *'files.cli.js finish '*) cat >/dev/null; echo manifest ;;
+  *'files.cli.js check --journals '*)
+    # The final frame is the selected journal in the lock-order test.
+    python3 -c 'import sys
+stream = sys.stdin.buffer
+while size := stream.readline(): selected = stream.read(int(size))
+sys.stdout.buffer.write(selected)' >"$BOX/checked"
+    exit 1 ;;
   *'files.cli.js '*) cat >/dev/null ;;
 `;

@@ -6,6 +6,7 @@ import { expect, it } from 'vitest';
 import { dumpRows } from '../../src/modules/backup/dump.js';
 import { Codec, digest, InvalidList, unfinished, verify } from '../../src/modules/backup/format.js';
 import { input } from '../../src/modules/backup/input.js';
+import { joinJournals } from '../../src/modules/backup/journal.js';
 import { active, coverage } from '../../src/modules/backup/selection.js';
 
 const stamp = '20300101T000000Z.123456789';
@@ -82,7 +83,7 @@ it('binds the dump to the original journal even if a newer journal is available'
 
 const newer = '20300103T000000Z';
 const at = '2030-01-01T00:00:00Z';
-const line = (id: string, executedAt: string | null = at) =>
+const line = (id: string, executedAt: string | null = at, cancelledAt: string | null = null) =>
   JSON.stringify({
     id,
     kind: 'wedding',
@@ -90,58 +91,132 @@ const line = (id: string, executedAt: string | null = at) =>
     requestedAt: at,
     executeAt: at,
     executedAt,
+    cancelledAt,
   }) + '\n';
 
-function checkJournal(args: string[], frames: Buffer[]) {
+const empty = Buffer.alloc(0);
+function confirmed(data: string, id = stamp, codec = encrypted) {
+  const bytes = Buffer.from(data);
+  const list = codec.encode({ ...manifest, stamp: id, journal: digest(bytes) });
+  return [codec === encrypted ? secret : empty, list, bytes];
+}
+
+function checkJournal(ids: string[], frames: Buffer[], code: number) {
   const result = spawnSync(
     process.execPath,
-    ['--import', 'tsx', 'apps/api/src/modules/backup/files.cli.ts', 'check', newer, ...args],
+    ['--import', 'tsx', 'apps/api/src/modules/backup/files.cli.ts', 'check', '--journals', ...ids],
     {
       cwd: repoRoot(),
       env: { ...process.env, TSX_TSCONFIG_PATH: 'apps/api/tsconfig.json' },
-      input: Buffer.concat(frames.map(frame)),
+      input: Buffer.concat([empty, ...frames].map(frame)),
     },
   );
-  expect(result.stdout.length).toBe(0);
-  return result.status;
+  expect(result.status, result.stderr.toString()).toBe(code);
+  if (code) expect(result.stdout.length).toBe(0);
+  return result.stdout.toString();
 }
 
-it('checks just the selected journal against its own encrypted manifest', () => {
-  const saved = digest(Buffer.from(line('a')));
-  const encoded = encrypted.encode({ ...manifest, stamp: newer, journal: saved });
-  const check = (bytes: number, hash: string, list = encoded) =>
-    checkJournal(['--journal', String(bytes), hash], [secret, list]);
-  expect(check(saved.bytes, saved.sha256)).toBe(0);
-  expect(check(0, saved.sha256)).toBe(23);
-  expect(check(saved.bytes, journal.sha256)).toBe(23);
-  expect(check(saved.bytes, saved.sha256, encrypted.encode({ ...manifest, journal: saved }))).toBe(
+it('joins authenticated journals in either clock order and emits the checked lines once', () => {
+  const erased = '  ' + line('a').trimEnd();
+  const previous = confirmed(erased);
+  const selected = confirmed('', newer, plain);
+  expect(checkJournal([stamp, newer], [...previous, ...selected], 0)).toBe(erased + '\n');
+  expect(checkJournal([newer, stamp], [...selected, ...previous], 0)).toBe(erased + '\n');
+  checkJournal([stamp, newer], [...previous, ...selected.slice(0, 2), Buffer.from(erased)], 23);
+  checkJournal([stamp, newer], [...previous.slice(0, 2), empty, ...selected], 23);
+  checkJournal([newer], previous, 23);
+  checkJournal([stamp], [secret, previous[1]!.subarray(1), previous[2]!], 23);
+}, 30000);
+
+it('requires an unverified selection to include all known outcomes and targets', () => {
+  const check = (selected: string, code = 23) =>
+    checkJournal(
+      ['-', stamp, '-'],
+      [Buffer.from(line('a', null)), ...confirmed(line('b')), Buffer.from(selected)],
+      code,
+    );
+  check('');
+  check(line('a'));
+  check(line('b'));
+  check(line('b', null) + line('a'));
+  check(line('b').replace('"weddingId":"b"', '"weddingId":"c"') + line('a'));
+  expect(check(line('b') + line('a') + line('c'), 0)).toContain(line('c'));
+}, 30000);
+
+const cancelled = line('a', null, at);
+it('rejects opposed outcomes within a line, within one journal and across verified or legacy journals', () => {
+  const done = line('a');
+  checkJournal([stamp], confirmed(line('a', at, at)), 23);
+  checkJournal([stamp], confirmed(done + cancelled), 23);
+  checkJournal([stamp, newer], [...confirmed(cancelled), ...confirmed(done, newer)], 23);
+  checkJournal(['-', '-'], [Buffer.from(done), Buffer.from(done + cancelled)], 23);
+  checkJournal(['-', '-'], [Buffer.from(done), Buffer.from(cancelled)], 23);
+  checkJournal(
+    [stamp, newer],
+    [...confirmed(done), ...confirmed(done.replace('"weddingId":"a"', '"weddingId":"b"'), newer)],
     23,
   );
-  expect(check(saved.bytes, saved.sha256, encoded.subarray(1))).toBe(23);
-}, 20000);
+}, 30000);
 
-it('requires cumulative erasures across the dump and confirmed history, allowing pending requests to finish', () => {
-  const previous = Buffer.from(line('b'));
-  const list = encrypted.encode({ ...manifest, journal: digest(previous) });
-  const check = (selected: string) =>
-    checkJournal(
-      ['--cumulative', stamp],
-      [
-        Buffer.alloc(0),
-        Buffer.from(selected),
-        Buffer.from(line('a', null)),
-        secret,
-        list,
-        previous,
-      ],
-    );
-  expect(check('')).toBe(23);
-  expect(check(line('a'))).toBe(23);
-  expect(check(line('b'))).toBe(23);
-  expect(check(line('b', null) + line('a'))).toBe(23);
-  expect(check(line('b').replace('"weddingId":"b"', '"weddingId":"c"') + line('a'))).toBe(23);
-  expect(check(line('b') + line('a') + line('c'))).toBe(0);
-}, 20000);
+it('accepts all application request transitions, including cancellation followed by a new request', async () => {
+  for (const kind of ['account', 'wedding']) {
+    const target = kind === 'account' ? { userId: 'u', weddingId: null } : { weddingId: 'w' };
+    const row = (id: string, outcome: string) =>
+      JSON.stringify({ ...JSON.parse(outcome), id, kind, ...target }) + '\n';
+    const pending = row('1', line('a', null));
+    const cancel = row('1', cancelled);
+    const done = row('1', line('a'));
+    const again = row('2', line('a', null));
+    const executed = row('2', line('a'));
+    for (const order of [
+      [pending],
+      [pending, done],
+      [pending, cancel],
+      [pending, cancel, again],
+      [pending, cancel, again, executed],
+      [pending, cancel, again, row('2', cancelled)],
+    ]) {
+      for (const snapshots of [order, [...order].reverse()]) {
+        const frames = snapshots.flatMap((data) => confirmed(data + data));
+        const reader = await input(Readable.from([Buffer.concat([empty, ...frames].map(frame))]));
+        const rows = await joinJournals(
+          reader,
+          snapshots.map(() => stamp),
+          undefined,
+          async () => {},
+        );
+        expect(rows.get('1')?.line.toString()).toBe(order[1] ?? pending);
+        expect(rows.get('2')?.line.toString()).toBe(order[3] ?? order[2]);
+      }
+    }
+  }
+});
+
+it('keeps immediate erasures across repeated snapshots', () => {
+  const entries = [
+    { kind: 'guest', weddingId: 'w', guestId: 'g' },
+    { kind: 'dietary_withdrawal', weddingId: 'w', guestId: 'g' },
+    { kind: 'retention', weddingId: 'w' },
+    { kind: 'studio', studioId: 's' },
+    { kind: 'day_contact', weddingId: 'w', dayContactId: '01900123-4567-789a-8bcd-0123456789ab' },
+  ];
+  const data = entries
+    .map(
+      (entry) =>
+        JSON.stringify({
+          id: entry.kind,
+          ...entry,
+          requestedAt: at,
+          executeAt: at,
+          executedAt: at,
+          cancelledAt: null,
+        }) + '\n',
+    )
+    .join('');
+  expect(checkJournal([stamp, newer], [...confirmed(data), ...confirmed(data, newer)], 0)).toBe(
+    data,
+  );
+}, 15000);
 
 const header =
   'COPY public."StoredFile" ("studioId", purpose, "deletedAt", "storageKey", "weddingId", "originalName", "expiresAt") FROM stdin;';

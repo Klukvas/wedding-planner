@@ -322,8 +322,10 @@ async function main() {
   if (command === 'age') return age();
   if (['init', 'versions', 'hide'].includes(command)) return bucket();
   if (command === 'manifest') {
-    const { key, list } = await json(process.stdin);
-    return new Codec(Buffer.from(key)).decode(Buffer.from(list, 'base64'));
+    const { key, list, stamp } = await json(process.stdin);
+    const codec = new Codec(Buffer.from(key));
+    const data = codec.decode(Buffer.from(list, 'base64'));
+    return stamp ? codec.encode({ ...data, stamp }).toString('base64') : data;
   }
   const logger = createLogger('silent');
   const app = await NestFactory.createApplicationContext(

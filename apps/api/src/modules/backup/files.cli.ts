@@ -16,7 +16,8 @@ import {
   stamp,
   unfinished,
   verify,
-  verifyJournal,
+  type Codec,
+  type Manifest,
   type Entry,
   type List,
 } from './format.js';
@@ -80,6 +81,14 @@ async function before<T>(seconds: string, work: (signal: AbortSignal) => Promise
   return result;
 }
 
+async function checkCopies(list: Manifest, codec: Codec) {
+  const missing = await missingCopies(location(list.location), list.entries, codec);
+  report({ count: list.count, bytes: list.bytes, missing: missing.size });
+  if (missing.size && !allowMissing) throw new Error();
+}
+
+const allowMissing = flag('--allow-missing-files');
+
 async function main() {
   if (command === 'capabilities') {
     exact(0);
@@ -110,6 +119,19 @@ async function main() {
     exact(1);
     const { lists } = await input(process.stdin);
     report({ removed: await local.prune(lists(number(args[0]))) });
+    return;
+  }
+  const file = (i: number) => facts.parse({ bytes: number(args[i]), sha256: args[i + 1] });
+  if (command === 'check' && args[0] === '--journals') {
+    const { joinJournals } = await import('./journal.js');
+    const dump = args[1] === '--dump' ? file(2) : undefined;
+    const rows = await joinJournals(
+      await input(process.stdin),
+      args.slice(dump ? 4 : 1),
+      dump,
+      checkCopies,
+    );
+    for (const { line } of rows.values()) await output(line);
     return;
   }
   const id = stamp.parse(args[0]);
@@ -157,16 +179,10 @@ async function main() {
   }
 
   const reader = await input(process.stdin);
-  if (command === 'check' && args[1] === '--cumulative') {
-    const { checkCumulative } = await import('./journal.js');
-    await checkCumulative(reader, args.slice(2));
-    return;
-  }
   const { codec } = reader;
   const list = await reader.list();
   if (command !== 'finish') await reader.end();
   if (list.stamp !== id) throw new InvalidList();
-  const file = (i: number) => facts.parse({ bytes: number(args[i]), sha256: args[i + 1] });
   if (command === 'finish') {
     if (args.length !== 5) exact(6);
     if (list.kind !== 'unfinished') throw new InvalidList();
@@ -180,18 +196,9 @@ async function main() {
     return;
   }
   if (list.kind !== 'manifest') throw new InvalidList();
-  if (command === 'check' && args[1] === '--journal') {
-    exact(4);
-    verifyJournal(list, id, file(2));
-    return;
-  }
-  const allowMissing = flag('--allow-missing-files');
   if (command === 'check') {
     exact(6);
-    verify(list, id, file(1), stamp.parse(args[3]), file(4));
-    const missing = await missingCopies(location(list.location), list.entries, codec);
-    report({ count: list.count, bytes: list.bytes, missing: missing.size });
-    if (missing.size && !allowMissing) throw new Error();
+    await checkCopies(verify(list, id, file(1), stamp.parse(args[3]), file(4)), codec);
     return;
   }
   if (command === 'restore') {
