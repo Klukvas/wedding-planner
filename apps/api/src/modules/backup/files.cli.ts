@@ -1,0 +1,208 @@
+/** One-shot worker command. stdout is a binary pipe and no provider error is safe to log. */
+import { buffer } from 'node:stream/consumers';
+import { createDb, type Db } from '@wp/db';
+import { loadConfig } from '../../config/env.js';
+import { unlessAborted } from '../../providers/storage/storage.js';
+import { backupBucket } from './bucket.js';
+import { Local } from './copies.js';
+import { copyPass } from './copy.js';
+import { dumpRows } from './dump.js';
+import {
+  FORMAT,
+  InvalidList,
+  NoRoom,
+  OutOfTime,
+  facts,
+  stamp,
+  unfinished,
+  verify,
+  type Entry,
+  type List,
+} from './format.js';
+import { input, number } from './input.js';
+import { missingCopies, recover, restore } from './restore.js';
+import { retention } from './retention.js';
+import { coverage, live } from './selection.js';
+import { sourceSizes, storage } from './source.js';
+
+const [command, ...args] = process.argv.slice(2);
+const env = process.env;
+const root = env.BACKUP_FILES_DIR || '/backup/files';
+const local = new Local(root);
+let db: Db | undefined;
+
+// A reader that closed the pipe must not turn an EPIPE into a stack trace in a release log.
+process.stdout.on('error', () => {
+  process.exitCode = 20;
+});
+
+function database() {
+  if (!env.DATABASE_URL) throw new Error();
+  return (db ??= createDb({ url: env.DATABASE_URL }));
+}
+
+function flag(name: string) {
+  const index = args.indexOf(name);
+  if (index < 0) return false;
+  args.splice(index, 1);
+  return true;
+}
+
+function exact(length: number) {
+  if (args.length !== length) throw new InvalidList();
+}
+
+function location(target: List['location']) {
+  return target === 'local' ? local : backupBucket(env);
+}
+
+function report(counts: Record<string, number>) {
+  console.error(JSON.stringify(counts));
+}
+
+function output(data: Buffer) {
+  return new Promise<void>((resolve, reject) =>
+    process.stdout.write(data, (error) => (error ? reject(error) : resolve())),
+  );
+}
+
+async function before<T>(seconds: string, work: (signal: AbortSignal) => Promise<T>) {
+  const deadline = number(seconds) * 1000;
+  const remaining = deadline - Date.now();
+  if (remaining <= 0 || remaining > 2 ** 31 - 1) throw new OutOfTime();
+  const signal = AbortSignal.timeout(remaining);
+  const result = await unlessAborted(work(signal), signal).catch((error) => {
+    if (signal.aborted) throw new OutOfTime();
+    throw error;
+  });
+  if (Date.now() >= deadline) throw new OutOfTime();
+  return result;
+}
+
+async function main() {
+  if (command === 'capabilities') {
+    exact(0);
+    console.log(FORMAT);
+    return;
+  }
+  if (command === 'recover') {
+    exact(0);
+    report({ removed: await recover(root, database(), storage(loadConfig().storage)) });
+    return;
+  }
+  const raw = await buffer(process.stdin);
+  if (command === 'prune') {
+    if (args[0] === '--plan') {
+      exact(2);
+      console.log(retention(raw.toString('utf8'), new Date(number(args[1]) * 1000)));
+      return;
+    }
+    exact(1);
+    const { lists } = input(raw, number(args[0]));
+    report({ removed: await local.prune(lists) });
+    return;
+  }
+  const id = stamp.parse(args[0]);
+  if (command === 'copy') {
+    const second = flag('--second');
+    exact(3);
+    const { codec, lists } = input(raw, number(args[2]));
+    const target = env.BACKUP_S3_BUCKET ? 'bucket' : 'local';
+    if ((target === 'bucket' || env.DEPLOY_TARGET === 'production') && !codec.overhead)
+      throw new InvalidList();
+    const entries: Entry[] = [];
+    if (second) {
+      const first = lists.shift();
+      if (first?.kind !== 'unfinished' || first.stamp !== id || first.location !== target)
+        throw new InvalidList();
+      entries.push(...first.entries);
+    }
+    try {
+      await before(args[1]!, async (signal) => {
+        const config = loadConfig().storage;
+        const source = storage(config);
+        const { keys } = await live(database());
+        const { sizes, unknown } = await sourceSizes(config, source, keys, signal);
+        report({ unknown });
+        await copyPass({
+          source,
+          sizes,
+          copies: location(target),
+          codec,
+          previous: lists,
+          entries,
+          signal,
+        });
+      });
+    } finally {
+      const list = unfinished(id, target, entries);
+      await output(codec.encode(list));
+      report({ count: list.count, bytes: list.bytes });
+    }
+    return;
+  }
+
+  const { codec, lists, sql } = input(raw, 1, command === 'finish');
+  const list = lists[0]!;
+  if (list.stamp !== id) throw new InvalidList();
+  const file = (i: number) => facts.parse({ bytes: number(args[i]), sha256: args[i + 1] });
+  if (command === 'finish') {
+    if (args.length !== 5) exact(6);
+    if (list.kind !== 'unfinished') throw new InvalidList();
+    const checkCoverage = async () => coverage(dumpRows(sql), list.entries, await live(database()));
+    const gone =
+      args[5] === undefined ? await checkCoverage() : await before(args[5], checkCoverage);
+    const manifest = { ...list, kind: 'manifest' as const, dump: file(1), journal: file(3), gone };
+    await output(codec.encode(manifest));
+    report({ count: list.count, bytes: list.bytes, gone });
+    return;
+  }
+  if (list.kind !== 'manifest') throw new InvalidList();
+  const allowMissing = flag('--allow-missing-files');
+  if (command === 'check') {
+    exact(6);
+    verify(list, id, file(1), stamp.parse(args[3]), file(4));
+    const missing = await missingCopies(location(list.location), list.entries, codec);
+    report({ count: list.count, bytes: list.bytes, missing: missing.size });
+    if (missing.size && !allowMissing) throw new Error();
+    return;
+  }
+  if (command === 'restore') {
+    const rehearsal = flag('--rehearsal');
+    exact(1);
+    report(
+      await restore({
+        db: database(),
+        root,
+        codec,
+        copies: location(list.location),
+        manifest: list,
+        storage: rehearsal ? undefined : storage(loadConfig().storage),
+        allowMissing,
+      }),
+    );
+    return;
+  }
+  throw new Error();
+}
+
+try {
+  await main();
+} catch (error) {
+  const code =
+    error instanceof NoRoom || (error as NodeJS.ErrnoException)?.code === 'ENOSPC'
+      ? 21
+      : error instanceof OutOfTime
+        ? 22
+        : error instanceof InvalidList || (error as Error)?.name === 'ZodError'
+          ? 23
+          : 20;
+  report({ failed: 1 });
+  process.exitCode = code;
+  // A blocked database call can outlive cancellation. The unfinished list has already drained.
+  if (code === 22) setTimeout(() => process.exit(22), 1000).unref();
+} finally {
+  await db?.$disconnect().catch(() => {
+    process.exitCode ||= 20;
+  });
+}

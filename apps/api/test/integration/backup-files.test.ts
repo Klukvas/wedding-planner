@@ -1,0 +1,300 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, rm, truncate } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  CreateBucketCommand,
+  DeleteObjectCommand,
+  GetObjectRetentionCommand,
+  PutObjectLockConfigurationCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
+import { repoRoot } from '@wp/config/paths';
+import { testDatabaseUrl } from '@wp/config/runtime';
+import sharp from 'sharp';
+import { afterEach, expect, it } from 'vitest';
+import { Codec, digest } from '../../src/modules/backup/format.js';
+import { ContractsService } from '../../src/modules/budget/contracts.service.js';
+import { SiteMedia } from '../../src/modules/site/media.service.js';
+import { BrandService } from '../../src/modules/studios/brand.service.js';
+import { STORAGE, type StorageProvider } from '../../src/providers/storage/storage.js';
+import { couple } from './fixtures.js';
+import { buyFull } from './floor-fixtures.js';
+import { startTestApp, type TestApp } from './harness.js';
+import { studio } from './studio-fixtures.js';
+
+const key = Buffer.concat([randomBytes(32), Buffer.from([0, 255, 10])]);
+const codec = new Codec(key);
+const stamp = '20300101T000000Z.123456789';
+const frame = (b: Buffer) => Buffer.concat([Buffer.from(String(b.length) + '\n'), b]);
+const deadline = () => String(Math.floor(Date.now() / 1000) + 180);
+const facts = (b: Buffer) => [String(b.length), digest(b).sha256];
+let t: TestApp;
+let root: string;
+let env: Record<string, string>;
+
+async function start(settings: Record<string, string> = {}) {
+  root = await mkdtemp(join(tmpdir(), 'wp-backup-'));
+  t = await startTestApp({ env: settings });
+  env = {
+    NODE_ENV: 'test',
+    WP_SKIP_DOTENV: '1',
+    DATABASE_URL: testDatabaseUrl(),
+    STORAGE_DIR: t.config.storage.driver === 'fs' ? t.config.storage.dir : '',
+    BACKUP_FILES_DIR: root,
+    ...settings,
+  };
+  return t.app.get<StorageProvider>(STORAGE);
+}
+afterEach(async () => {
+  await t?.close();
+  if (root) await rm(root, { recursive: true, force: true });
+});
+
+function cli(args: string[], lists: Buffer[] = [], tail = Buffer.alloc(0), code = 0, secret = key) {
+  const result = spawnSync(
+    process.execPath,
+    ['--import', 'tsx', 'apps/api/src/modules/backup/files.cli.ts', ...args],
+    {
+      cwd: repoRoot(),
+      env,
+      input:
+        args[1] === '--plan' ? tail : Buffer.concat([frame(secret), ...lists.map(frame), tail]),
+      timeout: 30000,
+    },
+  );
+  expect(result.status, result.stderr.toString()).toBe(code);
+  for (const line of result.stderr.toString().trim().split('\n').filter(Boolean)) {
+    expect(line).toMatch(/^\{"[a-z]+":\d+(,"[a-z]+":\d+)*\}$/);
+  }
+  if (!['copy', 'finish', 'capabilities'].includes(args[0]!) && args[1] !== '--plan')
+    expect(result.stdout.length).toBe(0);
+  return result.stdout;
+}
+
+async function archive() {
+  // Use the test server's own tools: newer pg_restore can emit SETs an older server rejects.
+  const container = process.env.TEST_BACKUP_PG_CONTAINER;
+  if (container) {
+    const url = new URL(testDatabaseUrl());
+    const pg = (command: string, args: string[], input?: Buffer) =>
+      execFileSync(
+        'docker',
+        ['exec', '-i', container, command, '-U', decodeURIComponent(url.username), ...args],
+        { input, maxBuffer: 16 * 1024 * 1024 },
+      );
+    const dump = pg('pg_dump', ['-Fc', url.pathname.slice(1)]);
+    const sql = pg('pg_restore', ['--data-only', '--table=StoredFile', '-f', '-'], dump);
+    return { dump, sql, pg };
+  }
+  const rows = await t.db.storedFile.findMany();
+  const sql = Buffer.from(
+    [
+      'COPY public."StoredFile" ("storageKey", purpose, "studioId", "weddingId", "deletedAt", "expiresAt") FROM stdin;',
+      ...rows.map((r) =>
+        [r.storageKey, r.purpose, r.studioId, r.weddingId, r.deletedAt, r.expiresAt]
+          .map((v) => v ?? '\\N')
+          .join('\t'),
+      ),
+      '\\.',
+      '',
+    ].join('\n'),
+  );
+  return { dump: sql, sql, pg: undefined };
+}
+
+async function hashes(storage: StorageProvider) {
+  const result = new Map<string, string>();
+  for (const k of await storage.list()) result.set(k, digest(await storage.get(k)).sha256);
+  return result;
+}
+
+async function uploads() {
+  const f = await couple(t, 'backup@example.test');
+  await buyFull(t, f.weddingId, f.userId);
+  const image = await sharp({
+    create: { width: 600, height: 300, channels: 3, background: '#668899' },
+  })
+    .jpeg()
+    .toBuffer();
+  const media = t.app.get(SiteMedia);
+  const retired = await media.store(f.weddingId, 'site_photo', image);
+  await media.retire(retired);
+  const picture = await media.store(f.weddingId, 'site_photo', image);
+  const owner = await studio(t);
+  const user = await t.db.user.findUniqueOrThrow({ where: { id: owner.userId } });
+  const brand = t.app.get(BrandService);
+  await brand.setLogo(owner.studioId, user, image);
+  await brand.setLogo(owner.studioId, user, image);
+  const vendor = await t.db.vendor.create({ data: { weddingId: f.weddingId, name: 'Test' } });
+  const contracts = t.app.get(ContractsService);
+  const caller = {
+    context: { wedding: { id: f.weddingId } },
+    session: { user: { id: f.userId, name: 'Test' } },
+  } as Parameters<ContractsService['replace']>[0];
+  for (const suffix of ['old', 'new'])
+    await contracts.replace(caller, vendor.id, {
+      data: Buffer.from(`%PDF-1.7\n${suffix}\n%%EOF\n`),
+      name: 'test.pdf',
+    });
+  return { f, picture, retired, image, media };
+}
+
+async function roundTrip(
+  storage: StorageProvider,
+  hide?: (copy: string, versionId: string) => Promise<void>,
+) {
+  const { f, picture, retired, image, media } = await uploads();
+  const first = cli(['copy', stamp, deadline(), '0']);
+  expect(codec.decode(first).count).toBe(6);
+  const reused = cli(['copy', stamp, deadline(), '1'], [first]);
+  expect(codec.decode(reused).entries).toEqual(codec.decode(first).entries);
+  await media.store(f.weddingId, 'ai_image', image);
+  const { dump, sql, pg } = await archive();
+  const original = await hashes(storage);
+  await media.retire(picture);
+  await storage.deletePrefix(picture.storageKey.slice(0, picture.storageKey.lastIndexOf('/')));
+  const second = cli(['copy', stamp, deadline(), '1', '--second'], [first]);
+  const journal = Buffer.alloc(0);
+  const manifest = cli(['finish', stamp, ...facts(dump), ...facts(journal)], [second], sql);
+  const list = codec.decode(manifest);
+  expect(list).toMatchObject({ kind: 'manifest', count: 10, gone: 0 });
+  expect(list.entries.some((e) => e.key.includes(retired.id))).toBe(false);
+  expect(list.entries.filter((e) => e.key.includes(picture.id))).toHaveLength(4);
+  expect(list.entries.filter((e) => e.key.includes(picture.id))).toEqual(
+    codec.decode(first).entries.filter((e) => e.key.includes(picture.id)),
+  );
+  const one = list.entries[0]!;
+  if (hide) await hide(one.copy, one.versionId!);
+  const check = ['check', stamp, ...facts(dump), stamp, ...facts(journal)];
+  cli(check, [manifest]);
+  cli(check, [manifest], Buffer.alloc(0), 23, randomBytes(32));
+  cli(check, [second], Buffer.alloc(0), 23);
+
+  for (const k of await storage.list()) await storage.delete(k);
+  expect(await storage.list()).toEqual([]);
+  const expected = new Map(list.entries.map((e) => [e.key, original.get(e.key)]));
+  if (pg) {
+    // The old database retired the picture. The database loaded from the archive still names it.
+    const scratch = 'wp_files_' + randomUUID().replaceAll('-', '');
+    const target = new URL(testDatabaseUrl());
+    target.pathname = '/' + scratch;
+    await t.db.$executeRawUnsafe('CREATE DATABASE ' + scratch);
+    try {
+      pg('pg_restore', ['--exit-on-error', '-d', scratch], dump);
+      env.DATABASE_URL = target.href;
+      cli(['restore', stamp], [manifest]);
+      expect(await hashes(storage)).toEqual(expected);
+      env.DATABASE_URL = testDatabaseUrl();
+      cli(['recover']);
+      expect(await hashes(storage)).toEqual(
+        new Map([...expected].filter(([k]) => !k.includes(picture.id))),
+      );
+      env.DATABASE_URL = target.href;
+      cli(['restore', stamp], [manifest]);
+      cli(['recover']);
+    } finally {
+      env.DATABASE_URL = testDatabaseUrl();
+      await t.db.$executeRawUnsafe('DROP DATABASE ' + scratch);
+    }
+  } else {
+    await t.db.storedFile.update({ where: { id: picture.id }, data: { deletedAt: null } });
+    cli(['restore', stamp], [manifest]);
+    cli(['recover']);
+  }
+  expect(await hashes(storage)).toEqual(expected);
+
+  const later = await media.store(f.weddingId, 'site_photo', image);
+  await storage.put(one.key, randomBytes(50), 'application/octet-stream');
+  const before = await hashes(storage);
+  cli(['restore', stamp, '--rehearsal'], [manifest]);
+  expect(await hashes(storage)).toEqual(before);
+  cli(['restore', stamp], [manifest]);
+  expect(await hashes(storage)).toEqual(before);
+  expect(before.has(later.storageKey)).toBe(true);
+  cli(['recover']);
+
+  if (!hide) {
+    const path = join(root, one.copy.slice(6));
+    cli(['prune', '2'], [manifest, second.subarray(1)], Buffer.alloc(0), 23);
+    cli(check, [manifest]);
+    await truncate(path, 1);
+    cli([...check, '--allow-missing-files'], [manifest], Buffer.alloc(0), 20);
+    await rm(path);
+    cli(check, [manifest], Buffer.alloc(0), 20);
+    cli([...check, '--allow-missing-files'], [manifest]);
+    cli(['prune', '1'], [manifest]);
+  } else expect(await readdir(root)).toEqual([]);
+}
+
+it('backs up two live passes, restores the dump selection and preserves newer files', async () => {
+  const storage = await start();
+  expect(cli(['capabilities']).toString()).toBe('1\n');
+  const plan = Buffer.from(
+    'set 20291201T000000Z\nset 20291202T000000Z\npair 20291203T000000Z\nother 20300101T000000Z\n',
+  );
+  expect(
+    cli(
+      ['prune', '--plan', String(Date.parse('2030-01-31T00:00:00Z') / 1000)],
+      [],
+      plan,
+      0,
+      Buffer.alloc(0),
+    ).toString(),
+  ).toBe('0111\n');
+  const partial = cli(['copy', stamp, '1', '0'], [], Buffer.alloc(0), 22);
+  expect(codec.decode(partial).kind).toBe('unfinished');
+  await roundTrip(storage);
+}, 90000);
+
+const {
+  TEST_S3_ENDPOINT: endpoint,
+  TEST_S3_ACCESS_KEY_ID: accessKeyId,
+  TEST_S3_SECRET_ACCESS_KEY: secretAccessKey,
+} = process.env;
+it.skipIf(!endpoint || !accessKeyId || !secretAccessKey)(
+  'uses locked versions on a disposable MinIO even behind a delete marker',
+  async () => {
+    const client = new S3Client({
+      region: 'us-east-1',
+      endpoint,
+      forcePathStyle: true,
+      credentials: { accessKeyId: accessKeyId!, secretAccessKey: secretAccessKey! },
+    });
+    const source = randomUUID();
+    const Bucket = randomUUID();
+    try {
+      await client.send(new CreateBucketCommand({ Bucket: source }));
+      await client.send(new CreateBucketCommand({ Bucket, ObjectLockEnabledForBucket: true }));
+      await client.send(
+        new PutObjectLockConfigurationCommand({
+          Bucket,
+          ObjectLockConfiguration: {
+            ObjectLockEnabled: 'Enabled',
+            Rule: { DefaultRetention: { Mode: 'COMPLIANCE', Days: 27 } },
+          },
+        }),
+      );
+      const storage = await start({
+        STORAGE_DRIVER: 's3',
+        S3_ENDPOINT: endpoint!,
+        S3_BUCKET: source,
+        S3_ACCESS_KEY_ID: accessKeyId!,
+        S3_SECRET_ACCESS_KEY: secretAccessKey!,
+        BACKUP_S3_ENDPOINT: endpoint!,
+        BACKUP_S3_BUCKET: Bucket,
+        BACKUP_S3_ACCESS_KEY_ID: accessKeyId!,
+        BACKUP_S3_SECRET_ACCESS_KEY: secretAccessKey!,
+      });
+      await roundTrip(storage, async (Key, VersionId) => {
+        const result = await client.send(new GetObjectRetentionCommand({ Bucket, Key, VersionId }));
+        expect(result.Retention?.Mode).toBe('COMPLIANCE');
+        await client.send(new DeleteObjectCommand({ Bucket, Key }));
+      });
+    } finally {
+      client.destroy();
+    }
+  },
+  90000,
+);
