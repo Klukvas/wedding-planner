@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { readFileSync, existsSync } from 'node:fs';
-import { chmod, cp, readdir, rename, rm, stat, symlink } from 'node:fs/promises';
+import { chmod, cp, mkdir, readdir, rename, rm, stat, symlink } from 'node:fs/promises';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runner, server } from './script-fixtures.js';
@@ -122,6 +122,9 @@ describe('production setup', { timeout: 30_000 }, () => {
     expect(calls('s3://backup-bucket')).toEqual([
       expect.stringContaining('s3 cp --only-show-errors - ' + probe),
       expect.stringContaining('s3 cp --only-show-errors ' + probe + ' -'),
+    ]);
+    expect(calls('get-object ')).toEqual([
+      expect.stringContaining('--key db-00000000T000000Z.setup-check --version-id v1'),
     ]);
     expect(calls('delete-object')).toEqual([
       expect.stringMatching(/--key db-00000000T000000Z\.setup-check --version-id v1$/),
@@ -347,12 +350,12 @@ describe('production setup', { timeout: 30_000 }, () => {
     expect(await box.read('proc/swaps')).toContain('/swapfile');
   });
 
-  it('requires explicit consent and warns about backups for local files', async () => {
+  it('requires explicit consent for local storage', async () => {
     const box = await server(dirs);
     const input = [...box.answers.slice(0, 4), 'fs', 'true', ...box.answers.slice(10)];
     const result = await box.run(input);
     expect(result.ok, result.output).toBe(true);
-    expect(result.output).toContain('separate backup');
+    expect(result.output).not.toContain('separate backup');
     expect((await box.read(file)).includes('ALLOW_LOCAL_STORAGE=true')).toBe(true);
     expect(await box.read('calls')).not.toContain('files-bucket');
     await box.write(file, (await box.read(file)).replace('ALLOW_LOCAL_STORAGE=true', ''));
@@ -469,6 +472,7 @@ describe('production setup', { timeout: 30_000 }, () => {
     [{ LIFECYCLE: lifecycle({ Status: 'Disabled' }) }, 'within 29 days'],
     [{ S3_FAIL: 'get-bucket-lifecycle' }, 'lifecycle check'],
     [{ S3_FAIL: 'head-object' }, 'version check'],
+    [{ S3_FAIL: 'get-object ' }, 'read by version'],
     [{ DESTROY: 'any' }, 'can destroy a stored copy'],
     [{ DESTROY: 'bypass' }, 'can destroy a stored copy'],
     [{ DESTROY: 'InternalError' }, 'could not check that stored copies are protected'],
@@ -618,6 +622,7 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
+TimeoutStartSec=infinity
 WorkingDirectory=${box.root}
 Environment=HOME=/root ENV_FILE=${box.path(file)}
 ExecStart=${box.root}/scripts/backup/backup.sh
@@ -641,4 +646,21 @@ The test stand is ready: https://stand.example (the mailbox password is in ${box
   expect((await box.validate()).ok).toBe(false);
   expect((await box.run()).ok).toBe(false);
   expect(await box.read(file)).toBe(settings);
+});
+
+it('checks the stand backup under the receiver lock without waiting for a separate service', async () => {
+  const box = await server(dirs);
+  await mkdir(box.path('proc/self/fd'), { recursive: true });
+  await symlink(box.root, box.path('proc/self/fd/8'));
+  await box.write(
+    'scripts/deploy/deploy.sh',
+    '#!/bin/bash\nmkdir -p var/releases\necho "$1" >var/releases/current\n',
+  );
+  await mkdir(box.path('scripts/backup'));
+  await box.write('scripts/backup/backup.sh', '#!/bin/bash\necho "backup $*" >>calls\n', 0o755);
+  const result = await box.run([], { CI: '1' }, ['test-stand.sh', 'stand.example', 'r2']);
+  expect(result.ok, result.output).toBe(true);
+  const calls = await box.read('calls');
+  expect(calls).toContain('backup --installing r2');
+  expect(calls).not.toContain('systemctl start ');
 });

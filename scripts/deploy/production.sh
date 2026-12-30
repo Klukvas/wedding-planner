@@ -61,7 +61,7 @@ printf '%s\n' "$proof" >"$state/$tag.json.new"
 export RELEASE_DIGESTS
 RELEASE_MARKER=$release_marker scripts/deploy/deploy.sh "$tag"
 if [ -z "$current" ]; then
-  scripts/backup/backup.sh >"$state/first-backup.log" 2>&1 ||
+  scripts/backup/backup.sh --installing "$tag" >"$state/first-backup.log" 2>&1 ||
     die 'the release is live but its first backup failed. Check first-backup.log and retry backup.sh'
   echo 'First production backup completed'
 fi

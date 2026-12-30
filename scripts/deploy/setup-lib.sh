@@ -77,6 +77,7 @@ Requires=docker.service
 $condition
 [Service]
 Type=oneshot
+TimeoutStartSec=infinity
 WorkingDirectory=$PWD
 Environment=HOME=/root ENV_FILE=$ENV_FILE
 ExecStart=$command
@@ -105,8 +106,14 @@ UNIT
   elif [ "$changed" = yes ]; then
     systemctl daemon-reload
     # Once right away: a schedule that cannot work must not wait for the night to show it.
-    systemctl start "$unit.service" ||
-      fail "the site runs, but its backup does not: journalctl -u $unit.service"
+    # A service cannot inherit the receiver's lock. Check the same command directly under it.
+    if [ /proc/self/fd/8 -ef "$(dirname "$ENV_FILE")" ]; then
+      "$command" --installing "$(current_release "$(state_dir)" test)" ||
+        fail "the site runs, but its backup does not: retry backup.sh"
+    else
+      systemctl start "$unit.service" ||
+        fail "the site runs, but its backup does not: journalctl -u $unit.service"
+    fi
   fi
   rm -rf "$new"
   systemctl enable --quiet --now "$unit.timer"

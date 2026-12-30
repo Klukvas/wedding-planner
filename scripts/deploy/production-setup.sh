@@ -109,7 +109,6 @@ collect_settings() {
   case ${settings[STORAGE_DRIVER]} in
     s3) ask_bucket S3_ Files ;;
     fs)
-      echo 'Warning: local files need a separate backup. The database backup does not include them.' >&2
       ask ALLOW_LOCAL_STORAGE 'Type true to allow local storage' ;;
     *) invalid STORAGE_DRIVER ;;
   esac
@@ -215,9 +214,13 @@ check_storage() (
 
   # Tried as an attacker would, with and without the governance bypass. Only a refusal passes.
   check_locked() {
-    local version bypass
+    local version bypass bytes
     version=$(aws s3api head-object --bucket "$bucket" --key "$probe" --query VersionId --output text </dev/null) &&
       [[ $version =~ ^[A-Za-z0-9._~+=-]{1,1024}$ && $version != None && $version != null ]] || problem 'version check'
+    # A delete marker must not keep a restore from reading the version named in its manifest.
+    bytes=$(aws s3api get-object --bucket "$bucket" --key "$probe" --version-id "$version" \
+      --query ContentLength --output text /dev/null </dev/null) &&
+      [ "$bytes" = "${#sample}" ] || problem 'read by version'
     for bypass in '' --bypass-governance-retention; do
       if aws s3api delete-object --bucket "$bucket" --key "$probe" --version-id "$version" $bypass \
         </dev/null >/dev/null; then

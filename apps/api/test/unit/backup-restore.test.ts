@@ -5,7 +5,13 @@ import { join } from 'node:path';
 import type { Db } from '@wp/db';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Local } from '../../src/modules/backup/copies.js';
-import { Codec, digest, unfinished, type Manifest } from '../../src/modules/backup/format.js';
+import {
+  Codec,
+  NoRoom,
+  digest,
+  unfinished,
+  type Manifest,
+} from '../../src/modules/backup/format.js';
 import { missingCopies, recover, restore } from '../../src/modules/backup/restore.js';
 import { FsStorage } from '../../src/providers/storage/fs.js';
 
@@ -96,4 +102,25 @@ it('preflight detects truncation and recovery refuses a malformed record', async
   await writeFile(log(), 'journal/deletions.jsonl\n');
   await expect(recover(root, db, storage)).rejects.toThrow();
   expect(await readFile(log(), 'utf8')).toContain('journal');
+});
+
+it('reserves the missing bytes on the destination before downloading or writing', async () => {
+  await copies.put(entry, body);
+  const space = vi.fn().mockRejectedValue(new NoRoom());
+  const get = vi.spyOn(copies, 'get');
+  await expect(
+    restore({
+      db,
+      root,
+      copies,
+      codec,
+      manifest,
+      storage,
+      allowMissing: false,
+      destination: { space },
+    }),
+  ).rejects.toBeInstanceOf(NoRoom);
+  expect(space).toHaveBeenCalledWith(data.length);
+  expect(get).not.toHaveBeenCalled();
+  expect(await storage.list()).toEqual([]);
 });

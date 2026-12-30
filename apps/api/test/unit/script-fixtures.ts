@@ -69,6 +69,7 @@ cat /proc/$$/cmdline /proc/$PPID/cmdline >>"$root/argv"
 ps -ww -o args= -p "$$,$PPID" >>"$root/argv"
 case $tool in
   id) echo 0 ;;
+  chown) [ "$1" = 1000 ] ;;
   getent) exit 1 ;;
   docker)
     if [ "$DOCKER_HOST" = inherited ]; then exit 48; fi
@@ -106,6 +107,7 @@ case $tool in
             if [ "$LIFECYCLE" = none ]; then refuse NoSuchLifecycleConfiguration; fi
             if [ "$LIFECYCLE" ]; then echo "$LIFECYCLE"; else echo "$RULES"; fi ;;
           *head-object*) echo v1 ;;
+          *'get-object '*'--version-id v1 '*) wc -c <"$root/object" ;;
           *delete-object*)
             case $DESTROY in
               '') refuse AccessDenied ;;
@@ -164,6 +166,7 @@ export async function server(dirs: string[]) {
     'docker',
     'curl',
     'id',
+    'chown',
     'getent',
     'systemctl',
     'fallocate',
@@ -462,3 +465,11 @@ export function mappings(text: string): Node {
   };
   return block(0);
 }
+
+/** The release tests only need a worker that consumes stdin and returns nonempty lists. */
+export const fileWorker = `
+  *'files.cli.js capabilities') echo 1 ;;
+  *'files.cli.js copy '*) cat >/dev/null; echo unfinished ;;
+  *'files.cli.js finish '*) cat >/dev/null; echo manifest ;;
+  *'files.cli.js '*) cat >/dev/null ;;
+`;

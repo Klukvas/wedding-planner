@@ -2,6 +2,7 @@
 # Restores a dump and then replays the deletion journal, so deleted people stay deleted.
 # usage: scripts/backup/restore.sh <db-*.dump[.enc]> [journal-*.jsonl]
 #        add --yes to overwrite the live database (the application is stopped for a part of it)
+#        add --without-files for a dump with no manifest, --allow-missing-files for absent copies
 #        set RESTORE_DB=name, here or in the settings file, to rehearse into a scratch database
 # The newest journal next to the dump is used by default: it holds everything older ones do.
 #
@@ -11,15 +12,22 @@ set +x
 set -euo pipefail
 umask 077
 source "$(dirname "$0")/../deploy/lib.sh"
-lock_production
+lock_settings
 if [ "$stack_target" = production ]; then
   "$ROOT/scripts/deploy/production-check.sh"
 fi
 
 confirmed=no
+without=no
+missing=()
 files=()
 for argument in "$@"; do
-  if [ "$argument" = --yes ]; then confirmed=yes; else files+=("$argument"); fi
+  case $argument in
+    --yes) confirmed=yes ;;
+    --without-files) without=yes ;;
+    --allow-missing-files) missing=(--allow-missing-files) ;;
+    *) files+=("$argument") ;;
+  esac
 done
 dump=${files[0]:-}
 [ -f "$dump" ] || die "usage: restore.sh <dump> [journal] [--yes]"
@@ -47,21 +55,6 @@ key=$(env_value BACKUP_KEY_FILE)
 if [[ $dump == *.enc ]]; then
   [ -s "$key" ] || die "BACKUP_KEY_FILE is needed to read an encrypted dump; nothing was touched"
 fi
-# Starting the application again recreates Caddy from the present Compose file. On a host that
-# refuses its settings the site would stay down, so this is asked before anything is stopped. A
-# rehearsal never starts anything. The images of the release were found just above.
-if [ -z "$scratch" ]; then
-  check_proxy_settings "$IMAGE_TAG" ||
-    die 'nothing was restored and nothing was stopped. Use a server that allows this setting (README, Production) or release without it.'
-fi
-
-plain() {
-  if [[ $1 == *.enc ]]; then
-    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$key" -in "$1"
-  else
-    cat "$1"
-  fi
-}
 psql() { compose exec -T postgres psql -U wedding -d postgres -v ON_ERROR_STOP=1 -qtA "$@" </dev/null; }
 cli=apps/api/dist/modules/privacy
 
@@ -95,6 +88,37 @@ swapping=no
 committed=no
 finished=no
 replay_status=0
+manifest=
+writer=no
+
+# File lists belong to the dump, even when the operator selected a newer journal.
+check_files() {
+  local db_facts journal_facts db_bytes db_hash journal_bytes journal_hash journal_stamp
+  db_facts=$(archive_facts "$dump") && journal_facts=$(archive_facts "$journal") || return 1
+  read -r db_bytes db_hash <<<"$db_facts"
+  read -r journal_bytes journal_hash <<<"$journal_facts"
+  journal_stamp=${journal##*/}
+  journal_stamp=${journal_stamp#journal-}
+  frames "$list_key" "$manifest" |
+    file_cli check "$id" "$db_bytes" "$db_hash" "${journal_stamp%.jsonl}" "$journal_bytes" "$journal_hash" "${missing[@]}"
+}
+
+put_back() {
+  [ -n "$manifest" ] || return 0
+  local status=0
+  frames "$list_key" "$manifest" |
+    file_cli restore "$id" "$@" "${missing[@]}" || status=$?
+  if [ "$status" != 0 ]; then file_error "$status"; return 1; fi
+}
+
+finish_writer() {
+  [ "$writer" = yes ] || return 0
+  if ! recover_files; then
+    say "error: file recovery did not finish. Check the database and storage, then run backup.sh or restore.sh again."
+    return 1
+  fi
+  writer=no
+}
 
 on_copy() {
   DATABASE_URL="postgresql://wedding:$(env_value POSTGRES_PASSWORD)@postgres:5432/$target" \
@@ -127,6 +151,11 @@ on_exit() {
   rm -f "$current" "$notes" "$directory"/*"$stamp"*.partial
   [ "$status" != 0 ] && [ "$finished" = no ] || return 0
 
+  # A surviving replay or put-back must not race the rollback or recovery.
+  if [ "$writer" = yes ] && ! stop_writer; then
+    say "error: could not stop a restore container. Check Docker before retrying recovery."
+    return
+  fi
   if [ "$committed" = yes ]; then
     say "State: the restored database is live and the application started." \
       "Next, to finish:" "  $(run_command reconcile)"
@@ -175,6 +204,7 @@ on_exit() {
     drop "$target" ||
       say "Left behind, drop it: $(sql_command "DROP DATABASE \"$target\" WITH (FORCE)")"
   fi
+  finish_writer || true
   local application="was not stopped"
   if [ "$stopped" = yes ]; then
     if ! compose up -d --wait --no-build </dev/null; then
@@ -190,11 +220,71 @@ on_exit() {
     say "The database server does not answer: free its disk if that is full, then:" \
       "  $prefix up -d --wait postgres"
 }
-trap 'on_exit; remove_runs; [ -z "${log:-}" ] || [ "$log" = /dev/null ] || rm -f "$log"' EXIT
+cleanup() {
+  on_exit
+  remove_runs
+  # Also covers an uncertain swap or a committed restore that still needs recovery.
+  finish_writer
+  rm -f "$file_override"
+  [ -z "${log:-}" ] || [ "$log" = /dev/null ] || rm -f "$log"
+}
+trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 trap 'exit 141' PIPE
+
+if [ -n "$scratch" ]; then
+  prepare_file_worker || die "could not isolate rehearsal storage"
+else
+  mkdir -p "$directory"
+  stop_writer || die "could not stop containers of an interrupted restore. Check Docker"
+  if [ -e "$directory/files/restore.log" ]; then
+    if ! prepare_file_worker || ! select_file_worker || ! recover_files; then
+      die "file recovery did not finish. Check the database and storage before retrying"
+    fi
+  fi
+fi
+
+# Starting the application again recreates Caddy from the present Compose file. On a host that
+# refuses its settings the site would stay down, so this is asked before anything is stopped. A
+# rehearsal never starts anything. The images of the release were found just above.
+if [ -z "$scratch" ]; then
+  check_proxy_settings "$IMAGE_TAG" ||
+    die 'nothing was restored and nothing was stopped. Use a server that allows this setting (README, Production) or release without it.'
+fi
+
+id=${dump##*/}
+id=${id#db-}
+id=${id%.enc}
+id=${id%.dump}
+base=$(dirname "$dump")/files-$id.list
+for candidate in "$base" "$base.enc"; do
+  [ -e "$candidate" ] || [ -L "$candidate" ] || continue
+  [ -z "$manifest" ] && [ -f "$candidate" ] && [ ! -L "$candidate" ] ||
+    die "ambiguous or invalid file manifest; nothing was stopped"
+  manifest=$candidate
+done
+if [ -z "$manifest" ]; then
+  [ "$without" = yes ] || die "no file manifest. Add --without-files to restore only the database and journal. Missing uploads will not be recovered"
+  say "warning: restoring without files. Missing uploads will not be recovered"
+else
+  [ "$without" = no ] || die "--without-files is only for a dump with no manifest"
+  list_key=
+  if [[ $manifest == *.enc ]]; then
+    [ -n "$key" ] && [[ $dump == *.enc ]] || die "check BACKUP_KEY_FILE and the encrypted backup"
+    list_key=$key
+  elif [[ $dump == *.enc ]]; then
+    die "an encrypted dump needs an encrypted file manifest"
+  fi
+  if [ -z "$file_override" ]; then prepare_file_worker; fi
+  if [ -z "$file_tag" ]; then select_file_worker || exit 1; fi
+  if [ -z "$scratch" ]; then prepare_copies || die "cannot prepare the file backup directory"; fi
+  check_files || {
+    file_error "$?"
+    die "file check failed before stopping the application. Use --allow-missing-files only for missing copies"
+  }
+fi
 
 remove_unfinished_dumps
 psql -c 'SELECT 1' >/dev/null ||
@@ -245,16 +335,18 @@ if [ -n "$scratch" ]; then
   on_copy -e STORAGE_DRIVER=fs -e STORAGE_DIR=/tmp/replay \
     -e ALLOW_LOCAL_STORAGE=true -e REDIS_URL=redis://redis:6379/15 worker sh -c "$import_and_replay" <"$journal" ||
     die "the deletion journal could not be replayed"
+  put_back --rehearsal || die "the file copies could not be verified"
   echo "Restored into $scratch. The live database was not touched. Drop $scratch when done."
   finished=yes
   exit 0
 fi
 
-mkdir -p "$directory"
 current=$(mktemp)
 notes=$(mktemp)
 
 echo "The dump is good. Stopping the application and saving the live database."
+record_writer || die "could not record the restore run"
+writer=yes
 stopped=yes
 compose stop web api worker </dev/null || die "the application could not be stopped"
 # What the live system knows may be newer than any backup.
@@ -283,11 +375,14 @@ echo "Saved $saved. Replaying the deletion journal on the restored copy."
 [ "$replay_status" = 0 ] || [ "$replay_status" = 75 ] ||
   die "the deletion journal could not be replayed (exit $replay_status)"
 
+put_back || die "files could not be restored"
+
 echo "Putting the restored database in place of the live one."
 swapping=yes
 swap "$replaced" "$target" || die "the restored database could not take the place of the live one"
 compose up -d --wait --no-build </dev/null || die "the application did not start on the restored database"
 committed=yes
+finish_writer || exit 1
 drop "$replaced" ||
   say "warning: the previous database is still there, drop it:" \
     "  $(sql_command "DROP DATABASE \"$replaced\" WITH (FORCE)")"

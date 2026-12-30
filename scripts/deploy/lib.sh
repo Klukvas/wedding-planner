@@ -110,12 +110,9 @@ env_value() {
 
 compose_files=(-f "$ROOT/docker-compose.prod.yml")
 if [ "$stack_target" = test ]; then compose_files+=(-f "$ROOT/docker-compose.test.yml"); fi
+compose_prefix=()
 compose() {
-  docker compose --env-file "$ENV_FILE" "${compose_files[@]}" "$@"
-}
-
-lock_production() {
-  if [ "$stack_target" = production ]; then lock_settings; fi
+  "${compose_prefix[@]}" docker compose --env-file "$ENV_FILE" "${compose_files[@]}" "$@"
 }
 
 # Where deploy.sh records what is running.
@@ -239,12 +236,12 @@ backup_dir() {
 # BACKUP_KEY_FILE is set, and prints the name. The name is given only to a dump that was read back
 # whole; with a key no plain data reaches the disk. A subshell, so that the lock goes with it.
 dump_database() (
-  target=$1
+  destination=$1
   key=$(env_value BACKUP_KEY_FILE)
-  [ -z "$key" ] || target=$target.enc
-  partial=$target.partial
+  [ -z "$key" ] || destination=$destination.enc
+  partial=$destination.partial
   # Held while writing: see remove_unfinished_dumps.
-  exec 9>>"$(dirname "$target")/.dump.lock" && flock -s 9 || return 1
+  exec 9>>"$(dirname "$destination")/.dump.lock" && flock -s 9 || return 1
   # Unlogged tables hold only previews of guest lists, which must not outlive their half hour.
   dump() { compose exec -T postgres pg_dump -U wedding -Fc --no-unlogged-table-data wedding </dev/null; }
   # A dump that cannot be read to the end cannot be restored either.
@@ -254,19 +251,20 @@ dump_database() (
       openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$key" -in "$partial" | check
   else
     dump >"$partial" && check <"$partial"
-  fi && mv "$partial" "$target" || {
-    rm -f "$partial"
-    return 1
+  fi && mv "$partial" "$destination" && {
+    printf '%s' "$destination"
+    return
   }
-  printf '%s' "$target"
+  rm -f "$partial"
+  return 1
 )
 
 # Removes what a killed run left of a dump: it may hold the data unencrypted. Writers hold the
 # lock shared, so whoever gets it whole knows that nobody is writing one.
 remove_unfinished_dumps() (
-  directory=$(backup_dir)
-  [ -d "$directory" ] && exec 9>>"$directory/.dump.lock" && flock -n 9 || return 0
-  for file in "$directory"/*.dump.partial "$directory"/*.dump.enc.partial; do
+  folder=$(backup_dir)
+  [ -d "$folder" ] && exec 9>>"$folder/.dump.lock" && flock -n 9 || return 0
+  for file in "$folder"/*.dump.partial "$folder"/*.dump.enc.partial; do
     [ -e "$file" ] || continue
     if rm -f "$file"; then
       echo "warning: removed the unfinished dump of an interrupted run: ${file##*/}" >&2
@@ -281,12 +279,18 @@ run_label=wedding.script-run=$(date -u +%s)-$$
 run_once() { compose run --rm -T --no-deps --label "$run_label" "$@"; }
 # A run interrupted while its container was being created leaves it behind, stopped.
 remove_runs() {
-  local id
-  for id in $(docker ps -aq --filter "label=$run_label"); do
-    # --rm may be removing it at the same moment.
-    docker rm -f "$id" >/dev/null 2>&1 || ! docker inspect "$id" >/dev/null 2>&1 ||
+  local id ids failed=0
+  ids=$(docker ps -aq --filter "label=${1:-$run_label}") || return 1
+  for id in $ids; do
+    docker rm -f "$id" >/dev/null 2>&1 && continue
+    # --rm may have won the race. A failed listing is not evidence that the writer stopped.
+    ids=$(docker ps -aq --filter "label=${1:-$run_label}") || return 1
+    if grep -Fxq "$id" <<<"$ids"; then
       echo "warning: a container of this run is left, remove it: docker rm -f $id" >&2
+      failed=1
+    fi
   done
+  return "$failed"
 }
 
 require_key_file() {
@@ -411,4 +415,146 @@ recovery_failed() {
   echo 'ERROR: recovery failed. Check the server immediately.' >&2
   echo 'ERROR: recovery failed. Check the server immediately.' >&3
   exit 1
+}
+
+# Only one-off workers get this override. The live worker needs room for Chromium; file transfers
+# are sequential. A rehearsal must not even mount the live volume or inherit its S3 credentials.
+file_override=
+file_tag=
+file_deadline=
+prepare_file_worker() {
+  file_override=$(mktemp) || return 1
+  printf 'services:\n  worker:\n    mem_limit: 512m\n' >"$file_override" || return 1
+  if [ -n "${scratch:-}" ]; then
+    cat >>"$file_override" <<'YAML' || return 1
+    volumes:
+      - type: tmpfs
+        target: /data/storage
+    environment:
+      STORAGE_DRIVER: fs
+      STORAGE_DIR: /tmp/replay
+      ALLOW_LOCAL_STORAGE: 'true'
+      S3_ENDPOINT: ''
+      S3_BUCKET: ''
+      S3_ACCESS_KEY_ID: ''
+      S3_SECRET_ACCESS_KEY: ''
+YAML
+    compose_files+=(-f "$file_override")
+  fi
+}
+
+prepare_copies() {
+  local path=$directory/files
+  [ ! -L "$path" ] && mkdir -p "$path" && chmod 700 "$path" || return 1
+  [ "$(stat -c %u "$path")" = 1000 ] || chown 1000 "$path"
+}
+
+# Keep Compose diagnostics (which can include settings) out of the log. Only the CLI's counters
+# are public. Forward credentials by name, and only to commands that need the backup bucket.
+file_cli() {
+  local compose_files=("${compose_files[@]}") args=() name value mode=rw compose_prefix=() seconds
+  if [ -n "$file_deadline" ]; then
+    # The CLI needs a few seconds after cancellation to drain the unfinished list. Bound a
+    # stuck image start or a worker that never reaches its own deadline check too.
+    seconds=$((file_deadline - $(date +%s)))
+    [ "$seconds" -gt 0 ] || return 22
+    compose_prefix=(timeout -k 5 "$((seconds + 5))")
+  fi
+  [ -n "${scratch:-}" ] || compose_files+=(-f "$file_override")
+  case $1 in
+    copy|check|restore)
+      for name in BACKUP_S3_{BUCKET,ENDPOINT,REGION,ACCESS_KEY_ID,SECRET_ACCESS_KEY}; do
+        value=$(env_value "$name") || return 1
+        local -x "$name=$value"
+        args+=(-e "$name")
+      done ;;
+  esac
+  if [ "$1" = restore ]; then
+    local -x DATABASE_URL
+    DATABASE_URL="postgresql://wedding:$(env_value POSTGRES_PASSWORD)@postgres:5432/$target"
+    args+=(-e DATABASE_URL)
+  fi
+  if [ "$1" != capabilities ]; then
+    if [ -n "${scratch:-}" ] || [ "$1" = check ]; then mode=ro; fi
+    args+=(-v "$directory/files:/backup/files:$mode" -e BACKUP_FILES_DIR=/backup/files)
+  fi
+  {
+    IMAGE_TAG=$file_tag run_once "${args[@]}" worker node apps/api/dist/modules/backup/files.cli.js "$@" \
+      2>&1 1>&5 | LC_ALL=C sed -nE '/^\{"[a-z]+":[0-9]+(,"[a-z]+":[0-9]+)*\}$/p' >&2
+  } 5>&1
+}
+
+select_file_worker() {
+  local tag answer
+  for tag in "$IMAGE_TAG" "${installing:-}"; do
+    [ -n "$tag" ] && [ "$tag" != "$file_tag" ] || continue
+    file_tag=$tag
+    if [ "$tag" != "$IMAGE_TAG" ]; then
+      (require_images "$tag" worker) 2>/dev/null || continue
+    fi
+    if answer=$(file_cli capabilities </dev/null) && [ "$answer" = 1 ]; then
+      [ "$tag" = "$IMAGE_TAG" ] || echo "The release being installed will back up files"
+      return 0
+    fi
+  done
+  file_tag=
+  echo "error: no compatible file backup tool in the available worker images" >&2
+  return 1
+}
+
+# Binary frames: a decimal length, a newline, and exactly that many bytes. Never put the key
+# or the contents of a list in shell variables. Even an empty key frame is required.
+frames() {
+  local path bytes
+  for path in "$@"; do
+    if [ -z "$path" ]; then printf '0\n' || return 1; continue; fi
+    bytes=$(wc -c <"$path") && printf '%s\n' "$bytes" && cat "$path" || return 1
+  done
+}
+
+archive_facts() {
+  local hash bytes
+  bytes=$(wc -c <"$1") && hash=$(sha256sum <"$1") || return 1
+  printf '%s %s' "$bytes" "${hash%% *}"
+}
+
+plain() {
+  if [[ $1 == *.enc ]]; then
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass "file:$key" -in "$1"
+  else
+    cat "$1"
+  fi
+}
+
+file_error() {
+  case $1 in
+    21) echo 'error: not enough room on disk for the files' ;;
+    22) echo 'error: file backup time limit reached. Run backup.sh by hand to resume' ;;
+    23) echo 'error: invalid file list or archive. Check BACKUP_KEY_FILE, dump and journal' ;;
+    *) echo 'error: file operation failed. Check storage, database and file copies' ;;
+  esac >&2
+}
+
+# The host records the label before starting a writer. The worker's restore.log may not exist yet
+# when the host dies. Stop that exact run before looking for the log or changing databases.
+record_writer() {
+  printf '%s\n' "$run_label" >"$directory/.restore-run.new" &&
+    mv -T "$directory/.restore-run.new" "$directory/.restore-run" &&
+    sync -f "$directory"
+}
+
+stop_writer() {
+  local label
+  [ -f "$directory/.restore-run" ] || return 0
+  IFS= read -r label <"$directory/.restore-run" &&
+    [[ $label =~ ^wedding[.]script-run=[0-9]+-[0-9]+$ ]] &&
+    remove_runs "$label"
+}
+
+recover_files() {
+  stop_writer || return 1
+  if [ -e "$directory/files/restore.log" ]; then
+    [ -n "$file_tag" ] && record_writer && file_cli recover </dev/null || return 1
+  fi
+  rm -f "$directory/.restore-run"
 }
