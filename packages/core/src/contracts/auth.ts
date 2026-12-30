@@ -1,6 +1,7 @@
 import { LIMITS } from '@wp/config/limits';
 import { z } from 'zod';
 import { emailSchema, idSchema, localeSchema, nameSchema } from './common.js';
+import type { Acceptance } from './legal-documents.js';
 
 const newPassword = z.string().min(LIMITS.passwordMinLength).max(LIMITS.passwordMaxLength);
 const emailToken = z.string().min(20).max(200);
@@ -10,6 +11,8 @@ export const registerSchema = z.object({
   password: newPassword,
   name: nameSchema,
   locale: localeSchema,
+  // Only the service knows whether to validate this or ignore it, including from old tabs.
+  acceptance: z.unknown().optional(),
 });
 export const loginSchema = z.object({
   email: emailSchema,
@@ -27,7 +30,9 @@ export const updateProfileSchema = z
   .object({ name: nameSchema.optional(), locale: localeSchema.optional() })
   .refine((value) => value.name !== undefined || value.locale !== undefined, 'empty_update');
 
-export type RegisterInput = z.input<typeof registerSchema>;
+export type RegisterInput = Omit<z.input<typeof registerSchema>, 'acceptance'> & {
+  acceptance?: Acceptance;
+};
 export type LoginInput = z.input<typeof loginSchema>;
 export type ResetPasswordInput = z.input<typeof resetPasswordSchema>;
 export type UpdateProfileInput = z.input<typeof updateProfileSchema>;

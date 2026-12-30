@@ -10,6 +10,7 @@ export const FEATURE_DEFAULTS = {
   studioBranding: true,
   aiAssistant: true,
   annualBilling: false,
+  legalDocuments: false,
 } as const;
 
 export type FeatureKey = keyof typeof FEATURE_DEFAULTS;
@@ -36,7 +37,7 @@ export function getFeatures(env: Record<string, string | undefined> = process.en
     const name = featureEnvName(key);
     const raw = env[name]?.trim().toLowerCase();
     const value = raw ? SWITCH[raw] : FEATURE_DEFAULTS[key];
-    if (value === undefined) invalid.push(name);
+    if (typeof value !== 'boolean') invalid.push(name);
     else out[key] = value;
   }
   if (invalid.length > 0) {

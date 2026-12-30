@@ -14,6 +14,8 @@ export const ERROR_STATUS = {
   not_found: 404,
   conflict: 409,
   email_taken: 409,
+  terms_required: 400,
+  documents_changed: 409,
   subdomain_taken: 409,
   stale_version: 409,
   seat_taken: 409,

@@ -8,6 +8,7 @@ import { LanguageRow } from '@/components/shell/language-row';
 import { Wordmark } from '@/components/ui/wordmark';
 import { ClientMessages } from '@/i18n/client-messages';
 import { AppProviders } from '@/lib/query/providers';
+import { legalDocuments } from '@/lib/server/legal-documents';
 import { sales } from '@/lib/server/sales';
 import { currentUser } from '@/lib/server/session';
 
@@ -20,7 +21,11 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function JoinPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const [me, { studioAccess }] = await Promise.all([currentUser(), sales()]);
+  const [me, { studioAccess }, documents] = await Promise.all([
+    currentUser(),
+    sales(),
+    legalDocuments(),
+  ]);
   const locale = (await getLocale()) as Locale;
   return (
     <ClientMessages namespaces={['access', 'auth']}>
@@ -35,6 +40,7 @@ export default async function JoinPage({ params }: { params: Promise<{ token: st
           <AppProviders signedIn={Boolean(me)}>
             <JoinScreen
               token={token}
+              documents={documents}
               linkState={studioAccess}
               account={
                 me && {

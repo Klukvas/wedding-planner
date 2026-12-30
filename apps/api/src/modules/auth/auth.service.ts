@@ -1,11 +1,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { LIMITS } from '@wp/config/limits';
 import type { Locale } from '@wp/config/locales';
-import type { MeResponse, SessionDto, UserDto } from '@wp/core/contracts/auth';
+import type { MeResponse, registerSchema, SessionDto, UserDto } from '@wp/core/contracts/auth';
+import { acceptanceSchema } from '@wp/core/contracts/legal-documents';
 import { AppError } from '@wp/core/errors';
 import { hashPassword, verifyPassword } from '@wp/core/password';
 import { hashToken, randomSecret } from '@wp/core/tokens';
 import { Prisma, type Db, type EmailTokenType, type User } from '@wp/db';
+import type { z } from 'zod';
 import { Csrf } from '../../access/csrf.js';
 import { Sessions } from '../../access/sessions.js';
 import type { AppConfig } from '../../config/env.js';
@@ -51,16 +53,41 @@ export class AuthService {
     };
   }
 
-  async register(input: {
-    email: string;
-    password: string;
-    name: string;
-    locale: Locale;
-  }): Promise<User> {
+  private registrationDocuments(locale: Locale, acceptance: unknown) {
+    const documents = this.config.legalDocuments;
+    if (!documents) return {};
+    if (acceptance == null) throw new AppError('terms_required');
+
+    const shown = acceptanceSchema.safeParse(acceptance);
+    const current = documents[locale];
+    if (
+      !shown.success ||
+      shown.data.locale !== locale ||
+      shown.data.termsVersion !== current.termsVersion ||
+      shown.data.privacyVersion !== current.privacyVersion
+    ) {
+      throw new AppError('documents_changed');
+    }
+    return {
+      termsAcceptedAt: new Date(),
+      termsAcceptedLocale: locale,
+      termsVersion: current.termsVersion,
+      privacyNoticeVersion: current.privacyVersion,
+    };
+  }
+
+  async register(input: z.output<typeof registerSchema>): Promise<User> {
+    const documents = this.registrationDocuments(input.locale, input.acceptance);
     const passwordHash = await hashPassword(input.password);
     try {
       const user = await this.db.user.create({
-        data: { email: input.email, name: input.name, locale: input.locale, passwordHash },
+        data: {
+          email: input.email,
+          name: input.name,
+          locale: input.locale,
+          passwordHash,
+          ...documents,
+        },
       });
       await this.sendVerification(user);
       return user;

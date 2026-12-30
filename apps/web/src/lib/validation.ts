@@ -8,7 +8,8 @@ export type FieldProblem =
   | 'passwordRequired'
   | 'passwordShort'
   | 'nameRequired'
-  | 'studioRequired';
+  | 'studioRequired'
+  | 'termsRequired';
 
 export function checkEmail(value: string): FieldProblem | null {
   const email = value.trim();

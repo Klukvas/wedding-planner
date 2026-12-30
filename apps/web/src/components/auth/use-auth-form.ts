@@ -1,13 +1,18 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { LIMITS } from '@wp/config/limits';
 import type { FieldProblem } from '@/lib/validation';
 import type { ApiError } from '@/lib/api/client';
 import { useErrorText } from '@/lib/query/use-error-text';
 
 type Problems = Record<string, FieldProblem | null>;
+
+export function focusInView(target: HTMLElement | null) {
+  target?.focus();
+  target?.scrollIntoView({ block: 'nearest' });
+}
 
 /**
  * Uncontrolled form, so password managers and autofill work untouched. Checks run on submit
@@ -16,19 +21,34 @@ type Problems = Record<string, FieldProblem | null>;
 export function useAuthForm(options: {
   check: (data: FormData) => Problems;
   send: (data: FormData) => Promise<void>;
+  revealInvalidField?: boolean;
   /** Field to return to after the server refused. */
   focusOnFailure?: string;
 }) {
   const t = useTranslations('auth.errors');
   const errorText = useErrorText();
   const form = useRef<HTMLFormElement>(null);
+  const failureRef = useRef<HTMLDivElement>(null);
   const [problems, setProblems] = useState<Problems>({});
   const [failure, setFailure] = useState<{ code: ApiError['code']; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const focus = (name: string) => {
+  useEffect(() => {
+    if (failure) focusInView(failureRef.current);
+  }, [failure]);
+
+  const focus = (name: string, revealField = false) => {
     const control = form.current?.elements.namedItem(name);
-    if (control instanceof HTMLInputElement) control.focus();
+    if (!(control instanceof HTMLInputElement)) return;
+    control.focus();
+    if (revealField) {
+      // Wait for the error to render before scrolling the label and message into view.
+      requestAnimationFrame(() => {
+        if (document.activeElement !== control) return;
+        const field = control.labels?.[0]?.closest('div') ?? control;
+        field.scrollIntoView({ block: 'nearest' });
+      });
+    }
   };
 
   const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
@@ -39,7 +59,7 @@ export function useAuthForm(options: {
     setProblems(found);
     setFailure(null);
     const first = Object.keys(found).find((name) => found[name]);
-    if (first) return focus(first);
+    if (first) return focus(first, options.revealInvalidField);
     setBusy(true);
     try {
       await options.send(data);
@@ -56,6 +76,7 @@ export function useAuthForm(options: {
   const field = (name: string) => {
     const problem = problems[name];
     return {
+      className: options.revealInvalidField && problem ? 'scroll-my-2' : undefined,
       error: problem ? t(problem, { min: LIMITS.passwordMinLength }) : undefined,
     };
   };
@@ -76,6 +97,7 @@ export function useAuthForm(options: {
     },
     field,
     failure,
+    failureRef,
     busy,
     setBusy,
   };
