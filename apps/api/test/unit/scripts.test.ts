@@ -46,9 +46,9 @@ if command == 'check' and args[0] == '--journals':
     if dump: args = args[3:]
     joined = {}
     for i, stamp in enumerate(args):
-        if stamp == '-' or stamp.startswith('?'):
+        if stamp.startswith(('-', '?')):
             journal = frame()
-            if stamp == '-' and not set(journal.splitlines()).issuperset(joined): sys.exit(23)
+            if stamp.startswith('-') and not set(journal.splitlines()).issuperset(joined): sys.exit(23)
         else:
             key = frame()
             if key: assert key == (root / 'key').read_bytes()
@@ -139,7 +139,9 @@ fi
 # What the live database name holds, and whether the application runs.
 case "$*" in
   *'RENAME TO "wedding_replaced_'*) echo new >"$state/live"; touch "$state/replaced"; rm "$state/temporary" ;;
-  *'ALTER DATABASE "wedding_replaced_'*) echo old >"$state/live"; rm "$state/replaced"; touch "$state/temporary" ;;
+  *'ALTER DATABASE "wedding_replaced_'*)
+    [ -z "$FAIL_REVERSE" ] || exit 1
+    echo old >"$state/live"; rm "$state/replaced"; touch "$state/temporary" ;;
   *'CREATE DATABASE "wedding_restore_'*) touch "$state/temporary" ;;
   *'DROP DATABASE'*'"wedding_restore_'*) rm -f "$state/temporary" ;;
   *'DROP DATABASE'*'"wedding_replaced_'*) rm -f "$state/replaced" ;;
@@ -161,7 +163,10 @@ case "$*" in
   *'pg_dump'*) [ -z "\${DUMP_FAILS:-}" ] && echo 'PGDMP secret-row' ;;
   *'pg_restore --data-only --table=StoredFile -f -'*) cat >/dev/null; echo table ;;
   *'files.cli.js capabilities') [ "$OLD_WORKER" != "$IMAGE_TAG" ] || exit 1; echo 1 ;;
-  *'files.cli.js capabilities --journal-limit') echo ${MAX_JOURNAL_BYTES} ;;
+  *'files.cli.js capabilities --journal-limit') [ "$NO_LIMIT" != "$IMAGE_TAG" ] || exit 1; echo ${MAX_JOURNAL_BYTES} ;;
+  *'files.cli.js capabilities --restore')
+    [ "$OLD_WORKER" != "$IMAGE_TAG" ] || exit 1
+    if [ "$NO_LIMIT" = "$IMAGE_TAG" ]; then echo 1; else echo 1 ${MAX_JOURNAL_BYTES}; fi ;;
   *'files.cli.js expire') [[ "$DATABASE_URL" == */wedding_restore_* ]] ;;
   *'files.cli.js recover') rm -f "$state/backups/files/restore.log" ;;
   *'files.cli.js '*)
@@ -531,7 +536,7 @@ exec /usr/bin/mv "$@"
     expect(result.ok, result.output).toBe(true);
     const calls = await box.calls();
     const tool = calls.filter((line) => line.includes('files.cli.js'));
-    expect(tool.filter((line) => line.endsWith('capabilities'))).toHaveLength(2);
+    expect(tool.filter((line) => line.endsWith('capabilities --restore'))).toHaveLength(2);
     expect(tool.slice(1).every((line) => line.startsWith('tag=r1 '))).toBe(true);
     const steps = [
       'files.cli.js copy',
@@ -673,15 +678,13 @@ exec /bin/rm "$@"
     for (const result of results) expect(result.ok, result.output).toBe(true);
     const calls = (await box.calls()).filter((line) => line.includes('files.cli.js'));
     expect(calls.map((line) => line.split('files.cli.js ')[1]!.split(' ')[0])).toEqual(
-      Array(2)
-        .fill(['capabilities', 'recover', 'copy', 'copy', 'capabilities', 'finish', 'prune'])
-        .flat(),
+      Array(2).fill(['capabilities', 'recover', 'copy', 'copy', 'finish', 'prune']).flat(),
     );
     const limit = Number(calls[2]!.match(/copy \S+ (\d+)/)![1]);
     expect(limit).toBeGreaterThanOrEqual(start + 18000);
     expect(limit).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 18000);
     expect(Number(calls[3]!.split(' ').at(-3))).toBeGreaterThanOrEqual(limit);
-    expect(calls[5]!.split(' ').at(-1)).toBe(calls[3]!.split(' ').at(-3));
+    expect(calls[4]!.split(' ').at(-1)).toBe(calls[3]!.split(' ').at(-3));
   });
 
   it('run the deployed release, whatever tag the caller carries', async () => {
@@ -1198,6 +1201,15 @@ exec /bin/cat "$@"
     expect(await box.world()).toEqual(untouched);
   });
 
+  it('refuses an oversized live union even when both inputs fit', async () => {
+    const box = await journals();
+    const result = await box.restore({ JOURNAL_BYTES: String(MAX_JOURNAL_BYTES) });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('the joined live deletion journal is too large');
+    expect((await box.calls()).join(' ')).not.toMatch(/journal.cli.js import|RENAME TO/);
+    expect(await box.world()).toEqual(untouched);
+  });
+
   it('names a damaged failed-step journal when its readable erasure would be lost', async () => {
     const box = await journals();
     await rm(box.list);
@@ -1438,6 +1450,35 @@ exec /bin/cat "$@"
       );
     },
   );
+
+  it.each(['FAIL_REVERSE', 'SERVER_DIES'])(
+    'defers file recovery until the previous database is back after %s',
+    async (fault) => {
+      const box = await prepared();
+      const result = await box.restore({ FAIL_AT: 'up -d --wait', [fault]: '1' });
+      expect(result.ok).toBe(false);
+      expect(await box.world()).toMatchObject({ live: 'new', replaced: true, app: 'down' });
+      expect(await box.list()).toContain('.restore-run');
+      expect(await readFile(join(box.backups, 'files/restore.log'), 'utf8')).toBe('intent');
+      expect(
+        (await box.calls()).filter((line) => line.includes('files.cli.js recover')),
+      ).toHaveLength(1);
+      expect(result.output).toMatch(
+        /RENAME TO wedding[\s\S]*ENV_FILE=.*backup\.sh[\s\S]*up -d --wait --no-build/,
+      );
+    },
+  );
+
+  it('skips a format-compatible worker without the journal limit before recovery', async () => {
+    const box = await prepared();
+    await writeFile(join(box.root, 'releases/previous'), 'r1\n');
+    const result = await box.restore({ NO_LIMIT: 'r2' });
+    expect(result.ok, result.output).toBe(true);
+    const calls = (await box.calls()).filter((line) => line.includes('files.cli.js'));
+    expect(calls.filter((line) => line.includes('capabilities'))).toHaveLength(2);
+    expect(calls[0]).toMatch(/^tag=r2 .*capabilities --restore/);
+    expect(calls.slice(1).every((line) => line.startsWith('tag=r1 '))).toBe(true);
+  });
 
   it.each(['restore', 'backup'])(
     'uses the previous local worker for interrupted recovery during %s',

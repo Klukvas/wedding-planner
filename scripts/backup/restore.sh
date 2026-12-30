@@ -130,6 +130,12 @@ say() { printf '%s\n' "$@" >&2; }
 # A step may have these redirected when it is interrupted.
 exec 3>&1 4>&2
 
+recover_and_restart_commands() {
+  say "Recover recorded writes before restarting:" \
+    "  ENV_FILE=$(printf '%q' "$ENV_FILE") $(printf '%q' "$ROOT/scripts/backup/backup.sh")" \
+    "  $start_command"
+}
+
 # Never reverse a swap while a writer may still be running. The operator can follow
 # the same sequence once Docker answers, even if the database was unreachable too.
 writer_recovery_commands() {
@@ -162,9 +168,7 @@ writer_recovery_commands() {
     say "With the previous database under 'wedding', remove the temporary copy:" \
       "  $(sql_command "DROP DATABASE IF EXISTS \"$target\" WITH (FORCE)")"
   fi
-  say "Recover recorded writes before restarting:" \
-    "  ENV_FILE=$(printf '%q' "$ENV_FILE") $(printf '%q' "$ROOT/scripts/backup/backup.sh")" \
-    "  $start_command"
+  recover_and_restart_commands
 }
 
 # Whatever ended the script: put the live database and the application back, and say where
@@ -215,6 +219,7 @@ on_exit() {
     swapped=
     if [ "$swapping" = yes ] &&
       ! swapped=$(psql -c "SELECT 1 FROM pg_database WHERE datname = '$replaced'"); then
+      writer=deferred
       say "State: the database server does not answer. 'wedding' is a whole database, old or new;" \
         "if $replaced is listed, it is the previous one. The application may be stopped." \
         "Next: start the server, then look:" \
@@ -223,8 +228,8 @@ on_exit() {
         "  $prefix stop web api worker" \
         "  and only if 'wedding' is listed too:" \
         "  $(sql_command "ALTER DATABASE wedding RENAME TO \"$target\"")" \
-        "  $(sql_command "ALTER DATABASE \"$replaced\" RENAME TO wedding")" \
-        "In either case, then start the application:" "  $start_command"
+        "  $(sql_command "ALTER DATABASE \"$replaced\" RENAME TO wedding")"
+      recover_and_restart_commands
       return
     fi
     if [ "$swapped" = 1 ]; then
@@ -232,11 +237,12 @@ on_exit() {
       compose stop web api worker
       stopped=yes
       if ! swap "$target" "$replaced"; then
+        writer=deferred
         say "State: 'wedding' is the restored database, the previous one is $replaced; the application is stopped." \
           "Next, to put the previous one back:" \
           "  $prefix up -d --wait postgres" \
-          "  $(sql_command "ALTER DATABASE wedding RENAME TO \"$target\"; ALTER DATABASE \"$replaced\" RENAME TO wedding")" \
-          "  $start_command"
+          "  $(sql_command "ALTER DATABASE wedding RENAME TO \"$target\"; ALTER DATABASE \"$replaced\" RENAME TO wedding")"
+        recover_and_restart_commands
         return
       fi
     fi
@@ -262,7 +268,7 @@ on_exit() {
 cleanup() {
   on_exit
   if [ "$writer" != blocked ]; then remove_runs; fi
-  # Also covers an uncertain swap or a committed restore that still needs recovery.
+  # Retry recovery unless the writer is blocked or the database choice is still pending.
   finish_writer
   rm -f "$file_override" "$storage_override" 2>/dev/null
   [ -z "${log:-}" ] || [ "$log" = /dev/null ] || rm -f "$log" 2>/dev/null
@@ -275,8 +281,6 @@ trap 'exit 141' PIPE
 
 prepare_file_worker 2>/dev/null || die "could not prepare the file worker"
 select_file_worker restore || exit 1
-journal_limit=$(file_cli capabilities --journal-limit </dev/null) &&
-  [[ $journal_limit =~ ^[1-9][0-9]*$ ]] || die "cannot determine the deletion journal size limit"
 
 check_journal_size() {
   local bytes
@@ -398,7 +402,7 @@ join_journals() {
   done
   if [ -z "$selected_list" ]; then
     say "warning: the selected deletion journal could not be verified. Download files-$journal_stamp.list.enc from the bucket to check it."
-    ids+=(-)
+    if [[ $journal_stamp =~ $stamp_pattern ]]; then ids+=("-$journal_stamp"); else ids+=(-); fi
     unlisted+=("$journal")
   fi
   for path in "${later[@]}"; do
@@ -505,7 +509,8 @@ dump_database "$directory/before-restore-$stamp.dump" "$key" </dev/null >/dev/nu
 
 echo "Saved the live database. Replaying the deletion journal on the restored copy."
 frames "" "$replay" "$current" | file_cli check --live | cat 2>/dev/null >"$notes" ||
-  die "the live deletion journal could not be checked against the backup"
+  die "the live deletion journal could not be checked against the backup (journal/deletions.jsonl)"
+check_journal_size "$notes" "the joined live deletion journal"
 on_copy worker sh -c "$import_and_replay" 2>/dev/null <"$notes" || replay_status=$?
 # 75: the database is done, only the storage did not confirm every removal.
 [ "$replay_status" = 0 ] || [ "$replay_status" = 75 ] ||

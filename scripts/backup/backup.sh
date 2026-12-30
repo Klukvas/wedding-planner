@@ -208,13 +208,11 @@ first_pass() {
 }
 
 finish_files() {
-  local db_facts journal_facts db_bytes db_hash journal_bytes journal_hash journal_limit
+  local db_facts journal_facts db_bytes db_hash journal_bytes journal_hash
   copy_files --second || return $?
   db_facts=$(archive_facts "$dump") && journal_facts=$(archive_facts "$journal") || return 1
   read -r db_bytes db_hash <<<"$db_facts"
   read -r journal_bytes journal_hash <<<"$journal_facts"
-  journal_limit=$(file_cli capabilities --journal-limit </dev/null) &&
-    [[ $journal_limit =~ ^[1-9][0-9]*$ ]] || return 1
   if (( journal_bytes >= journal_limit / 2 )); then
     echo "warning: deletion journal is $journal_bytes bytes (restore limit $((journal_limit / 1048576)) MiB). Plan an upgrade now" >&2 || true
   fi

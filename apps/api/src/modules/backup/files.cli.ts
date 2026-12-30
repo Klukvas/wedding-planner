@@ -92,6 +92,11 @@ const allowMissing = flag('--allow-missing-files');
 
 async function main() {
   if (command === 'capabilities') {
+    if (flag('--restore')) {
+      exact(0);
+      console.log(FORMAT, MAX_JOURNAL_BYTES);
+      return;
+    }
     const limit = flag('--journal-limit');
     exact(0);
     console.log(limit ? MAX_JOURNAL_BYTES : FORMAT);
