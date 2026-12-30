@@ -1,0 +1,181 @@
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { AppError } from '@wp/core/errors';
+import { afterEach, expect, it, vi } from 'vitest';
+import { Bucket } from '../../src/modules/backup/bucket.js';
+import { Local, reserve, versionKey } from '../../src/modules/backup/copies.js';
+import { copyPass } from '../../src/modules/backup/copy.js';
+import { Codec, NoRoom, unfinished, type Entry } from '../../src/modules/backup/format.js';
+import { retention } from '../../src/modules/backup/retention.js';
+import { FsStorage } from '../../src/providers/storage/fs.js';
+
+const dirs: string[] = [];
+async function directory() {
+  const root = await mkdtemp(join(tmpdir(), 'wp-copy-'));
+  dirs.push(root);
+  return root;
+}
+afterEach(async () => {
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+const key = 'studios/s/logo/a.png';
+const stamp = '20300101T000000Z';
+const time = Date.parse('2030-01-01T00:00:00Z');
+const day = 86_400_000;
+const codec = new Codec(randomBytes(32));
+const data = randomBytes(12);
+const signal = new AbortController().signal;
+const sizes = new Map([[key, data.length]]);
+
+it('keeps the newest pair and complete set beyond 30 days but drops old unfinished work', () => {
+  const inventory = [
+    'set 20291201T000000Z',
+    'pair 20291204T000000Z',
+    'set 20291202T000000Z',
+    'other 20291231T235959Z.999999999',
+    'other 20300101T000000Z',
+    '',
+  ].join('\n');
+  expect(retention(inventory, new Date(time + 30 * day))).toBe('01101');
+  expect(retention(inventory, new Date(time + 30 * day + 1000))).toBe('01100');
+  expect(() => retention(inventory.slice(0, -1), new Date(time))).toThrow();
+});
+
+it('paginates versions, ignores delete markers, pins GET and sends a checksum for locked writes', async () => {
+  const { entry, body } = codec.pack(key, data, new Date(time));
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce({ VersionId: 'first' })
+    .mockResolvedValueOnce({
+      IsTruncated: true,
+      NextKeyMarker: entry.copy,
+      NextVersionIdMarker: 'second',
+      Versions: [{ Key: entry.copy, Size: 1, VersionId: 'second' }],
+      DeleteMarkers: [{ Key: entry.copy }],
+    })
+    .mockResolvedValueOnce({
+      Versions: [{ Key: entry.copy, Size: body.length, VersionId: 'first' }],
+    })
+    .mockResolvedValueOnce({
+      ContentLength: body.length,
+      Body: { transformToByteArray: async () => body },
+    });
+  const bucket = new Bucket({ send }, randomUUID());
+  await bucket.put(entry, body);
+  expect(send.mock.calls[0]![0].input).toMatchObject({
+    ContentMD5: createHash('md5').update(body).digest('base64'),
+    IfNoneMatch: '*',
+  });
+  expect((await bucket.inventory()).get(versionKey(entry.copy, 'first'))).toBe(body.length);
+  expect(send.mock.calls[2]![0].input).toMatchObject({
+    KeyMarker: entry.copy,
+    VersionIdMarker: 'second',
+  });
+  expect(await bucket.get(entry)).toEqual(body);
+  expect(send.mock.calls[3]![0].input.VersionId).toBe('first');
+  send.mockResolvedValueOnce({ VersionId: 'null' });
+  await expect(bucket.put(entry, body)).rejects.toThrow();
+});
+
+it.each([
+  [7 * day - 1, true],
+  [7 * day, false],
+  [7 * day + 1, false],
+])('reuses bucket copies at age %i only while younger than a week', async (age, reuse) => {
+  const source = new FsStorage(await directory());
+  await source.put(key, data);
+  const entry = { ...codec.pack(key, data, new Date(time)).entry, versionId: 'v1' };
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce({
+      Versions: [{ Key: entry.copy, VersionId: 'v1', Size: data.length + 28 }],
+    })
+    .mockResolvedValue({ VersionId: 'v2' });
+  const entries: Entry[] = [];
+  await copyPass({
+    source,
+    sizes,
+    copies: new Bucket({ send }, randomUUID()),
+    codec,
+    entries,
+    signal,
+    previous: [unfinished(stamp, 'bucket', [entry])],
+    clock: () => new Date(time + age),
+  });
+  expect(entries[0]!.versionId).toBe(reuse ? 'v1' : 'v2');
+  expect(send).toHaveBeenCalledTimes(reuse ? 1 : 2);
+});
+
+it('reserves the larger of two GiB and ten percent before the first write and checks again', async () => {
+  const GiB = 1024 ** 3;
+  expect(() => reserve({ bsize: GiB, bavail: 3, blocks: 10 }, GiB)).not.toThrow();
+  expect(() => reserve({ bsize: GiB, bavail: 3, blocks: 10 }, GiB + 1)).toThrow(NoRoom);
+  expect(() => reserve({ bsize: GiB, bavail: 10, blocks: 100 }, 1)).toThrow(NoRoom);
+  const source = new FsStorage(await directory());
+  const other = 'studios/s/logo/b.png';
+  for (const k of [key, other]) await source.put(k, data);
+  const free = vi.fn().mockResolvedValue({ bsize: 1, bavail: 2 * GiB + 40, blocks: 10 * GiB });
+  const copies = new Local(await directory(), free);
+  const entries: Entry[] = [];
+  const pass = () =>
+    copyPass({
+      source,
+      sizes: new Map([...sizes, [other, 12]]),
+      copies,
+      codec,
+      entries,
+      signal,
+      previous: [],
+    });
+  await expect(pass()).rejects.toThrow(NoRoom);
+  expect((await copies.inventory()).size).toBe(0);
+  free
+    .mockResolvedValueOnce({ bsize: GiB, bavail: 5, blocks: 10 })
+    .mockResolvedValue({ bsize: GiB, bavail: 2, blocks: 10 });
+  await expect(pass()).rejects.toThrow(NoRoom);
+  expect(entries).toHaveLength(1);
+  expect((await copies.inventory()).size).toBe(1);
+});
+
+it('retains old local copies named by kept and unfinished lists and removes only unreferenced ones', async () => {
+  const source = new FsStorage(await directory());
+  const copies = new Local(await directory());
+  const entries: Entry[] = [];
+  for (let i = 0; i < 3; i++) {
+    const packed = codec.pack(key, data, new Date(time));
+    await copies.put(packed.entry, packed.body);
+    entries.push(packed.entry);
+  }
+  const kept = unfinished(stamp, 'local', [entries[0]!]);
+  const partial = unfinished(stamp, 'local', [entries[1]!]);
+  const reused: Entry[] = [];
+  await copyPass({
+    source,
+    sizes,
+    copies,
+    codec,
+    entries: reused,
+    signal,
+    previous: [kept],
+    clock: () => new Date(time + 31 * day),
+  });
+  expect(reused).toEqual(kept.entries);
+  expect(await copies.prune([kept, partial])).toBe(1);
+  expect((await copies.inventory()).size).toBe(2);
+  expect((await stat(join(copies.root, entries[0]!.copy.slice(6)))).mode & 0o777).toBe(0o600);
+});
+
+it('requires a second look after not_found and propagates other failures', async () => {
+  const source = new FsStorage(await directory());
+  const copies = new Local(await directory());
+  const get = vi.spyOn(source, 'get').mockRejectedValue(new AppError('not_found'));
+  const pass = () => copyPass({ source, sizes, copies, codec, entries: [], signal, previous: [] });
+  await pass();
+  await source.put(key, data);
+  await expect(pass()).rejects.toThrow('not_found');
+  get.mockRejectedValue(new Error('failed'));
+  await expect(pass()).rejects.toThrow('failed');
+});
