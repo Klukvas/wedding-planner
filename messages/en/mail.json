@@ -25,6 +25,10 @@
     "reminder": "A reminder about the wedding of {partner1} and {partner2} on {date}\nPlease let them know if you can come",
     "reminderDeadline": "A reminder about the wedding of {partner1} and {partner2} on {date}\nPlease reply by {deadline}"
   },
+  "guestPrivacy": {
+    "source": "Your details may have been entered or imported by the couple, the studio team or helpers planning the wedding, or added by guests replying to the invitation.",
+    "policy": "Privacy Policy"
+  },
   "householdInvite": {
     "subject": "{partner1} and {partner2}: wedding invitation",
     "eyebrow": "Wedding invitation",

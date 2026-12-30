@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import { summarize } from '@/components/rsvp/summary';
 import { sectionLabels } from '@/components/site/labels';
+import { privacyPolicyUrl } from '@/lib/server/legal-documents';
 import { TemplateScope, templateLook } from '@/templates/scope';
 import type { CardData, InvitationTemplate } from '@/templates/types';
 import { invitationTranslator, siteTranslator } from './card-data';
@@ -39,11 +40,12 @@ export async function InvitationPage({
   /** False once this household has opened it on this device. */
   envelope: boolean;
 }) {
-  const [t, st, r, c] = await Promise.all([
+  const [t, st, r, c, policyUrl] = await Promise.all([
     invitationTranslator(locale),
     siteTranslator(locale),
     getTranslations({ locale, namespace: 'rsvp' }),
     getTranslations({ locale, namespace: 'common' }),
+    privacyPolicyUrl(locale),
   ]);
   const { wedding } = view;
   const fallback = wedding.defaultLocale;
@@ -146,6 +148,7 @@ export async function InvitationPage({
           events={view.events}
           site={site}
           household={household}
+          policyUrl={policyUrl}
           language={
             <LanguageSwitch
               current={locale}

@@ -23,7 +23,10 @@ const SCREENS: Record<Device, { width: number; height: number }> = {
 };
 
 /** The guest dictionaries of every language, so the preview can switch without a reload. */
-export type PreviewMessages = Record<Locale, { invitation: object; site: object }>;
+export type PreviewMessages = Record<
+  Locale,
+  { invitation: object; site: object; policyUrl?: string }
+>;
 
 export function translators(messages: PreviewMessages, locale: Locale) {
   const make = (namespace: 'invitation' | 'site') =>
@@ -152,6 +155,7 @@ export function DevicePreview({
                 pageUrl=""
                 events={view.events}
                 site={site}
+                policyUrl={messages[locale].policyUrl}
                 household={
                   view.sampleGuests.length ? nameList(view.sampleGuests, locale) : t('card.guests')
                 }

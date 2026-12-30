@@ -1,0 +1,22 @@
+.notice {
+  min-width: 0;
+  max-width: 56ch;
+  margin-inline: var(--lead-margin, 0);
+  color: var(--inv-muted, var(--color-text-secondary));
+  font-size: var(--text-body-touch);
+  line-height: var(--text-body-touch--line-height);
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.notice a {
+  display: inline-flex;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  align-items: center;
+  justify-content: center;
+  color: var(--inv-ink, var(--color-text));
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}

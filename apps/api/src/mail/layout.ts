@@ -13,6 +13,7 @@ export interface EmailContent {
   details?: string[];
   action?: { label: string; url: string };
   note?: string;
+  guestPrivacy?: { source: string; policy: string; url?: string };
   unsubscribeUrl?: string;
 }
 
@@ -65,7 +66,7 @@ const table = (attributes: string, rows: string) =>
 /** Table layout and inline styles, the common ground of mail clients. All values are escaped here. */
 export function renderEmail(content: EmailContent): { html: string; text: string } {
   const layout = mailStrings(content.locale).layout;
-  const { eyebrow, details = [], action, note, unsubscribeUrl } = content;
+  const { eyebrow, details = [], action, note, guestPrivacy, unsubscribeUrl } = content;
   const paragraph = (text: string, kind: 'soft' | 'muted' = 'soft', size = 17) =>
     `<p class="wp-${kind}" style="margin:0 0 14px;font-family:${SERIF};font-size:${size}px;line-height:1.6;color:${LIGHT[kind]}">${escape(text)}</p>`;
 
@@ -89,6 +90,9 @@ export function renderEmail(content: EmailContent): { html: string; text: string
       paragraph(layout.fallbackLink, 'muted', 13) +
       `<p style="margin:0 0 14px;font-family:${SERIF};font-size:13px;line-height:1.5;word-break:break-all"><a class="wp-muted" href="${escape(action.url)}" style="color:${LIGHT.muted}">${escape(action.url)}</a></p>`
     : '';
+  const policy = guestPrivacy?.url
+    ? `<a class="wp-ink" href="${escape(guestPrivacy.url)}" rel="noreferrer noopener" referrerpolicy="no-referrer" style="display:inline-block;min-height:44px;line-height:44px;font-family:${SERIF};font-size:15px;color:${LIGHT.ink};text-decoration:underline">${escape(guestPrivacy.policy)}</a>`
+    : '';
   const unsubscribe = unsubscribeUrl
     ? ` &middot; <a class="wp-muted" href="${escape(unsubscribeUrl)}" style="color:${LIGHT.muted}">${escape(layout.unsubscribe)}</a>`
     : '';
@@ -100,7 +104,7 @@ ${table('align="center" style="margin:0 auto 22px"', `<tr><td class="wp-rule" wi
 ${content.paragraphs.map((p) => paragraph(p)).join('\n')}
 ${rows}
 ${button}
-${note ? paragraph(note, 'muted', 13) : ''}
+${note ? paragraph(note, 'muted', 13) : ''}${guestPrivacy ? paragraph(guestPrivacy.source, 'soft', 15) + policy : ''}
 </td></tr>`;
 
   const html = `<!doctype html>
@@ -140,6 +144,8 @@ ${table(
     details.join('\n') || undefined,
     action ? `${action.label}: ${action.url}` : undefined,
     note,
+    guestPrivacy?.source,
+    guestPrivacy?.url ? `${guestPrivacy.policy}: ${guestPrivacy.url}` : undefined,
     `— ${content.brandName}`,
     unsubscribeUrl ? `${layout.unsubscribe}: ${unsubscribeUrl}` : undefined,
   ]

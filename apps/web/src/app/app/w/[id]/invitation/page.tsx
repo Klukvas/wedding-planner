@@ -6,6 +6,7 @@ import { getLocale, getMessages } from 'next-intl/server';
 import type { PreviewMessages } from '@/components/site/editor/device-preview';
 import { InvitationEditor } from '@/components/site/editor/invitation-editor';
 import { apiGet } from '@/lib/server/api';
+import { privacyPolicyUrl } from '@/lib/server/legal-documents';
 import { requireWedding } from '@/lib/server/session';
 import { UntilReady } from '@/components/ui/until-ready';
 
@@ -13,8 +14,11 @@ import { UntilReady } from '@/components/ui/until-ready';
 async function previewMessages(): Promise<PreviewMessages> {
   const entries = await Promise.all(
     LOCALES.map(async (locale) => {
-      const all = await getMessages({ locale });
-      return [locale, { invitation: all.invitation, site: all.site }] as const;
+      const [all, policyUrl] = await Promise.all([
+        getMessages({ locale }),
+        privacyPolicyUrl(locale),
+      ]);
+      return [locale, { invitation: all.invitation, site: all.site, policyUrl }] as const;
     }),
   );
   return Object.fromEntries(entries) as PreviewMessages;

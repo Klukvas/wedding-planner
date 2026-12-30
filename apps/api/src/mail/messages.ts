@@ -49,6 +49,7 @@ export interface MailStrings {
   verifyEmail: TemplateStrings;
   resetPassword: TemplateStrings;
   share: ShareTemplates & { title: string };
+  guestPrivacy: { source: string; policy: string };
   householdInvite: HouseholdStrings;
   householdReminder: HouseholdStrings;
   digest: {

@@ -8,6 +8,7 @@ import css from '@/components/invitation/invitation.module.css';
 import { longInEnvelope, partnersStyle } from '@/templates/names';
 import { dayMonth, nameList } from '@/components/invitation/text';
 import { LOCALE_NAMES } from '@/lib/locales';
+import { privacyPolicyUrl } from '@/lib/server/legal-documents';
 import { getTemplate } from '@/templates/registry';
 import { TemplateScope, templateLook } from '@/templates/scope';
 import { previewCard, previewSite } from './editor/preview-model';
@@ -30,7 +31,11 @@ export async function GuestPreview({
   base: string;
   labels: { title: string; back: string; language: string };
 }) {
-  const [t, st] = await Promise.all([invitationTranslator(locale), siteTranslator(locale)]);
+  const [t, st, policyUrl] = await Promise.all([
+    invitationTranslator(locale),
+    siteTranslator(locale),
+    privacyPolicyUrl(locale),
+  ]);
   const template = getTemplate(view.templateKey);
   const site = previewSite(view);
   const look = templateLook(template, site.tokens);
@@ -66,6 +71,7 @@ export async function GuestPreview({
             pageUrl=""
             events={view.events}
             site={site}
+            policyUrl={policyUrl}
             household={
               view.sampleGuests.length ? nameList(view.sampleGuests, locale) : t('card.guests')
             }
