@@ -25,12 +25,8 @@ const backups = dir + '/backups';
 const file = dir + '/settings';
 const read = (path) => readFileSync(path, 'utf8');
 const settings = read(file);
-const values = Object.fromEntries(
-  settings
-    .trim()
-    .split('\n')
-    .map((line) => line.split('=')),
-);
+const lines = settings.trim().split('\n');
+const values = Object.fromEntries(lines.map((line) => line.split('=')));
 assert.equal(values.COMPOSE_PROJECT_NAME, project);
 assert.equal(values.COMPOSE_EXTRA_FILE, 'docker-compose.test.yml');
 assert.equal(values.BACKUP_DIR, backups);
@@ -118,6 +114,12 @@ const monitor = createServer((request, response) => {
 const names = () => readdirSync(backups).sort();
 const dumpNames = () => names().filter((n) => n.startsWith('db-') && n.endsWith('.dump' + suffix));
 const manifest = (stamp) => 'files-' + stamp + '.list' + suffix;
+const readManifest = (name, stamp) =>
+  seed('manifest', {
+    key: remote ? read(dir + '/key') : '',
+    list: readFileSync(backups + '/' + name).toString('base64'),
+    stamp,
+  });
 const results = [];
 async function backup(label, failure = false, args = []) {
   const previous = dumpNames();
@@ -147,10 +149,7 @@ async function backup(label, failure = false, args = []) {
     return;
   }
   assert.ok(names().includes('journal-' + stamp + '.jsonl'));
-  const data = await seed('manifest', {
-    key: remote ? read(dir + '/key') : '',
-    list: readFileSync(backups + '/' + list).toString('base64'),
-  });
+  const data = await readManifest(list);
   assert.equal(data.kind, 'manifest');
   assert.equal(data.stamp, stamp);
   assert.equal(data.gone, 0);
@@ -164,17 +163,10 @@ async function inventory() {
     .sort();
 }
 async function health() {
-  const services = ['api', 'worker', 'web'];
-  const ids = (await compose('ps', '-q', ...services)).trim().split('\n');
+  const ids = (await compose('ps', '-q', 'api', 'worker', 'web')).trim().split('\n');
   assert.equal(ids.length, 3);
   const states = await docker('inspect', '--format', '{{.State.Health.Status}}', ...ids);
-  assert.ok(
-    states
-      .trim()
-      .split('\n')
-      .every((s) => s === 'healthy'),
-    'unhealthy service',
-  );
+  assert.equal(states.trim(), 'healthy\nhealthy\nhealthy', 'unhealthy service');
 }
 async function snapshot() {
   // Ignore pg_dump's random restrict token and physical row ordering.
@@ -182,7 +174,7 @@ async function snapshot() {
   const sql = await compose('exec', '-T', 'postgres', ...dump);
   const rows = sql
     .split('\n')
-    .filter((line) => /^(INSERT |SELECT pg_catalog.setval)/.test(line))
+    .filter((s) => /^(INSERT |SELECT pg_catalog.setval)/.test(s))
     .sort();
   assert.ok(rows.length > 10);
   return {
@@ -230,8 +222,7 @@ async function scenario() {
   const selected = Object.fromEntries(
     first.entries.map(({ key, bytes, sha256 }) => [key, { bytes, sha256 }]),
   );
-  const filter = (map, keep) =>
-    Object.fromEntries(Object.entries(map).filter(([key]) => keep(key)));
+  const filter = (map, keep) => Object.fromEntries(Object.entries(map).filter(([k]) => keep(k)));
   check(
     selected,
     filter(
@@ -278,10 +269,8 @@ async function scenario() {
   const journal = backups + '/journal-' + latest.stamp + '.jsonl';
   const list = backups + '/' + manifest(latest.stamp);
   const saved = read(journal);
-  const kinds = saved
-    .trim()
-    .split('\n')
-    .map((line) => JSON.parse(line).kind);
+  const entries = saved.trim().split('\n');
+  const kinds = entries.map((line) => JSON.parse(line).kind);
   assert.deepEqual(kinds.sort(), ['guest', 'studio', 'wedding']);
   const kept = filter(selected, (k) => k.startsWith('weddings/kept/'));
   const missing = first.entries.filter((e) => e.key.includes(deleted));
@@ -311,12 +300,21 @@ async function scenario() {
   writeFileSync(journal, saved);
   await same(live);
   ok('refused with and without list, 3 healthy services');
-  begin('RESTORE_DB');
+  begin('RESTORE_DB after clock rollback');
+  // A confirmed, later stamp from before the erasures. Only the other pairs can restore them.
+  const future = '20990101T000000Z';
+  const stale = await readManifest(manifest(second.stamp), future);
+  const later = backups + '/journal-' + future + '.jsonl';
+  writeFileSync(later, read(backups + '/journal-' + second.stamp + '.jsonl'));
+  writeFileSync(backups + '/' + manifest(future), Buffer.from(stale, 'base64'));
   const report = await restore({ extra: { RESTORE_DB: 'drill' } }, true);
   assert.match(report, /"count":21,"bytes":\d+,"missing":0,"expired":0/);
+  assert.match(report, /Joined 5 deletion journals/);
+  renameSync(later, dir + '/stale');
+  renameSync(backups + '/' + manifest(future), dir + '/stale-list');
   await seed('restored', undefined, true);
   await same(live);
-  ok('21 verified, 0 changes to rows, hashes or journals');
+  ok('5 journals joined, 3 erasures, 21 verified, 0 live changes');
   if (!remote) {
     const path = backups + '/' + missing.at(-1).copy;
     for (const mode of ['missing', 'damaged']) {

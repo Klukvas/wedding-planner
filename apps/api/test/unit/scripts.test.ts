@@ -27,14 +27,30 @@ def frame():
     return data
 key = frame()
 if key: assert key == (root / 'key').read_bytes()
-if command == 'check' and args[1] == '--cumulative':
-    selected = set(frame().splitlines())
-    if not selected.issuperset(frame().splitlines()): sys.exit(23)
-    for stamp in args[2:]:
-        if frame() != (root / 'key').read_bytes(): sys.exit(23)
-        listed, journal = json.loads(frame()), frame()
-        if listed[0] != stamp or listed[3:] != [str(len(journal)), hashlib.sha256(journal).hexdigest()]: sys.exit(23)
-        if not selected.issuperset(journal.splitlines()): sys.exit(23)
+if command == 'check' and args[0] == '--journals':
+    args.remove('--journals')
+    allow = '--allow-missing-files' in args
+    if allow: args.remove('--allow-missing-files')
+    dump = args[1:3] if args[0] == '--dump' else None
+    if dump: args = args[3:]
+    joined = {}
+    for i, stamp in enumerate(args):
+        if stamp == '-':
+            journal = frame()
+            if i == len(args) - 1 and not set(journal.splitlines()).issuperset(joined): sys.exit(23)
+        else:
+            key = frame()
+            if key: assert key == (root / 'key').read_bytes()
+            listed, journal = json.loads(frame()), frame()
+            if listed[0] != stamp or listed[3:] != [str(len(journal)), hashlib.sha256(journal).hexdigest()]: sys.exit(23)
+            if i == 0 and dump:
+                if listed[1:3] != dump: sys.exit(23)
+                if os.getenv('MISSING_COPY') and not allow:
+                    print('{"missing":1}', file=sys.stderr)
+                    sys.exit(20)
+        joined.update(dict.fromkeys(journal.splitlines()))
+    if os.getenv('REPLACE'): pathlib.Path(os.environ['REPLACE']).write_text('replacement')
+    for line in joined: sys.stdout.buffer.write(line + b'\n')
 elif command == 'prune':
     for _ in range(int(args[0])):
         if frame() == b'damaged': sys.exit(23)
@@ -55,14 +71,7 @@ elif command == 'finish':
 else:
     try: facts = json.loads(frame())
     except ValueError: sys.exit(23)
-    if command == 'check' and args[1] == '--journal':
-        if facts[0] != args[0] or facts[3:] != args[2:]: sys.exit(23)
-    elif command == 'check':
-        if facts[:3] != args[:3] or args[3] != args[0] or facts[3:] != args[4:6]: sys.exit(23)
-        if os.getenv('MISSING_COPY') and '--allow-missing-files' not in args:
-            print('{"missing":1}', file=sys.stderr)
-            sys.exit(20)
-    elif '--rehearsal' not in args:
+    if '--rehearsal' not in args:
         (root / 'backups/files/restore.log').write_text('intent')
 assert not stream.read()
 `;
@@ -129,13 +138,18 @@ case "$*" in
   *'files.cli.js recover') rm -f "$state/backups/files/restore.log" ;;
   *'files.cli.js '*)
     if [ -n "$SCAN_ARGS" ]; then echo "$BACKUP_S3_SECRET_ACCESS_KEY $BACKUP_S3_ACCESS_KEY_ID" >&2; fi
+    if [[ "$REAL_JOURNALS" && "$*" == *'files.cli.js check --journals '* ]]; then
+      while [[ $1 != check ]]; do shift; done
+      export TSX_TSCONFIG_PATH=apps/api/tsconfig.json
+      exec node --import tsx apps/api/src/modules/backup/files.cli.ts "$@"
+    fi
     python3 "$state/worker.py" "$@" || exit $?
     ;;
   'ps -aq '*)
     if [ -f "$state/survivor" ] && [[ "$*" == *"$(cat "$state/survivor")"* ]]; then echo writer; fi ;;
   'rm -f writer') rm "$state/survivor" ;;
   *'journal.cli.js import'*) cat >"$state/replayed" ;;
-  *'pg_restore'* | *'replay.cli.js check'*) cat >/dev/null ;;
+  *'pg_restore'*) cat >/dev/null ;;
   *'journal.cli.js export'*)
     # 1 for every release, or the tags of the releases that cannot sync.
     case " \${NOT_SYNCED:-} " in
@@ -735,7 +749,11 @@ grep -qF -f "$(dirname "$DOCKER_LOG")/ping" && echo pinged >>"$DOCKER_LOG"
     const calls = await box.calls();
     expect(calls).toContain('pinged');
     expect(calls.filter((call) => call.includes(' s3 cp '))).toHaveLength(3);
-    expect(calls.filter((call) => call.includes(' -e DATABASE_URL '))).toHaveLength(4);
+    const databaseCalls = calls.filter((call) => call.includes(' -e DATABASE_URL '));
+    expect(databaseCalls).toHaveLength(3);
+    expect(databaseCalls[0]).toContain('migrate');
+    expect(databaseCalls[1]).toContain('journal.cli.js import');
+    expect(databaseCalls[2]).toContain('files.cli.js restore');
     const args = await readFile(join(box.root, 'docker.log.args'), 'utf8');
     for (const marker of [password, ping, id, key, 'a passphrase']) {
       expect((args + calls.join(' ') + backup.output + restore.output).includes(marker!)).toBe(
@@ -807,7 +825,7 @@ const restored = { live: 'new', app: 'up', temporary: false, replaced: false };
 
 /** Every step of a live restore, by what Docker is asked, before the application is committed. */
 const STEPS = [
-  ['checking the journal', 'replay.cli.js check'],
+  ['checking the journal', 'files.cli.js check --journals'],
   ['creating the temporary database', 'CREATE DATABASE'],
   ['restoring the dump', 'pg_restore -U wedding -d'],
   ['looking at what was restored', '_prisma_migrations'],
@@ -956,9 +974,9 @@ exec /bin/cat "$@"
       box.backups,
       (await box.list()).find((n) => n.endsWith('.list.enc'))!,
     );
-    const add = async (stamp: string, data: string) => {
-      const journal = join(box.backups, `journal-${stamp}.jsonl`);
-      const manifest = join(box.backups, `files-${stamp}.list.enc`);
+    const add = async (stamp: string, data: string, folder = box.backups) => {
+      const journal = join(folder, `journal-${stamp}.jsonl`);
+      const manifest = join(folder, `files-${stamp}.list.enc`);
       await writeFile(journal, data);
       const hash = createHash('sha256').update(data).digest('hex');
       await writeFile(manifest, JSON.stringify([stamp, '0', hash, String(data.length), hash]));
@@ -966,6 +984,66 @@ exec /bin/cat "$@"
     };
     return { ...box, original, first, list, add };
   }
+
+  it.each([false, true])(
+    'joins confirmed journals across clock rollback (legacy %s)',
+    async (legacy) => {
+      const box = await journals();
+      if (legacy) await rm(box.list);
+      const early = await box.add('20000101T000000Z', 'erased before rollback');
+      const { journal } = await box.add('20990101T000000Z', '', legacy ? box.root : box.backups);
+      if (legacy) await box.add('20990102T000000Z', 'after selected', box.root);
+      await writeFile(join(box.backups, 'journal-20010101T000000Z.jsonl'), 'unconfirmed');
+      const result = legacy
+        ? await box.restore({ RESTORE_DB: 'drill', REPLACE: early.journal }, [
+            '--without-files',
+            journal,
+          ])
+        : await box.restore({ REPLACE: early.journal });
+      expect(result.ok, result.output).toBe(true);
+      const replay = await readFile(join(box.root, 'replayed'), 'utf8');
+      expect(replay).toContain('erased before rollback');
+      expect(replay).toContain(box.first);
+      if (legacy) expect(replay).toContain('after selected');
+      expect(replay).not.toMatch(/unconfirmed|replacement/);
+      expect(result.output).toContain('Joined ' + (legacy ? 4 : 3) + ' deletion journals');
+      expect(result.output).toMatch(/warning:.*skipped.*manifest/);
+      expect((await box.calls()).filter((c) => c.includes('files.cli.js check'))).toHaveLength(1);
+    },
+  );
+
+  it('refuses contradictory legacy journals before stop or scratch creation with the real checker', async () => {
+    const box = await journals();
+    await rm(box.list);
+    const at = '2030-01-01T00:00:00Z';
+    const request = { id: 'a', kind: 'wedding', weddingId: 'w', requestedAt: at, executeAt: at };
+    const done = JSON.stringify({ ...request, executedAt: at }) + '\n';
+    const cancelled = JSON.stringify({ ...request, cancelledAt: at }) + '\n';
+    const named = join(box.root, 'journal-20990101T000000Z.jsonl');
+    await writeFile(box.original, done);
+    await writeFile(named, done + cancelled);
+    const env = { REAL_JOURNALS: '1' };
+    expect((await box.restore(env, ['--without-files', named, '--yes'])).ok).toBe(false);
+    await writeFile(named, cancelled);
+    const drill = { ...env, RESTORE_DB: 'drill' };
+    expect((await box.restore(drill, ['--without-files', named])).ok).toBe(false);
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+    await writeFile(named, done);
+    const valid = await box.restore(drill, ['--without-files', named]);
+    expect(valid.ok, valid.output).toBe(true);
+    expect(await readFile(join(box.root, 'replayed'), 'utf8')).toBe(done);
+  });
+
+  it('refuses a damaged neighbour even with a verified selection', async () => {
+    const box = await journals();
+    const other = await box.add('20010101T000000Z', 'erased');
+    await box.add('20990101T000000Z', '');
+    await writeFile(other.journal, '');
+    const result = await box.restore();
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(/bucket.*another journal.*later erasures/i);
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+  });
 
   it('refuses the damaged newest journal without falling back, even for an old dump or rehearsal', async () => {
     const box = await journals();
@@ -1009,13 +1087,11 @@ exec /bin/cat "$@"
     const result = await box.restore({ RESTORE_DB: 'drill' }, [journal]);
     expect(result.ok, result.output).toBe(true);
     expect(result.output).not.toContain('could not be verified');
-    expect((await box.calls()).join(' ')).toContain(
-      'files.cli.js check 20990101T000000Z --journal',
-    );
+    expect((await box.calls()).join(' ')).toContain('files.cli.js check --journals --dump');
     expect(await readFile(join(box.root, 'replayed'), 'utf8')).toContain('newer');
   });
 
-  it('requires an unverified journal to include the original and every confirmed older journal', async () => {
+  it('requires an unverified journal to include the original and every confirmed journal', async () => {
     const box = await journals();
     const newer = join(box.backups, 'journal-20990101T000000Z.jsonl');
     await writeFile(newer, '');
@@ -1029,7 +1105,10 @@ exec /bin/cat "$@"
     expect((await box.restore({}, args)).ok).toBe(false);
     expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
     await writeFile(newer, box.first + 'middle\nrecent\n');
-    const result = await box.restore({}, args);
+    await box.add('20990102T000000Z', 'later\n');
+    expect((await box.restore({}, [...args, newer])).ok).toBe(false);
+    await writeFile(newer, box.first + 'middle\nrecent\nlater\n');
+    const result = await box.restore({}, [...args, newer]);
     expect(result.ok, result.output).toBe(true);
     expect(result.output).toMatch(
       /could not be verified.*download.*files-20990101T000000Z.list.enc/i,
@@ -1208,7 +1287,7 @@ exec /bin/cat "$@"
     const calls = await box.calls();
     const at = (text: string) => calls.findIndex((line) => line.includes(text));
     expect(at(probe)).toBeGreaterThan(-1);
-    expect(at(probe)).toBeLessThan(at('replay.cli.js check'));
+    expect(at(probe)).toBeLessThan(at('files.cli.js check --journals'));
     expect(await box.world()).toEqual(restored);
   });
 
