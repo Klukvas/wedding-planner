@@ -68,7 +68,7 @@ export class BrevoMail implements MailProvider {
     this.sender = parseSender(from);
   }
 
-  async send(message: MailMessage): Promise<{ id: string }> {
+  async send(message: Omit<MailMessage, 'html'> & { html?: string }): Promise<{ id: string }> {
     // Brevo adds its own List-Unsubscribe. Keep the application's visible link in the body.
     const headers = Object.fromEntries(
       Object.entries(message.headers ?? {}).filter(
