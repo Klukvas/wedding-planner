@@ -229,4 +229,10 @@ it('expires only missing completed print exports and preserves earlier expiry an
   expect(await read(streamed.id)).toMatchObject({ expiresAt: null });
   expect(await read(noFile.id)).toMatchObject({ expiresAt: expired.expiresAt });
   cli('recover');
+  const legacy = await job('legacy', later);
+  cli('expire');
+  const expiredLegacy = await read(legacy.id);
+  expect(expiredLegacy.expiresAt!.getTime()).toBeLessThanOrEqual(Date.now());
+  expect(expiredLegacy.file!.expiresAt).toEqual(expiredLegacy.expiresAt);
+  expect(await read(present.id)).toEqual(present);
 });

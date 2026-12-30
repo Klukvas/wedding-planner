@@ -148,6 +148,8 @@ export class S3Storage implements StorageProvider {
           options,
         ),
       );
+      if (page.IsTruncated && (!page.NextContinuationToken || page.NextContinuationToken === token))
+        throw new Error();
       yield (page.Contents ?? []).map((object) => object.Key!);
       token = page.NextContinuationToken;
     } while (token);

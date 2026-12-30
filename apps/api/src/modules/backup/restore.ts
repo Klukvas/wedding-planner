@@ -1,7 +1,11 @@
-import { open, readFile, unlink } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { open, readFile, readdir, rename, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { EXPORT_KINDS } from '@wp/core/contracts/print';
 import type { Db } from '@wp/db';
+import { UPLOAD_SETTLE_MS } from '../../infra/stored-files.js';
+import { FsStorage } from '../../providers/storage/fs.js';
 import type { StorageProvider } from '../../providers/storage/storage.js';
 import { versionKey, type Copies } from './copies.js';
 import type { Codec, Entry, Manifest } from './format.js';
@@ -45,6 +49,10 @@ export async function expireExports(db: Db, existing: Set<string>, now = new Dat
     ]);
   }
   return missing.length;
+}
+
+export function syncStorage(storage: StorageProvider) {
+  if (storage instanceof FsStorage) execFileSync('sync', { stdio: 'ignore' });
 }
 
 const record = 'restore.log';
@@ -112,6 +120,14 @@ export async function restore({
       bytes += data.length;
       remaining -= data.length;
     }
+    // Sequential puts: the next intent confirms its predecessor. Confirm the last S3 reply too.
+    if (storage && log) {
+      if (storage instanceof FsStorage) syncStorage(storage);
+      else {
+        await log.appendFile('done\n');
+        await log.sync();
+      }
+    }
     const expired = storage ? await expireExports(db, existing) : 0;
     return { count: needed.length - missing.size, bytes, missing: missing.size, expired };
   } finally {
@@ -121,26 +137,35 @@ export async function restore({
 
 /** Called against the live database, after stopping any surviving writer, on either side of swap. */
 export async function recover(root: string, db: Db, storage: StorageProvider) {
-  const path = join(root, record);
-  let text: string;
-  try {
-    text = await readFile(path, 'utf8');
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    return 0;
-  }
-  // A torn last line cannot have reached put: the terminating newline must have synced first.
-  const recorded = text.split('\n').slice(0, -1);
-  if (!recorded.every(isUpload)) throw new Error();
-  const { keys } = await live(db);
+  const logs = (await readdir(root)).filter(
+    (name) => name === record || /^restore-[a-f0-9-]+\.pending$/.test(name),
+  );
+  if (!logs.length) return 0;
+  // A replacement server may have only an empty database before its first successful swap.
+  const [table] = await db.$queryRaw<{ present: boolean }[]>`
+    SELECT to_regclass('public."StoredFile"') IS NOT NULL AS present`;
+  const keys = table?.present === false ? new Set<string>() : (await live(db)).keys;
   await storage.list();
   let removed = 0;
-  for (const key of recorded) {
-    if (keys.has(key)) continue;
-    await storage.delete(key);
-    removed++;
+  for (const name of logs) {
+    const path = join(root, name);
+    // A torn last line cannot have reached put: the terminating newline must have synced first.
+    const recorded = (await readFile(path, 'utf8')).split('\n').slice(0, -1);
+    const complete = recorded.at(-1) === 'done';
+    if (complete) recorded.pop();
+    if (!recorded.every(isUpload)) throw new Error();
+    const uncertain = !(storage instanceof FsStorage) && !complete && recorded.length > 0;
+    const settling = uncertain && Date.now() < (await stat(path)).mtimeMs + UPLOAD_SETTLE_MS;
+    for (const key of name === record ? recorded : recorded.slice(-1)) {
+      if (keys.has(key)) continue;
+      await storage.delete(key);
+      removed++;
+    }
+    syncStorage(storage);
+    // Leave the regular log name free for a retry while the last remote put may still arrive.
+    if (!settling) await unlink(path);
+    else if (name === record) await rename(path, join(root, `restore-${randomUUID()}.pending`));
+    await syncDirectory(root);
   }
-  await unlink(path);
-  await syncDirectory(root);
   return removed;
 }

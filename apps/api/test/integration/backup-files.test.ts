@@ -148,6 +148,9 @@ async function roundTrip(
   const { f, picture, retired, image, media } = await uploads();
   const first = cli(['copy', stamp, deadline(), '0']);
   expect(codec.decode(first).count).toBe(6);
+  const fresh = cli(['copy', stamp, deadline(), '1'], [first.subarray(1)], Buffer.alloc(0), 24);
+  expect(codec.decode(fresh).count).toBe(6);
+  expect(codec.decode(fresh).entries[0]!.copy).not.toBe(codec.decode(first).entries[0]!.copy);
   const reused = cli(['copy', stamp, deadline(), '1'], [first]);
   expect(codec.decode(reused).entries).toEqual(codec.decode(first).entries);
   await media.store(f.weddingId, 'ai_image', image);

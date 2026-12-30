@@ -8,6 +8,7 @@ release_marker=${RELEASE_MARKER:-}
 if [ -n "$release_marker" ]; then echo ready >"$release_marker"; fi
 source "$(dirname "$0")/lib.sh"
 require_release_entry
+lock_settings
 
 tag=${1:-$(git -C "$ROOT" rev-parse --short HEAD)}
 state=$(state_dir)

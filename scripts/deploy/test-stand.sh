@@ -13,11 +13,12 @@ export ENV_FILE=${ENV_FILE:-$PWD/.env.production}
 
 source scripts/deploy/setup-lib.sh
 check_tools
+source scripts/deploy/lib.sh --release-checks-only
+lock_settings
 
 if [ ! -f "$ENV_FILE" ]; then
   address=${1:-}
   [[ $address =~ ^[a-z0-9.-]+\.[a-z0-9-]+$ ]] || fail 'pass the address of the stand, without https://'
-  source scripts/deploy/lib.sh --release-checks-only
   current=$(current_release "${RELEASE_DIR:-$PWD/var/releases}" test allow-first)
   [ -z "$current" ] || fail 'restore the missing stand settings before deploying'
   password=$(openssl rand -hex 6)

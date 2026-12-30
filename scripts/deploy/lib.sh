@@ -63,6 +63,15 @@ current_release() {
   if [ "$target" = production ]; then check_empty_project wedding-prod; fi
 }
 
+# Setup locks the settings directory. Children inherit the same open description, so a backup
+# inside deploy can take this lock again without waiting for its parent.
+lock_settings() {
+  local folder
+  folder=$(dirname "$ENV_FILE")
+  if [ ! /proc/self/fd/8 -ef "$folder" ]; then exec 8<"$folder"; fi
+  flock 8
+}
+
 # The runner and an empty stand need the checks before they have a settings file.
 if [ "${1:-}" = --release-checks-only ]; then return 0; fi
 
@@ -77,15 +86,6 @@ die() {
 }
 
 [ -f "$ENV_FILE" ] || die "no settings file at ENV_FILE (see README)"
-
-# Setup locks the settings directory. Children inherit the same open description, so a backup
-# inside deploy can take this lock again without waiting for its parent.
-lock_settings() {
-  local folder
-  folder=$(dirname "$ENV_FILE")
-  if [ ! /proc/self/fd/8 -ef "$folder" ]; then exec 8<"$folder"; fi
-  flock 8
-}
 
 if uses_test_stack "$ENV_FILE"; then
   stack_target='test'
@@ -232,12 +232,12 @@ backup_dir() {
   printf '%s' "${directory:-$ROOT/var/backups}"
 }
 
-# dump_database <file>: dumps the live database to the file, or to <file>.enc when
+# dump_database <file> <key file or empty>: dumps the live database to the file, or to <file>.enc when
 # BACKUP_KEY_FILE is set, and prints the name. The name is given only to a dump that was read back
 # whole; with a key no plain data reaches the disk. A subshell, so that the lock goes with it.
 dump_database() (
   destination=$1
-  key=$(env_value BACKUP_KEY_FILE)
+  key=$2
   [ -z "$key" ] || destination=$destination.enc
   partial=$destination.partial
   # Held while writing: see remove_unfinished_dumps.
@@ -257,16 +257,16 @@ dump_database() (
   }
   rm -f "$partial"
   return 1
-)
+) 2>/dev/null
 
 # Removes what a killed run left of a dump: it may hold the data unencrypted. Writers hold the
 # lock shared, so whoever gets it whole knows that nobody is writing one.
 remove_unfinished_dumps() (
   folder=$(backup_dir)
-  [ -d "$folder" ] && exec 9>>"$folder/.dump.lock" && flock -n 9 || return 0
+  [ -d "$folder" ] && { exec 9>>"$folder/.dump.lock"; } 2>/dev/null && flock -n 9 || return 0
   for file in "$folder"/*.dump.partial "$folder"/*.dump.enc.partial; do
     [ -e "$file" ] || continue
-    if rm -f "$file"; then
+    if rm -f "$file" 2>/dev/null; then
       echo "warning: removed the unfinished dump of an interrupted run: ${file##*/}" >&2
     else
       echo "warning: an interrupted run left an unfinished dump, remove ${file##*/} from the backup directory" >&2
@@ -293,10 +293,11 @@ remove_runs() {
   return "$failed"
 }
 
-require_key_file() {
+backup_key() {
   local key
   key=$(env_value BACKUP_KEY_FILE)
   [ -z "$key" ] || [ -s "$key" ] || die "BACKUP_KEY_FILE is empty or missing"
+  printf '%s' "$key"
 }
 
 # Manual invocations must not bypass the production entry point.
@@ -445,8 +446,11 @@ YAML
 
 prepare_copies() {
   local path=$directory/files
-  [ ! -L "$path" ] && mkdir -p "$path" && chmod 700 "$path" || return 1
-  [ "$(stat -c %u "$path")" = 1000 ] || chown 1000 "$path"
+  [ ! -L "$path" ] && mkdir -p "$path" || return 1
+  [ "$(stat -c %u:%a "$path")" = 1000:700 ] && return 0
+  docker run --rm --pull never --user 0 --network none -v "$path:/backup/files" \
+    --entrypoint sh "$image_prefix-worker:$file_tag" \
+    -c 'chmod 700 /backup/files && chown 1000 /backup/files' </dev/null >/dev/null
 }
 
 # Keep Compose diagnostics (which can include settings) out of the log. Only the CLI's counters
@@ -469,17 +473,19 @@ file_cli() {
         args+=(-e "$name")
       done ;;
   esac
-  if [ "$1" = restore ]; then
+  if [ "$1" = restore ] || [ "$1" = expire ]; then
     local -x DATABASE_URL
     DATABASE_URL="postgresql://wedding:$(env_value POSTGRES_PASSWORD)@postgres:5432/$target"
     args+=(-e DATABASE_URL)
   fi
-  if [ "$1" != capabilities ]; then
+  if [ "$1" != capabilities ] && [ "$1" != expire ]; then
     if [ -n "${scratch:-}" ] || [ "$1" = check ]; then mode=ro; fi
     args+=(-v "$directory/files:/backup/files:$mode" -e BACKUP_FILES_DIR=/backup/files)
   fi
+  # Leave room inside 512 MiB for the database client, binary frames and crypto buffers.
   {
-    IMAGE_TAG=$file_tag run_once "${args[@]}" worker node apps/api/dist/modules/backup/files.cli.js "$@" \
+    IMAGE_TAG=$file_tag run_once "${args[@]}" worker node --max-old-space-size=224 --max-semi-space-size=4 \
+      apps/api/dist/modules/backup/files.cli.js "$@" \
       2>&1 1>&5 | LC_ALL=C sed -nE '/^\{"[a-z]+":[0-9]+(,"[a-z]+":[0-9]+)*\}$/p' >&2
   } 5>&1
 }
@@ -510,13 +516,13 @@ frames() {
     if [ -z "$path" ]; then printf '0\n' || return 1; continue; fi
     bytes=$(wc -c <"$path") && printf '%s\n' "$bytes" && cat "$path" || return 1
   done
-}
+} 2>/dev/null
 
 archive_facts() {
   local hash bytes
   bytes=$(wc -c <"$1") && hash=$(sha256sum <"$1") || return 1
   printf '%s %s' "$bytes" "${hash%% *}"
-}
+} 2>/dev/null
 
 plain() {
   if [[ $1 == *.enc ]]; then
@@ -524,12 +530,12 @@ plain() {
   else
     cat "$1"
   fi
-}
+} 2>/dev/null
 
 file_error() {
   case $1 in
     21) echo 'error: not enough room on disk for the files' ;;
-    22) echo 'error: file backup time limit reached. Run backup.sh by hand to resume' ;;
+    22) echo 'error: file backup time limit reached. Repeat the release or backup to resume' ;;
     23) echo 'error: invalid file list or archive. Check BACKUP_KEY_FILE, dump and journal' ;;
     *) echo 'error: file operation failed. Check storage, database and file copies' ;;
   esac >&2
@@ -541,7 +547,7 @@ record_writer() {
   printf '%s\n' "$run_label" >"$directory/.restore-run.new" &&
     mv -T "$directory/.restore-run.new" "$directory/.restore-run" &&
     sync -f "$directory"
-}
+} 2>/dev/null
 
 stop_writer() {
   local label
@@ -549,12 +555,11 @@ stop_writer() {
   IFS= read -r label <"$directory/.restore-run" &&
     [[ $label =~ ^wedding[.]script-run=[0-9]+-[0-9]+$ ]] &&
     remove_runs "$label"
-}
+} 2>/dev/null
 
 recover_files() {
   stop_writer || return 1
-  if [ -e "$directory/files/restore.log" ]; then
-    [ -n "$file_tag" ] && record_writer && file_cli recover </dev/null || return 1
-  fi
-  rm -f "$directory/.restore-run"
+  # Only the worker can see restore.log and any outstanding remote writes inside files/.
+  [ -n "$file_tag" ] && record_writer && file_cli recover </dev/null || return 1
+  rm -f "$directory/.restore-run" 2>/dev/null
 }

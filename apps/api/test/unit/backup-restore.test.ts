@@ -1,9 +1,10 @@
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Db } from '@wp/db';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { UPLOAD_SETTLE_MS } from '../../src/infra/stored-files.js';
 import { Local } from '../../src/modules/backup/copies.js';
 import {
   Codec,
@@ -50,6 +51,7 @@ beforeEach(async () => {
   query.mockResolvedValue([row]);
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   await rm(root, { recursive: true, force: true });
 });
 
@@ -123,4 +125,56 @@ it('reserves the missing bytes on the destination before downloading or writing'
   expect(space).toHaveBeenCalledWith(data.length);
   expect(get).not.toHaveBeenCalled();
   expect(await storage.list()).toEqual([]);
+});
+
+it('retries a delayed remote put after settlement without blocking a new restore', async () => {
+  await copies.put(entry, body);
+  const remote = {
+    list: storage.list.bind(storage),
+    get: storage.get.bind(storage),
+    exists: storage.exists.bind(storage),
+    delete: vi.fn(storage.delete.bind(storage)),
+    deletePrefix: storage.deletePrefix.bind(storage),
+    put: vi.fn().mockRejectedValueOnce(new Error('timeout')),
+  };
+  const attempt = () =>
+    restore({ db, root, copies, codec, manifest, storage: remote, allowMissing: false });
+  await expect(attempt()).rejects.toThrow('timeout');
+  query.mockResolvedValue([]);
+  expect(await recover(root, db, remote)).toBe(1);
+  expect(await readdir(root)).toContainEqual(expect.stringMatching(/\.pending$/));
+  await attempt();
+  await storage.put(key, data);
+  vi.spyOn(Date, 'now').mockReturnValue(Date.now() + UPLOAD_SETTLE_MS + 1000);
+  expect(await recover(root, db, remote)).toBe(1);
+  expect(await storage.list()).toEqual([]);
+  expect(await recover(root, db, remote)).toBe(0);
+  expect(remote.delete).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the log on a failed query and cleans up a server with no StoredFile table', async () => {
+  await writeFile(log(), key + '\n');
+  await storage.put(key, data);
+  query.mockResolvedValueOnce([{ present: true }]).mockRejectedValueOnce(new Error('denied'));
+  await expect(recover(root, db, storage)).rejects.toThrow('denied');
+  expect(await readFile(log(), 'utf8')).toContain(key);
+  query.mockResolvedValueOnce([{ present: false }]).mockRejectedValue(new Error('missing table'));
+  expect(await recover(root, db, storage)).toBe(1);
+  expect(await storage.list()).toEqual([]);
+});
+
+it('fails before swap and retains the log after removal if filesystem sync fails', async () => {
+  await copies.put(entry, body);
+  vi.stubEnv('PATH', root);
+  try {
+    await expect(run()).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await storage.list()).toEqual([key]);
+    query.mockResolvedValue([]);
+    await expect(recover(root, db, storage)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await storage.list()).toEqual([]);
+    expect(await readFile(log(), 'utf8')).toContain(key);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+  expect(await recover(root, db, storage)).toBe(1);
 });

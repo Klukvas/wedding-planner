@@ -47,7 +47,7 @@ newest_copy() {
 # dump with its journal stays even when older: after a run of failures it is the only way back.
 # A copied file keeps its name but not its time: the name says when the data was taken.
 remove_old_copies() {
-  local cutoff file name kept set_stamp failed=0 dated lists=()
+  local cutoff file name kept set_stamp failed=0 dated lists=() file_deadline
   cutoff=$(date -u -d "$keep days ago" +%Y%m%dT%H%M%SZ) || return 1
   kept=$(newest_copy)
   set_stamp=$(newest_copy set)
@@ -74,6 +74,7 @@ remove_old_copies() {
       [ -e "$file" ] || [ -L "$file" ] || continue
       lists+=("$file")
     done
+    file_deadline=$(($(date +%s) + limit))
     frames "$key" "${lists[@]}" | file_cli prune "${#lists[@]}" || failed=1
   fi
   return "$failed"
@@ -88,14 +89,14 @@ finish() {
   set +e
   trap '' INT TERM HUP PIPE
   if [ -n "$directory" ]; then
-    rm -f "$directory"/*"$stamp"*.partial
+    rm -f "$directory"/*"$stamp"*.partial 2>/dev/null || warn "could not remove partial backups"
     if ! remove_runs; then warned=yes; can_prune=no; fi
     if [ -d "$directory" ] && ! remove_old_copies 2>/dev/null; then
       warned=yes
       echo 'warning: old local copies could not be removed. Check the backup directory' >&2
     fi
   fi
-  [ -z "$file_override" ] || rm -f "$file_override"
+  [ -z "$file_override" ] || rm -f "$file_override" 2>/dev/null
   [ -n "$monitor" ] || return 0
   # The exit trap also runs when the static check rejects the monitoring URL.
   if ! [[ $monitor =~ ^https?://[a-zA-Z0-9._:/@+=,%\&~-]+$ ]]; then
@@ -124,10 +125,9 @@ if [ "$stack_target" = production ]; then
 fi
 directory=$(backup_dir)
 use_release worker
-mkdir -p "$directory"
-require_key_file
+mkdir -p "$directory" 2>/dev/null || die "cannot prepare the backup directory"
 bucket=$(env_value BACKUP_S3_BUCKET)
-key=$(env_value BACKUP_KEY_FILE)
+key=$(backup_key)
 if [ -n "$bucket" ] && [ -z "$key" ]; then
   die "BACKUP_KEY_FILE is required with BACKUP_S3_BUCKET: no plain dump leaves this server"
 fi
@@ -146,11 +146,16 @@ copy_files() {
   local inputs=("${previous[@]}") status=0
   if [ "${1:-}" = --second ]; then inputs=("$unfinished" "${inputs[@]}"); fi
   frames "$key" "${inputs[@]}" 2>/dev/null |
-    file_cli copy "$stamp" "$file_deadline" "${#inputs[@]}" "$@" >"$unfinished.partial" || status=$?
+    file_cli copy "$stamp" "$file_deadline" "${#inputs[@]}" "$@" |
+    cat 2>/dev/null >"$unfinished.partial" || status=$?
+  if [ "$status" = 24 ]; then
+    warn 'an earlier file list could not be read. Skipped it for reuse'
+    status=0
+  fi
   case $status in
     0|20|21|22)
       if [ -s "$unfinished.partial" ]; then
-        mv -T "$unfinished.partial" "$unfinished" || return 1
+        mv -T "$unfinished.partial" "$unfinished" 2>/dev/null || return 1
       elif [ "$status" = 0 ]; then return 1; fi ;;
   esac
   return "$status"
@@ -158,8 +163,9 @@ copy_files() {
 
 first_pass() {
   local file newest=
-  if ! stop_writer || ! prepare_copies 2>/dev/null || ! prepare_file_worker || ! select_file_worker || ! recover_files; then
-    if [ -e "$directory/files/restore.log" ] || [ -f "$directory/.restore-run" ]; then
+  if ! stop_writer || ! prepare_file_worker 2>/dev/null || ! select_file_worker ||
+    ! prepare_copies 2>/dev/null || ! recover_files; then
+    if [ -f "$directory/.restore-run" ]; then
       echo "error: interrupted file restore still needs recovery. Check Docker, database and storage" >&2
     fi
     return 1
@@ -187,21 +193,22 @@ finish_files() {
     frames "$key" "$unfinished" &&
       plain "$dump" | compose exec -T postgres pg_restore --data-only --table=StoredFile -f -
   } 2>/dev/null | file_cli finish "$stamp" "$db_bytes" "$db_hash" "$journal_bytes" "$journal_hash" "$file_deadline" \
-    >"$manifest.partial" || return $?
-  [ -s "$manifest.partial" ] && mv -T "$manifest.partial" "$manifest" || return 1
-  rm -f "$unfinished" || warn 'could not remove the unfinished file list'
+    | cat 2>/dev/null >"$manifest.partial" || return $?
+  [ -s "$manifest.partial" ] && mv -T "$manifest.partial" "$manifest" 2>/dev/null || return 1
+  rm -f "$unfinished" 2>/dev/null || warn 'could not remove the unfinished file list'
 }
 
 # File errors must never cost us the dump or the deletion journal.
 file_status=0
 first_pass || file_status=$?
-dump=$(dump_database "$directory/db-$stamp.dump")
+remaining=$((file_deadline - $(date +%s)))
+dump=$(dump_database "$directory/db-$stamp.dump" "$key") || die "could not save and verify the database dump"
 journal="$directory/journal-$stamp.jsonl"
 notes="$directory/journal-$stamp.log.partial"
 export_journal() {
   IMAGE_TAG=$1 run_once worker node apps/api/dist/modules/privacy/journal.cli.js export \
     >"$journal.partial" 2>"$notes" && ! grep -q '^Not synced' "$notes"
-}
+} 2>/dev/null
 # The running release goes first: a newer worker may not fit a database it has not migrated yet.
 # After a rollback past a new kind of deletion, only the newer one can read the journal.
 save_journal() (
@@ -213,11 +220,14 @@ save_journal() (
       die "neither the running release nor the one being installed could sync the deletion journal. Check storage and retry"
     echo "The release being installed exported the deletion journal"
   fi
-  mv -T "$journal.partial" "$journal"
+  mv -T "$journal.partial" "$journal" 2>/dev/null
 )
 if save_journal; then
   echo "Written ${dump##*/} and ${journal##*/}"
-  if [ "$file_status" = 0 ]; then finish_files || file_status=$?; fi
+  if [ "$file_status" = 0 ]; then
+    file_deadline=$(($(date +%s) + remaining))
+    finish_files || file_status=$?
+  fi
 else
   echo 'error: only the dump was saved. There is no synced deletion journal for it' >&2
   journal=
@@ -238,7 +248,7 @@ if [ -n "$bucket" ]; then
       docker run --rm --network "${network:-bridge}" -v "$directory:/backup:ro" \
       -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_DEFAULT_REGION \
       amazon/aws-cli:2.31.11 ${endpoint:+--endpoint-url "$endpoint"} "$@" 2>"$errors" </dev/null
-  }
+  } 2>/dev/null
   # The error code of the last refused call, or nothing.
   refusal() {
     sed -n '/An error occurred (/{s/.*An error occurred (\([A-Za-z0-9.]\{1,64\}\)).*/\1/p;q;}' \
@@ -312,6 +322,8 @@ if [ -n "$bucket" ]; then
     fi
   }
 
+  [[ $dump == *.dump.enc && $manifest == *.list.enc ]] ||
+    die "refusing to upload an unencrypted dump or file list"
   upload "${dump##*/}"
   if [ -n "$journal" ]; then
     upload "${journal##*/}"

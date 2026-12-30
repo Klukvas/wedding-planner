@@ -82,9 +82,9 @@ export class Local implements Copies {
   }
 
   /** The host owns retention of the pairs and lists. Only sweep after reading every survivor. */
-  async prune(kept: List[]) {
+  async prune(kept: AsyncIterable<List> | List[]) {
     const referenced = new Set<string>();
-    for (const list of kept) {
+    for await (const list of kept) {
       if (list.location === 'local') for (const entry of list.entries) referenced.add(entry.copy);
     }
     let removed = 0;

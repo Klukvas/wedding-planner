@@ -23,7 +23,7 @@ interface Pass {
   sizes: Map<string, number>;
   copies: Copies;
   codec: Codec;
-  previous: List[];
+  previous: AsyncIterable<List> | List[];
   entries: Entry[];
   signal: AbortSignal;
   clock?: () => Date;
@@ -43,18 +43,35 @@ export async function copyPass({
   if (copies.location === 'bucket' && !codec.overhead) throw new InvalidList();
   const inventory = await copies.inventory(signal);
   const exists = (e: Entry) => present(inventory, e, codec.overhead);
+  async function intact(entry: Entry) {
+    if (!exists(entry)) return false;
+    if (copies.location === 'bucket') return true;
+    try {
+      codec.unpack(entry, await copies.get(entry));
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const done = new Set<string>();
-  for (const e of entries) {
-    if (!exists(e)) throw new Error();
-    done.add(e.key);
+  for (let i = entries.length - 1; i >= 0; i--) {
+    signal.throwIfAborted();
+    const e = entries[i]!;
+    if (await intact(e)) done.add(e.key);
+    else {
+      if (copies.location !== 'local' || !sizes.has(e.key)) throw new Error();
+      entries[i] = entries.at(-1)!;
+      entries.pop();
+    }
   }
 
   const candidates = new Map<string, Entry>();
   const now = clock();
-  for (const list of previous) {
+  for await (const list of previous) {
     if (list.location !== copies.location) continue;
     for (const e of list.entries) {
-      if (e.bytes !== sizes.get(e.key) || !reusable(e, now) || !exists(e)) continue;
+      if (done.has(e.key) || e.bytes !== sizes.get(e.key) || !reusable(e, now) || !exists(e))
+        continue;
       const other = candidates.get(e.key);
       if (!other || e.storedAt > other.storedAt) candidates.set(e.key, e);
     }
@@ -63,8 +80,9 @@ export async function copyPass({
   let remaining = 0;
   for (const [key, bytes] of sizes) {
     if (done.has(key)) continue;
+    signal.throwIfAborted();
     const match = candidates.get(key);
-    if (match) entries.push(match);
+    if (match && (await intact(match))) entries.push(match);
     else {
       pending.set(key, bytes);
       remaining += bytes + codec.overhead;

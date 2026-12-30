@@ -4,7 +4,7 @@
 #        add --yes to overwrite the live database (the application is stopped for a part of it)
 #        add --without-files for a dump with no manifest, --allow-missing-files for absent copies
 #        set RESTORE_DB=name, here or in the settings file, to rehearse into a scratch database
-# The newest journal next to the dump is used by default: it holds everything older ones do.
+# With a file manifest, always include its journal, even when a newer one is available.
 #
 # The dump is restored and replayed in a database of its own, which takes the live name in one
 # transaction at the very end: "wedding" is at every moment a whole database, the old or the new.
@@ -31,7 +31,7 @@ for argument in "$@"; do
 done
 dump=${files[0]:-}
 [ -f "$dump" ] || die "usage: restore.sh <dump> [journal] [--yes]"
-journal=${files[1]:-$(find "$(dirname "$dump")" -maxdepth 1 -name 'journal-*.jsonl' | sort | tail -n 1)}
+journal=${files[1]:-$(find "$(dirname "$dump")" -maxdepth 1 -name 'journal-*.jsonl' 2>/dev/null | sort | tail -n 1)} || die "cannot find the deletion journal"
 [ -f "$journal" ] ||
   die "no deletion journal: restoring without it would bring deleted data back; nothing was touched"
 
@@ -50,8 +50,7 @@ else
 fi
 
 use_release api worker web migrate
-require_key_file
-key=$(env_value BACKUP_KEY_FILE)
+key=$(backup_key)
 if [[ $dump == *.enc ]]; then
   [ -s "$key" ] || die "BACKUP_KEY_FILE is needed to read an encrypted dump; nothing was touched"
 fi
@@ -81,6 +80,7 @@ target=${scratch:-wedding_restore_$suffix}
 replaced=wedding_replaced_$suffix
 directory=$(backup_dir)
 current=
+replay=
 notes=
 created=no
 stopped=no
@@ -93,18 +93,19 @@ writer=no
 
 # File lists belong to the dump, even when the operator selected a newer journal.
 check_files() {
-  local db_facts journal_facts db_bytes db_hash journal_bytes journal_hash journal_stamp
-  db_facts=$(archive_facts "$dump") && journal_facts=$(archive_facts "$journal") || return 1
+  local db_facts journal_facts db_bytes db_hash journal_bytes journal_hash
+  db_facts=$(archive_facts "$dump") && journal_facts=$(archive_facts "$replay") || return 1
   read -r db_bytes db_hash <<<"$db_facts"
   read -r journal_bytes journal_hash <<<"$journal_facts"
-  journal_stamp=${journal##*/}
-  journal_stamp=${journal_stamp#journal-}
   frames "$list_key" "$manifest" |
-    file_cli check "$id" "$db_bytes" "$db_hash" "${journal_stamp%.jsonl}" "$journal_bytes" "$journal_hash" "${missing[@]}"
+    file_cli check "$id" "$db_bytes" "$db_hash" "$id" "$journal_bytes" "$journal_hash" "${missing[@]}"
 }
 
 put_back() {
-  [ -n "$manifest" ] || return 0
+  if [ -z "$manifest" ]; then
+    [ -n "$scratch" ] || file_cli expire </dev/null
+    return
+  fi
   local status=0
   frames "$list_key" "$manifest" |
     file_cli restore "$id" "$@" "${missing[@]}" || status=$?
@@ -140,15 +141,15 @@ on_exit() {
   [ "$status" != 143 ] || say "Terminated."
   # Nothing may cut the putting back short: a session of its own keeps a second Ctrl+C away, and a
   # file takes the messages, as whatever read ours (tee) may have gone with the first one.
-  log=$(mktemp) || log=/dev/null
+  log=$(mktemp 2>/dev/null) || log=/dev/null
   compose() {
     local code
-    setsid -w docker compose --env-file "$ENV_FILE" "${compose_files[@]}" "$@" 2>"$log"
+    { setsid -w docker compose --env-file "$ENV_FILE" "${compose_files[@]}" "$@" 2>"$log"; } 2>/dev/null
     code=$?
-    cat "$log" >&2
+    cat "$log" >&2 2>/dev/null
     return "$code"
   }
-  rm -f "$current" "$notes" "$directory"/*"$stamp"*.partial
+  rm -f "$current" "$notes" "$replay" "$directory"/*"$stamp"*.partial 2>/dev/null
   [ "$status" != 0 ] && [ "$finished" = no ] || return 0
 
   # A surviving replay or put-back must not race the rollback or recovery.
@@ -225,8 +226,8 @@ cleanup() {
   remove_runs
   # Also covers an uncertain swap or a committed restore that still needs recovery.
   finish_writer
-  rm -f "$file_override"
-  [ -z "${log:-}" ] || [ "$log" = /dev/null ] || rm -f "$log"
+  rm -f "$file_override" 2>/dev/null
+  [ -z "${log:-}" ] || [ "$log" = /dev/null ] || rm -f "$log" 2>/dev/null
 }
 trap cleanup EXIT
 trap 'exit 130' INT
@@ -235,15 +236,12 @@ trap 'exit 129' HUP
 trap 'exit 141' PIPE
 
 if [ -n "$scratch" ]; then
-  prepare_file_worker || die "could not isolate rehearsal storage"
+  prepare_file_worker 2>/dev/null || die "could not isolate rehearsal storage"
 else
-  mkdir -p "$directory"
+  mkdir -p "$directory" 2>/dev/null || die "cannot prepare the backup directory"
   stop_writer || die "could not stop containers of an interrupted restore. Check Docker"
-  if [ -e "$directory/files/restore.log" ]; then
-    if ! prepare_file_worker || ! select_file_worker || ! recover_files; then
-      die "file recovery did not finish. Check the database and storage before retrying"
-    fi
-  fi
+  prepare_file_worker 2>/dev/null && select_file_worker && prepare_copies 2>/dev/null &&
+    recover_files || die "file recovery did not finish. Check the database and storage before retrying"
 fi
 
 # Starting the application again recreates Caddy from the present Compose file. On a host that
@@ -265,9 +263,14 @@ for candidate in "$base" "$base.enc"; do
     die "ambiguous or invalid file manifest; nothing was stopped"
   manifest=$candidate
 done
+replay=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
+append_journal() {
+  { echo && cat "$1"; } 2>/dev/null >>"$replay" || die "could not read the deletion journal"
+}
 if [ -z "$manifest" ]; then
   [ "$without" = yes ] || die "no file manifest. Add --without-files to restore only the database and journal. Missing uploads will not be recovered"
   say "warning: restoring without files. Missing uploads will not be recovered"
+  cat 2>/dev/null "$journal" >"$replay" || die "could not read the deletion journal"
 else
   [ "$without" = no ] || die "--without-files is only for a dump with no manifest"
   list_key=
@@ -277,13 +280,22 @@ else
   elif [[ $dump == *.enc ]]; then
     die "an encrypted dump needs an encrypted file manifest"
   fi
-  if [ -z "$file_override" ]; then prepare_file_worker; fi
   if [ -z "$file_tag" ]; then select_file_worker || exit 1; fi
-  if [ -z "$scratch" ]; then prepare_copies || die "cannot prepare the file backup directory"; fi
+  journal_stamp=${journal##*/}
+  journal_stamp=${journal_stamp#journal-}
+  journal_stamp=${journal_stamp%.jsonl}
+  [[ $journal_stamp =~ ^[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?$ && ! $journal_stamp < $id ]] ||
+    die "invalid or older deletion journal"
+  original=$journal
+  if [[ $journal_stamp > $id ]]; then original=$(dirname "$dump")/journal-$id.jsonl; fi
+  cat 2>/dev/null "$original" >"$replay" || die "could not read the original deletion journal"
   check_files || {
     file_error "$?"
     die "file check failed before stopping the application. Use --allow-missing-files only for missing copies"
   }
+  if [[ $journal_stamp > $id ]]; then
+    append_journal "$journal"
+  fi
 fi
 
 remove_unfinished_dumps
@@ -292,7 +304,8 @@ psql -c 'SELECT 1' >/dev/null ||
 # A full disk stops the database server, the live database with it: room for the copy first. The
 # live size, and four times the dump for one that holds more than the live database does.
 size=$(psql -c "SELECT coalesce(sum(pg_database_size(oid)), 0)::bigint FROM pg_database WHERE datname = 'wedding'")
-need=$(((size + 4 * $(wc -c <"$dump")) / 1024 + 131072))
+dump_size=$(wc -c 2>/dev/null <"$dump") || die "cannot read the dump"
+need=$(((size + 4 * dump_size) / 1024 + 131072))
 free=$(compose exec -T postgres df -Pk /var/lib/postgresql/data </dev/null | awk 'NR == 2 { print $4 }')
 [ -z "$free" ] || [ "$free" -ge "$need" ] ||
   die "no room in the database volume for the copy: $((free / 1024)) MB free, $((need / 1024)) MB wanted; nothing was touched"
@@ -303,8 +316,8 @@ for name in $left; do
 done
 
 echo "Checking the journal and the dump; the live database is not touched."
-on_copy worker node $cli/replay.cli.js check <"$journal" ||
-  die "the deletion journal cannot be read: $journal (or the deployed release is older than this script)"
+on_copy worker node $cli/replay.cli.js check 2>/dev/null <"$replay" ||
+  die "the deletion journal cannot be read (or the deployed release is older than this script)"
 created=yes
 [ -z "$scratch" ] || drop "$target"
 psql -c "CREATE DATABASE \"$target\"" || die "no database could be created for the copy"
@@ -328,12 +341,12 @@ fi
 on_copy migrate </dev/null ||
   die "the restored copy could not be migrated"
 
-import_and_replay="node $cli/journal.cli.js import && node $cli/replay.cli.js"
+import_and_replay="node $cli/journal.cli.js import || exit 1; exec node $cli/replay.cli.js"
 
 if [ -n "$scratch" ]; then
   # A rehearsal must not touch the live files or queues.
   on_copy -e STORAGE_DRIVER=fs -e STORAGE_DIR=/tmp/replay \
-    -e ALLOW_LOCAL_STORAGE=true -e REDIS_URL=redis://redis:6379/15 worker sh -c "$import_and_replay" <"$journal" ||
+    -e ALLOW_LOCAL_STORAGE=true -e REDIS_URL=redis://redis:6379/15 worker sh -c "$import_and_replay" 2>/dev/null <"$replay" ||
     die "the deletion journal could not be replayed"
   put_back --rehearsal || die "the file copies could not be verified"
   echo "Restored into $scratch. The live database was not touched. Drop $scratch when done."
@@ -341,8 +354,7 @@ if [ -n "$scratch" ]; then
   exit 0
 fi
 
-current=$(mktemp)
-notes=$(mktemp)
+current=$(mktemp 2>/dev/null) && notes=$(mktemp 2>/dev/null) || die "cannot prepare the live journal"
 
 echo "The dump is good. Stopping the application and saving the live database."
 record_writer || die "could not record the restore run"
@@ -351,26 +363,23 @@ stopped=yes
 compose stop web api worker </dev/null || die "the application could not be stopped"
 # What the live system knows may be newer than any backup.
 exported=yes
-run_once worker node $cli/journal.cli.js export </dev/null >"$current" 2>"$notes" || exported=no
-cat "$notes" >&2
+{ run_once worker node $cli/journal.cli.js export </dev/null >"$current" 2>"$notes"; } 2>/dev/null || exported=no
+cat "$notes" >&2 2>/dev/null || die "cannot read the journal export status"
 if [ "$exported" = no ] || grep -q '^Not synced' "$notes"; then
   # Going on would bring back what was deleted since the last copy of the journal. Unless the
   # live database has nothing to tell: then the stored journal, read by the replay, is all.
   ! psql -d wedding -c 'SELECT 1 FROM "DeletionRequest" LIMIT 1' >/dev/null ||
     die "the current deletion journal could not be brought up to date (is the storage answering, is there space in TMPDIR?)"
   say "warning: the live database has no readable deletion requests; going on with the stored journal"
-  [ "$exported" = yes ] || : >"$current"
+  [ "$exported" = yes ] || : 2>/dev/null >"$current" || die "cannot clear the failed journal export"
 fi
 # It still holds everything erased since: encrypted like any dump, and pruned by backup.sh.
-saved=$(dump_database "$directory/before-restore-$stamp.dump" </dev/null) ||
-  die "the live database could not be saved and read back (space in $directory? If there is no 'wedding' database, create an empty one first)"
+dump_database "$directory/before-restore-$stamp.dump" "$key" </dev/null >/dev/null ||
+  die "the live database could not be saved and read back (space in the backup directory? If there is no 'wedding' database, create an empty one first)"
 
-echo "Saved $saved. Replaying the deletion journal on the restored copy."
-{
-  cat "$journal"
-  echo
-  cat "$current"
-} | on_copy worker sh -c "$import_and_replay" || replay_status=$?
+echo "Saved the live database. Replaying the deletion journal on the restored copy."
+append_journal "$current"
+on_copy worker sh -c "$import_and_replay" 2>/dev/null <"$replay" || replay_status=$?
 # 75: the database is done, only the storage did not confirm every removal.
 [ "$replay_status" = 0 ] || [ "$replay_status" = 75 ] ||
   die "the deletion journal could not be replayed (exit $replay_status)"
