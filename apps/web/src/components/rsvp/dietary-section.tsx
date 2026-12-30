@@ -108,45 +108,49 @@ export function DietarySection({
     );
   }
   return (
-    <fieldset className="grid min-w-0 gap-3 wrap-anywhere">
+    // Not a grid fieldset: WebKit keeps a legend at its first width when the grid narrows, as
+    // on turning a phone upright, and the page scrolls sideways.
+    <fieldset className="min-w-0 wrap-anywhere">
       <legend className="mb-2 text-body-touch font-medium">{t('dietary.title')}</legend>
-      {people.map((person) => (
-        <div key={person.key} className="grid gap-1.5">
-          <label htmlFor={`${id}-${person.key}`} className="text-small text-text-secondary">
-            {personName(person)}
-          </label>
-          {person.hasDietary && person.id ? (
-            <StoredNote
-              name={personName(person)}
-              busy={busy === person.id}
-              onWithdraw={() => onWithdraw(person.id!)}
+      <div className="grid gap-3">
+        {people.map((person) => (
+          <div key={person.key} className="grid gap-1.5">
+            <label htmlFor={`${id}-${person.key}`} className="text-small text-text-secondary">
+              {personName(person)}
+            </label>
+            {person.hasDietary && person.id ? (
+              <StoredNote
+                name={personName(person)}
+                busy={busy === person.id}
+                onWithdraw={() => onWithdraw(person.id!)}
+              />
+            ) : null}
+            <input
+              id={`${id}-${person.key}`}
+              type="text"
+              maxLength={500}
+              autoComplete="off"
+              value={person.dietary}
+              placeholder={person.hasDietary ? t('dietary.replace') : t('dietary.placeholder')}
+              onChange={(event) => onText(person.key, event.target.value)}
+              className={cx(controlClass, controlHeight, '!text-input')}
             />
-          ) : null}
-          <input
-            id={`${id}-${person.key}`}
-            type="text"
-            maxLength={500}
-            autoComplete="off"
-            value={person.dietary}
-            placeholder={person.hasDietary ? t('dietary.replace') : t('dietary.placeholder')}
-            onChange={(event) => onText(person.key, event.target.value)}
-            className={cx(controlClass, controlHeight, '!text-input')}
-          />
-        </div>
-      ))}
-      <Checkbox
-        size="lg"
-        checked={consent}
-        onChange={(event) => onConsent(event.target.checked)}
-        aria-describedby={`${id}-note`}
-        label={<span className="text-body-touch">{t('dietary.consent')}</span>}
-      />
-      <p id={`${id}-note`} className="text-caption text-text-muted">
-        {t(`dietary.${note}`)}
-      </p>
-      <p role="status" className="text-small text-warn empty:hidden">
-        {typed && !consent ? t('dietary.notSaved') : ''}
-      </p>
+          </div>
+        ))}
+        <Checkbox
+          size="lg"
+          checked={consent}
+          onChange={(event) => onConsent(event.target.checked)}
+          aria-describedby={`${id}-note`}
+          label={<span className="text-body-touch">{t('dietary.consent')}</span>}
+        />
+        <p id={`${id}-note`} className="text-caption text-text-muted">
+          {t(`dietary.${note}`)}
+        </p>
+        <p role="status" className="text-small text-warn empty:hidden">
+          {typed && !consent ? t('dietary.notSaved') : ''}
+        </p>
+      </div>
     </fieldset>
   );
 }
