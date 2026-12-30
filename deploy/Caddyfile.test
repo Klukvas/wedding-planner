@@ -222,6 +222,17 @@ https://www.{$SITE_ADDRESS} {
 	redir https://{$SITE_ADDRESS}{uri} 308
 }
 
+# The stand's previous name, if it moved (OLD_SITE_ADDRESS): links already sent keep working, sent
+# on like www. Its certificate is the site's own kind, made at start, since the API would refuse
+# the name on demand. A browser keeps a 308 for good, so no-store leaves the name free to return.
+# Unset, compose puts a plain-http name here that nobody asks for (docker-compose.test.yml).
+{$OLD_SITE} {
+	{$OLD_SITE_TLS}
+	header X-Robots-Tag "noindex, nofollow"
+	header Cache-Control no-store
+	redir https://{$SITE_ADDRESS}{uri} 308
+}
+
 https:// {
 	tls {$CADDY_ISSUER} {
 		on_demand
