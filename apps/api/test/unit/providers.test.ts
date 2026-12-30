@@ -306,6 +306,15 @@ describe('Brevo mail', () => {
     }
   });
 
+  it('omits htmlContent for a text-only message', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(json({ messageId: '<m@x.test>' }, 201));
+    const { to, subject, text } = letter;
+    await provider(fetcher).send({ to, subject, text });
+    const body = JSON.parse(String(fetcher.mock.calls[0]![1]!.body));
+    expect(body.textContent).toBe(text);
+    expect(body).not.toHaveProperty('htmlContent');
+  });
+
   it.each([
     [400, 'invalid_parameter', BrevoRefusal, 'invalid_parameter'],
     [401, 'unauthorized', BrevoRefusal, 'authorised IP'],
