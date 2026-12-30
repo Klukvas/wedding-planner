@@ -4,7 +4,8 @@ import uk from '../messages/uk/landing.json' with { type: 'json' };
 import { expect, test } from './support/test.js';
 
 /**
- * The moving parts of the home page: the letter, hall drawing, reply row and invitation slider.
+ * The moving parts of the home page: the letter, hall drawing and reply row; the invitation
+ * slider has its own file.
  * The page is rendered finished; these check that motion only ever adds to it.
  */
 const words = uk.hall.drawing;
@@ -129,97 +130,6 @@ test('without JavaScript everything is there and no button is dead', async ({ ne
   await expect(page.getByRole('button', { name: uk.templates.next })).toBeHidden();
   await expect(hall(page).getByRole('button')).toBeHidden();
   await expect(page.locator('#couples')).toContainText(uk.can.items.invitations.term);
-});
-
-test('the invitation slider steps with its buttons and keys', async ({ newDesktop }) => {
-  const { page } = await newDesktop();
-  await page.goto('/uk');
-  const list = page.getByRole('list', { name: uk.templates.list });
-  const prev = page.getByRole('button', { name: uk.templates.prev });
-  const next = page.getByRole('button', { name: uk.templates.next });
-  const left = () => list.evaluate((node) => node.scrollLeft);
-  const max = () => list.evaluate((node) => node.scrollWidth - node.clientWidth);
-
-  await expect(prev).toHaveAttribute('aria-disabled', 'true');
-  await next.click();
-  await expect(prev).toHaveAttribute('aria-disabled', 'false');
-  await expect.poll(left).toBeGreaterThan(100);
-
-  await list.focus();
-  await page.keyboard.press('End');
-  await expect(next).toHaveAttribute('aria-disabled', 'true');
-  const end = await max();
-  await expect.poll(left).toBeGreaterThanOrEqual(end - 1);
-  // At the end the button keeps the focus instead of losing it to a disabled state.
-  await next.focus();
-  await page.keyboard.press('Enter');
-  await expect(next).toBeFocused();
-  await expect(next).toHaveAttribute('aria-disabled', 'true');
-
-  await list.focus();
-  await page.keyboard.press('Home');
-  await expect.poll(left).toBe(0);
-  await expect(prev).toHaveAttribute('aria-disabled', 'true');
-});
-
-test('the last invitation stays fully visible after a slow drag to the end', async ({
-  newDesktop,
-}) => {
-  const { page } = await newDesktop({ viewport: { width: 390, height: 844 } });
-  await page.goto('/uk');
-  await hydrated(page);
-  const list = page.getByRole('list', { name: uk.templates.list });
-  await list.scrollIntoViewIfNeeded();
-  await list.evaluate((node) => {
-    const cards = [...node.children] as HTMLElement[];
-    node.scrollLeft = cards.at(-2)!.offsetLeft - cards[0]!.offsetLeft;
-  });
-  const box = (await list.boundingBox())!;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(box.x + 300, y);
-  await page.mouse.down();
-  await page.mouse.move(box.x + 80, y, { steps: 12 });
-  await expect(list).toHaveAttribute('data-dragging', '');
-  // Hold past the flick threshold before releasing the mouse.
-  await page.waitForTimeout(120);
-  await page.mouse.up();
-  await expect(list).not.toHaveAttribute('data-dragging');
-  await expect(list.getByRole('listitem').last()).toBeInViewport({ ratio: 1 });
-  await expect(page.getByRole('button', { name: uk.templates.next })).toBeDisabled();
-});
-
-test('a mouse drag over the slider ends on a card, and the wheel still scrolls the page', async ({
-  newDesktop,
-}) => {
-  const { page } = await newDesktop();
-  await page.goto('/uk');
-  await hydrated(page);
-  const list = page.getByRole('list', { name: uk.templates.list });
-  await list.scrollIntoViewIfNeeded();
-  const box = (await list.boundingBox())!;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(box.x + box.width / 2, y);
-  await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 - 170, y, { steps: 12 });
-  await page.mouse.up();
-  // Where the row comes to rest, a card's left edge sits at the start, or the row is at its end.
-  const resting = () =>
-    list.evaluate((node) => {
-      const items = [...node.children] as HTMLElement[];
-      const first = items[0]!.offsetLeft;
-      const max = node.scrollWidth - node.clientWidth;
-      const left = node.scrollLeft;
-      const onCard = items.some((item) => Math.abs(item.offsetLeft - first - left) <= 1);
-      return left > 0 && !node.hasAttribute('data-dragging') && (onCard || left >= max - 1);
-    });
-  await expect.poll(resting).toBe(true);
-
-  const top = await page.evaluate(() => window.scrollY);
-  const left = await list.evaluate((node) => node.scrollLeft);
-  await page.mouse.move(box.x + box.width / 2, y);
-  await page.mouse.wheel(0, 300);
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(top + 100);
-  expect(await list.evaluate((node) => node.scrollLeft)).toBe(left);
 });
 
 test('on a phone the hall plays in view and offers a replay when it has finished', async ({

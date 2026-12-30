@@ -9,16 +9,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Abilities } from '../src/components/landing/abilities.js';
 import { Guests, Hall, Invitations } from '../src/components/landing/home.js';
-import {
-  atEnd,
-  currentIndex,
-  dragMark,
-  lastReachable,
-  nearestIndex,
-  stepIndex,
-  targetLeft,
-  type Timers,
-} from '../src/components/landing/slider-state.js';
+import { dragMark, type Timers } from '../src/components/landing/slider-state.js';
 import { soldPlans } from '../src/components/landing/sold.js';
 import enCommon from '../../../messages/en/common.json';
 import enInvitation from '../../../messages/en/invitation.json';
@@ -90,77 +81,6 @@ const abilities = async (locale: Locale) => renderToStaticMarkup(await Abilities
 afterEach(() => {
   vi.unstubAllEnvs();
   reply = null;
-});
-
-describe('slider arithmetic', () => {
-  // Cards 248 px apart; the list scrolls 1000 px, so from card 5 on the row is at its end.
-  const lefts = [0, 248, 496, 744, 992, 1240, 1488, 1736];
-  const max = 1000;
-
-  it('finds the card nearest to a scroll position', () => {
-    expect(nearestIndex(lefts, 0)).toBe(0);
-    expect(nearestIndex(lefts, 130)).toBe(1);
-    expect(nearestIndex(lefts, 1000)).toBe(4);
-  });
-
-  it('settles a drag on the nearest reachable stop at 390 px', () => {
-    const end = 1610;
-    expect(currentIndex(lefts, -100, end)).toBe(0);
-    expect(currentIndex(lefts, 760, end)).toBe(3);
-    expect(currentIndex(lefts, 1548, end)).toBe(6);
-    expect(currentIndex(lefts, 1550, end)).toBe(7);
-    expect(currentIndex(lefts, end, end)).toBe(7);
-    expect(currentIndex(lefts, 2000, end)).toBe(7);
-  });
-
-  it('uses both ends of the 109 px range with four templates at 899 px', () => {
-    const four = lefts.slice(0, 4);
-    expect(currentIndex(four, 54, 109)).toBe(0);
-    expect(currentIndex(four, 55, 109)).toBe(1);
-    expect(currentIndex(four, 109, 109)).toBe(1);
-    expect(currentIndex(four, 500, 0)).toBe(0);
-  });
-
-  it('includes the end even beyond the last card start', () => {
-    const index = currentIndex(lefts, 1790, 1800);
-    expect(targetLeft(lefts, index, 1800)).toBe(1800);
-    expect(stepIndex(index, 'prev', lefts, 1800)).toBe(7);
-  });
-
-  it('never aims past the end of the list', () => {
-    expect(targetLeft(lefts, 6, max)).toBe(max);
-    expect(targetLeft(lefts, -3, max)).toBe(0);
-    expect(targetLeft([], 2, max)).toBe(0);
-  });
-
-  it('counts a position one pixel short of the end as the end', () => {
-    expect(atEnd(999.4, max)).toBe(true);
-    expect(atEnd(998, max)).toBe(false);
-  });
-
-  it('steps from the card aimed at and stops where the list stops', () => {
-    expect(lastReachable(lefts, max)).toBe(5);
-    expect(stepIndex(1, 'next', lefts, max)).toBe(2);
-    expect(stepIndex(5, 'ArrowRight', lefts, max)).toBe(5);
-    expect(stepIndex(0, 'prev', lefts, max)).toBe(0);
-    // From the end, one press back moves at once instead of using up an invisible step.
-    expect(stepIndex(7, 'ArrowLeft', lefts, max)).toBe(4);
-    expect(stepIndex(2, 'Home', lefts, max)).toBe(0);
-    expect(stepIndex(0, 'End', lefts, max)).toBe(5);
-  });
-
-  it('brings back the card before the first one fully in view when Previous is pressed at the end', () => {
-    // The end lies 108 px into card 4 and nearer to it than to card 5, the first fully in view.
-    const end = 1100;
-    expect(nearestIndex(lefts, end)).toBe(4);
-    const from = currentIndex(lefts, end, end);
-    expect(from).toBe(5);
-    const back = stepIndex(from, 'prev', lefts, end);
-    expect(back).toBe(4);
-    expect(end - targetLeft(lefts, back, end)).toBeLessThan(lefts[1]!);
-    // Away from the end the nearest card still counts.
-    expect(currentIndex(lefts, 500, end)).toBe(2);
-  });
 });
 
 describe('slider drag mark', () => {
@@ -335,6 +255,8 @@ describe.each(LOCALES)('home page abilities (%s)', (locale) => {
     expect(html.match(/aria-controls="invitation-cards"/g)).toHaveLength(2);
     expect(html).toMatch(/class="[^"]*\binvisible\b[^"]*"><button/);
     expect(html).not.toMatch(/\sdisabled=""/);
+    // Copies of the cards are made in the browser only; the server sends the real ones.
+    expect(html).not.toMatch(/data-copy|inert|aria-disabled/);
     expect(html).toContain(`aria-label="${words.templates.next}"`);
   });
 

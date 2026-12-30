@@ -2,35 +2,26 @@
 
 /**
  * One row of invitation cards. The list is a native scroller, so touch and trackpads swipe it as
- * they always do; this adds buttons, arrow keys and a mouse drag. Without the script the row
- * still scrolls and the buttons stay invisible.
+ * they always do; this adds buttons, arrow keys and a mouse drag, and makes the row endless: after
+ * the last card comes the first. Without the script the row scrolls as a plain list of the real
+ * cards and the buttons stay invisible. Home and End go to the first and the last design.
  */
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
+  Fragment,
   useEffect,
   useRef,
   useState,
   type KeyboardEvent,
   type PointerEvent,
   type ReactNode,
-  type RefObject,
 } from 'react';
 import { buttonClass } from '@/components/ui/button';
 import { cx } from '@/components/ui/cx';
 import css from './landing.module.css';
-import {
-  atEnd,
-  atStart,
-  currentIndex,
-  dragMark,
-  isSliderKey,
-  stepIndex,
-  targetLeft,
-  type DragMark,
-  type SliderKey,
-} from './slider-state';
+import { useLoop, type Grip } from './slider-loop';
+import { dragMark, isSliderKey, stepTarget, type DragMark, type SliderKey } from './slider-state';
 
-const REDUCED = '(prefers-reduced-motion: reduce)';
 /** A press that moves less than this is a click, not a drag. */
 const DRAG_START = 4;
 /** How far ahead a released drag is carried, in ms of its last speed. */
@@ -39,93 +30,13 @@ const CARRY = 180;
 const REST = 80;
 /** Snapping waits this long after a drag, so it does not cut the glide to the card short. */
 const SETTLE = 500;
-/** Quiet time after which a scroll counts as finished. */
-const SCROLL_END = 140;
 
-type Edges = { start: boolean; end: boolean };
 type Move = SliderKey | 'prev' | 'next';
+type Steps = ReturnType<typeof useLoop>;
 
-function measure(list: HTMLElement) {
-  const items = [...list.children] as HTMLElement[];
-  const first = items[0]?.offsetLeft ?? 0;
-  return {
-    lefts: items.map((item) => item.offsetLeft - first),
-    max: list.scrollWidth - list.clientWidth,
-  };
-}
-
-const edgesAt = (left: number, max: number): Edges => ({
-  start: atStart(left),
-  end: atEnd(left, max),
-});
-
-/** Scrolling to a card. The card aimed at is kept apart from the scroll position, which lags. */
-function useSteps(list: RefObject<HTMLUListElement | null>) {
-  const [edges, setEdges] = useState<Edges | null>(null);
-  const aim = useRef<number | null>(null);
-  const quiet = useRef<ReturnType<typeof setTimeout>>(undefined);
-
-  const settle = (node: HTMLElement) => setEdges(edgesAt(node.scrollLeft, measure(node).max));
-
-  const go = (index: number) => {
-    const node = list.current;
-    if (!node) return;
-    const { lefts, max } = measure(node);
-    const left = targetLeft(lefts, index, max);
-    aim.current = index;
-    // The buttons answer the press at once, not when the glide ends.
-    setEdges(edgesAt(left, max));
-    const smooth = !matchMedia(REDUCED).matches;
-    node.scrollTo({ left, behavior: smooth ? 'smooth' : 'auto' });
-  };
-
-  const step = (move: Move) => {
-    const node = list.current;
-    if (!node) return;
-    const { lefts, max } = measure(node);
-    const from = aim.current ?? currentIndex(lefts, node.scrollLeft, max);
-    go(stepIndex(from, move, lefts, max));
-  };
-
-  const onScroll = () => {
-    clearTimeout(quiet.current);
-    quiet.current = setTimeout(() => {
-      aim.current = null;
-      if (list.current) settle(list.current);
-    }, SCROLL_END);
-  };
-
-  useMeasured(list, setEdges, quiet);
-  return { edges, go, step, onScroll };
-}
-
-/** Edges after the first layout and every resize; clears the scroll timer on the way out. */
-function useMeasured(
-  list: RefObject<HTMLUListElement | null>,
-  setEdges: (edges: Edges) => void,
-  quiet: RefObject<ReturnType<typeof setTimeout> | undefined>,
-) {
-  useEffect(() => {
-    const node = list.current;
-    if (!node) return;
-    // It also reports once on observe, which is the first measurement.
-    const resize = new ResizeObserver(() => setEdges(edgesAt(node.scrollLeft, measure(node).max)));
-    resize.observe(node);
-    // The timer that is pending when the row goes away, not the one pending now.
-    const timer = quiet;
-    return () => {
-      resize.disconnect();
-      clearTimeout(timer.current);
-    };
-  }, [list, setEdges, quiet]);
-}
-
-interface Drag {
-  x: number;
-  left: number;
+interface Drag extends Grip {
   moved: boolean;
-  /** Last pointer position and time, for the speed at release. */
-  lastX: number;
+  /** Last pointer time and speed, for the release. */
   lastT: number;
   speed: number;
 }
@@ -147,7 +58,8 @@ function follow(state: Drag, event: PointerEvent<HTMLUListElement>, mark: DragMa
 }
 
 /** A mouse drags the row like a hand would; touch keeps the browser's own swipe. */
-function useMouseDrag(list: RefObject<HTMLUListElement | null>, go: (index: number) => void) {
+function useMouseDrag(steps: Steps) {
+  const { list, go, here, rest, grab, nearest } = steps;
   const drag = useRef<Drag | null>(null);
   const [mark] = useState(() =>
     dragMark((on) => {
@@ -155,6 +67,8 @@ function useMouseDrag(list: RefObject<HTMLUListElement | null>, go: (index: numb
       if (!node) return;
       if (on) node.dataset.dragging = '';
       else delete node.dataset.dragging;
+      // A drag that ends without scrolling any more still has to come to rest.
+      if (!on) rest();
     }, SETTLE),
   );
 
@@ -173,8 +87,12 @@ function useMouseDrag(list: RefObject<HTMLUListElement | null>, go: (index: numb
     // No text selection and no picture dragged out of the page.
     event.preventDefault();
     mark.press();
+    // From the real set, so a drag either way has copies ahead of it.
+    here();
     const { clientX: x, timeStamp: t } = event;
-    drag.current = { x, left: node.scrollLeft, moved: false, lastX: x, lastT: t, speed: 0 };
+    const state: Drag = { x, left: node.scrollLeft, moved: false, lastX: x, lastT: t, speed: 0 };
+    drag.current = state;
+    grab(state);
     node.setPointerCapture(event.pointerId);
   };
 
@@ -185,12 +103,14 @@ function useMouseDrag(list: RefObject<HTMLUListElement | null>, go: (index: numb
   const onPointerEnd = (event: PointerEvent<HTMLUListElement>) => {
     const state = drag.current;
     drag.current = null;
+    grab(null);
+    rest();
     // Every end lets the mark go, a still press included; only a drag scrolls on to a card.
     if (!mark.release() || !state) return;
     const node = event.currentTarget;
-    const { lefts, max } = measure(node);
     const speed = event.timeStamp - state.lastT > REST ? 0 : state.speed;
-    go(currentIndex(lefts, node.scrollLeft - speed * CARRY, max));
+    // The nearest card is one of the cards there are, copies included.
+    go(nearest(node.scrollLeft - speed * CARRY));
   };
 
   return { onPointerDown, onPointerMove, onPointerUp: onPointerEnd, onPointerCancel: onPointerEnd };
@@ -199,13 +119,11 @@ function useMouseDrag(list: RefObject<HTMLUListElement | null>, go: (index: numb
 function Arrow({
   controls,
   label,
-  off,
   dir,
   onPress,
 }: {
   controls: string;
   label: string;
-  off: boolean;
   dir: 'prev' | 'next';
   onPress: () => void;
 }) {
@@ -216,9 +134,7 @@ function Arrow({
       className={cx(buttonClass({ variant: 'secondary', size: 'md' }), css.arrow)}
       aria-controls={controls}
       aria-label={label}
-      // Not `disabled`: the focus stays on the button at the end of the row.
-      aria-disabled={off}
-      onClick={off ? undefined : onPress}
+      onClick={onPress}
     >
       <Icon size={18} aria-hidden="true" />
     </button>
@@ -231,18 +147,27 @@ interface SliderProps {
   /** Labels of the two buttons. */
   prev: string;
   next: string;
+  /** The cards, each one `<li>`. */
   children: ReactNode;
 }
 
 export function Slider({ id, label, prev, next, children }: SliderProps) {
-  const list = useRef<HTMLUListElement>(null);
-  const { edges, go, step, onScroll } = useSteps(list);
-  const mouse = useMouseDrag(list, go);
+  const steps = useLoop();
+  const { list, sets, go, here, count, onScroll, onLoad } = steps;
+  const mouse = useMouseDrag(steps);
+  const step = (move: Move) => {
+    const from = here();
+    if (from !== null) go(stepTarget(from, move, count()));
+  };
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
     if (!isSliderKey(event.key)) return;
     event.preventDefault();
     step(event.key);
   };
+  // Copies only after the first layout: the server and a page without the script show the real
+  // cards alone. The real set keeps its key, so React never remounts it.
+  const copies = (side: string) =>
+    Array.from({ length: sets }, (_, i) => <Fragment key={side + i}>{children}</Fragment>);
   return (
     <div className={css.slider}>
       <ul
@@ -254,20 +179,24 @@ export function Slider({ id, label, prev, next, children }: SliderProps) {
         aria-label={label}
         onKeyDown={onKeyDown}
         onScroll={onScroll}
+        onLoadCapture={onLoad}
         onDragStart={(event) => event.preventDefault()}
         {...mouse}
       >
-        {children}
+        {[
+          ...copies('before').reverse(),
+          <Fragment key="real">{children}</Fragment>,
+          ...copies('after'),
+        ]}
       </ul>
       {/* Present before the script too, invisible, so the page does not move when it arrives. */}
-      <div className={cx(css.wrap, 'flex justify-end gap-2', !edges && 'invisible')}>
+      <div className={cx(css.wrap, 'flex justify-end gap-2', !sets && 'invisible')}>
         {(['prev', 'next'] as const).map((dir) => (
           <Arrow
             key={dir}
             controls={id}
             label={dir === 'prev' ? prev : next}
             dir={dir}
-            off={edges ? edges[dir === 'prev' ? 'start' : 'end'] : true}
             onPress={() => step(dir)}
           />
         ))}

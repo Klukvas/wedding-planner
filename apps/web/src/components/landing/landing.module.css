@@ -41,8 +41,8 @@
 }
 
 /*
- * Invitation cards: one row on every width. It runs off the right edge of the window, so the
- * next card always shows that there is more.
+ * Invitation cards: one endless row on every width. It runs off the right edge of the window, so
+ * the next card always shows that there is more.
  */
 .slider {
   container-type: inline-size;
@@ -73,6 +73,11 @@
 
 .shelf::-webkit-scrollbar {
   display: none;
+}
+
+/* A glide or a jump by whole sets moves by script and must not be pulled to a card on the way. */
+.shelf[data-gliding] {
+  scroll-snap-type: none;
 }
 
 .shelf[data-dragging] {
@@ -115,15 +120,6 @@
 .arrow {
   width: 44px;
   padding-inline: 0;
-}
-
-.arrow[aria-disabled='true'] {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.arrow[aria-disabled='true']:active {
-  transform: none;
 }
 
 /*
