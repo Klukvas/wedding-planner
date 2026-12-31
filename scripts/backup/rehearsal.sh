@@ -8,9 +8,10 @@ root=$(pwd -P)
 fail() { echo "FAIL $*" >&2; exit 1; }
 [[ $# == 0 || ( $# == 1 && $1 == --keep ) ]] || fail 'usage: rehearsal.sh [--keep]'
 keep=${1:-}
-# The images copy the checkout as it is, and the application reads it as another user.
+# The images copy the checkout as it is, and the application reads it as another user. Only a
+# warning: a directory that cannot be searched must not end the rehearsal here.
 unreadable=$(find . \( -name .git -o -name .claude -o -name node_modules -o -name dist -o -name .next -o -name generated -o -name var \) -prune \
-  -o -type f ! -name '.env*' ! -perm -004 -print -quit)
+  -o -type f ! -name '.env*' ! -perm -004 -print -quit || true)
 [[ -z $unreadable ]] || echo "WARN ${unreadable#./} cannot be read by others. If an image fails on it, extract the copy under umask 022" >&2
 clean() {
   env -i PATH="$PATH" HOME="$HOME" CI=1 COMPOSE_DISABLE_ENV_FILE=1 \

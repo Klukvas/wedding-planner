@@ -56,9 +56,31 @@ function ok(info) {
 }
 const check = (actual, expected, reason) => assert.ok(isDeepStrictEqual(actual, expected), reason);
 
-async function execute(cmd, args, { input = '', extra = {}, code = 0, signal } = {}) {
+// A Docker query of its own, outside the log: it may fail while a container comes and goes.
+async function query(...args) {
+  const child = spawn('docker', args, { env, stdio: ['ignore', 'pipe', 'ignore'] });
+  let out = '';
+  child.stdout.on('data', (data) => (out += data));
+  const [status] = await once(child, 'close');
+  return status === 0 ? out : null;
+}
+// Freezes the replay container of this project's restore, so that only the time limit ends its
+// client. The container outlives that client: the restore must remove it by its label.
+const runs = ['--filter', 'label=wedding.script-run', '--filter'];
+async function freeze(child) {
+  const filters = [...runs, 'label=com.docker.compose.project=' + project];
+  while (child.exitCode === null && child.signalCode === null) {
+    const rows = await query('ps', '--no-trunc', ...filters, '--format', '{{.ID}} {{.Command}}');
+    const row = rows?.split('\n').find((line) => line.includes('replay.cli.js'));
+    if (row && (await query('pause', row.split(' ')[0])) !== null) return true;
+  }
+  return false;
+}
+
+async function execute(cmd, args, { input = '', extra = {}, code = 0, signal, pause } = {}) {
   const start = Date.now();
   const child = spawn(cmd, args, { env: { ...env, ...extra }, timeout: 600000 });
+  const frozen = pause && freeze(child);
   let out = '',
     err = '',
     sent = false;
@@ -85,6 +107,7 @@ async function execute(cmd, args, { input = '', extra = {}, code = 0, signal } =
     assert.ok(sent, 'missed put-back window');
     assert.ok(!out.includes('Putting the restored database in place'), 'signal after put-back');
   }
+  if (pause) assert.ok(await frozen, 'missed replay window');
   if (signal === 'SIGKILL') assert.equal(killed, signal);
   else assert.equal(status, code, 'unexpected exit ' + (killed || status));
   return out + (cmd === 'docker' ? '' : err);
@@ -445,6 +468,21 @@ async function scenario() {
     await same(live, signal === 'SIGKILL', signal === 'SIGTERM');
     ok('previous database, 0 stray files');
   }
+  begin('replay that hangs');
+  const hung = await restore({ pause: true, code: 1, extra: { RESTORE_STEP_SECONDS: '120' } });
+  assert.match(
+    hung,
+    /replaying the deletion journal did not finish within 120 s .*RESTORE_STEP_SECONDS/,
+  );
+  assert.match(hung, /live database is as it was before, the application was started again/);
+  await health();
+  await same(live, false, true);
+  check(
+    await query('ps', '-aq', ...runs, 'label=com.docker.compose.project=' + project),
+    '',
+    'run left',
+  );
+  ok('stopped at the limit, previous database, 0 containers of the run');
   begin('live restore after recovery');
   assert.match(await restore(), /"count":10,"bytes":\d+,"missing":0/);
   await health();

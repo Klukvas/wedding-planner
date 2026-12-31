@@ -78,12 +78,40 @@ elif grep -Eq "^([^#]*[^#A-Za-z0-9_])?RESTORE_DB[[:space:]]*[=:][[:space:]\"']*[
 else
   [ "$confirmed" = yes ] || die "this replaces the live database: add --yes"
 fi
+# From the stop to the start a hung step must end by itself, and a slow one must still finish.
+step_seconds=$(env_value RESTORE_STEP_SECONDS)
+step_seconds=${step_seconds:-900}
+[[ $step_seconds =~ ^[1-9][0-9]{0,5}$ ]] ||
+  die "RESTORE_STEP_SECONDS must be a whole number of seconds from 1 to 999999, not '$step_seconds'. Nothing was touched"
 
 use_release api worker web migrate
 key=$(backup_key)
 if [[ $dump == *.enc ]]; then
   [ -s "$key" ] || die "BACKUP_KEY_FILE is needed to read ${dump##*/}. Supply the original key file. Nothing was touched"
 fi
+# While a step is limited, its client is stopped at the limit; the way back below stops its
+# container by label. --foreground keeps Ctrl+C reaching the step as before.
+step_name=
+step_limit=
+limit_mark=
+within() { step_limit=$1; step_name=$2; }
+# A start that is only unhealthy ends by Compose's own wait, never by killing its client while
+# containers are created: the application might already serve the restored database.
+start_limit() { printf '%s' $(($1 < 120 ? 2 * $1 : $1 + 120)); }
+compose() {
+  local status=0 start=$SECONDS
+  if [ -z "$step_limit" ]; then
+    "${compose_prefix[@]}" docker compose --env-file "$ENV_FILE" "${compose_files[@]}" "$@"
+    return
+  fi
+  "${compose_prefix[@]}" timeout --foreground -k 30 "$step_limit" \
+    docker compose --env-file "$ENV_FILE" "${compose_files[@]}" "$@" || status=$?
+  # 137 is also a worker killed for its memory: only a step that used its whole time ran out of it.
+  if [[ $status == 124 || $status == 137 ]] && ((SECONDS - start >= step_limit)); then
+    printf '%s %s\n' "$step_limit" "$step_name" >>"$limit_mark"
+  fi
+  return "$status"
+}
 psql() { compose exec -T postgres psql -U wedding -d postgres -v ON_ERROR_STOP=1 -qtA "$@" </dev/null; }
 cli=apps/api/dist/modules/privacy
 
@@ -96,8 +124,10 @@ run_command() { printf '%s run --rm --no-deps --pull never worker node %s/%s.cli
 sql_command() { printf "%s exec -T postgres psql -U wedding -d postgres -c '%s'" "$prefix" "$1"; }
 
 # swap <new name of the live database> <the database that becomes live>
+# A killed client does not end its statement: the server does, well inside the step's limit.
 swap() {
-  psql -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+  psql -c "SET statement_timeout = '60s'; SET lock_timeout = '30s';
+    SELECT pg_terminate_backend(pid) FROM pg_stat_activity
       WHERE datname IN ('wedding', '$2') AND pid <> pg_backend_pid();
     ALTER DATABASE wedding RENAME TO \"$1\";
     ALTER DATABASE \"$2\" RENAME TO wedding" >/dev/null
@@ -139,6 +169,8 @@ put_back() {
 
 finish_writer() {
   [ "$writer" = yes ] || return 0
+  # Recovery removes files one by one: its limit grows with the data, like that of the put-back.
+  local call_limit=$((step_seconds * 8))
   if ! recover_files; then
     say "error: file recovery did not finish. Check the database and storage, then run backup.sh or restore.sh again."
     return 1
@@ -199,22 +231,34 @@ writer_recovery_commands() {
 # Whatever ended the script: put the live database and the application back, and say where
 # things stand. Never anything that was committed: the started application may already be in use.
 on_exit() {
-  local status=$? swapped
+  local status=$? swapped spent what
   set +e
   trap '' INT TERM HUP PIPE
   exec 1>&3 2>&4
   [ "$status" != 130 ] || say "Interrupted."
   [ "$status" != 143 ] || say "Terminated."
+  if [ -s "$limit_mark" ] && read -r spent what <"$limit_mark"; then
+    say "error: $what did not finish within $spent s and was stopped. If it was only slow, raise RESTORE_STEP_SECONDS (now $step_seconds) and run restore.sh again."
+    [ "$what" != "swapping the databases" ] || [ "$committed" = yes ] ||
+      say "A rename that had not started yet may still follow. Before retrying, list the databases:" \
+        "  $(sql_command 'SELECT datname FROM pg_database')"
+  fi
   # Nothing may cut the putting back short: a session of its own keeps a second Ctrl+C away, and a
-  # file takes the messages, as whatever read ours (tee) may have gone with the first one.
+  # file takes the messages, as whatever read ours (tee) may have gone with the first one. Nor may
+  # it hang: if Docker does not answer, the commands below are printed all the same.
   log=$(mktemp 2>/dev/null) || log=/dev/null
+  back_limit=$((step_seconds < 600 ? step_seconds : 600))
+  docker_limit=$((step_seconds < 60 ? step_seconds : 60))
   compose() {
     local code
-    { setsid -w docker compose --env-file "$ENV_FILE" "${compose_files[@]}" "$@" 2>"$log"; } 2>/dev/null
+    { setsid -w timeout -k 10 "${call_limit:-$back_limit}" \
+      docker compose --env-file "$ENV_FILE" "${compose_files[@]}" "$@" 2>"$log"; } 2>/dev/null
     code=$?
     cat "$log" >&2 2>/dev/null
     return "$code"
   }
+  # The writer is looked for and stopped up to four times.
+  docker() { setsid -w timeout -k 5 "$docker_limit" docker "$@"; }
   # From the stop on, what the live journal held before may exist nowhere else if storage failed.
   if [ "$status" != 0 ] && [ "$stopped" = yes ] && [ -s "$snapshot" ]; then
     local observed=$directory/journal-$stamp.observed
@@ -226,7 +270,7 @@ on_exit() {
       snapshot=
     fi
   fi
-  rm -f "$current" "$snapshot" "$notes" "$replay" "$directory/before-restore-$stamp.dump${key:+.enc}.partial" "$directory/journal-$stamp.observed.partial" 2>/dev/null
+  rm -f "$current" "$snapshot" "$notes" "$replay" "$limit_mark" "$directory/before-restore-$stamp.dump${key:+.enc}.partial" "$directory/journal-$stamp.observed.partial" 2>/dev/null
   [ "$status" != 0 ] && [ "$finished" = no ] || return 0
 
   # A surviving replay or put-back must not race the rollback or recovery.
@@ -288,7 +332,8 @@ on_exit() {
   finish_writer || true
   local application="was not stopped"
   if [ "$stopped" = yes ]; then
-    if ! compose up -d --wait --no-build --pull never </dev/null; then
+    if ! call_limit=$(start_limit "$back_limit") compose up -d --wait --wait-timeout "$back_limit" \
+      --no-build --pull never </dev/null; then
       say "State: the live database is as it was before, but the application did not start." \
         "Next: $start_command"
       return
@@ -492,7 +537,7 @@ queue_pair() {
 
 join_journals() {
   local folder path prior list facts bytes hash checked selected_checked=no selected_list=
-  local ids=() inputs=() check=() paired=() unlisted=() later=()
+  local ids=() inputs=() check=() paired=() unlisted=() later=() copies_help=
   if [ -n "$manifest" ]; then
     facts=$(archive_facts "$dump") || die "Cannot read the dump. $dump_help"
     read -r bytes hash <<<"$facts"
@@ -551,14 +596,18 @@ join_journals() {
       continue
     fi
     say "$message"
+    [[ $message != '{'*'"missing":'[1-9]* ]] || missing_copies=yes
     if [[ $message == "Local copy "* || $message == "Missing Local copy "* ]]; then
       journal_help="Check the named copies in BACKUP_DIR/files against ${manifest##*/}."
+      copies_help=$journal_help
     elif [ "$message" = "Dump does not match its file list" ]; then
       journal_help="${dump##*/} does not match ${manifest##*/}. $dump_help $manifest_help"
     elif [[ $message == "Unknown journal field"* ]]; then
       journal_help="Use a release that understands the journal format, or restore an intact local copy."
     elif [[ $message == "Absent from live storage: "* ]]; then
-      journal_help="These files were already missing from live storage when ${manifest##*/} was made. Add --allow-missing-files to restore without them, or restore the newer full set."
+      absent_files=yes
+      # A set can lack copies and live files at once: both need their advice.
+      journal_help="${copies_help:+$copies_help }These files were already missing from live storage when ${manifest##*/} was made. Add --allow-missing-files to restore without them, or restore the newer full set."
     fi
     if [[ $message =~ ^List\ does\ not\ match\ journal-([0-9TZ.]+)\.jsonl$ ]]; then
       prior=${BASH_REMATCH[1]}
@@ -588,10 +637,20 @@ join_journals() {
 notes=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
 current=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
 replay=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
+limit_mark=$(mktemp 2>/dev/null) || die "cannot prepare the deletion journal"
+missing_copies=no
+absent_files=no
 join_journals || {
   status=$?
   file_error "$status"
-  if [ "$status" = 20 ]; then say "file check failed before stopping the application. Use --allow-missing-files only for missing copies"; fi
+  if [ "$status" = 20 ]; then
+    # Files absent from live storage have their own advice below.
+    if [ "$missing_copies" = yes ] || [ "$absent_files" = no ]; then
+      say "file check failed before stopping the application. Use --allow-missing-files only for missing copies"
+    else
+      say "file check failed before stopping the application."
+    fi
+  fi
   die "deletion journal check failed before stopping the application. $journal_help"
 }
 
@@ -645,9 +704,11 @@ on_copy migrate </dev/null ||
 import_and_replay="node $cli/journal.cli.js import || exit 1; exec node $cli/replay.cli.js"
 
 replay_on_copy() {
-  local verified=$1
+  local verified=$1 command=$import_and_replay
   shift
-  on_copy "$@" worker sh -c "$import_and_replay" 2>/dev/null <"$verified" || replay_status=$?
+  # An empty journal has nothing to import: what is left is the replay of the restored requests.
+  [ -s "$verified" ] || command="exec node $cli/replay.cli.js"
+  on_copy "$@" worker sh -c "$command" 2>/dev/null <"$verified" || replay_status=$?
   # 75 still requires a complete database. Compare against the same private input as import.
   [ "$replay_status" = 0 ] || [ "$replay_status" = 75 ] ||
     die "the deletion journal could not be replayed (exit $replay_status)"
@@ -670,7 +731,9 @@ echo "The dump is good. Stopping the application and saving the live database."
 record_writer || die "could not record the restore run"
 writer=yes
 stopped=yes
+within "$step_seconds" "stopping the application"
 compose stop web api worker </dev/null || die "the application could not be stopped"
+within "$step_seconds" "reading the live deletion journal"
 # What the live system knows may be newer than any backup.
 # Export prints the stored journal joined with the database (a missing object is an empty
 # journal), even if a replacement database has no tables: then it says Not synced. A failed read
@@ -687,6 +750,7 @@ sync_status=0
 grep '^Not synced' "$notes" >/dev/null 2>&1 || sync_status=$?
 if [ "$sync_status" -gt 1 ]; then die "cannot read the journal/deletions.jsonl export status. Check temporary storage"; fi
 if [ "$sync_status" = 0 ]; then
+  within "$step_seconds" "reading live deletion requests"
   absent=$(psql -d wedding -c "SELECT to_regclass('public.\"DeletionRequest\"') IS NULL") ||
     die "could not check for live deletion requests"
   if [ "$absent" = f ]; then
@@ -699,22 +763,31 @@ if [ "$sync_status" = 0 ]; then
   say "warning: the live database has no deletion requests; going on with the stored journal"
 fi
 # It still holds everything erased since: encrypted like any dump, and pruned by backup.sh.
+# Saving, putting back and recovery grow with the data and get more time than the other steps.
+within $((step_seconds * 8)) "saving the live database"
 dump_database "$directory/before-restore-$stamp.dump" "$key" </dev/null >/dev/null ||
   die "the live database could not be saved and read back (space in the backup directory? If there is no 'wedding' database, create an empty one first)"
 
 echo "Saved the live database. Replaying the deletion journal on the restored copy."
+within "$step_seconds" "checking the live deletion journal"
 frames "" "$replay" "$snapshot" "$current" | file_cli check --live --snapshot | cat 2>/dev/null >"$notes" ||
   die "the live deletion journal could not be checked against the backup (journal/deletions.jsonl). Check temporary storage and compare the live journal with intact local copies before retrying"
 check_journal_size "$notes" "the joined live deletion journal"
+within "$step_seconds" "replaying the deletion journal"
 replay_on_copy "$notes"
 
+within $((step_seconds * 8)) "putting back files"
 put_back || die "files could not be restored"
 
 echo "Putting the restored database in place of the live one."
 swapping=yes
+within "$step_seconds" "swapping the databases"
 swap "$replaced" "$target" || die "the restored database could not take the place of the live one"
-compose up -d --wait --no-build --pull never </dev/null || die "the application did not start on the restored database"
+within "$(start_limit "$step_seconds")" "starting the application"
+compose up -d --wait --wait-timeout "$step_seconds" --no-build --pull never </dev/null ||
+  die "the application did not start on the restored database"
 committed=yes
+within "" ""
 finish_writer || exit 1
 drop "$replaced" ||
   say "warning: the previous database is still there, drop it:" \

@@ -64,12 +64,15 @@ elif command == 'check' and args[0] == '--journals':
             if listed[0] != stamp or listed[3:] != [str(len(journal)), hashlib.sha256(journal).hexdigest()]: sys.exit(23)
             if i == 0 and dump:
                 if listed[1:3] != dump: sys.exit(23)
+                lacking = False
                 if os.getenv('MISSING_COPY') and not allow:
                     print('{"missing":1}', file=sys.stderr)
-                    sys.exit(20)
+                    print('Missing Local copy ' + 'a' * 32 + ' in 20260101', file=sys.stderr)
+                    lacking = True
                 if os.getenv('ABSENT_FILE') and not allow:
                     print('Absent from live storage: ' + os.environ['ABSENT_FILE'], file=sys.stderr)
-                    sys.exit(20)
+                    lacking = True
+                if lacking: sys.exit(20)
         joined.update(dict.fromkeys(journal.splitlines()))
     print(json.dumps({'joined': len(args)}, separators=(',', ':')), file=sys.stderr)
     if os.getenv('REPLACE'): pathlib.Path(os.environ['REPLACE']).write_text('replacement')
@@ -161,6 +164,16 @@ if [ -n "\${FAIL_AT:-}" ] && [[ "$*" == *$FAIL_AT* ]] && [ ! -e "$state/failed" 
   fi
   exit "\${FAIL_CODE:-1}"
 fi
+# A step that never ends by itself. The writer of the run outlives its client until removed by label.
+if [ -n "\${HANG_AT:-}" ] && [[ "$*" == *$HANG_AT* ]] && [ ! -e "$state/hung" ]; then
+  touch "$state/hung"
+  if [ -f "$state/backups/.restore-run" ]; then cp "$state/backups/.restore-run" "$state/survivor"; fi
+  if [ -n "\${KILL_AT:-}" ] && [[ "$*" == *$KILL_AT* ]]; then
+    (sleep 0.2; kill -INT -- "-$(cat "$state/pid")") &
+  fi
+  exec sleep 20
+fi
+if [ -n "\${SLOW_AT:-}" ] && [[ "$*" == *$SLOW_AT* ]]; then sleep 1.5; fi
 [ -z "\${SERVER_DIES:-}" ] || [ ! -e "$state/failed" ] || [[ "$*" != *psql* ]] || exit 2
 # As on a host that refuses Caddy's network setting: the throwaway container and every start fail.
 if [ -n "\${REFUSE:-}" ] && [[ "$*" == *' --sysctl '* || "$*" == *' up '* ]]; then
@@ -224,12 +237,14 @@ case "$*" in
     python3 "$state/worker.py" "$@" || exit $?
     ;;
   'ps -aq '*)
+    if [ -n "\${PS_HANGS:-}" ] && [ -f "$state/hung" ]; then exec sleep 20; fi
     if [[ -f "$state/failed" && "$STOP_FAILURE" ]]; then
       if [[ $STOP_FAILURE == always || ! -f "$state/retried" ]]; then touch "$state/retried"; exit 1; fi
     fi
     if [ -f "$state/survivor" ] && [[ "$*" == *"$(cat "$state/survivor")"* ]]; then echo writer; fi ;;
   'rm -f writer') rm "$state/survivor" ;;
   *'journal.cli.js import'*) cat >"$state/replayed" ;;
+  *'privacy/replay.cli.js'*) cat >"$state/replayed" ;;
   *'pg_restore'*) cat >/dev/null ;;
   *'journal.cli.js export'*)
     if [ -n "$JOURNAL_BYTES" ]; then head -c "$JOURNAL_BYTES" /dev/zero; exit 0; fi
@@ -384,6 +399,7 @@ const BACKUP = 'scripts/backup/backup.sh';
 /** The @form matcher of deploy/Caddyfile. */
 const PAGE_FORM = /^(?:application\/x-www-form-urlencoded|multipart\/form-data)\s*(?:;|$)/i;
 const RESTORE = 'scripts/backup/restore.sh';
+const REPLAY = 'apps/api/dist/modules/privacy/replay.cli.js';
 
 describe('payment smoke checks', { timeout: 15_000 }, () => {
   async function smoke(driver: string, salesEnabled: boolean, prices: number[], webhook: number) {
@@ -971,6 +987,10 @@ exec /usr/bin/mv "$@"
     const restore = await box.run(RESTORE, [dump, '--yes'], env);
     expect(restore.ok, restore.output).toBe(true);
     expect(restore.output).toContain('exported no entries');
+    // Nothing to import: only the replay of the restored requests runs.
+    const calls = await box.calls();
+    expect(calls.join(' ')).not.toContain('journal.cli.js import');
+    expect(calls.some((line) => line.endsWith('sh -c exec node ' + REPLAY))).toBe(true);
     expect(await box.world()).toEqual(restored);
     expect((await box.list()).join(' ')).not.toMatch(/\.observed|\.partial/);
   });
@@ -1825,9 +1845,22 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
     expect(refused.output).toContain('Absent from live storage: weddings/w/site/p/1600.avif');
     expect(refused.output).toMatch(/already missing from live storage when files-\S+ was made/);
     expect(refused.output).toContain('Add --allow-missing-files to restore without them');
+    expect(refused.output).not.toContain('only for missing copies');
     expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
     const allowed = await box.restore(env, ['--allow-missing-files', '--yes']);
     expect(allowed.ok, allowed.output).toBe(true);
+  });
+
+  it('gives the advice for missing copies and for absent files when a set lacks both', async () => {
+    const box = await prepared();
+    const env = { MISSING_COPY: '1', ABSENT_FILE: 'weddings/w/site/p/1600.avif' };
+    const refused = await box.restore(env, ['--yes']);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain('Use --allow-missing-files only for missing copies');
+    expect(refused.output).toMatch(
+      /check failed before stopping the application\. Check the named copies in BACKUP_DIR\/files against files-\S+\. These files were already missing/,
+    );
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
   });
 
   it('requires explicit consent for a missing list and never bypasses a damaged one', async () => {
@@ -2942,6 +2975,125 @@ exec /bin/cat "$@"
     expect(await box.world()).toEqual(untouched);
   });
 
+  /** A restore with short step limits, and how long it took in milliseconds. */
+  async function limited(box: Awaited<ReturnType<typeof prepared>>, env: Record<string, string>) {
+    const start = Date.now();
+    const result = await box.restore({ RESTORE_STEP_SECONDS: '1', ...env });
+    return { ...result, ms: Date.now() - start };
+  }
+
+  it.each([
+    ['stopping the application', 'stop web api worker', 1],
+    ['replaying the deletion journal', 'journal.cli.js import', 1],
+    ['saving the live database', 'pg_dump', 8],
+    ['putting back files', 'files.cli.js restore', 8],
+  ])('ends %s when it hangs and starts the application again', async (name, step, seconds) => {
+    const box = await prepared();
+    const result = await limited(box, { HANG_AT: step });
+    expect(result.ok).toBe(false);
+    expect(result.ms).toBeLessThan(20_000);
+    expect(result.output).toContain(
+      `error: ${name} did not finish within ${seconds} s and was stopped. If it was only slow, raise RESTORE_STEP_SECONDS (now 1)`,
+    );
+    expect(result.output).toContain(
+      'live database is as it was before, the application was started again',
+    );
+    const calls = await box.calls();
+    expect(calls.some((line) => line.endsWith(' rm -f writer'))).toBe(true);
+    expect(dropsLive(calls)).toEqual([]);
+    expect(await box.world()).toEqual(untouched);
+    expect(await box.list()).not.toContain('.restore-run');
+  });
+
+  it('lets the server end a swap that hangs and keeps the previous database', async () => {
+    const box = await prepared();
+    const result = await limited(box, { HANG_AT: 'RENAME TO "wedding_replaced_' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('error: swapping the databases did not finish within 1 s');
+    expect(result.output).toMatch(/list the databases:\n.*SELECT datname FROM pg_database/);
+    expect((await box.calls()).join('\n')).toMatch(
+      /SET statement_timeout = '60s'; SET lock_timeout = '30s';\n\s*SELECT pg_terminate_backend[\s\S]*RENAME TO "wedding_replaced_/,
+    );
+    expect(dropsLive(await box.calls())).toEqual([]);
+    expect(await box.world()).toEqual(untouched);
+  });
+
+  it('leaves a start that hangs to its own wait and puts the previous database back', async () => {
+    const box = await prepared();
+    const result = await limited(box, { HANG_AT: 'up -d --wait' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('error: starting the application did not finish within 2 s');
+    const starts = (await box.calls()).filter((line) => line.includes(' up -d --wait'));
+    expect(starts).toHaveLength(2);
+    for (const line of starts) expect(line).toContain(' up -d --wait --wait-timeout 1 --no-build ');
+    expect(await box.world()).toEqual(untouched);
+  });
+
+  it.each([
+    ['journal.cli.js import', '3'],
+    ['files.cli.js restore', '1'],
+  ])('never cuts %s when it is only slow', async (step, seconds) => {
+    const box = await prepared();
+    const result = await limited(box, { SLOW_AT: step, RESTORE_STEP_SECONDS: seconds });
+    expect(result.ok, result.output).toBe(true);
+    expect(await box.world()).toEqual(restored);
+  });
+
+  it('does not take a worker that ended at once for one that ran out of time', async () => {
+    const box = await prepared();
+    const result = await limited(box, { FAIL_AT: 'files.cli.js restore', FAIL_CODE: '137' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('files could not be restored');
+    expect(result.output).not.toContain('did not finish within');
+    expect(await box.world()).toEqual(untouched);
+  });
+
+  it('prints the commands for the writer when Docker does not answer the way back', async () => {
+    const box = await prepared();
+    const result = await limited(box, { HANG_AT: 'journal.cli.js import', PS_HANGS: '1' });
+    expect(result.ok).toBe(false);
+    expect(result.ms).toBeLessThan(20_000);
+    expect(result.output).toContain(
+      'error: replaying the deletion journal did not finish within 1 s',
+    );
+    expect(result.output).toContain('error: could not stop the restore writer.');
+    expect(result.output).toMatch(/docker ps -aq --filter label=wedding.script-run=.*docker rm -f/);
+    expect(await box.list()).toContain('.restore-run');
+  });
+
+  it('lets Ctrl+C reach a step that runs under its limit', async () => {
+    const box = await prepared();
+    const step = 'journal.cli.js import';
+    const result = await limited(box, {
+      HANG_AT: step,
+      KILL_AT: step,
+      KILL_WITH: 'INT',
+      RESTORE_STEP_SECONDS: '10',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.ms).toBeLessThan(8_000);
+    expect(result.output).toContain('Interrupted.');
+    expect(result.output).not.toContain('did not finish within');
+    expect(await box.world()).toEqual(untouched);
+  });
+
+  it('names the start when the start of the way back hangs through another Ctrl+C', async () => {
+    const box = await prepared();
+    const step = 'up -d --wait';
+    const result = await limited(box, {
+      FAIL_AT: step,
+      HANG_AT: step,
+      KILL_AT: step,
+      KILL_WITH: 'INT',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.output).toMatch(
+      /the application did not start\.\nNext: .* up -d --wait --no-build --pull never/,
+    );
+    expect(result.output).not.toContain('Interrupted.');
+    expect(await box.world()).toMatchObject({ live: 'old', temporary: false, replaced: false });
+  });
+
   it.each([...STEPS, ...AFTER])(
     'has a whole database under the live name when killed outright while %s',
     async (_name, step) => {
@@ -3091,6 +3243,22 @@ exec /bin/cat "$@"
   );
 });
 
+describe('the rehearsal', () => {
+  it('goes on past a directory it cannot search while it looks for unreadable files', async () => {
+    const box = await sandbox();
+    const tree = join(box.root, 'tree');
+    const script = join(tree, 'scripts/backup/rehearsal.sh');
+    await mkdir(join(tree, 'scripts/backup'), { recursive: true });
+    await writeFile(script, await readFile(fromRoot('scripts/backup/rehearsal.sh')));
+    await mkdir(join(tree, 'locked'));
+    await box.denyRead(join(tree, 'locked'), true);
+    const result = await box.run(script);
+    expect(result.ok).toBe(false);
+    // It ends at one of the later checks instead, which a test user and fake Docker cannot pass.
+    expect(result.output).toMatch(/^FAIL /m);
+  });
+});
+
 describe('a rehearsal asked for in the settings file', () => {
   const sql = async (box: Awaited<ReturnType<typeof sandbox>>) =>
     (await box.calls()).filter((line) => / stop | up |RENAME|reconcile/.test(line));
@@ -3112,7 +3280,7 @@ describe('a rehearsal asked for in the settings file', () => {
     expect(local).toHaveLength(1);
     expect(local[0]).toContain('-e ALLOW_LOCAL_STORAGE=true');
     expect(local[0]).toContain('-e STORAGE_DRIVER=fs -e STORAGE_DIR=/tmp/replay');
-    expect(local[0]).toContain('journal.cli.js import');
+    expect(local[0]).toContain(REPLAY);
     expect(await sql(box)).toEqual([]);
   });
 
