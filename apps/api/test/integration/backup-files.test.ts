@@ -45,6 +45,7 @@ const facts = (b: Buffer) => [String(b.length), digest(b).sha256];
 let t: TestApp;
 let root: string;
 let env: Record<string, string>;
+let stderr = '';
 
 async function start(settings: Record<string, string> = {}) {
   root = await mkdtemp(join(tmpdir(), 'wp-backup-'));
@@ -76,9 +77,12 @@ function cli(args: string[], lists: Buffer[] = [], tail = Buffer.alloc(0), code 
       timeout: 30000,
     },
   );
-  expect(result.status, result.stderr.toString()).toBe(code);
-  for (const line of result.stderr.toString().trim().split('\n').filter(Boolean)) {
-    expect(line).toMatch(/^\{"[a-z]+":\d+(,"[a-z]+":\d+)*\}$/);
+  stderr = result.stderr.toString();
+  expect(result.status, stderr).toBe(code);
+  for (const line of stderr.trim().split('\n').filter(Boolean)) {
+    expect(line).toMatch(
+      /^(\{"[a-z]+":\d+(,"[a-z]+":\d+)*\}|(Absent from live storage|Missing live file, kept its earlier copy): (weddings|studios)\/[\w./-]+|And \d+ more)$/,
+    );
   }
   if (args[0] === 'check' && args[1] === '--live') expect(result.stdout.length).toBeGreaterThan(0);
   else if (!['copy', 'finish', 'capabilities'].includes(args[0]!) && args[1] !== '--plan')
@@ -610,6 +614,56 @@ async function roundTrip(
   } else expect(await readdir(root)).toEqual([]);
 }
 
+// One file lost from live storage keeps its earlier copy; one never copied is named in the set.
+async function missingFiles(storage: StorageProvider) {
+  const empty = await emptyBackup(storage);
+  const { f, picture, image, media } = await uploads();
+  const first = cli(['copy', stamp, deadline(), '1'], [empty]);
+  const avif = picture.storageKey.replace(/webp$/, 'avif');
+  const earlier = codec.decode(first).entries.find((e) => e.key === avif)!;
+  const saved = await storage.get(avif);
+  await storage.delete(avif);
+  const fresh = await media.store(f.weddingId, 'site_photo', image);
+  const lost = fresh.storageKey.replace(/webp$/, 'avif');
+  await storage.delete(lost);
+  const carried = cli(['copy', stamp, deadline(), '1'], [first], Buffer.alloc(0), 28);
+  expect(stderr).toContain('Missing live file, kept its earlier copy: ' + avif + '\n');
+  expect(codec.decode(carried).entries).toContainEqual(earlier);
+  const { dump, sql } = await archive();
+  const second = cli(['copy', stamp, deadline(), '1', '--second'], [carried], Buffer.alloc(0), 28);
+  const journal = Buffer.alloc(0);
+  const finish = ['finish', stamp, ...facts(dump), ...facts(journal)];
+  const manifest = cli(finish, [second], sql, 28);
+  expect(stderr).toContain('Absent from live storage: ' + lost + '\n');
+  const list = codec.decode(manifest);
+  expect(list).toMatchObject({ kind: 'manifest', gone: 0, absent: [lost] });
+  expect(list.entries).toContainEqual(earlier);
+  expect(list.entries.some((e) => e.key === fresh.storageKey)).toBe(true);
+  const check = ['check', stamp, ...facts(dump), stamp, ...facts(journal)];
+  cli(check, [manifest], Buffer.alloc(0), 20);
+  expect(stderr).toContain('Absent from live storage: ' + lost + '\n');
+  cli([...check, '--allow-missing-files'], [manifest]);
+  cli(['restore', stamp, '--rehearsal'], [manifest], Buffer.alloc(0), 20);
+  cli(['restore', stamp, '--rehearsal', '--allow-missing-files'], [manifest]);
+  expect(stderr).toContain('"absent":1');
+
+  // Settled in the application: the photo is removed, the other is uploaded again.
+  await media.remove(fresh);
+  await storage.put(avif, saved, 'image/avif');
+  const whole = cli(['copy', stamp, deadline(), '1'], [manifest]);
+  const { dump: after, sql: rows } = await archive();
+  const last = cli(['copy', stamp, deadline(), '1', '--second'], [whole]);
+  const settled = codec.decode(
+    cli(['finish', stamp, ...facts(after), ...facts(journal)], [last], rows),
+  );
+  expect(settled).not.toHaveProperty('absent');
+  expect(settled.entries.some((e) => e.key.includes(fresh.id))).toBe(false);
+}
+
+it('names missing live files, keeps earlier copies and restores only with the flag', async () => {
+  await missingFiles(await start());
+}, 90000);
+
 it('backs up two live passes, restores the dump selection and preserves newer files', async () => {
   const storage = await start();
   expect(cli(['capabilities']).toString()).toBe('1\n');
@@ -674,6 +728,39 @@ it.skipIf(!endpoint || !accessKeyId || !secretAccessKey)(
         expect(result.Retention?.Mode).toBe('COMPLIANCE');
         await client.send(new DeleteObjectCommand({ Bucket, Key }));
       });
+    } finally {
+      client.destroy();
+    }
+  },
+  90000,
+);
+
+it.skipIf(!endpoint || !accessKeyId || !secretAccessKey)(
+  'names missing live files and keeps locked copies on a disposable MinIO',
+  async () => {
+    const client = new S3Client({
+      region: 'us-east-1',
+      endpoint,
+      forcePathStyle: true,
+      credentials: { accessKeyId: accessKeyId!, secretAccessKey: secretAccessKey! },
+    });
+    const source = randomUUID();
+    const Bucket = randomUUID();
+    try {
+      await client.send(new CreateBucketCommand({ Bucket: source }));
+      await client.send(new CreateBucketCommand({ Bucket, ObjectLockEnabledForBucket: true }));
+      const storage = await start({
+        STORAGE_DRIVER: 's3',
+        S3_ENDPOINT: endpoint!,
+        S3_BUCKET: source,
+        S3_ACCESS_KEY_ID: accessKeyId!,
+        S3_SECRET_ACCESS_KEY: secretAccessKey!,
+        BACKUP_S3_ENDPOINT: endpoint!,
+        BACKUP_S3_BUCKET: Bucket,
+        BACKUP_S3_ACCESS_KEY_ID: accessKeyId!,
+        BACKUP_S3_SECRET_ACCESS_KEY: secretAccessKey!,
+      });
+      await missingFiles(storage);
     } finally {
       client.destroy();
     }

@@ -67,6 +67,9 @@ elif command == 'check' and args[0] == '--journals':
                 if os.getenv('MISSING_COPY') and not allow:
                     print('{"missing":1}', file=sys.stderr)
                     sys.exit(20)
+                if os.getenv('ABSENT_FILE') and not allow:
+                    print('Absent from live storage: ' + os.environ['ABSENT_FILE'], file=sys.stderr)
+                    sys.exit(20)
         joined.update(dict.fromkeys(journal.splitlines()))
     print(json.dumps({'joined': len(args)}, separators=(',', ':')), file=sys.stderr)
     if os.getenv('REPLACE'): pathlib.Path(os.environ['REPLACE']).write_text('replacement')
@@ -97,12 +100,20 @@ elif command == 'copy':
         settings.write_text(settings.read_text().replace('BACKUP_KEY_FILE=', 'OLD_KEY='))
     sys.stdout.buffer.write(b'progress')
     if b'damaged' in lists: sys.exit(24)
+    if os.getenv('COPY_CODE') == '28': print('Missing live file, kept its earlier copy: studios/s/logo/a.png', file=sys.stderr)
     if os.getenv('COPY_CODE'): sys.exit(int(os.environ['COPY_CODE']))
 elif command == 'finish':
-    assert frame() == b'progress' and stream.read() == b'table\n'
+    assert frame() == b'progress'
+    # A set that names absent files is still written after a failed dump read.
+    assert stream.read() == b'table\n' or os.getenv('FINISH_CODE')
     assert args[1] == str((root / 'backups' / ('db-' + args[0] + '.dump' + ('.enc' if key else ''))).stat().st_size)
     if int(args[3]) > ${MAX_JOURNAL_BYTES}: sys.exit(25)
     print(json.dumps(args[:5]))
+    if os.getenv('FINISH_CODE'):
+        print('Absent from live storage: weddings/w/site/p/1600.avif', file=sys.stderr)
+        print('Absent from live storage: ' + str(root), file=sys.stderr)
+        print('And 3 more', file=sys.stderr)
+        sys.exit(int(os.environ['FINISH_CODE']))
 else:
     try: facts = json.loads(frame())
     except ValueError: sys.exit(23)
@@ -789,6 +800,48 @@ exec /usr/bin/mv "$@"
       }
     },
   );
+
+  it.each([
+    ['COPY_CODE', 'Missing live file, kept its earlier copy: studios/s/logo/a.png', 'were kept'],
+    ['FINISH_CODE', 'Absent from live storage: weddings/w/site/p/1600.avif', 'And 3 more'],
+  ])(
+    'publishes and prunes, names the files and reports /fail when %s is 28',
+    async (name, line, more) => {
+      const box = await monitored();
+      const old = 'before-restore-20000101T000000Z.dump';
+      await writeFile(join(box.backups, old), 'saved');
+      const result = await box.run(BACKUP, [], { STORAGE_DRIVER: 's3', [name]: '28' });
+      expect(result.ok, result.output).toBe(true);
+      expect(result.output).toContain(line);
+      expect(result.output).toContain(more);
+      expect(result.output).toContain('restore the newer full set');
+      expect(result.output).not.toContain(box.root);
+      expect(result.output).not.toMatch(/S3 read failed|No backups were pruned|error:/);
+      const names = await box.list();
+      expect(names).toContainEqual(expect.stringMatching(/^files-.*\.list\.enc$/));
+      expect(names.join(' ')).not.toMatch(/\.unfinished|\.partial/);
+      expect(names).not.toContain(old);
+      const calls = await box.calls();
+      expect(calls.join(' ')).toContain('files.cli.js prune');
+      expect(calls.filter((call) => call.includes(' s3 cp '))).toEqual([
+        expect.stringContaining('.dump.enc'),
+        expect.stringContaining('.jsonl'),
+        expect.stringContaining('.list.enc'),
+      ]);
+      expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+    },
+  );
+
+  it('publishes nothing when the dump read fails beside a set that names absent files', async () => {
+    const box = await monitored();
+    const result = await box.run(BACKUP, [], {
+      FINISH_CODE: '28',
+      FAIL_AT: 'pg_restore --data-only',
+    });
+    expect(result.ok).toBe(false);
+    expect((await box.list()).join(' ')).not.toMatch(/\.list|\.partial/);
+    expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+  });
 
   it.each(['--second', 'files.cli.js finish', 'pg_restore --data-only'])(
     'does not publish a list when %s fails',
@@ -1762,6 +1815,19 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
     expect(
       (await box.calls()).filter((line) => line.includes('--allow-missing-files')),
     ).toHaveLength(2);
+  });
+
+  it('names the files a set lacks and the way out before stopping anything', async () => {
+    const box = await prepared();
+    const env = { ABSENT_FILE: 'weddings/w/site/p/1600.avif' };
+    const refused = await box.restore(env, ['--yes']);
+    expect(refused.ok).toBe(false);
+    expect(refused.output).toContain('Absent from live storage: weddings/w/site/p/1600.avif');
+    expect(refused.output).toMatch(/already missing from live storage when files-\S+ was made/);
+    expect(refused.output).toContain('Add --allow-missing-files to restore without them');
+    expect((await box.calls()).join(' ')).not.toMatch(/ stop |CREATE DATABASE/);
+    const allowed = await box.restore(env, ['--allow-missing-files', '--yes']);
+    expect(allowed.ok, allowed.output).toBe(true);
   });
 
   it('requires explicit consent for a missing list and never bypasses a damaged one', async () => {

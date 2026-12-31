@@ -557,6 +557,8 @@ join_journals() {
       journal_help="${dump##*/} does not match ${manifest##*/}. $dump_help $manifest_help"
     elif [[ $message == "Unknown journal field"* ]]; then
       journal_help="Use a release that understands the journal format, or restore an intact local copy."
+    elif [[ $message == "Absent from live storage: "* ]]; then
+      journal_help="These files were already missing from live storage when ${manifest##*/} was made. Add --allow-missing-files to restore without them, or restore the newer full set."
     fi
     if [[ $message =~ ^List\ does\ not\ match\ journal-([0-9TZ.]+)\.jsonl$ ]]; then
       prior=${BASH_REMATCH[1]}

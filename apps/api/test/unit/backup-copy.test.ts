@@ -131,6 +131,75 @@ it.each([
   expect(send).toHaveBeenCalledTimes(reuse ? 1 : 2);
 });
 
+it('keeps the newest intact earlier copy of an active file that live storage does not list', async () => {
+  const source = new FsStorage(await directory());
+  const copies = new Local(await directory());
+  const older = codec.pack(key, data, new Date(time - day));
+  const newer = codec.pack(key, data, new Date(time));
+  const removed = codec.pack('studios/s/logo/b.png', data, new Date(time));
+  for (const { entry, body } of [older, newer, removed]) await copies.put(entry, body);
+  const previous = [
+    unfinished(stamp, 'local', [older.entry, removed.entry]),
+    unfinished(stamp, 'local', [newer.entry]),
+  ];
+  const pass = (entries: Entry[], wanted?: Set<string>) =>
+    copyPass({ source, sizes: new Map(), copies, codec, entries, signal, previous, wanted });
+  const entries: Entry[] = [];
+  expect(await pass(entries, new Set([key]))).toEqual([key]);
+  expect(entries).toEqual([newer.entry]);
+  // The second pass keeps it and names it again; a row that is gone is never carried.
+  expect(await pass(entries, new Set([key]))).toEqual([key]);
+  expect(entries).toEqual([newer.entry]);
+  const none: Entry[] = [];
+  expect(await pass(none, new Set())).toEqual([]);
+  expect(none).toEqual([]);
+});
+
+it.each([
+  [7 * day - 1, true],
+  [7 * day, false],
+])(
+  'keeps a bucket copy of a missing live file at age %i only while reusable',
+  async (age, kept) => {
+    const source = new FsStorage(await directory());
+    const entry = { ...codec.pack(key, data, new Date(time)).entry, versionId: 'v1' };
+    const send = vi.fn().mockResolvedValueOnce({
+      ...versionPage,
+      Versions: [{ Key: entry.copy, VersionId: 'v1', Size: data.length + 28 }],
+    });
+    const entries: Entry[] = [];
+    const carried = await copyPass({
+      source,
+      sizes: new Map(),
+      copies: new Bucket({ send }, 'private'),
+      codec,
+      entries,
+      wanted: new Set([key]),
+      signal,
+      previous: [unfinished(stamp, 'bucket', [entry])],
+      clock: () => new Date(time + age),
+    });
+    expect(entries).toEqual(kept ? [entry] : []);
+    expect(carried).toEqual(kept ? [key] : []);
+    expect(send).toHaveBeenCalledTimes(1);
+  },
+);
+
+it('drops a carried local copy damaged between the passes instead of failing the set', async () => {
+  const source = new FsStorage(await directory());
+  const copies = new Local(await directory());
+  const { entry, body } = codec.pack(key, data, new Date(time));
+  body[0] = body[0]! ^ 1;
+  await copies.put(entry, body);
+  const pass = (wanted?: Set<string>) =>
+    copyPass({ source, sizes: new Map(), copies, codec, entries, signal, previous: [], wanted });
+  let entries = [entry];
+  await expect(pass()).rejects.toThrow();
+  entries = [entry];
+  expect(await pass(new Set([key]))).toEqual([]);
+  expect(entries).toEqual([]);
+});
+
 it('reserves the larger of two GiB and ten percent before the first write and checks again', async () => {
   const GiB = 1024 ** 3;
   expect(() => reserve({ bsize: GiB, bavail: 3, blocks: 10 }, GiB)).not.toThrow();

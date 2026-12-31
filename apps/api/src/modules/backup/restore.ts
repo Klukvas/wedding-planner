@@ -30,6 +30,15 @@ export async function missingCopies(copies: Copies, entries: Entry[], codec: Cod
   return missing;
 }
 
+/** The set was made while live storage lacked these files. Restoring it without them is a choice. */
+export class AbsentFiles extends Error {}
+
+export function absentFiles(manifest: Manifest, allowMissing: boolean) {
+  const absent = manifest.absent?.length ?? 0;
+  if (absent && !allowMissing) throw new AbsentFiles();
+  return absent;
+}
+
 export async function expireExports(db: Db, existing: Set<string>, now = new Date()) {
   const jobs = await db.exportJob.findMany({
     where: { status: 'done', kind: { in: [...EXPORT_KINDS] } },
@@ -95,6 +104,7 @@ export async function restore({
   destination,
   allowMissing,
 }: Restore) {
+  const absent = absentFiles(manifest, allowMissing);
   const { keys } = await live(db);
   const existing = new Set(storage ? await storage.list() : []);
   const needed = manifest.entries.filter((e) => keys.has(e.key) && !existing.has(e.key));
@@ -143,7 +153,7 @@ export async function restore({
       }
     }
     const expired = storage ? await expireExports(db, existing) : 0;
-    return { count: needed.length - missing.size, bytes, missing: missing.size, expired };
+    return { count: needed.length - missing.size, bytes, missing: missing.size, expired, absent };
   } finally {
     await log?.close();
   }

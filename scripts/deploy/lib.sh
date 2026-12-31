@@ -536,6 +536,8 @@ file_cli() {
         s/^Skipped (journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.]jsonl)$/warning: skipped damaged \1 without a manifest. Check against an intact local copy/p
         /^Cannot list live storage[.] Check listing permissions$/p
         /^(Cannot verify|Missing) S3 (live bucket listing|live upload|backup bucket versions|backup copy version)$/p
+        /^(Absent from live storage|Missing live file, kept its earlier copy): (weddings|studios)\/[A-Za-z0-9_.\/-]{1,501}$/p
+        /^And [0-9]+ more$/p
         /^(Missing )?Local copy [a-f0-9]{32} in [0-9]{8}$/s/$/. Check permissions and replace it with the intact regular file under BACKUP_DIR\/files/p
         s/^\{"joined":([0-9]+)\}$/Joined \1 deletion journals./p
         /^\{"skipped":1\}$/ { s/.*/warning: skipped a damaged deletion journal without a manifest/p; d; }

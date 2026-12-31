@@ -124,7 +124,8 @@ const readManifest = (name, stamp) =>
     stamp,
   });
 const results = [];
-async function backup(label, failure = false, args = []) {
+// failure: no set is published. warning: the set is published, and the night still reports /fail.
+async function backup(label, failure = false, args = [], warning = false) {
   const previous = dumpNames();
   const start = Date.now();
   pings.length = 0;
@@ -139,17 +140,21 @@ async function backup(label, failure = false, args = []) {
   const stamp = added[0].split('.dump')[0].slice(3);
   const list = manifest(stamp);
   assert.equal(names().includes(list), !failure, 'manifest publication');
-  assert.deepEqual(pings, [failure ? '/backup/fail' : '/backup']);
+  assert.deepEqual(pings, [failure || warning ? '/backup/fail' : '/backup']);
   if (failure) {
     assert.match(text, /file operation failed/);
     const journal = 'journal-' + stamp + '.jsonl';
-    assert.equal(names().includes(journal), label === 'gap');
+    assert.ok(!names().includes(journal));
     if (remote) {
       const uploaded = (await inventory()).map(([key]) => key);
       assert.ok(uploaded.includes(added[0]) && !uploaded.includes(list));
-      assert.equal(uploaded.includes(journal), label === 'gap');
+      assert.ok(!uploaded.includes(journal));
     }
     return;
+  }
+  if (warning) {
+    assert.match(text, /restore the newer full set/);
+    assert.doesNotMatch(text, /S3 read failed|No backups were pruned/);
   }
   assert.ok(names().includes('journal-' + stamp + '.jsonl'));
   const data = await readManifest(list);
@@ -157,7 +162,13 @@ async function backup(label, failure = false, args = []) {
   assert.equal(data.stamp, stamp);
   assert.equal(data.gone, 0);
   results.push({ driver, backup: label, files: data.count, bytes: data.bytes, ms });
-  return { stamp, entries: data.entries, dump: backups + '/' + added[0], text };
+  return {
+    stamp,
+    entries: data.entries,
+    absent: data.absent,
+    dump: backups + '/' + added[0],
+    text,
+  };
 }
 async function inventory() {
   if (remote) return seed('versions');
@@ -323,7 +334,8 @@ async function scenario() {
   const missing = first.entries.filter((e) => e.key.includes(deleted));
   assert.equal(missing.length, 10);
   // On S3 the first journal write also leaves the object that proves conditional writes work.
-  assert.equal(Object.keys(changed).length, remote ? 23 : 22);
+  assert.equal('journal/conditional-check' in changed, remote);
+  assert.equal(Object.keys(filter(changed, (k) => k !== 'journal/conditional-check')).length, 22);
   assert.notEqual(
     changed['weddings/kept/contracts/original.pdf'].sha256,
     original['weddings/kept/contracts/original.pdf'].sha256,
@@ -451,8 +463,42 @@ async function scenario() {
   ok('21 recovered, 3 erasures replayed');
   begin('missing required AVIF');
   const gap = await seed('gap');
-  await backup('gap', true).finally(() => seed('fill', gap));
-  ok('1 dump, 1 journal, 0 manifests, /fail received');
+  const carried = await backup('gap', false, [], true).finally(() => seed('fill', gap));
+  assert.equal(carried.absent, undefined);
+  const earlier = first.entries.find((e) => e.key === gap.key);
+  check(
+    carried.entries.find((e) => e.key === gap.key),
+    earlier,
+    'earlier copy kept',
+  );
+  assert.ok(carried.text.includes('Missing live file, kept its earlier copy: ' + gap.key));
+  ok('exit 0, 1 whole manifest, earlier copy kept, key named, /fail received');
+  begin('required AVIF never copied');
+  const { key: lost } = await seed('fresh');
+  const lacking = await backup('lacking', false, [], true);
+  check(lacking.absent, [lost], 'absent key');
+  assert.ok(lacking.text.includes('Absent from live storage: ' + lost));
+  const scratch = { extra: { RESTORE_DB: 'drill' } };
+  const without = await execute('scripts/backup/restore.sh', [lacking.dump], {
+    ...scratch,
+    code: 1,
+  });
+  assert.ok(without.includes('Absent from live storage: ' + lost));
+  assert.match(without, /Add --allow-missing-files/);
+  assert.doesNotMatch(without, /Stopping the application/);
+  const allowed = await execute(
+    'scripts/backup/restore.sh',
+    [lacking.dump, '--allow-missing-files'],
+    scratch,
+  );
+  assert.match(allowed, /"absent":1/);
+  await health();
+  await seed('remove-fresh');
+  const settled = await backup('settled');
+  assert.equal(settled.absent, undefined);
+  ok(
+    '1 absent key named, restore refused without the flag, "absent":1 with it, whole after removal',
+  );
   begin('unreadable storage');
   const access = (mode) => compose('exec', '-T', '-u', '0', 'api', 'chmod', mode, '/data/storage');
   try {

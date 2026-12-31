@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { cp, mkdir, readdir, rm, stat, symlink, utimes } from 'node:fs/promises';
-import { join } from 'node:path';
+import { cp, lstat, mkdir, readdir, rm, stat, symlink, utimes } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import { fromRoot } from '@wp/config/paths';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
@@ -862,8 +862,10 @@ exec /usr/bin/mv "$@"
     const tools = box.path('tools');
     await mkdir(tools);
     for (const dir of process.env.PATH!.split(':')) {
+      // A relative entry would give dangling links. lstat sees a link even where it points nowhere.
+      if (!isAbsolute(dir)) continue;
       for (const name of await readdir(dir).catch(() => [])) {
-        if (name === 'jq' || existsSync(join(tools, name))) continue;
+        if (name === 'jq' || (await lstat(join(tools, name)).catch(() => null))) continue;
         await symlink(join(dir, name), join(tools, name));
       }
     }
