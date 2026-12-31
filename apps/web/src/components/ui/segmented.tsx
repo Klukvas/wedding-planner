@@ -39,7 +39,7 @@ export function Segmented<V extends string>(props: SegmentedProps<V>) {
           key={option.value}
           className={cx(
             'relative inline-flex items-center justify-center gap-1.5 rounded-m whitespace-nowrap text-text-secondary transition-[background-color,color,transform] duration-(--duration-press) ease-spring-press',
-            'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent',
+            'has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-focus',
             disabled ? 'cursor-not-allowed' : 'cursor-pointer motion-safe:active:scale-[0.97]',
             block && 'flex-1',
             answer

@@ -18,7 +18,7 @@ export function Disclosure({
 }) {
   return (
     <details className={cx('group', className)} open={defaultOpen}>
-      <summary className="inline-flex min-h-8 list-none items-center gap-1.5 rounded-s text-small text-accent max-md:min-h-11 [&::-webkit-details-marker]:hidden">
+      <summary className="inline-flex min-h-8 list-none items-center gap-1.5 rounded-s text-small text-link max-md:min-h-11 [&::-webkit-details-marker]:hidden">
         <ChevronRight
           size={16}
           aria-hidden="true"

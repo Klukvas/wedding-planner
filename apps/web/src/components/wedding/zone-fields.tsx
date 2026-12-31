@@ -52,7 +52,7 @@ export function ZoneFields({
         <Button
           size="xs"
           variant="quiet"
-          className="-ml-1 !text-accent"
+          className="-ml-1 !text-link underline decoration-link/40 underline-offset-3 hover:decoration-link"
           onClick={() => setOpen(true)}
         >
           {t('change')}
