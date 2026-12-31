@@ -25,15 +25,6 @@ const form = (page: Page, lang: Lang = 'uk') =>
   page.getByRole('form', { name: LANDING[lang].templates.own.form });
 const stored = (page: Page) => page.evaluate((key) => sessionStorage.getItem(key), STORED);
 
-async function openCard(page: Page, lang: Lang = 'uk') {
-  await page.goto(`/${lang}`);
-  await hydrated(page, lang);
-  await slider(page, lang).scrollIntoViewIfNeeded();
-  // The own card is one step forward from the start.
-  await page.getByRole('button', { name: LANDING[lang].templates.next }).click();
-  await expect(form(page, lang)).toBeInViewport();
-}
-
 /** The card at the start edge, by geometry (same idea as landing-slider). */
 const atEdge = (page: Page, lang: Lang = 'uk') =>
   slider(page, lang).evaluate((node) => {
@@ -65,6 +56,16 @@ async function resting(page: Page, lang: Lang = 'uk') {
   const edge = await atEdge(page, lang);
   expect(edge.off <= 1 && edge.real && edge.design === last).toBe(true);
   return last;
+}
+
+async function openCard(page: Page, lang: Lang = 'uk') {
+  await page.goto(`/${lang}`);
+  await hydrated(page, lang);
+  await slider(page, lang).scrollIntoViewIfNeeded();
+  // The own card is one step forward from the start.
+  await page.getByRole('button', { name: LANDING[lang].templates.next }).click();
+  // Own card can already be in the viewport before the row stops gliding.
+  expect(await resting(page, lang)).toBe(LANDING[lang].templates.own.title);
 }
 
 const designs = (page: Page, lang: Lang = 'uk') =>
@@ -258,11 +259,7 @@ for (const lang of ['pl', 'en'] as const) {
 for (const lang of ['uk', 'pl', 'en'] as const) {
   test(`on a phone one step forward shows the whole own card in /${lang}`, async ({ newPhone }) => {
     const { page } = await newPhone();
-    await page.goto(`/${lang}`);
-    await hydrated(page, lang);
-    await slider(page, lang).scrollIntoViewIfNeeded();
-    await page.getByRole('button', { name: LANDING[lang].templates.next }).click();
-    expect(await resting(page, lang)).toBe(LANDING[lang].templates.own.title);
+    await openCard(page, lang);
     expect(await ownCardFitsWidth(page, lang)).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   });
