@@ -27,7 +27,10 @@ const atEdge = (page: Page) =>
     return {
       off: Math.abs(gap(card)),
       real: !card.hasAttribute('data-copy'),
-      design: card.querySelector('img')!.getAttribute('src') ?? '',
+      // A design by its picture; the own card has none and goes by its caption.
+      design:
+        card.querySelector('img')?.getAttribute('src') ??
+        card.querySelector('figcaption')!.textContent!,
       moving: node.hasAttribute('data-gliding') || node.hasAttribute('data-dragging'),
     };
   });
@@ -53,7 +56,13 @@ async function resting(page: Page) {
 const designs = (page: Page) =>
   slider(page)
     .getByRole('listitem')
-    .evaluateAll((items) => items.map((item) => item.querySelector('img')!.getAttribute('src')));
+    .evaluateAll((items) =>
+      items.map(
+        (item) =>
+          item.querySelector('img')?.getAttribute('src') ??
+          item.querySelector('figcaption')!.textContent!,
+      ),
+    );
 
 /** Watches every frame: no blank stretch in the row and every picture in view complete. */
 const watch = (page: Page) =>
@@ -71,8 +80,10 @@ const watch = (page: Page) =>
         if (r.right + gap <= box.left || r.left >= box.right) continue;
         if (r.left > covered + 1) w.faults.push('blank');
         covered = Math.max(covered, r.right + gap);
-        const img = item.querySelector('img')!;
-        if (r.right > box.left && !(img.complete && img.naturalWidth > 0)) w.faults.push('picture');
+        // The own card has no picture to wait for.
+        const img = item.querySelector('img');
+        if (img && r.right > box.left && !(img.complete && img.naturalWidth > 0))
+          w.faults.push('picture');
       }
       if (covered < box.right - 1) w.faults.push('blank');
       requestAnimationFrame(tick);
@@ -95,7 +106,9 @@ test('the invitation slider is endless with its buttons and keys', async ({ newD
   const prev = page.getByRole('button', { name: uk.templates.prev });
   await list.scrollIntoViewIfNeeded();
   const all = await designs(page);
-  expect(all).toHaveLength(8);
+  // Eight designs and the own card, last.
+  expect(all).toHaveLength(9);
+  expect(all[8]).toBe(uk.templates.own.title);
   // Copies are neither list items, nor read out, nor reached with Tab.
   expect(await list.locator('li[data-copy]').count()).toBeGreaterThan(0);
   expect(
@@ -106,13 +119,26 @@ test('the invitation slider is endless with its buttons and keys', async ({ newD
       ),
   ).toBe(true);
   await expect(page.locator('[aria-disabled]')).toHaveCount(0);
+  // From the row Tab goes through the own card, never into a copy, then to the buttons.
   await list.focus();
-  await page.keyboard.press('Tab');
-  await expect(prev).toBeFocused();
+  const form = page.getByRole('form', { name: uk.templates.own.form });
+  for (const stop of [
+    form.getByLabel(uk.templates.own.first),
+    form.getByLabel(uk.templates.own.second),
+    form.getByLabel(uk.templates.own.date),
+    form.getByRole('button', { name: uk.templates.own.action }),
+    prev,
+    next,
+  ]) {
+    await page.keyboard.press('Tab');
+    await expect(stop).toBeFocused();
+  }
+  await list.focus();
+  await page.keyboard.press('Home');
 
   expect(await resting(page)).toBe(all[0]);
   await prev.click();
-  expect(await resting(page)).toBe(all[7]);
+  expect(await resting(page)).toBe(all[8]);
   await watch(page);
   await next.click();
   expect(await resting(page)).toBe(all[0]);
@@ -120,13 +146,13 @@ test('the invitation slider is endless with its buttons and keys', async ({ newD
 
   await list.focus();
   await page.keyboard.press('End');
-  expect(await resting(page)).toBe(all[7]);
+  expect(await resting(page)).toBe(all[8]);
   await page.keyboard.press('Home');
   expect(await resting(page)).toBe(all[0]);
   // A held key: forty steps, each from the card aimed at, never out of copies.
   await watch(page);
   for (let i = 0; i < 40; i += 1) await page.keyboard.press('ArrowRight');
-  expect(await resting(page)).toBe(all[40 % 8]);
+  expect(await resting(page)).toBe(all[40 % all.length]);
   expect(await faults(page)).toEqual([]);
 });
 
@@ -277,8 +303,8 @@ test('with reduced motion a step across the seam is immediate', async ({ newDesk
   await page.evaluate(() => new Promise(requestAnimationFrame));
   const edge = await atEdge(page);
   expect(edge.off).toBeLessThanOrEqual(1);
-  expect(edge.design).toBe(all[7]);
-  expect(await resting(page)).toBe(all[7]);
+  expect(edge.design).toBe(all[8]);
+  expect(await resting(page)).toBe(all[8]);
 });
 
 test('fast key bursts and a narrow during a glide keep the aimed card', async ({ newDesktop }) => {
@@ -297,7 +323,7 @@ test('fast key bursts and a narrow during a glide keep the aimed card', async ({
       node.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     }
   });
-  expect(await resting(page)).toBe(all[60 % 8]);
+  expect(await resting(page)).toBe(all[60 % all.length]);
   expect(await faults(page)).toEqual([]);
   await watch(page);
   await list.evaluate((node) => {
@@ -332,9 +358,9 @@ test('on a phone the slider goes past the last design to the first', async ({ ne
   await hydrated(page);
   await slider(page).scrollIntoViewIfNeeded();
   const all = await designs(page);
-  expect(all).toHaveLength(8);
+  expect(all).toHaveLength(9);
   await page.getByRole('button', { name: uk.templates.prev }).click();
-  expect(await resting(page)).toBe(all[7]);
+  expect(await resting(page)).toBe(all[8]);
   await watch(page);
   await page.getByRole('button', { name: uk.templates.next }).click();
   expect(await resting(page)).toBe(all[0]);

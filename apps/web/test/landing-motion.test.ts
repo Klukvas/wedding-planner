@@ -239,14 +239,16 @@ describe.each(LOCALES)('home page abilities (%s)', (locale) => {
     expect(html).toContain(`${words.hall.points.rules.term} ${words.can.unavailable}`);
   });
 
-  it('shows four invitation designs when only the core ones are on', async () => {
+  it('shows four invitation designs when only the core ones are on, and the own card last', async () => {
     const count = async () => {
       const html = renderToStaticMarkup(await Invitations({ locale }));
+      expect(html.lastIndexOf('<form')).toBeGreaterThan(html.lastIndexOf('<img'));
       return html.match(/<li>/g)?.length;
     };
-    expect(await count()).toBe(TEMPLATE_KEYS.length);
+    // The designs and one card to make your own.
+    expect(await count()).toBe(TEMPLATE_KEYS.length + 1);
     vi.stubEnv('FEATURE_ALL_TEMPLATES', 'false');
-    expect(await count()).toBe(CORE_TEMPLATES.length);
+    expect(await count()).toBe(CORE_TEMPLATES.length + 1);
   });
 
   it('renders the slider buttons invisible until the script measures the row', async () => {

@@ -23,9 +23,11 @@ import { api } from '@/lib/api/client';
 import { longDateWithWeekday } from '@/lib/format';
 import { LOCALE_NAMES } from '@/lib/locales';
 import { useErrorText } from '@/lib/query/use-error-text';
+import { forgetStart, readStart } from '@/lib/start-wedding';
 import { CitySuggestions } from '../city-suggestions';
 import { ZoneFields } from '../zone-fields';
 import {
+  mergeStart,
   PRESETS,
   restoreDraft,
   STEPS,
@@ -72,9 +74,12 @@ function Wizard({ userId }: { userId: string }) {
   const locale = useLocale() as Locale;
   const router = useRouter();
   const errorText = useErrorText();
+  // Read, not taken: StrictMode runs this twice and both runs must see the card's values.
   const [draft, setDraft] = useState<WizardDraft>(() =>
-    restoreDraft(window.localStorage.getItem(storageKey(userId)), locale),
+    mergeStart(restoreDraft(window.localStorage.getItem(storageKey(userId)), locale), readStart()),
   );
+  // Once committed the values live in this state and in the draft below; the tab copy can go.
+  useEffect(forgetStart, []);
   const [tried, setTried] = useState(false);
   const [created, setCreated] = useState(false);
   const form = useRef<HTMLFormElement>(null);

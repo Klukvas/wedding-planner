@@ -39,7 +39,17 @@
     "list": "Szablony zaproszeń, przewijane w bok",
     "preview": "Szablon zaproszenia „{name}”",
     "prev": "Poprzedni szablon",
-    "next": "Następny szablon"
+    "next": "Następny szablon",
+    "own": {
+      "title": "Stwórzcie własne",
+      "first": "Twoje imię",
+      "second": "Imię partnera lub partnerki",
+      "date": "Data wesela",
+      "action": "Stwórzcie zaproszenie",
+      "form": "Wasze zaproszenie: imiona i data",
+      "and": "i",
+      "line": "zapraszają na ślub"
+    }
   },
   "hall": {
     "title": "Narysujcie salę w metrach i usadźcie wszystkich",

@@ -1,0 +1,68 @@
+/* The size of an invitation shot, so the row keeps one height and one rhythm. */
+.sheet {
+  width: 100%;
+  aspect-ratio: var(--ratio);
+  box-shadow: var(--shadow-lift);
+}
+
+.card {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+  cursor: auto;
+}
+
+/* The invitation as it fills in; it gives way before the fields ever would. */
+.preview {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 16px 12px 8px;
+  text-align: center;
+  font-variant-numeric: lining-nums;
+}
+
+/* Long names wrap at hyphens or anywhere, three lines at most, and never widen the card. */
+.name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  font-family: var(--font-display);
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.fields {
+  display: grid;
+  gap: 4px;
+  padding: 0 12px 12px;
+}
+
+.label {
+  margin-top: 4px;
+  color: var(--color-text-secondary);
+  font-size: var(--text-small);
+}
+
+/* One line on the narrowest card: the words shrink before the card grows. */
+.action {
+  margin-top: 8px;
+  padding-inline: 8px;
+  white-space: normal;
+  text-align: center;
+}
+
+/* A copy is read-only, but must not look it: it stands for the card next to it. */
+.copy input[readonly] {
+  background: var(--color-surface);
+}

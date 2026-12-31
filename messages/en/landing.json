@@ -39,7 +39,17 @@
     "list": "Invitation designs, scroll sideways",
     "preview": "“{name}” invitation design",
     "prev": "Previous design",
-    "next": "Next design"
+    "next": "Next design",
+    "own": {
+      "title": "Make your own",
+      "first": "Your name",
+      "second": "Your partner’s name",
+      "date": "Wedding date",
+      "action": "Create the invitation",
+      "form": "Your invitation: names and date",
+      "and": "and",
+      "line": "invite you to their wedding"
+    }
   },
   "hall": {
     "title": "Draw the hall to scale and seat everyone",

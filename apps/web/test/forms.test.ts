@@ -14,6 +14,12 @@ const source = fileURLToPath(new URL('../src', import.meta.url));
 /** Searches by design, whose fields belong in the address. None so far. */
 const SEARCHES: string[] = [];
 
+/**
+ * GET forms that may submit before scripts load; only registration flags may appear in the
+ * address — typed fields must stay unnamed. Each listed file is checked below.
+ */
+const GET_HIDDEN_ONLY: string[] = ['components/landing/own-card.tsx'];
+
 /** The opening tag from `<form` to its closing `>`, skipping `>` inside JSX expressions. */
 function openingTag(text: string, start: number): string {
   let depth = 0;
@@ -53,8 +59,22 @@ describe('forms of the site', () => {
 
   it('are sent with POST, so a browser without scripts keeps the fields out of the address', () => {
     const without = forms()
-      .filter(({ where, tag }) => !SEARCHES.includes(where.split(':')[0]!) && !posts(tag))
+      .filter(({ where, tag }) => {
+        const file = where.split(':')[0]!;
+        return !SEARCHES.includes(file) && !GET_HIDDEN_ONLY.includes(file) && !posts(tag);
+      })
       .map(({ where }) => where);
     expect(without).toEqual([]);
+  });
+
+  it('in GET forms with only hidden flags, every named field is a hidden input', () => {
+    for (const file of GET_HIDDEN_ONLY) {
+      const text = readFileSync(join(source, file), 'utf8');
+      for (const match of text.matchAll(/<input\b[^>]*>/g)) {
+        const tag = match[0];
+        if (!/\bname=/.test(tag)) continue;
+        expect(tag, file).toMatch(/\btype="hidden"/);
+      }
+    }
   });
 });
