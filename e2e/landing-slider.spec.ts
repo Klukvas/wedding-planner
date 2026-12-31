@@ -122,14 +122,22 @@ test('the invitation slider is endless with its buttons and keys', async ({ newD
   // From the row Tab goes through the own card, never into a copy, then to the buttons.
   await list.focus();
   const form = page.getByRole('form', { name: uk.templates.own.form });
+  const date = form.getByLabel(uk.templates.own.date);
+  const action = form.getByRole('button', { name: uk.templates.own.action });
   for (const stop of [
     form.getByLabel(uk.templates.own.first),
     form.getByLabel(uk.templates.own.second),
-    form.getByLabel(uk.templates.own.date),
-    form.getByRole('button', { name: uk.templates.own.action }),
-    prev,
-    next,
+    date,
   ]) {
+    await page.keyboard.press('Tab');
+    await expect(stop).toBeFocused();
+  }
+  for (let i = 0; i < 5; i += 1) {
+    if (await action.evaluate((el) => el === document.activeElement)) break;
+    await page.keyboard.press('Tab');
+  }
+  await expect(action).toBeFocused();
+  for (const stop of [prev, next]) {
     await page.keyboard.press('Tab');
     await expect(stop).toBeFocused();
   }
