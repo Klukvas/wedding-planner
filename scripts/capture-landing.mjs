@@ -340,17 +340,35 @@ async function captureCards(browser, db, keyring, locale, desk) {
   const token = deriveLinkToken(keyring, 'invite', `${family.id}-link`, 1);
   const card = await open(browser, locale, 362, 775);
   await card.page.goto(`/i/${token}`);
-  for (const key of TEMPLATE_KEYS) {
+  const shoot = async (key, name, tokens) => {
     const site = await desk.call('GET', '/weddings/syn-w1/site');
     await desk.call('PATCH', '/weddings/syn-w1/site', {
       version: site.version,
       templateKey: key,
       envelopeEnabled: false,
+      ...(tokens ? { tokens } : {}),
     });
     await card.go('/g/syn-w1-public', `[data-template="${key}"] article`);
     const article = card.page.locator(`[data-template="${key}"] article`).first();
-    await save(locale, `card-${key}`, await article.screenshot(), { width: 520, height: 1113 });
+    await save(locale, name, await article.screenshot(), { width: 520, height: 1113 });
+  };
+
+  // The home page's envelope holds the letter on white paper, while the slider keeps the
+  // template's own paper. The paper is set as a couple would set it, through the site settings,
+  // and the previous tokens go back before the cards, so they show the template unchanged.
+  const before = await desk.call('GET', '/weddings/syn-w1/site');
+  try {
+    await shoot('letter', 'letter', { ...before.tokens, paper: '#ffffff' });
+  } finally {
+    const site = await desk.call('GET', '/weddings/syn-w1/site');
+    await desk.call('PATCH', '/weddings/syn-w1/site', {
+      version: site.version,
+      templateKey: before.templateKey,
+      tokens: before.tokens,
+    });
   }
+
+  for (const key of TEMPLATE_KEYS) await shoot(key, `card-${key}`);
   return card;
 }
 

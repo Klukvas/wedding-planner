@@ -15,13 +15,7 @@ function Envelope({ locale, alt }: { locale: Locale; alt: string }) {
         <path fill="var(--color-burgundy-light)" d="M0 322 320 80 640 322Z" />
         <path fill="var(--color-burgundy-dark)" d="M0 320H640V700H0Z" />
       </svg>
-      <Screen
-        shot={SHOTS[locale].cards.letter}
-        alt={alt}
-        frame="card"
-        className={css.letter}
-        priority
-      />
+      <Screen shot={SHOTS[locale].letter} alt={alt} frame="card" className={css.letter} priority />
       <svg viewBox="0 0 640 700" aria-hidden="true" className={css.front}>
         <path fill="var(--color-burgundy)" d="M0 320 320 555 640 320V700H0Z" />
         <path fill="var(--color-burgundy-mid)" d="M0 770 290 528Q320 507 350 528L640 770Z" />

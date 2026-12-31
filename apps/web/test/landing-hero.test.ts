@@ -25,7 +25,7 @@ vi.mock('../src/components/landing/shots.js', () => ({
   SHOTS: Object.fromEntries(
     ['uk', 'pl', 'en'].map((locale) => {
       const image = (ext: string) => ({ src: `/${locale}.${ext}`, width: 520, height: 1113 });
-      return [locale, { cards: { letter: { avif: image('avif'), webp: image('webp') } } }];
+      return [locale, { letter: { avif: image('avif'), webp: image('webp') } }];
     }),
   ),
 }));
@@ -69,6 +69,6 @@ it('keeps the letter’s edge visible without a box shadow on the moving sheet',
   expect(letter).toContain('outline: 1px solid var(--color-line-strong);');
   expect(letter).toContain('box-shadow: none;');
   expect(letter).toMatch(/filter: drop-shadow\(/);
-  // The paper of the picture, shown before the image arrives.
-  expect(sheet).toContain('--letter-paper: #f5f1e6;');
+  // The paper of the picture, shown before the image arrives: white, not the template's cream.
+  expect(sheet).toContain('--letter-paper: #ffffff;');
 });

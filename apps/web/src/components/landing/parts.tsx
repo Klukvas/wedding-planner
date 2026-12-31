@@ -56,8 +56,9 @@ export function Section({
       aria-labelledby={labelledBy}
       className={cx(
         'py-14 md:py-22',
-        // Neighbouring sections never share a tone, so only two white ones need a rule between.
-        tone === 'plain' ? 'border-t border-line-strong' : TONES[tone],
+        // Only two white neighbours get a rule between them (tokens.css); any other change of
+        // ground divides by colour, and a rule on it would only draw a seam.
+        tone === 'plain' ? 'tone-plain' : TONES[tone],
         className,
       )}
     >
@@ -136,7 +137,9 @@ export function Closing({ title, href, action }: { title: string; href: string; 
     <Section tone="dark" className="text-center">
       <div className="grid justify-items-center gap-6">
         {/* The olive branch as a file (test/landing-branch.test.ts draws it), out of the HTML. Its
-            view box runs 20 units past the 420 the box holds, where the last leaf reaches. */}
+            view box runs 20 units past the 420 the box holds, where the last leaf reaches. An
+            image cannot inherit the section's colour, so the file is drawn in the muted rose of
+            the dark set, the ground it is shown on. */}
         <div className="w-full max-w-72 md:max-w-105">
           {/* eslint-disable-next-line @next/next/no-img-element -- a static vector, already sized */}
           <img

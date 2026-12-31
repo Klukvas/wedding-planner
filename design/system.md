@@ -50,7 +50,7 @@ Measured contrast on bg: text 14.2:1; secondary 9.8:1; muted 6.5:1; accent 5.8:1
 
 Burgundy, each value named once: `--color-burgundy` `#6D2A3C` (action, link, nav, focus, envelope front), `--color-burgundy-light` `#7F3548` (hover, open flap), `--color-burgundy-mid` `#7A3245` (lower flap), `--color-burgundy-dark` `#571F2F` (active, inside of the envelope).
 
-Components never name a palette; they use roles (`@theme inline`). Default roles are burgundy on every product surface, including `[data-guest]` (guest tools share the blue ground only). `BrandTheme` supplies accent links and focus; `.tone-dark` swaps to rose primary buttons with dark text. `.palette-public` sets white ground on marketing and product sign-in pages. Only `PageShell` and the `(auth)` layout without a studio set `.palette-public`.
+Components never name a palette; they use roles (`@theme inline`). Default roles are burgundy on every product surface, including `[data-guest]` (guest tools share the blue ground only). `BrandTheme` supplies accent links and focus; `.tone-dark` swaps to rose primary buttons with dark text. `.palette-public` sets white ground on marketing and product sign-in pages. Only `PageShell` and the `(auth)` layout without a studio set `.palette-public`. `.tone-blue` paints the constant `--color-blue` (`#EAF1F5`) and sets `--color-bg` to it on its subtree, so the white public ground never reaches the home hall, questions or the sign-in half; a section rule (`.tone-plain + .tone-plain`) appears only between two white sections.
 
 | Role | Default | Dark tone / studio | Use |
 |---|---|---|---|

@@ -6,6 +6,8 @@ import studioAvif from './studio.avif';
 import studioWebp from './studio.webp';
 import studioPhoneAvif from './studio-phone.avif';
 import studioPhoneWebp from './studio-phone.webp';
+import letterAvif from './letter.avif';
+import letterWebp from './letter.webp';
 import oliveCardAvif from './card-olive.avif';
 import oliveCardWebp from './card-olive.webp';
 import eveningCardAvif from './card-evening.avif';
@@ -28,6 +30,9 @@ export const shots = {
   guestsPhone: { avif: guestsPhoneAvif, webp: guestsPhoneWebp },
   studio: { avif: studioAvif, webp: studioWebp },
   studioPhone: { avif: studioPhoneAvif, webp: studioPhoneWebp },
+  // The sheet in the home page's envelope: the letter template on white paper, apart from
+  // cards.letter, which the slider shows with the template's own paper.
+  letter: { avif: letterAvif, webp: letterWebp },
   cards: {
     olive: { avif: oliveCardAvif, webp: oliveCardWebp },
     evening: { avif: eveningCardAvif, webp: eveningCardWebp },

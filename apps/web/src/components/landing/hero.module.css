@@ -68,8 +68,9 @@
 
 /* The box ends at the cut edge. The full sheet continues behind the pocket. */
 .envelope {
-  /* The paper of the picture, so that the sheet looks the same before the image arrives. */
-  --letter-paper: #f5f1e6;
+  /* The paper of the picture (the letter shot of each language, captured on white), so that the sheet looks the same
+     before the image arrives. */
+  --letter-paper: #ffffff;
   --shade: 40 10 20;
   position: relative;
   align-self: end;

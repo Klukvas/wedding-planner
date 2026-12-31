@@ -50,8 +50,9 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
           id="content"
           className="mx-auto flex w-full max-w-106 flex-1 flex-col justify-center pt-6 pb-12"
         >
-          {/* The card's padding is added to the width, so the form keeps its 360px column. */}
-          <div className="rounded-l bg-surface p-5 shadow-[0_0_0_1px_var(--color-line)] md:p-8">
+          {/* The card's padding is added to the width, so the form keeps its 360px column. White on
+              blue already reads as a card; the soft line is only a quiet edge, not a frame. */}
+          <div className="rounded-l bg-surface p-5 shadow-[0_0_0_1px_var(--color-line-soft)] md:p-8">
             {children}
           </div>
         </main>
