@@ -187,6 +187,14 @@ async function main() {
     return;
   }
   const file = (i: number) => facts.parse({ bytes: number(args[i]), sha256: args[i + 1] });
+  if (command === 'check' && args[0] === '--covered') {
+    exact(2);
+    const { uncovered } = await import('./journal.js');
+    // One line per older journal, in input order: the host removes only those marked covered.
+    const missing = await uncovered(await input(process.stdin), number(args[1]));
+    for (const kept of missing) await output(kept ? 'uncovered\n' : 'covered\n');
+    return;
+  }
   if (command === 'check' && (args[0] === '--journals' || args[0] === '--live')) {
     const live = args[0] === '--live';
     const snapshot = live && flag('--snapshot');

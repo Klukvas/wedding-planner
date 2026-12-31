@@ -91,11 +91,44 @@ newest_copy() {
   printf '%s' "$newest"
 }
 
+# An expired journal or pre-export copy may hold the only record of an erasure. It goes only when
+# the newest kept journal ($1) holds all of it; otherwise it stays, and every run warns until then.
+# Journals hold ids and times only, so keeping one longer keeps no personal data.
+keep_uncovered() {
+  local file name index=0 report='' candidates=() rest=() answers=()
+  # The run may have ended before its own time limit was set.
+  local file_deadline=${file_deadline:-$(($(date +%s) + ${limit:-900}))}
+  for file in "${journals[@]}"; do
+    if [[ ${file##*/} =~ ^journal-[0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?[.](jsonl|observed)$ ]]; then
+      candidates+=("$file")
+    else
+      rest+=("$file")
+    fi
+  done
+  [ "${#candidates[@]}" -gt 0 ] || return 0
+  if [ -n "$1" ] && [ -n "$file_tag" ] &&
+    report=$(frames "" "$1" "${candidates[@]}" | file_cli check --covered "${#candidates[@]}"); then
+    mapfile -t answers <<<"$report"
+  fi
+  [ "${#answers[@]}" = "${#candidates[@]}" ] || answers=()
+  for file in "${candidates[@]}"; do
+    name=${file##*/}
+    case ${answers[index]:-} in
+      covered) rest+=("$file") ;;
+      uncovered) warn "kept $name past $keep days: the newest journal does not hold all of it. Import it into the live journal (README, Сроки и место); the next backup then removes it" 2>&3 ;;
+      *) warn "kept $name past $keep days: it could not be compared with the newest journal. Check the file worker, or import it into the live journal (README, Сроки и место)" 2>&3 ;;
+    esac
+    index=$((index + 1))
+  done
+  journals=("${rest[@]}")
+}
+
 # Runs on every exit, so that failing backups do not keep personal data past 30 days. The newest
 # dump with its journal stays even when older: after a run of failures it is the only way back.
 # A copied file keeps its name but not its time: the name says when the data was taken.
 remove_old_copies() {
   local cutoff file name kept set_stamp failed=0 dated lists=() inputs=() expired=() journals=() dumps=() secret file_deadline
+  local newest='' newest_stamp=''
   cutoff=$(date -u -d "$keep days ago" +%Y%m%dT%H%M%SZ) || return 1
   kept=$(newest_copy)
   set_stamp=$(newest_copy set)
@@ -111,6 +144,11 @@ remove_old_copies() {
         db-*) dumps+=("$file"); continue ;;
         *) expired+=("$file"); continue ;;
       esac
+    fi
+    if [[ $name =~ ^journal-([0-9]{8}T[0-9]{6}Z([.][0-9]{1,9})?)[.]jsonl$ ]] && [ -f "$file" ] &&
+      [ ! -L "$file" ] && [[ ${BASH_REMATCH[1]} > $newest_stamp ]]; then
+      newest_stamp=${BASH_REMATCH[1]}
+      newest=$file
     fi
     [ "$can_prune" = yes ] || continue
     case $name in files-*.list|files-*.list.enc|files-*.unfinished|files-*.unfinished.enc) ;; *) continue ;; esac
@@ -139,6 +177,7 @@ remove_old_copies() {
       return 1
     fi
   fi
+  keep_uncovered "$newest"
   # Remove lists first so a surviving list always has its journal and dump.
   for file in "${expired[@]}" "${journals[@]}" "${dumps[@]}"; do
     case ${file##*/} in
@@ -347,7 +386,8 @@ remaining=$((file_deadline - $(date +%s)))
 dump=$(dump_database "$directory/db-$stamp.dump" "$key") || die "could not save and verify the database dump"
 journal="$directory/journal-$stamp.jsonl"
 notes="$directory/journal-$stamp.log.partial"
-# Not a .jsonl: a restore must not choose it. The prefix lets it expire like any journal.
+# Not a .jsonl: a restore must not choose it. The prefix lets it expire like any journal, once
+# the newest journal holds it.
 observed="$directory/journal-$stamp.observed"
 export_journal() {
   export_live_journal "$1" \
@@ -356,6 +396,10 @@ export_journal() {
   grep '^Not synced' "$notes" >/dev/null || status=$?
   [ "$status" = 1 ]
 } 2>/dev/null
+# The class of the error the export named, such as ConditionalWritesIgnored. Never a path.
+sync_cause() {
+  sed -n '/^Not synced: /{s/^Not synced: \([A-Za-z][A-Za-z0-9_]\{0,63\}\)$/ (\1)/p;q;}' "$notes" 2>/dev/null || true
+}
 # The running release goes first: a newer worker may not fit a database it has not migrated yet.
 # After a rollback past a new kind of deletion, only the newer one can read the journal.
 save_journal() (
@@ -371,10 +415,10 @@ save_journal() (
   fi
   if ! export_journal "$IMAGE_TAG"; then
     [ -n "$installing" ] && [ "$installing" != "$IMAGE_TAG" ] ||
-      die "the deletion journal could not be synced. Check storage and journal/deletions.jsonl permissions and retry the backup"
+      die "the deletion journal could not be synced$(sync_cause). Check storage and journal/deletions.jsonl permissions and retry the backup"
     require_images "$installing" worker
     export_journal "$installing" ||
-      die "neither the running release nor the one being installed could sync the deletion journal. Check storage and journal/deletions.jsonl permissions and retry"
+      die "neither the running release nor the one being installed could sync the deletion journal$(sync_cause). Check storage and journal/deletions.jsonl permissions and retry"
     echo "The release being installed exported the deletion journal"
   fi
   if [ -n "$file_tag" ]; then

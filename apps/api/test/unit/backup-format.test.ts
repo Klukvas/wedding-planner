@@ -499,6 +499,52 @@ it('requires coverage of earlier unlisted entries and adds later ones even with 
   expect(checkJournal(['?', '-', '?'], [done, done, later], 0)).toBe(line('a') + line('b'));
 }, 30000);
 
+function checkCovered(frames: Buffer[], code: number, count = frames.length - 1) {
+  const result = spawnSync(
+    process.execPath,
+    [
+      '--import',
+      'tsx',
+      'apps/api/src/modules/backup/files.cli.ts',
+      'check',
+      '--covered',
+      `${count}`,
+    ],
+    {
+      cwd: repoRoot(),
+      env: { ...process.env, TSX_TSCONFIG_PATH: 'apps/api/tsconfig.json' },
+      input: Buffer.concat([empty, ...frames].map(frame)),
+    },
+  );
+  expect(result.status, result.stderr.toString()).toBe(code);
+  if (code) expect(result.stdout.length).toBe(0);
+  return result.stdout.toString().split('\n').filter(Boolean);
+}
+
+it('marks an older journal covered only when the newest holds each of its requests and outcomes', () => {
+  const newest = Buffer.from(line('a') + line('b', null, at) + line('c', null));
+  const older = [
+    line('a', null),
+    line('b', null, at),
+    '',
+    line('d'),
+    line('c'),
+    line('b'),
+    line('a') + '{"id":',
+  ].map((text) => Buffer.from(text));
+  expect(checkCovered([newest, ...older], 0)).toEqual([
+    'covered',
+    'covered',
+    'covered',
+    'uncovered',
+    'uncovered',
+    'uncovered',
+    'uncovered',
+  ]);
+  checkCovered([Buffer.from(line('a') + '{"id":'), newest], 20);
+  checkCovered([newest, newest], 23, 2);
+}, 30000);
+
 it('refuses an oversized live frame without writing a partial replay', () => {
   const result = spawnSync(
     process.execPath,

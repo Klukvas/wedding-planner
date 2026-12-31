@@ -255,6 +255,36 @@ function add(rows: Rows, data: Buffer, name: string, selected = false) {
   if (required?.size) throw invalidJournal(name);
 }
 
+/**
+ * For pruning: whether each older journal or pre-export copy holds something the newest kept
+ * journal does not. A copy that cannot be read whole counts as not held: only the newest one
+ * may fail the command.
+ */
+export async function uncovered(reader: Awaited<ReturnType<typeof input>>, count: number) {
+  if (reader.codec.overhead) throw new InvalidList();
+  const rows: Rows = new Map();
+  add(rows, await reader.frame(), '');
+  const result: boolean[] = [];
+  for (let index = 0; index < count; index++) {
+    const data = await reader.frame();
+    let missing = false;
+    try {
+      const damaged = () => {
+        missing = true;
+      };
+      for (const { entry } of parse(data, rows, '', damaged)) {
+        const line = rows.get(entry.id);
+        if (!line || !covers(read(line), entry)) missing = true;
+      }
+    } catch {
+      missing = true;
+    }
+    result.push(missing);
+  }
+  await reader.end();
+  return result;
+}
+
 async function readLive(config: AppConfig['storage'], source: StorageProvider, limit: number) {
   let size: number | undefined;
   if (config.driver === 'fs') {
