@@ -3252,9 +3252,9 @@ describe('the rehearsal', () => {
     await writeFile(script, await readFile(fromRoot('scripts/backup/rehearsal.sh')));
     await mkdir(join(tree, 'locked'));
     await box.denyRead(join(tree, 'locked'), true);
-    const result = await box.run(script);
+    // Whoever runs the test, one of the next checks ends the script: the user or the socket.
+    const result = await box.run(script, [], { HOME: box.root, DOCKER_HOST: 'tcp://127.0.0.1:1' });
     expect(result.ok).toBe(false);
-    // It ends at one of the later checks instead, which a test user and fake Docker cannot pass.
     expect(result.output).toMatch(/^FAIL /m);
   });
 });
