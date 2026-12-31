@@ -23,9 +23,11 @@ export function BrandPreview({ brand, product }: { brand: PreviewBrand | null; p
           aria-hidden="true"
           className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] overflow-hidden rounded-l border border-line-strong bg-bg"
         >
-          <div className="flex flex-col gap-1 border-r border-line p-3 text-caption">
+          {/* The real cabinet's menu is the dark tone with a plate on the current item; the same
+              classes here, under the accentStyle above, follow the studio colour as it does. */}
+          <div className="tone-dark flex flex-col gap-1 border-r border-line p-3 text-caption">
             <p className="mb-2 font-medium">{t('couple')}</p>
-            <span className="flex h-7 items-center gap-2 rounded-s bg-surface px-2 font-medium shadow-[0_0_0_1px_var(--color-line)]">
+            <span className="flex h-7 items-center gap-2 rounded-s bg-plate px-2 font-medium text-plate-text">
               <House size={14} /> {t('home')}
             </span>
             <span className="flex h-7 items-center gap-2 px-2 text-text-secondary">

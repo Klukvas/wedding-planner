@@ -139,9 +139,11 @@ it('draws the app icon branch in burgundy on white', () => {
   expect(icon).toMatch(/fill="#6d2a3c"/);
 });
 
-it('only keeps letter-paper cream in the hero stylesheet', () => {
+it('keeps only the white letter paper as a raw colour in the hero stylesheet', () => {
   const hero = read('components/landing/hero.module.css');
-  expect(hero.match(/#[0-9a-f]{3,8}\b/gi)).toEqual(['#f5f1e6']);
+  expect(hero.match(/#[0-9a-f]{3,8}\b/gi)).toEqual(['#ffffff']);
+  // The envelope shows its own white capture; the slider keeps the template's card.
+  expect(read('components/landing/hero.tsx')).toContain('shot={SHOTS[locale].letter}');
   expect(read('components/landing/page-shell.tsx')).not.toMatch(/hero\.module|\.ground/);
 });
 
@@ -179,7 +181,6 @@ it('refuses warm cream or beige outside invitation templates', () => {
   const webSrc = join(repoRoot, 'apps/web/src');
   const templatesRoot = join(webSrc, 'templates');
   const siteTemplates = join(repoRoot, 'packages/core/src/site/templates.ts');
-  const heroCss = join(webSrc, 'components/landing/hero.module.css');
   const scanRoots = [
     webSrc,
     join(repoRoot, 'apps/api/src/mail'),
@@ -189,7 +190,6 @@ it('refuses warm cream or beige outside invitation templates', () => {
   const hits: string[] = [];
   const allowFile = (path: string) =>
     path === siteTemplates ||
-    path === heroCss ||
     path.startsWith(templatesRoot + '/') ||
     path === templatesRoot ||
     path.includes('/invitation/') ||
@@ -236,6 +236,67 @@ it('draws underlined text with the link role outside templates and the studio pr
   };
   walk(webSrc, false);
   expect(hits).toEqual([]);
+});
+
+/** Declarations of the first rule whose selector is exactly `selector`. */
+const declarations = (selector: string) => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const body = sheet.match(new RegExp(`(?:^|\\n)\\s*${escaped} \\{([^}]*)\\}`))?.[1];
+  if (body === undefined) throw new Error(`no rule ${selector}`);
+  return Object.fromEntries(
+    [...body.matchAll(/([a-z-]+):\s*([^;]+);/g)].map((m) => [m[1]!, m[2]!.trim()]),
+  ) as Record<string, string>;
+};
+
+/**
+ * The cascade a section of a public page sees: static tokens, then the public scope on :root,
+ * then the section's own declarations. A blue section that paints var(--color-bg) came out white.
+ */
+const resolveIn = (tone: string) => {
+  const vars: Record<string, string> = Object.fromEntries(
+    Object.entries(TOKENS).map(([name, value]) => [`--color-${name}`, value]),
+  );
+  Object.assign(vars, declarations(':root:has(.palette-public)'));
+  const own = declarations(tone);
+  const resolve = (value: string): string =>
+    value.replace(/var\((--[a-z-]+)\)/g, (_, name: string) => resolve(vars[name] ?? 'unset'));
+  // The section's own custom properties override the inherited ones on its subtree.
+  for (const [name, value] of Object.entries(own)) if (name.startsWith('--')) vars[name] = value;
+  return { ground: resolve(own['background-color'] ?? ''), get: (n: string) => resolve(vars[n]!) };
+};
+
+describe('blue tone on public pages', () => {
+  const blue = resolveIn('.tone-blue');
+
+  it('stays the cabinet blue although the public scope whitens the page ground', () => {
+    expect(resolveIn('.tone-hero').ground).toBe(token('hero'));
+    expect(blue.get('--color-bg')).toBe(token('blue'));
+    expect(blue.ground).toBe('#eaf1f5');
+    // Inside the section, whatever paints "the ground" matches the section.
+    expect(blue.get('--color-bg')).toBe('#eaf1f5');
+  });
+
+  it('keeps text, captions, field borders and focus readable on it', () => {
+    expect(contrast(token('text'), blue.ground)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token('text-secondary'), blue.ground)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token('text-muted'), blue.ground)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token('burgundy'), blue.ground)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token('control'), blue.ground)).toBeGreaterThanOrEqual(3);
+  });
+
+  it('puts the home hall and questions on it and draws rules only between white sections', () => {
+    expect(read('components/landing/home.tsx')).toMatch(
+      /<Section tone="blue" labelledBy="hall-title">/,
+    );
+    expect(read('app/[locale]/page.tsx')).toMatch(/<Faq [^>]*tone="blue"/);
+    expect(read('components/landing/parts.tsx')).not.toContain("'border-t border-line-strong' :");
+    expect(read('components/landing/home.tsx')).not.toMatch(
+      /className="border-t border-line-strong py-14/,
+    );
+    expect(declarations('.tone-plain + .tone-plain')['border-top']).toContain(
+      '--color-line-strong',
+    );
+  });
 });
 
 describe('public scope', () => {
@@ -293,6 +354,12 @@ describe('sign-in pages', () => {
 
   it('wear the public palette on the product’s address', async () => {
     expect(await render()).toContain('palette-public');
+  });
+
+  it('put a white card with only a quiet edge on the blue half', async () => {
+    const html = await render();
+    expect(html).toContain('tone-blue');
+    expect(html).toContain('bg-surface p-5 shadow-[0_0_0_1px_var(--color-line-soft)]');
   });
 
   it('keep the studio’s accent and no burgundy on a studio’s address', async () => {

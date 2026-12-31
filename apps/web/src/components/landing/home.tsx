@@ -39,7 +39,7 @@ export async function Invitations({ locale }: { locale: Locale }) {
     <section
       id="invitations"
       aria-labelledby="invitations-title"
-      className="border-t border-line-strong py-14 md:py-22"
+      className="tone-plain py-14 md:py-22"
     >
       <div className={css.wrap}>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] lg:gap-20">

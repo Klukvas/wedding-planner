@@ -44,6 +44,8 @@
   --color-burgundy-mid: #7a3245;
   --color-burgundy-dark: #571f2f;
   /* Grounds of the tones below and the dark menu and foot. */
+  /* A constant copy of the cabinet blue: --color-bg turns white on public pages, this does not. */
+  --color-blue: #eaf1f5;
   --color-hero: #cfdfe8;
   --color-rose: #f7e6ea;
   --color-dark: #3a1420;
@@ -223,8 +225,15 @@
   .tone-hero {
     background-color: var(--color-hero);
   }
+  /* Its own token, since the public scope whitens --color-bg; inside, "the ground" is this blue,
+     so sticky bars, fades and focus gaps that paint --color-bg match the section. */
   .tone-blue {
-    background-color: var(--color-bg);
+    --color-bg: var(--color-blue);
+    background-color: var(--color-blue);
+  }
+  /* A rule only between two white sections; on a change of ground the colour already divides. */
+  .tone-plain + .tone-plain {
+    border-top: 1px solid var(--color-line-strong);
   }
   .tone-rose {
     background-color: var(--color-rose);
