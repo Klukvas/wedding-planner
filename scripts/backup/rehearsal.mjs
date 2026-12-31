@@ -476,7 +476,8 @@ async function scenario() {
   );
   assert.match(hung, /live database is as it was before, the application was started again/);
   await health();
-  await same(live, false, true);
+  // The backup after SIGKILL left one more journal.
+  await same(live, true, true);
   check(
     await query('ps', '-aq', ...runs, 'label=com.docker.compose.project=' + project),
     '',
@@ -564,7 +565,9 @@ try {
   appendFileSync(log, error.stack + '\n');
   const line = error.stack.match(/rehearsal\.mjs:\d+/)?.[0];
   const code = error.message.match(/^unexpected exit (?:\d+|SIG[A-Z]+)/)?.[0];
-  console.error('FAIL', driver, step, code ?? error.name, line, 'see checks.log with --keep');
+  // Our own reasons are fixed texts. A generated message would show the compared data.
+  const reason = error.generatedMessage === false ? error.message : (code ?? error.name);
+  console.error('FAIL', driver, step, reason, line, 'see checks.log with --keep');
   process.exitCode = 1;
 } finally {
   monitor.close();
