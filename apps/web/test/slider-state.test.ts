@@ -5,6 +5,7 @@ import {
   leftOf,
   nearestIndex,
   recentre,
+  recentreGlide,
   stepTarget,
   wrap,
 } from '../src/components/landing/slider-state.js';
@@ -61,19 +62,30 @@ describe('endless slider arithmetic', () => {
     expect(stepTarget(5, 'End', 4)).toBe(7);
   });
 
-  it('never runs out of copies with fast presses recentred before each step', () => {
+  const glidePresses = (count: number, sets: number, presses: number, lag: number) => {
+    const total = (2 * sets + 1) * count;
+    let aim: number | null = sets * count;
+    let atScroll = sets * count;
+    let expected = 0;
+    for (let press = 0; press < presses; press += 1) {
+      const move = press % 7 === 6 ? ('prev' as const) : ('next' as const);
+      const shifted = recentreGlide(atScroll, aim, count, sets);
+      atScroll = shifted.from;
+      aim = shifted.aim;
+      const from = aim ?? atScroll;
+      aim = stepTarget(from, move, count);
+      expected = wrap(expected + (move === 'prev' ? -1 : 1), count);
+      expect(aim! % count).toBe(expected);
+      expect(aim!).toBeGreaterThanOrEqual(count);
+      expect(aim!).toBeLessThan(total - count);
+      if (lag === 0) atScroll = aim;
+      else atScroll = Math.max(count, Math.min(aim! - lag, total - count - 1));
+    }
+  };
+
+  it('recentreGlide keeps fast presses inside the copy runway with and without scroll lag', () => {
     for (const count of [4, 8]) {
-      const sets = 1;
-      let aim = sets * count;
-      for (let press = 0; press < 50; press += 1) {
-        aim = stepTarget(
-          aim + recentre(aim, count, sets),
-          press % 7 === 6 ? 'prev' : 'next',
-          count,
-        );
-        expect(aim).toBeGreaterThanOrEqual(0);
-        expect(aim).toBeLessThan((2 * sets + 1) * count);
-      }
+      for (const lag of [0, 2]) glidePresses(count, 2, 60, lag);
     }
   });
 

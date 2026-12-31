@@ -14,6 +14,26 @@ export const wrap = (index: number, count: number) => ((index % count) + count) 
 export const recentre = (index: number, count: number, sets: number) =>
   sets * count + wrap(index, count) - index;
 
+/**
+ * Recentre the scroll position and the glide aim together. The aim moves by the same whole sets;
+ * if it would sit closer than one set to either end of the copies, only the aim is nudged back.
+ */
+export function recentreGlide(
+  atScroll: number,
+  aim: number | null,
+  count: number,
+  sets: number,
+): { from: number; aim: number | null } {
+  const by = recentre(atScroll, count, sets);
+  const from = atScroll + by;
+  if (aim === null) return { from, aim: null };
+  let next = aim + by;
+  const total = (2 * sets + 1) * count;
+  while (next < count) next += count;
+  while (next >= total - count) next -= count;
+  return { from, aim: next };
+}
+
 /** The card whose start is closest to the scroll position. */
 export function nearestIndex(lefts: readonly number[], left: number): number {
   let best = 0;

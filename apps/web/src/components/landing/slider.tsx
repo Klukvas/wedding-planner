@@ -59,7 +59,7 @@ function follow(state: Drag, event: PointerEvent<HTMLUListElement>, mark: DragMa
 
 /** A mouse drags the row like a hand would; touch keeps the browser's own swipe. */
 function useMouseDrag(steps: Steps) {
-  const { list, go, here, rest, grab, nearest } = steps;
+  const { list, go, here, rest, grab, dropAim, nearest } = steps;
   const drag = useRef<Drag | null>(null);
   const [mark] = useState(() =>
     dragMark((on) => {
@@ -87,6 +87,7 @@ function useMouseDrag(steps: Steps) {
     // No text selection and no picture dragged out of the page.
     event.preventDefault();
     mark.press();
+    dropAim();
     // From the real set, so a drag either way has copies ahead of it.
     here();
     const { clientX: x, timeStamp: t } = event;

@@ -196,17 +196,19 @@ test('the script adds copies without moving the first card or shifting the page'
       .locator('li:not([data-copy])')
       .first()
       .evaluate((li) => li.getBoundingClientRect().left);
-    const shift = await page.evaluate(
-      () =>
-        new Promise<number>((done) => {
-          let sum = 0;
-          new PerformanceObserver((entries) => {
-            for (const entry of entries.getEntries())
-              sum += (entry as unknown as { value: number }).value;
-          }).observe({ type: 'layout-shift', buffered: true });
-          setTimeout(() => done(sum), 200);
-        }),
-    );
+    const shift = javaScriptEnabled
+      ? await page.evaluate(
+          () =>
+            new Promise<number>((done) => {
+              let sum = 0;
+              new PerformanceObserver((entries) => {
+                for (const entry of entries.getEntries())
+                  sum += (entry as unknown as { value: number }).value;
+              }).observe({ type: 'layout-shift', buffered: true });
+              setTimeout(() => done(sum), 200);
+            }),
+        )
+      : 0;
     return { x, shift };
   };
   const without = await first(false);
@@ -227,6 +229,51 @@ test('with reduced motion a step across the seam is immediate', async ({ newDesk
   expect(edge.off).toBeLessThanOrEqual(1);
   expect(edge.design).toBe(all[7]);
   expect(await resting(page)).toBe(all[7]);
+});
+
+test('fast key bursts and a narrow during a glide keep the aimed card', async ({ newDesktop }) => {
+  const { page } = await newDesktop();
+  await page.goto('/uk');
+  await hydrated(page);
+  const list = slider(page);
+  await list.scrollIntoViewIfNeeded();
+  const all = await designs(page);
+  await list.focus();
+  await page.keyboard.press('Home');
+  await resting(page);
+  await watch(page);
+  await list.evaluate((node) => {
+    for (let i = 0; i < 60; i += 1) {
+      node.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    }
+  });
+  expect(await resting(page)).toBe(all[60 % 8]);
+  expect(await faults(page)).toEqual([]);
+  await watch(page);
+  await list.evaluate((node) => {
+    for (let i = 0; i < 60; i += 1) {
+      node.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    }
+  });
+  expect(await resting(page)).toBe(all[0]);
+  expect(await faults(page)).toEqual([]);
+
+  await page.setViewportSize({ width: 768, height: 900 });
+  await list.focus();
+  await page.keyboard.press('Home');
+  await resting(page);
+  for (const delay of [40, 80]) {
+    await page.keyboard.press('Home');
+    await resting(page);
+    await watch(page);
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(delay);
+    await page.setViewportSize({ width: 618, height: 900 });
+    expect(await resting(page)).toBe(all[1]);
+    expect(await faults(page)).toEqual([]);
+    await page.setViewportSize({ width: 768, height: 900 });
+    await resting(page);
+  }
 });
 
 test('on a phone the slider goes past the last design to the first', async ({ newPhone }) => {
