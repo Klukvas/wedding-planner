@@ -45,7 +45,7 @@ export default async function StudiosPage({ params }: Props) {
   const studioNote = t(state === 'off' ? 'studios.closed' : 'studios.unknown');
   return (
     <PageShell locale={locale} page="studios">
-      <Section className="border-t-0">
+      <Section tone="hero">
         <div className="grid gap-6 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-end lg:gap-16">
           <h1 className="font-display text-marketing-h1-mobile md:text-marketing-h1">
             {t('studios.title')}
@@ -92,7 +92,7 @@ export default async function StudiosPage({ params }: Props) {
         </figure>
       </Section>
 
-      <Section tone="sunken" labelledBy="work-title">
+      <Section tone="blue" labelledBy="work-title">
         <div className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20">
           <H2 id="work-title">{t('studios.work')}</H2>
           <TermList items={items} />
@@ -106,7 +106,7 @@ export default async function StudiosPage({ params }: Props) {
         </div>
       </Section>
 
-      <Faq id="faq-title" title={t('faq.title')} items={faq} />
+      <Faq id="faq-title" title={t('faq.title')} items={faq} tone="rose" />
       {/* Without sales the hero already says why there is no button. */}
       {studios ? (
         <Closing title={t('studios.end')} href={signUp} action={t('studios.cta')} />

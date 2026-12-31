@@ -16,7 +16,8 @@ const VARIANTS: Record<ButtonVariant, string> = {
   quiet:
     'border-transparent text-text-secondary hover:bg-surface-sunken disabled:hover:bg-transparent',
   destructive:
-    'border-line-strong bg-surface text-danger hover:bg-danger-soft disabled:hover:bg-surface',
+    // Outlined in red at rest: told from burgundy actions by hue and words, filled only in a confirmation.
+    'border-danger/45 bg-surface text-danger hover:bg-danger-soft disabled:hover:bg-surface',
   // Only inside a confirmation dialog.
   danger: 'border-transparent bg-danger text-text-on-ink hover:bg-danger-hover',
 };

@@ -94,7 +94,7 @@ export function StylePanel({ draft }: PanelProps) {
             return (
               <label
                 key={id}
-                className="block cursor-pointer rounded-l border border-line-strong bg-surface px-4 py-3 has-checked:border-text has-checked:shadow-[inset_0_0_0_1px_var(--color-text)] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
+                className="block cursor-pointer rounded-l border border-line-strong bg-surface px-4 py-3 has-checked:border-accent has-checked:shadow-[inset_0_0_0_1px_var(--color-accent)] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent"
               >
                 <input
                   type="radio"

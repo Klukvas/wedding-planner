@@ -67,7 +67,8 @@ export async function PageShell({
       >
         {common('skipToContent')}
       </a>
-      <header className="border-b border-line">
+      {/* The home and studios pages open on the hero tone, which carries on into the header. */}
+      <header className={page === 'pricing' ? 'border-b border-line' : 'tone-hero'}>
         <div className={cx(css.wrap, 'flex min-h-16 items-center justify-between gap-3')}>
           <Link href={home} className="inline-flex min-h-11 items-center rounded-xs">
             <Wordmark name={brand.name} />
@@ -102,7 +103,7 @@ export async function PageShell({
         {children}
       </main>
 
-      <footer className="border-t border-line-strong">
+      <footer className="tone-dark border-t border-line">
         <div className={cx(css.wrap, 'grid gap-6 py-10 md:grid-cols-[1fr_auto] md:items-start')}>
           <div>
             <Wordmark name={brand.name} />

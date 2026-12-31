@@ -72,7 +72,7 @@ export function CabinetShell(props: CabinetShellProps) {
           href={item.href}
           prefetch={prefetch}
           aria-current={isCurrent(item.href) ? 'page' : undefined}
-          className="flex h-9 items-center gap-3 rounded-m px-2.5 text-text-secondary transition-colors hover:bg-surface-sunken aria-[current=page]:bg-surface aria-[current=page]:font-medium aria-[current=page]:text-text aria-[current=page]:shadow-[0_0_0_1px_var(--color-line)]"
+          className="flex h-9 items-center gap-3 rounded-m px-2.5 text-text-secondary transition-colors hover:bg-surface-sunken aria-[current=page]:bg-plate aria-[current=page]:font-medium aria-[current=page]:text-plate-text"
         >
           <Icon size={18} aria-hidden="true" />
           {t(item.key)}
@@ -109,7 +109,10 @@ export function CabinetShell(props: CabinetShellProps) {
   );
 
   const tabClass =
-    'flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 text-micro text-text-muted -outline-offset-4 aria-[current=page]:font-medium aria-[current=page]:text-text';
+    'group flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 text-micro text-text-muted -outline-offset-4 aria-[current=page]:font-medium aria-[current=page]:text-text';
+  // The current tab shows a plate behind its icon, with the label left light under it.
+  const tabIcon =
+    'flex h-6 w-12 items-center justify-center rounded-pill group-aria-[current=page]:bg-plate group-aria-[current=page]:text-plate-text';
 
   return (
     <div className="md:grid md:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]">
@@ -120,7 +123,8 @@ export function CabinetShell(props: CabinetShellProps) {
         {common('skipToContent')}
       </a>
 
-      <header className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r border-line px-3 py-4 md:flex">
+      {/* The menu is the dark tone: the tokens inside swap, so links, menu and wordmark need no colours of their own. */}
+      <header className="tone-dark sticky top-0 hidden h-dvh flex-col overflow-y-auto px-3 py-4 md:flex">
         {identityLink('mb-5 px-1', true)}
         <nav aria-label={t('main')} className="flex flex-1 flex-col">
           <ul className="grid gap-0.5">{items.filter((item) => !item.foot).map(sideLink)}</ul>
@@ -170,7 +174,7 @@ export function CabinetShell(props: CabinetShellProps) {
       <nav
         aria-label={t('main')}
         data-cabinet-tabbar=""
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-line-strong bg-surface pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="tone-dark fixed inset-x-0 bottom-0 z-30 pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         <ul className="mx-auto flex h-(--tabbar-height) max-w-140 justify-around">
           {tabs.map((item) => {
@@ -183,7 +187,9 @@ export function CabinetShell(props: CabinetShellProps) {
                   aria-current={isCurrent(item.href) ? 'page' : undefined}
                   className={tabClass}
                 >
-                  <Icon size={20} aria-hidden="true" />
+                  <span className={tabIcon}>
+                    <Icon size={20} aria-hidden="true" />
+                  </span>
                   <span className="max-w-full truncate">{short(item.key)}</span>
                 </GuardedLink>
               </li>
@@ -201,7 +207,9 @@ export function CabinetShell(props: CabinetShellProps) {
                     aria-current={more.some((i) => isCurrent(i.href)) ? 'page' : undefined}
                     className={tabClass}
                   >
-                    <MenuIcon size={20} aria-hidden="true" />
+                    <span className={tabIcon}>
+                      <MenuIcon size={20} aria-hidden="true" />
+                    </span>
                     {t('more')}
                   </button>
                 }
@@ -217,7 +225,7 @@ export function CabinetShell(props: CabinetShellProps) {
                             prefetch={prefetch}
                             onClick={() => setMoreOpen(false)}
                             aria-current={isCurrent(item.href) ? 'page' : undefined}
-                            className="flex h-12 items-center gap-3 text-body-touch text-text-secondary aria-[current=page]:font-medium aria-[current=page]:text-text"
+                            className="flex h-12 items-center gap-3 rounded-m px-2 text-body-touch text-text-secondary aria-[current=page]:bg-plate aria-[current=page]:font-medium aria-[current=page]:text-plate-text"
                           >
                             <Icon size={20} aria-hidden="true" />
                             {t(item.key)}

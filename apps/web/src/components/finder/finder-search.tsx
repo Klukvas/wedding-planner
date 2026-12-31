@@ -170,7 +170,7 @@ export function FinderSearch({
                   type="button"
                   aria-pressed={chosen === i}
                   onClick={() => setChosen(i)}
-                  className="flex min-h-13 cursor-pointer items-center justify-between gap-4 rounded-m border border-line-strong bg-surface px-4 py-2 text-left text-body-touch aria-pressed:border-text aria-pressed:shadow-[inset_0_0_0_1px_var(--color-text)]"
+                  className="flex min-h-13 cursor-pointer items-center justify-between gap-4 rounded-m border border-line-strong bg-surface px-4 py-2 text-left text-body-touch aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:shadow-[inset_0_0_0_1px_var(--color-accent)]"
                 >
                   <span className="min-w-0 font-medium break-words">{fullName(candidate)}</span>
                   {tables.length ? (

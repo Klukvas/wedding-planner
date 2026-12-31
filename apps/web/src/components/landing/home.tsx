@@ -117,7 +117,7 @@ export async function Hall({ locale }: { locale: Locale }) {
       : []),
   ];
   return (
-    <Section tone="sunken" labelledBy="hall-title">
+    <Section tone="blue" labelledBy="hall-title">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,6fr)_minmax(0,5fr)] lg:gap-20">
         <H2 id="hall-title">{t('hall.title')}</H2>
         <Lead>{t('hall.lead')}</Lead>

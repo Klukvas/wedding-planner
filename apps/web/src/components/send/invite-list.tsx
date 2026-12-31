@@ -66,7 +66,7 @@ export function InviteList({
           key={row.householdId}
           className={cx(
             'flex items-center gap-1 border-b border-line [contain-intrinsic-size:auto_84px] [content-visibility:auto]',
-            (selectedId === row.householdId || checked.has(row.householdId)) && 'bg-surface-sunken',
+            (selectedId === row.householdId || checked.has(row.householdId)) && 'bg-accent-soft',
           )}
         >
           {canWrite ? (

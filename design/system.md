@@ -8,57 +8,60 @@ Implementation target: semantic tokens in `apps/web/src/styles/tokens.css`. Comp
 
 - Two registers, one family. Guest pages are printed stationery: serif, air, hairlines. The cabinet is a quiet tool: one grotesque, dense rows, tabular numerals.
 - Hierarchy comes from type size, space and 1px rules, not from cards and shadows. A container appears only when its content is a separate object (table, guest card, sheet).
-- One accent per surface. Burgundy is the cabinet's primary action, link and focus colour; moss marks success and selection; vermilion belongs to editor guides only. Guest pages keep ink buttons and moss links; a studio accent keeps ink buttons and coloured links.
-- Neutral interface only: white or light grey grounds without a yellow tint, neutral dark text. The product's public pages stand on pure white. Invitation drawings keep their own stock colours; they never borrow interface tokens.
+- One accent per surface. Burgundy is the primary action, link, nav and focus colour on every product surface, including guest tool pages. Blue (`--color-accent`) marks success, "yes" and selection so it is never read as an action. Vermilion (`--color-guide`) belongs to editor guides only. A studio accent replaces burgundy on links and focus; the studio dark menu derives from that colour, not from product burgundy.
+- Light blue-grey grounds and cold neutral text — no cream or beige in the interface. Public marketing pages use pure white between tinted sections. Invitation stock and couples' site themes keep their own colours; they never borrow interface tokens.
 - No gradients, glass, coloured shadows, emoji, or rows of identical icon cards. No invented numbers or quotes.
 
 ## 2. Colour tokens
 
 | Token | Value | Use |
 |---|---|---|
-| `--color-bg` | `#F6F6F6` | app background |
-| `--color-surface` | `#FFFFFF` | tables, sheets, inputs, sidebar selection |
-| `--color-surface-sunken` | `#ECECEC` | segmented track, badges, fixtures on the plan |
-| `--color-surface-group` | `#FAFAFA` | table group rows |
+| `--color-bg` | `#EAF1F5` | cabinet and guest tool ground |
+| `--color-surface` | `#FFFFFF` | tables, sheets, inputs |
+| `--color-surface-sunken` | `#DCE7ED` | segmented track, plan fixtures, mail outer is not this |
+| `--color-surface-group` | `#F5F9FB` | table group rows |
 | `--color-paper` | `#FFFFFF` | interface panels (invitation stock is per template) |
-| `--color-mat` | `#ECECEC` | neutral mat behind interface previews |
-| `--color-canvas` | `#F0F0F0` | editor canvas, dot grid `#BDBDBD` every 16px |
-| `--color-text` | `#1F1F1F` | primary text; guest primary button fill |
-| `--color-text-secondary` | `#444444` | body copy, nav items |
-| `--color-text-muted` | `#636363` | captions, hints, placeholders |
-| `--color-text-on-ink` | `#FFFFFF` | text on burgundy, ink or moss |
-| `--color-line` | `#E0E0E0` | dividers |
-| `--color-line-strong` | `#C6C6C6` | field and button borders, section rules (decorative, not the only cue) |
-| `--color-control` | `#858585` | checkbox, radio, empty seat outline |
-| `--color-accent` | `#47573B` | done, "yes", selection; guest links |
-| `--color-accent-soft` | `#D8E8D4` | selected table, selection bar, success badge |
-| `--color-accent-soft-text` | `#33422A` | text on accent-soft badge |
-| `--color-danger` | `#95321F` | "no", broken rule, destructive |
-| `--color-danger-soft` | `#FDE5E0` | error background |
+| `--color-mat` | `#DCE7ED` | neutral mat behind interface previews |
+| `--color-canvas` | `#EFF5F8` | editor canvas, dot `#A9BCC6` every 16px |
+| `--color-text` | `#1F2326` | primary text |
+| `--color-text-secondary` | `#38444A` | body copy, nav items |
+| `--color-text-muted` | `#4C595F` | captions, hints, placeholders |
+| `--color-text-on-ink` | `#FFFFFF` | text on burgundy fills |
+| `--color-line` | `#D2DDE3` | dividers |
+| `--color-line-strong` | `#B3C4CD` | decorative rules, secondary button border |
+| `--color-control` | `#647A86` | checkbox, radio, empty seat outline (3:1 on every light ground) |
+| `--color-accent` | `#2F647D` | done, "yes", selection — never a primary button |
+| `--color-accent-soft` | `#D3E4EC` | selected row, success badge |
+| `--color-accent-soft-text` | `#1F4A5F` | text on accent-soft |
+| `--color-danger` | `#B3261E` | "no", broken rule, destructive |
+| `--color-danger-soft` | `#FDE3E3` | error background |
 | `--color-warn` | `#74500C` | waiting, not sent |
-| `--color-warn-soft` | `#FFF0C8` | warning background |
-| `--color-guide` | `#B3471F` | snap lines, distance hints, "declined" share of a meter |
+| `--color-warn-soft` | `#FFE9AD` | warning background (only named warm tint in the interface) |
+| `--color-guide` | `#B3471F` | snap lines, distance hints |
+| `--color-hero` | `#CFDFE8` | marketing hero ground, link preview ground |
+| `--color-rose` | `#F7E6EA` | marketing band, current nav plate on dark menu |
+| `--color-dark` | `#3A1420` | footer, sidebar, tab bar |
+| `--color-on-dark` | `#F6E4E9` | text on dark ground |
+| `--color-on-dark-muted` | `#D3B3BD` | muted on dark |
 
-Measured contrast (text on background): text on bg 15.8:1; secondary 9.5:1; muted 5.8:1 on bg, 5.4:1 on sunken; accent 7.5:1 on bg; danger 7.2:1; warn 6.9:1; control against bg 3.5:1 (meets 3:1 for non-text). `--color-guide` is for lines and marks, not for long text on sunken.
+Measured contrast on bg: text 14.2:1; secondary 9.8:1; muted 6.5:1; accent 5.8:1; burgundy 7.4:1; control 3.9:1 (non-text 3:1). On surface and hero the same pairs stay at or above 4.5:1 for text and burgundy links. On `--color-dark`, on-dark text 11.8:1; rose plate with dark text 10.6:1. Mail light: text on paper 14.2:1, button text on burgundy 7.4:1; dark scheme paper `#1F2326`, ink `#F6E4E9`, button `#9A4A62` with white label 4.6:1.
 
 ### Public palette
 
 Burgundy, each value named once: `--color-burgundy` `#6D2A3C` (action, link, nav, focus, envelope front), `--color-burgundy-light` `#7F3548` (hover, open flap), `--color-burgundy-mid` `#7A3245` (lower flap), `--color-burgundy-dark` `#571F2F` (active, inside of the envelope).
 
-Components never name a palette; they use roles. A role is resolved on the element that uses it (`@theme inline`): the default is burgundy; `[data-guest]` restores ink and moss; `BrandTheme` keeps ink buttons with accent links and focus; `.palette-public` also sets white ground. Only `PageShell` and the `(auth)` layout without a studio set `.palette-public`.
+Components never name a palette; they use roles (`@theme inline`). Default roles are burgundy on every product surface, including `[data-guest]` (guest tools share the blue ground only). `BrandTheme` supplies accent links and focus; `.tone-dark` swaps to rose primary buttons with dark text. `.palette-public` sets white ground on marketing and product sign-in pages. Only `PageShell` and the `(auth)` layout without a studio set `.palette-public`.
 
-| Role | Default | Guest / studio | Use |
+| Role | Default | Dark tone / studio | Use |
 |---|---|---|---|
-| `--color-action` | `--color-burgundy` | `--color-text` | primary button fill, skip link |
-| `--color-action-hover` | `--color-burgundy-light` | `--color-ink-hover` | primary hover |
-| `--color-action-active` | `--color-burgundy-dark` | `--color-ink-active` | primary active |
-| `--color-link` | `--color-burgundy` | `--color-accent` or studio accent | text links |
-| `--color-nav` | `--color-burgundy` | `--color-text` or studio accent | current nav item |
-| `--color-focus` | `--color-burgundy` | `--color-accent` or studio accent | focus ring |
+| `--color-action` | `--color-burgundy` | rose plate or studio accent | primary button |
+| `--color-action-hover` | `--color-burgundy-light` | lighter plate / studio hover | primary hover |
+| `--color-action-active` | `--color-burgundy-dark` | muted plate / studio active | primary active |
+| `--color-link` | `--color-burgundy` | on-dark text or studio accent | text links |
+| `--color-nav` | `--color-burgundy` | on-dark text or studio accent | wordmark, language links |
+| `--color-focus` | `--color-burgundy` | on-dark text or studio accent | focus ring |
 
-Measured contrast of burgundy roles: burgundy text on bg 10.5:1, surface 11.2:1, white public ground 11.2:1, sunken 9.6:1; hover burgundy on bg 8.6:1; button text on burgundy 10.1:1, on hover 8.3:1, on active 12.8:1; focus ring on bg 10.5:1. A disabled primary (45% opacity) is ~2.4:1, allowed for disabled controls. Danger against burgundy is only ~1.4:1, so confirmation dialogs keep destructive as outline + danger fill, never burgundy. The letter on the first screen (`#F5F1E6`) is nearly the white ground, so it has a 1px `line-strong` line and a neutral `filter: drop-shadow`.
-
-The link preview (`components/landing/og.tsx`) is drawn without CSS, so it keeps hex copies of bg, paper, line-strong, text, muted and burgundy; a test keeps them equal to the tokens.
+Default studio colour when none is set: `#6D2A3C` (product burgundy), checked in `accent-field.tsx` and `brand/color.ts` against cabinet surfaces. The link preview (`components/landing/og.tsx`) and `icon.svg` keep hex copies of hero, paper, line-strong, text, muted and burgundy; tests pin them to the tokens. Transactional mail (`apps/api/src/mail/layout.ts`) mirrors the same light and dark rows.
 
 Studio brand: the studio supplies `--color-accent`. Accept it only if it reaches 4.5:1 against `--color-surface`; derive `accent-soft` by mixing 12% accent into surface.
 
@@ -95,7 +98,7 @@ Weights: 500 for emphasis in UI, 600 only for panel counters. No bold serif. Let
 - Breakpoints: mobile under 900px; narrow desktop 900 to 1279 (secondary table columns and toolbar labels drop); full from 1280. Verified widths: 320, 360, 768, 1024, 1440; guest pages also 1920. No page sets a minimum width: at 320 (WCAG 1.4.10) the page never scrolls sideways; only tab rows, the template shelf and two-dimensional content do, inside their own area.
 - Cabinet frame: sidebar 232px, content padding 32/40 (20/16 mobile), bottom tab bar 64px. Editor: top bar 56, context bar 48, guest panel 264px.
 - Touch targets: 44x44px minimum under 900px. Small glyphs (checkbox, seat) get a 44px hit area through the wrapping label or hit shape.
-- Focus: `outline: 2px solid` the `--color-focus` role (burgundy by default, 10.5:1 on bg; moss on guest pages; studio accent under `BrandTheme`), `outline-offset: 2px` on `:focus-visible`, on every interactive element including plan objects.
+- Focus: `outline: 2px solid` the `--color-focus` role (burgundy by default, 7.4:1 on bg; on-dark text inside `.tone-dark`; studio accent under `BrandTheme`), `outline-offset: 2px` on `:focus-visible`, on every interactive element including plan objects.
 - Icons: lucide only, stroke 1.5, sizes 14 (inline status), 16 (buttons), 18 (nav, toolbar), 20 (mobile bars). Icon-only controls carry `aria-label`.
 
 ## 5. Motion
@@ -114,7 +117,7 @@ Every component defines default, hover, focus-visible, active, disabled and, whe
 
 ### Button
 Anatomy: optional 16px icon, label, gap 8. Heights: `xs` 28 (desktop inline only), `sm` 32 (toolbars), `md` 40, `lg` 48; guest primary 52. Under 900px every size has a 44px hit height. Radius 6, weight 500, no wrap.
-- `primary`: `--color-action` fill, on-ink text. One per view. Burgundy in the cabinet and public pages (hover burgundy-light, active burgundy-dark); ink on guest pages and under a studio accent.
+- `primary`: `--color-action` fill, on-ink text. One per view. Burgundy everywhere in the product (hover burgundy-light, active burgundy-dark); rose plate with dark text inside `.tone-dark`; studio accent when `BrandTheme` is set.
 - `secondary`: surface fill, line-strong border. Hover sunken.
 - `quiet`: no border, secondary text. Hover sunken.
 - `destructive`: danger text with line-strong border; danger fill only inside a confirmation dialog.
@@ -128,7 +131,7 @@ Field with a 16px chevron on the right. Desktop: popover list, rows 32px, checkm
 
 ### Checkbox and segmented control
 Checkbox: 16px (20px in guest form), radius 3, control border; checked is ink fill with 14px check. The whole label row is clickable, min 44px on touch. Consent is never pre-checked.
-Segmented: sunken track, 2px inset, radius 8; selected segment surface with 1px ring. In the RSVP form the selected answer is ink fill with a check, segments are 84x44 or larger, radio semantics. No answer means neither side is selected.
+Segmented: sunken track, 2px inset, radius 8; selected segment surface with 1px ring, or burgundy / accent-soft when the meaning is an action vs a success state. In the RSVP form the selected answer uses the template's ink or accent, segments are 84x44 or larger, radio semantics. No answer means neither side is selected.
 Stepper: bordered 32px group, minus, tabular value, plus.
 
 ### Tabs and filter chips

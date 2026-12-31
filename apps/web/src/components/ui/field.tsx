@@ -88,8 +88,9 @@ export function FieldError({ id, children }: { id?: string; children: ReactNode 
 
 /** Shared look of text-like controls. 16px text on touch keeps iOS from zooming. */
 export const controlClass = cx(
-  'w-full min-w-0 rounded-m border border-line-strong bg-surface px-3 text-input text-text transition-colors md:pointer-fine:text-body',
-  'hover:border-control disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:border-line-strong',
+  'w-full min-w-0 rounded-m border border-control bg-surface px-3 text-input text-text transition-colors md:pointer-fine:text-body',
+  // Fields are outlined in control (3:1 on every ground); line-strong stays for decorative rules.
+  'hover:border-text-secondary disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:border-control',
   // `:read-only` would also match every select and button.
   'aria-invalid:border-danger [&[readonly]]:bg-surface-sunken',
 );

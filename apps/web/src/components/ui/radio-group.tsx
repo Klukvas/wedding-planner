@@ -38,7 +38,7 @@ export function RadioGroup<V extends string>(props: RadioGroupProps<V>) {
             className={cx(
               'flex cursor-pointer items-start gap-3 has-disabled:cursor-not-allowed has-disabled:opacity-45',
               cards
-                ? 'rounded-l border border-line-strong bg-surface p-3 transition-colors hover:border-control has-checked:border-text has-checked:shadow-[inset_0_0_0_1px_var(--color-text)]'
+                ? 'rounded-l border border-control bg-surface p-3 transition-colors hover:border-text-secondary has-checked:border-accent has-checked:bg-accent-soft has-checked:shadow-[inset_0_0_0_1px_var(--color-accent)]'
                 : 'py-1.5 max-md:min-h-11 max-md:py-3',
             )}
           >
@@ -49,7 +49,7 @@ export function RadioGroup<V extends string>(props: RadioGroupProps<V>) {
               checked={value === option.value}
               disabled={option.disabled}
               onChange={() => onValueChange(option.value)}
-              className="mt-0.5 size-4 shrink-0 cursor-[inherit] appearance-none rounded-full border border-control bg-surface checked:border-5 checked:border-text"
+              className="mt-0.5 size-4 shrink-0 cursor-[inherit] appearance-none rounded-full border border-control bg-surface checked:border-5 checked:border-accent"
             />
             <span className="min-w-0">
               <span className={cx('block', cards && 'font-medium')}>{option.label}</span>

@@ -13,11 +13,11 @@ const SUBSETS = ['latin', 'latin-ext', 'cyrillic', 'cyrillic-ext'];
 
 /** The renderer reads no CSS: copies of tokens.css, kept equal by public-palette.test.ts. */
 export const PREVIEW_COLORS = {
-  bg: '#f6f6f6',
+  bg: '#cfdfe8',
   paper: '#ffffff',
-  line: '#c6c6c6',
-  ink: '#1f1f1f',
-  muted: '#636363',
+  line: '#b3c4cd',
+  ink: '#1f2326',
+  muted: '#4c595f',
   branch: '#6d2a3c',
 } as const;
 

@@ -416,7 +416,7 @@ function Wizard({ userId }: { userId: string }) {
         </form>
       </div>
 
-      <aside className="mat hidden items-center justify-center p-10 lg:flex">
+      <aside className="tone-hero hidden items-center justify-center p-10 lg:flex">
         <MiniCard {...card} />
       </aside>
     </div>

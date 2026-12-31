@@ -117,7 +117,7 @@ export function RemindList({
             key={row.householdId}
             className={cx(
               'flex items-center gap-2 border-b border-line',
-              selectedId === row.householdId && 'bg-surface-sunken',
+              selectedId === row.householdId && 'bg-accent-soft',
             )}
           >
             <button

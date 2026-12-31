@@ -9,7 +9,7 @@ const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.met
 const sheet = read('styles/tokens.css');
 const staticBlock = sheet.match(/@theme static \{([\s\S]*?)\n\}/)?.[1] ?? '';
 
-/** Values of the static tokens, `--color-bg` → `#f6f6f6`. */
+/** Values of the static tokens, `--color-bg` → `#eaf1f5`. */
 const TOKENS = Object.fromEntries(
   [...staticBlock.matchAll(/^\s*--color-([a-z-]+): (#[0-9a-f]{6});$/gm)].map((m) => [m[1], m[2]!]),
 ) as Record<string, string>;
@@ -19,33 +19,23 @@ const token = (name: string) => {
   return value;
 };
 
-const NEUTRAL_KEYS = [
-  'bg',
-  'surface',
-  'surface-sunken',
-  'surface-group',
-  'paper',
-  'mat',
-  'canvas',
-  'canvas-dot',
-  'wall',
-  'table',
-  'table-line',
-  'text',
-  'text-secondary',
-  'text-muted',
-  'text-on-ink',
-  'ink-hover',
-  'ink-active',
-  'line',
-  'line-soft',
-  'line-strong',
-  'control',
-] as const;
-
-const channelSpread = (hex: string) => {
-  const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  return Math.max(...channels) - Math.min(...channels);
+/** Pin direction 1 — values live in blue-palette-plan.md and tokens.css. */
+const PINNED: Record<string, string> = {
+  bg: '#eaf1f5',
+  surface: '#ffffff',
+  paper: '#ffffff',
+  'surface-sunken': '#dce7ed',
+  text: '#1f2326',
+  'text-secondary': '#38444a',
+  'text-muted': '#4c595f',
+  'line-strong': '#b3c4cd',
+  control: '#647a86',
+  accent: '#2f647d',
+  'accent-soft': '#d3e4ec',
+  burgundy: '#6d2a3c',
+  hero: '#cfdfe8',
+  rose: '#f7e6ea',
+  dark: '#3a1420',
 };
 
 /** Role → burgundy token used as the default fallback. */
@@ -58,31 +48,14 @@ const ROLES = {
   focus: 'burgundy',
 } as const;
 
-const OLD_BEIGE = [
-  '#f4f0e7',
-  '#fcfaf5',
-  '#ece7da',
-  '#f7f4ec',
-  '#faf7ef',
-  '#e7e1d2',
-  '#eeeadf',
-  '#bdb6a4',
-  '#fbf9f3',
-  '#fffefa',
-  '#22201c',
-  '#46423a',
-  '#68635a',
-  '#e2dccd',
-  '#eee9dd',
-  '#cbc3b0',
-  '#8b8473',
-  '#8f8877',
-  '#38352f',
-  '#141310',
-  '#f4e2dc',
-  '#f2e7cc',
-  '#e5e8d9',
-] as const;
+const LIGHT_GROUNDS = ['bg', 'surface', 'paper', 'surface-sunken', 'hero', 'rose'] as const;
+const TONE_DARK_TEXT = {
+  text: token('on-dark'),
+  'text-secondary': token('on-dark'),
+  'text-muted': token('on-dark-muted'),
+  action: token('rose'),
+  'action-text': token('dark'),
+};
 
 describe('role tokens', () => {
   const scope = sheet.match(/\.palette-public \{([^}]*)\}/)?.[1] ?? '';
@@ -95,18 +68,18 @@ describe('role tokens', () => {
     expect(scope).toContain(`--palette-${role}: var(--color-${burgundy});`);
   });
 
-  it('overrides roles on guest pages and portaled controls', () => {
+  it('sets the guest tool ground to the cabinet blue without moss link overrides', () => {
     expect(sheet).toMatch(
-      /\[data-guest\],\s*:root:has\(\[data-guest\]\)\s*\{[\s\S]*--palette-link: var\(--color-accent\);/,
+      /\[data-guest\],\s*:root:has\(\[data-guest\]\)\s*\{[\s\S]*--color-bg: #eaf1f5;/,
     );
+    expect(sheet).not.toMatch(/\[data-guest\][\s\S]*--palette-link: var\(--color-accent\)/);
   });
 
-  it('keeps measured neutrals and moss as the accent', () => {
-    expect(token('bg')).toBe('#f6f6f6');
-    expect(token('text')).toBe('#1f1f1f');
-    expect(token('accent')).toBe('#47573b');
+  it('keeps direction 1 token values', () => {
+    for (const [name, value] of Object.entries(PINNED)) {
+      expect(token(name)).toBe(value);
+    }
     expect(sheet).toMatch(/:root:has\(\.palette-public\)\s*\{[\s\S]*--color-bg: #ffffff;/);
-    expect(sheet).toMatch(/:root:has\(\[data-guest\]\)\s*\{[\s\S]*--color-bg: #f6f6f6;/);
   });
 
   it('names each burgundy once', () => {
@@ -120,35 +93,38 @@ describe('role tokens', () => {
   });
 });
 
-describe('neutral tokens', () => {
-  it.each(NEUTRAL_KEYS)('%s has channels at most 3 apart', (name) => {
-    expect(channelSpread(token(name))).toBeLessThanOrEqual(3);
-  });
-});
-
 describe('contrast', () => {
-  const grounds = ['bg', 'surface', 'paper', 'surface-sunken'];
-  it.each(grounds)('burgundy text on %s reaches 4.5:1', (ground) => {
-    expect(contrast(token('burgundy'), token(ground))).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(token('burgundy-light'), token(ground))).toBeGreaterThanOrEqual(4.5);
+  it.each(LIGHT_GROUNDS)('primary text on %s reaches 4.5:1', (ground) => {
+    expect(contrast(token('text'), token(ground))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token('text-secondary'), token(ground))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token('text-muted'), token(ground))).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(['burgundy', 'burgundy-light', 'burgundy-dark'])(
-    'button text on %s reaches 4.5:1',
-    (fill) => expect(contrast(token('text-on-ink'), token(fill))).toBeGreaterThanOrEqual(4.5),
-  );
+  it.each(LIGHT_GROUNDS)('burgundy link and button fill on %s reach 4.5:1', (ground) => {
+    expect(contrast(token('burgundy'), token(ground))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token('text-on-ink'), token('burgundy'))).toBeGreaterThanOrEqual(4.5);
+  });
 
-  it('focus ring and secondary text reach their minimum on the ground', () => {
-    expect(contrast(token('burgundy'), token('bg'))).toBeGreaterThanOrEqual(3);
-    expect(contrast(token('text-muted'), token('bg'))).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(token('text-secondary'), token('bg'))).toBeGreaterThanOrEqual(4.5);
+  it.each(LIGHT_GROUNDS)('accent and control on %s meet their minimum', (ground) => {
+    expect(contrast(token('accent'), token(ground))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token('control'), token(ground))).toBeGreaterThanOrEqual(3);
+    expect(contrast(token('burgundy'), token(ground))).toBeGreaterThanOrEqual(3);
+  });
+
+  it('reads on the dark tone ground', () => {
+    const ground = token('dark');
+    expect(contrast(TONE_DARK_TEXT.text, ground)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(TONE_DARK_TEXT['text-muted'], ground)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(TONE_DARK_TEXT['action-text'], TONE_DARK_TEXT.action)).toBeGreaterThanOrEqual(
+      4.5,
+    );
   });
 });
 
 it('draws the link preview with copies of the tokens', () => {
   const og = read('components/landing/og.tsx');
   const copy = (key: string) => og.match(new RegExp(`\\b${key}: '(#[0-9a-f]{6})'`))?.[1];
-  expect(copy('bg')).toBe(token('bg'));
+  expect(copy('bg')).toBe(token('hero'));
   expect(copy('paper')).toBe(token('paper'));
   expect(copy('line')).toBe(token('line-strong'));
   expect(copy('ink')).toBe(token('text'));
@@ -156,20 +132,50 @@ it('draws the link preview with copies of the tokens', () => {
   expect(copy('branch')).toBe(token('burgundy'));
 });
 
-it('leaves no blue ground or cold greys on the first screen', () => {
+it('draws the app icon branch in burgundy on white', () => {
+  const icon = read('app/icon.svg');
+  expect(icon).toContain('fill="#ffffff"');
+  expect(icon).toMatch(/stroke="#6d2a3c"/);
+  expect(icon).toMatch(/fill="#6d2a3c"/);
+});
+
+it('only keeps letter-paper cream in the hero stylesheet', () => {
   const hero = read('components/landing/hero.module.css');
   expect(hero.match(/#[0-9a-f]{3,8}\b/gi)).toEqual(['#f5f1e6']);
   expect(read('components/landing/page-shell.tsx')).not.toMatch(/hero\.module|\.ground/);
 });
 
 const repoRoot = new URL('../../../', import.meta.url).pathname;
-const toRgbText = (hex: string) => {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  return [`${r} ${g} ${b}`, `${r}, ${g}, ${b}`];
-};
-const OLD_BEIGE_MARKERS = [...OLD_BEIGE, ...OLD_BEIGE.flatMap((hex) => toRgbText(hex))] as const;
 
-it('leaves old beige values only in invitation templates and envelope letter paper', () => {
+const hexToHsl = (hex: string) => {
+  const r = parseInt(hex.slice(1, 3), 16) / 255;
+  const g = parseInt(hex.slice(3, 5), 16) / 255;
+  const b = parseInt(hex.slice(5, 7), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) return { h: 0, s: 0, l };
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const hue =
+    max === r
+      ? ((g - b) / d + (g < b ? 6 : 0)) / 6
+      : max === g
+        ? ((b - r) / d + 2) / 6
+        : ((r - g) / d + 4) / 6;
+  return { h: hue * 360, s, l };
+};
+
+const warmBeige = (hex: string) => {
+  if (hex.toLowerCase() === token('warn-soft')) return false;
+  const { h, s, l } = hexToHsl(hex);
+  return l > 0.75 && h >= 25 && h <= 70 && s > 0.08;
+};
+
+const collectHex = (text: string) =>
+  [...text.matchAll(/#([0-9a-f]{6})\b/gi)].map((m) => `#${m[1]!.toLowerCase()}`);
+
+it('refuses warm cream or beige outside invitation templates', () => {
   const webSrc = join(repoRoot, 'apps/web/src');
   const templatesRoot = join(webSrc, 'templates');
   const siteTemplates = join(repoRoot, 'packages/core/src/site/templates.ts');
@@ -177,6 +183,7 @@ it('leaves old beige values only in invitation templates and envelope letter pap
   const scanRoots = [
     webSrc,
     join(repoRoot, 'apps/api/src/mail'),
+    join(repoRoot, 'apps/api/src/print'),
     join(repoRoot, 'packages/core/src/brand'),
   ];
   const hits: string[] = [];
@@ -184,7 +191,9 @@ it('leaves old beige values only in invitation templates and envelope letter pap
     path === siteTemplates ||
     path === heroCss ||
     path.startsWith(templatesRoot + '/') ||
-    path === templatesRoot;
+    path === templatesRoot ||
+    path.includes('/invitation/') ||
+    path.endsWith('packages/core/src/print/theme.ts');
   const walk = (dir: string, inTemplates: boolean) => {
     for (const name of readdirSync(dir)) {
       const path = join(dir, name);
@@ -193,9 +202,9 @@ it('leaves old beige values only in invitation templates and envelope letter pap
       else if (!/\.(ts|tsx|css|svg)$/i.test(name)) continue;
       else if (allowFile(path) || templates) continue;
       else {
-        const text = readFileSync(path, 'utf8').toLowerCase();
-        for (const marker of OLD_BEIGE_MARKERS) {
-          if (text.includes(marker)) hits.push(`${path.slice(repoRoot.length)}: ${marker}`);
+        const text = readFileSync(path, 'utf8');
+        for (const hex of collectHex(text)) {
+          if (warmBeige(hex)) hits.push(`${path.slice(repoRoot.length)}: ${hex}`);
         }
       }
     }

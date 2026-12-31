@@ -61,11 +61,12 @@ const LEGEND_TEXT = 2.4;
 /** A table's heading with its rule, and the air under its list. */
 const LEGEND_HEADING = 8.4;
 
+/** Product neutrals only — not invitation stock. Matches tokens surface-sunken, table and control. */
 const FIXTURE_FILL: Partial<Record<Primitive['kind'] | string, string>> = {
-  stage: '#ececec',
-  bar: '#ececec',
+  stage: '#dce7ed',
+  bar: '#dce7ed',
   dance_floor: '#ffffff',
-  column: '#858585',
+  column: '#647a86',
 };
 
 const fullName = (p: PersonName) => `${p.firstName} ${p.lastName ?? ''}`.trim();
