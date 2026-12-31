@@ -600,7 +600,11 @@ test('the offer to bring back the colours stays until it is used, closed or out 
     await choose('Оливка');
     await site.style({ tokens: mine });
     await page.reload();
-    await choose('Лист');
+    // Until hydration swaps the streamed markup in, a hidden copy of the template list is in the
+    // page too; the accessible tab panel is the one the couple sees and clicks.
+    const panel = page.getByRole('tabpanel');
+    await expect(panel).toHaveCount(1);
+    await panel.getByText('Лист', { exact: true }).click();
     await expect(restore).toBeVisible();
     await page.getByRole('tab', { name: 'Стиль' }).click();
     await tick(page.getByRole('tabpanel').getByRole('radio').nth(1));

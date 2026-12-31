@@ -1,4 +1,6 @@
+import { readFileSync } from 'node:fs';
 import type { GuestViewDto } from '@wp/core/contracts/rsvp';
+import { TEMPLATE_THEMES } from '@wp/core/site/templates';
 import { describe, expect, it } from 'vitest';
 import { describeChanges } from '../src/components/overview/changes';
 import { eventInstants, icsFile, utcStamp } from '../src/components/invitation/calendar';
@@ -9,7 +11,8 @@ import {
   withoutPrivate,
 } from '../src/components/rsvp/form-state';
 import { fitPixels, lineCount, textEm, words } from '../src/lib/fit';
-import { contrast, MIN_CONTRAST, resolveTheme } from '../src/templates/theme';
+import { sheetStyle } from '../src/templates/scope';
+import { contrast, MIN_CONTRAST, resolveTheme, sheetColors } from '../src/templates/theme';
 
 const olive = {
   bg: '#e7e1d2',
@@ -164,5 +167,91 @@ describe('change feed', () => {
   it('tells a withdrawn consent apart from updated details', () => {
     expect(line('changed')).toEqual(['by Іванdietary ']);
     expect(line('withdrawn')).toEqual(['by ІванdietaryWithdrawn ']);
+  });
+});
+
+describe('answer form in the card colours', () => {
+  const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
+  const tokens = read('styles/tokens.css');
+  const paper = read('components/rsvp/paper.module.css');
+  const declarations = (block: string) =>
+    Object.fromEntries(
+      [...block.matchAll(/^\s*(--[\w-]+):\s*([^;]+);/gm)].map((m) => [m[1]!, m[2]!.trim()]),
+    ) as Record<string, string>;
+  const root = declarations(tokens.match(/@theme static \{([\s\S]*?)\n\}/)?.[1] ?? '');
+  const sheetBlock = declarations(paper.match(/\.sheet \{([^}]*)\}/)?.[1] ?? '');
+  const ROLES = ['action', 'action-hover', 'action-active', 'link', 'nav', 'focus'];
+  const PLATE = ['plate', 'plate-text'];
+  /** What a utility such as `bg-action` writes: the role's value, inlined from `@theme inline`. */
+  const utility = (role: string) => {
+    const value = tokens.match(new RegExp(`^\\s*--color-${role}: (.+);$`, 'm'))?.[1];
+    if (!value) throw new Error(`no role --color-${role}`);
+    return value;
+  };
+  const middle = { paper: '#5a6b58', bg: '#5a6b58' };
+  const cases = Object.values(TEMPLATE_THEMES).flatMap((template) =>
+    template.palettes.flatMap((palette) =>
+      [{}, middle].map((override) => ({
+        label: `${template.key}/${palette.id} ${JSON.stringify(override)}`,
+        card: resolveTheme(palette.tokens, override).tokens,
+      })),
+    ),
+  );
+
+  it('inlines the roles, so a subtree that sets --palette-* reaches every utility', () => {
+    // A role defined at :root with var() would be resolved there, and the card could not touch it.
+    const inline = [...tokens.matchAll(/@theme inline \{([^}]*)\}/g)].map((m) => m[1]).join('');
+    for (const role of [...ROLES, ...PLATE]) {
+      expect(inline).toContain(`--color-${role}: var(--palette-${role},`);
+    }
+  });
+
+  it.each(cases)('draws every role in the card colours: $label', ({ card }) => {
+    const inv: Record<string, string> = {
+      '--inv-bg': card.bg,
+      '--inv-paper': card.paper,
+      '--inv-ink': card.ink,
+      '--inv-accent': card.accent,
+      '--inv-rule': card.rule,
+    };
+    // The cascade on the sheet: its inline style, then its class, then the ground's --inv-*, then :root.
+    const scope = {
+      ...root,
+      ...inv,
+      ...sheetBlock,
+      ...(sheetStyle(card) as Record<string, string>),
+    };
+    const resolve = (value: string): string => {
+      let out = value;
+      for (let guard = 0; out.includes('var('); guard++) {
+        if (guard > 20) throw new Error(`cannot resolve ${value}`);
+        out = out.replace(/var\((--[\w-]+)(?:,\s*([^()]*))?\)/, (_, name: string, fallback) => {
+          const own = scope[name];
+          if (own !== undefined) return own;
+          if (fallback === undefined) throw new Error(`${name} is not set`);
+          return fallback;
+        });
+      }
+      return out.trim();
+    };
+    const role = (name: string) => resolve(utility(name));
+    const onInk = resolve('var(--color-text-on-ink)');
+    expect(onInk).toBe(card.paper);
+    // As before the roles: the main action is the ink, links and the focus ring the accent.
+    expect(role('action')).toBe(card.ink);
+    expect(role('action-active')).toBe(card.ink);
+    expect(role('action-hover')).toBe(sheetColors(card).inkHover);
+    expect(role('link')).toBe(card.accent);
+    expect(role('focus')).toBe(card.accent);
+    expect(role('nav')).toBe(card.ink);
+    for (const fill of ['action', 'action-hover', 'action-active']) {
+      expect(contrast(onInk, role(fill)), fill).toBeGreaterThanOrEqual(MIN_CONTRAST);
+    }
+    expect(contrast(role('link'), card.paper)).toBeGreaterThanOrEqual(MIN_CONTRAST);
+    expect(contrast(role('nav'), card.paper)).toBeGreaterThanOrEqual(MIN_CONTRAST);
+    expect(contrast(role('focus'), card.paper)).toBeGreaterThanOrEqual(3);
+    expect(contrast(role('plate-text'), role('plate'))).toBeGreaterThanOrEqual(MIN_CONTRAST);
+    // A ticked box is filled with the accent and ticked in the paper.
+    expect(contrast(onInk, resolve('var(--color-accent)'))).toBeGreaterThanOrEqual(MIN_CONTRAST);
   });
 });
