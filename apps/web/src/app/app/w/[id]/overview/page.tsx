@@ -210,7 +210,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ id: s
                   guests ? (
                     <Link
                       href={guests}
-                      className="inline-flex items-center rounded-xs text-accent underline decoration-accent/40 underline-offset-3 max-md:min-h-11"
+                      className="inline-flex items-center rounded-xs text-link underline decoration-link/40 underline-offset-3 hover:decoration-link max-md:min-h-11"
                     >
                       {t('replies.all')}
                     </Link>
@@ -228,7 +228,7 @@ export default async function OverviewPage({ params }: { params: Promise<{ id: s
                 aside={
                   <Link
                     href={`${base}/overview/changes`}
-                    className="inline-flex items-center gap-2 rounded-xs text-accent underline decoration-accent/40 underline-offset-3 max-md:min-h-11"
+                    className="inline-flex items-center gap-2 rounded-xs text-link underline decoration-link/40 underline-offset-3 hover:decoration-link max-md:min-h-11"
                   >
                     {t('latest.all')}
                     {unread > 0 ? (

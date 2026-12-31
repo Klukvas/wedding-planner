@@ -16,7 +16,7 @@ import { PaymentList, sortPayments, type PaymentListProps } from './payments';
 const ACCEPT = '.pdf,.jpg,.jpeg,.png,.docx';
 const MAX_MB = Math.floor(CONTRACT_MAX_BYTES / 1024 / 1024);
 const link =
-  'inline-flex min-w-0 items-center rounded-xs text-accent underline decoration-accent/40 underline-offset-3 hover:decoration-accent max-md:min-h-11';
+  'inline-flex min-w-0 items-center rounded-xs text-link underline decoration-link/40 underline-offset-3 hover:decoration-link max-md:min-h-11';
 
 function Contract({
   weddingId,

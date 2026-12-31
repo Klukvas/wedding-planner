@@ -86,7 +86,7 @@ export function PublicTimeline({
               <a
                 key={id}
                 href={`#${id}`}
-                className="inline-flex min-h-11 min-w-11 items-center text-small font-medium text-accent underline underline-offset-4"
+                className="inline-flex min-h-11 min-w-11 items-center text-small font-medium text-link underline decoration-link/40 underline-offset-4 hover:decoration-link"
               >
                 {title}
               </a>

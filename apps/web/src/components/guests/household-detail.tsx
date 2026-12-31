@@ -184,7 +184,7 @@ export function HouseholdDetail({
           {household.phoneE164 ? (
             <a
               href={`tel:${household.phoneE164}`}
-              className="inline-flex items-center gap-2 rounded-s text-accent max-md:min-h-11"
+              className="inline-flex items-center gap-2 rounded-s text-link underline decoration-link/40 underline-offset-3 hover:decoration-link max-md:min-h-11"
             >
               <Phone size={16} aria-hidden="true" />
               <span className="tabular-nums">{household.phoneE164}</span>
@@ -193,7 +193,7 @@ export function HouseholdDetail({
           {household.email ? (
             <a
               href={`mailto:${household.email}`}
-              className="inline-flex items-center gap-2 rounded-s text-accent break-all max-md:min-h-11"
+              className="inline-flex items-center gap-2 rounded-s text-link break-all underline decoration-link/40 underline-offset-3 hover:decoration-link max-md:min-h-11"
             >
               <Mail size={16} aria-hidden="true" />
               {household.email}

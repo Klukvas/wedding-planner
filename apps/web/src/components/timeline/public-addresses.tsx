@@ -32,7 +32,7 @@ export function PublicAddresses({
                   href={url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-11 items-center gap-2 rounded-m text-accent underline underline-offset-4 print:hidden"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-m text-link underline decoration-link/40 underline-offset-4 hover:decoration-link print:hidden"
                 >
                   <MapPin size={16} aria-hidden="true" />
                   {t('public.map')}

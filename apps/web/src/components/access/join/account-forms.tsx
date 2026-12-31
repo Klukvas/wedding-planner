@@ -41,7 +41,7 @@ export function AccountForms(props: RegistrationProps) {
         <Button
           variant="quiet"
           size="sm"
-          className="!text-accent underline underline-offset-3"
+          className="!text-link underline decoration-link/40 underline-offset-3 hover:decoration-link"
           onClick={() => setMode(mode === 'register' ? 'login' : 'register')}
         >
           {t(mode === 'register' ? 'signIn' : 'create')}

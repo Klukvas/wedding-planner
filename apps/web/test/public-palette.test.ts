@@ -105,7 +105,8 @@ describe('role tokens', () => {
     expect(token('bg')).toBe('#f6f6f6');
     expect(token('text')).toBe('#1f1f1f');
     expect(token('accent')).toBe('#47573b');
-    expect(scope).toContain('--color-bg: #ffffff');
+    expect(sheet).toMatch(/:root:has\(\.palette-public\)\s*\{[\s\S]*--color-bg: #ffffff;/);
+    expect(sheet).toMatch(/:root:has\(\[data-guest\]\)\s*\{[\s\S]*--color-bg: #f6f6f6;/);
   });
 
   it('names each burgundy once', () => {
@@ -200,6 +201,31 @@ it('leaves old beige values only in invitation templates and envelope letter pap
     }
   };
   for (const root of scanRoots) walk(root, root === templatesRoot);
+  expect(hits).toEqual([]);
+});
+
+it('draws underlined text with the link role outside templates and the studio preview', () => {
+  const webSrc = join(repoRoot, 'apps/web/src');
+  const templatesRoot = join(webSrc, 'templates');
+  const allow = join(webSrc, 'components/studio/brand/preview.tsx');
+  const hits: string[] = [];
+  const walk = (dir: string, inTemplates: boolean) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      const templates = inTemplates || path.startsWith(templatesRoot);
+      if (statSync(path).isDirectory()) walk(path, templates);
+      else if (!/\.tsx$/i.test(name) || templates || path === allow) continue;
+      else {
+        const lines = readFileSync(path, 'utf8').split('\n');
+        lines.forEach((line, index) => {
+          if (line.includes('underline') && line.includes('text-accent')) {
+            hits.push(`${path.slice(repoRoot.length)}:${index + 1}`);
+          }
+        });
+      }
+    }
+  };
+  walk(webSrc, false);
   expect(hits).toEqual([]);
 });
 
