@@ -7,7 +7,7 @@ import { email, kyivDate, PASSWORD } from './support/env.js';
 import { expect, test } from './support/test.js';
 
 /**
- * The card "Створіть своє" at the end of the invitation row: typed names show on it at once,
+ * The card "Створіть своє", second in the invitation row: typed names show on it at once,
  * survive the seam of the endless row, and arrive in the new wedding without ever being in an
  * address.
  */
@@ -29,10 +29,63 @@ async function openCard(page: Page, lang: Lang = 'uk') {
   await page.goto(`/${lang}`);
   await hydrated(page, lang);
   await slider(page, lang).scrollIntoViewIfNeeded();
-  // The own card is the last one: one step back from the start.
-  await page.getByRole('button', { name: LANDING[lang].templates.prev }).click();
+  // The own card is one step forward from the start.
+  await page.getByRole('button', { name: LANDING[lang].templates.next }).click();
   await expect(form(page, lang)).toBeInViewport();
 }
+
+/** The card at the start edge, by geometry (same idea as landing-slider). */
+const atEdge = (page: Page, lang: Lang = 'uk') =>
+  slider(page, lang).evaluate((node) => {
+    const start =
+      node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).scrollPaddingLeft);
+    const items = [...node.children] as HTMLElement[];
+    const gap = (item: Element) => item.getBoundingClientRect().left - start;
+    const card = items.reduce((a, b) => (Math.abs(gap(b)) < Math.abs(gap(a)) ? b : a));
+    return {
+      off: Math.abs(gap(card)),
+      real: !card.hasAttribute('data-copy'),
+      design:
+        card.querySelector('img')?.getAttribute('src') ??
+        card.querySelector('figcaption')!.textContent!,
+      moving: node.hasAttribute('data-gliding') || node.hasAttribute('data-dragging'),
+    };
+  });
+
+async function resting(page: Page, lang: Lang = 'uk') {
+  let last = '';
+  await expect
+    .poll(async () => {
+      const edge = await atEdge(page, lang);
+      last = edge.design;
+      return edge.off <= 1 && edge.real && !edge.moving;
+    })
+    .toBe(true);
+  await page.waitForTimeout(400);
+  const edge = await atEdge(page, lang);
+  expect(edge.off <= 1 && edge.real && edge.design === last).toBe(true);
+  return last;
+}
+
+const designs = (page: Page, lang: Lang = 'uk') =>
+  slider(page, lang)
+    .getByRole('listitem')
+    .evaluateAll((items) =>
+      items.map(
+        (item) =>
+          item.querySelector('img')?.getAttribute('src') ??
+          item.querySelector('figcaption')!.textContent!,
+      ),
+    );
+
+const ownCardFitsWidth = (page: Page, lang: Lang = 'uk') =>
+  slider(page, lang).evaluate(() => {
+    const row = document.getElementById('invitation-cards');
+    const item = row?.querySelector('li:has(form)');
+    if (!item) return false;
+    const { left, right } = item.getBoundingClientRect();
+    return left >= -0.5 && right <= window.innerWidth + 0.5;
+  });
 
 test('typing on the card moves neither the row nor the cursor, and the seam keeps it', async ({
   newDesktop,
@@ -199,5 +252,56 @@ for (const lang of ['pl', 'en'] as const) {
     const { page } = await newPhone({ viewport: { width: 320, height: 640 } });
     await openCard(page, lang);
     await measure(page, lang, ['', '']);
+  });
+}
+
+for (const lang of ['uk', 'pl', 'en'] as const) {
+  test(`on a phone one step forward shows the whole own card in /${lang}`, async ({ newPhone }) => {
+    const { page } = await newPhone();
+    await page.goto(`/${lang}`);
+    await hydrated(page, lang);
+    await slider(page, lang).scrollIntoViewIfNeeded();
+    await page.getByRole('button', { name: LANDING[lang].templates.next }).click();
+    expect(await resting(page, lang)).toBe(LANDING[lang].templates.own.title);
+    expect(await ownCardFitsWidth(page, lang)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  });
+}
+
+const TYPED: Record<Lang, string> = { uk: 'Олена', pl: 'Anna', en: 'Jane' };
+
+for (const lang of ['uk', 'pl', 'en'] as const) {
+  test(`on a desktop a full circle through the row keeps the typed name in /${lang}`, async ({
+    newDesktop,
+  }) => {
+    const { page } = await newDesktop();
+    const words = LANDING[lang].templates;
+    await page.goto(`/${lang}`);
+    await hydrated(page, lang);
+    const list = slider(page, lang);
+    await list.scrollIntoViewIfNeeded();
+    const all = await designs(page, lang);
+    expect(all).toHaveLength(9);
+    await page.getByRole('button', { name: words.next }).click();
+    expect(await resting(page, lang)).toBe(all[1]);
+    const first = form(page, lang).getByLabel(words.own.first);
+    const typed = TYPED[lang];
+    await first.fill(typed);
+    const next = page.getByRole('button', { name: words.next });
+    const prev = page.getByRole('button', { name: words.prev });
+    let index = 1;
+    for (let step = 0; step < 9; step += 1) {
+      await next.click();
+      index = (index + 1) % all.length;
+      expect(await resting(page, lang)).toBe(all[index]);
+    }
+    for (let step = 0; step < 9; step += 1) {
+      await prev.click();
+      index = (index - 1 + all.length) % all.length;
+      expect(await resting(page, lang)).toBe(all[index]);
+    }
+    await expect(first).toHaveValue(typed);
+    await expect(list.locator('form')).toHaveCount(1);
+    await expect(list.locator('li[data-copy] form, li[data-copy] [name]')).toHaveCount(0);
   });
 }

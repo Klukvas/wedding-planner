@@ -36,6 +36,14 @@ export async function Invitations({ locale }: { locale: Locale }) {
     getTranslations({ locale, namespace: 'invitation.templates' }),
   ]);
   const keys = features().allTemplates ? TEMPLATE_KEYS : CORE_TEMPLATES;
+  const cards = keys.map((key) => (
+    <Card
+      key={key}
+      shot={SHOTS[locale].cards[key]}
+      alt={t('templates.preview', { name: names(key) })}
+      name={names(key)}
+    />
+  ));
   const own: OwnWords = {
     title: t('templates.own.title'),
     name: t('templates.own.name'),
@@ -76,16 +84,10 @@ export async function Invitations({ locale }: { locale: Locale }) {
             prev={t('templates.prev')}
             next={t('templates.next')}
           >
-            {keys.map((key) => (
-              <Card
-                key={key}
-                shot={SHOTS[locale].cards[key]}
-                alt={t('templates.preview', { name: names(key) })}
-                name={names(key)}
-              />
-            ))}
-            {/* Last: the row rests on a real card, so the real one comes before its copies. */}
+            {cards.slice(0, 1)}
+            {/* Second: beside the first design on a wide screen, one step forward on a phone. */}
             <OwnCard locale={locale} words={own} ratio={width / height} />
+            {cards.slice(1)}
           </Slider>
         </div>
       </OwnCardProvider>

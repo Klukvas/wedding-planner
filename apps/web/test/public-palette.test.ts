@@ -288,6 +288,11 @@ describe('blue tone on public pages', () => {
     expect(read('components/landing/home.tsx')).toMatch(
       /<Section tone="blue" labelledBy="hall-title">/,
     );
+    expect(read('components/landing/abilities.tsx')).toMatch(
+      /<Section tone="blue" labelledBy="can-title">/,
+    );
+    expect(read('components/landing/abilities.tsx')).not.toMatch(/tone="rose"/);
+    expect(read('app/[locale]/studios/page.tsx')).toMatch(/<Faq [^>]*tone="rose"/);
     expect(read('app/[locale]/page.tsx')).toMatch(/<Faq [^>]*tone="blue"/);
     expect(read('components/landing/parts.tsx')).not.toContain("'border-t border-line-strong' :");
     expect(read('components/landing/home.tsx')).not.toMatch(

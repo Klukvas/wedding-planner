@@ -106,9 +106,9 @@ test('the invitation slider is endless with its buttons and keys', async ({ newD
   const prev = page.getByRole('button', { name: uk.templates.prev });
   await list.scrollIntoViewIfNeeded();
   const all = await designs(page);
-  // Eight designs and the own card, last.
+  // Eight designs and the own card at index 1.
   expect(all).toHaveLength(9);
-  expect(all[8]).toBe(uk.templates.own.title);
+  expect(all[1]).toBe(uk.templates.own.title);
   // Copies are neither list items, nor read out, nor reached with Tab.
   expect(await list.locator('li[data-copy]').count()).toBeGreaterThan(0);
   expect(

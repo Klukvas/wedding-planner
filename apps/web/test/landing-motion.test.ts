@@ -239,10 +239,14 @@ describe.each(LOCALES)('home page abilities (%s)', (locale) => {
     expect(html).toContain(`${words.hall.points.rules.term} ${words.can.unavailable}`);
   });
 
-  it('shows four invitation designs when only the core ones are on, and the own card last', async () => {
+  it('shows invitation designs with the own card after the first design', async () => {
     const count = async () => {
       const html = renderToStaticMarkup(await Invitations({ locale }));
-      expect(html.lastIndexOf('<form')).toBeGreaterThan(html.lastIndexOf('<img'));
+      const firstImg = html.indexOf('<img');
+      const secondImg = html.indexOf('<img', firstImg + 1);
+      const formAt = html.indexOf('<form');
+      expect(formAt).toBeGreaterThan(firstImg);
+      expect(formAt).toBeLessThan(secondImg);
       return html.match(/<li>/g)?.length;
     };
     // The designs and one card to make your own.

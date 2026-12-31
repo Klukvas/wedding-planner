@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * The last card of the invitation row: the visitor's own invitation, filling in while they type.
+ * The second card of the invitation row: the visitor's own invitation, filling in while they type.
  * The endless row shows copies of it; they share the values through the provider, so a copy at
  * the seam looks exactly like the card. Only the real card is a form.
  */
