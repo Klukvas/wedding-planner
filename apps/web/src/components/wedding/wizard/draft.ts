@@ -80,6 +80,26 @@ export function restoreDraft(raw: string | null, locale: Locale): WizardDraft {
   }
 }
 
+/**
+ * The names and date typed on the home page card go over the wizard's own saved draft: what was
+ * filled there replaces, what was left empty keeps the saved answer. The wizard opens on the
+ * first of names and date still unanswered.
+ */
+export function mergeStart(
+  draft: WizardDraft,
+  start: Pick<WizardDraft, 'partner1' | 'partner2' | 'date'> | null,
+): WizardDraft {
+  if (!start) return draft;
+  const merged = {
+    ...draft,
+    partner1: start.partner1 || draft.partner1,
+    partner2: start.partner2 || draft.partner2,
+    date: start.date || draft.date,
+  };
+  const names = merged.partner1.trim() && merged.partner2.trim();
+  return { ...merged, step: !names ? 0 : !merged.date ? 1 : 2 };
+}
+
 const nextDay = (date: string) =>
   new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
 

@@ -11,6 +11,7 @@ import { cx } from '@/components/ui/cx';
 import { sales } from '@/lib/server/sales';
 import { HallDrawing, HallLegend, type HallWords } from './hall-drawing';
 import css from './landing.module.css';
+import { OwnCard, OwnCardProvider, type OwnWords } from './own-card';
 import { H2, Lead, Section, TermList, type Term } from './parts';
 import { Play } from './play';
 import { Screen, type Shot } from './screen';
@@ -35,6 +36,17 @@ export async function Invitations({ locale }: { locale: Locale }) {
     getTranslations({ locale, namespace: 'invitation.templates' }),
   ]);
   const keys = features().allTemplates ? TEMPLATE_KEYS : CORE_TEMPLATES;
+  const own: OwnWords = {
+    title: t('templates.own.title'),
+    first: t('templates.own.first'),
+    second: t('templates.own.second'),
+    date: t('templates.own.date'),
+    action: t('templates.own.action'),
+    form: t('templates.own.form'),
+    and: t('templates.own.and'),
+    line: t('templates.own.line'),
+  };
+  const { width, height } = SHOTS[locale].cards[keys[0]!].webp;
   return (
     <section
       id="invitations"
@@ -55,23 +67,27 @@ export async function Invitations({ locale }: { locale: Locale }) {
           </div>
         </div>
       </div>
-      <div className="mt-10">
-        <Slider
-          id="invitation-cards"
-          label={t('templates.list')}
-          prev={t('templates.prev')}
-          next={t('templates.next')}
-        >
-          {keys.map((key) => (
-            <Card
-              key={key}
-              shot={SHOTS[locale].cards[key]}
-              alt={t('templates.preview', { name: names(key) })}
-              name={names(key)}
-            />
-          ))}
-        </Slider>
-      </div>
+      <OwnCardProvider>
+        <div className="mt-10">
+          <Slider
+            id="invitation-cards"
+            label={t('templates.list')}
+            prev={t('templates.prev')}
+            next={t('templates.next')}
+          >
+            {keys.map((key) => (
+              <Card
+                key={key}
+                shot={SHOTS[locale].cards[key]}
+                alt={t('templates.preview', { name: names(key) })}
+                name={names(key)}
+              />
+            ))}
+            {/* Last: the row rests on a real card, so the real one comes before its copies. */}
+            <OwnCard locale={locale} words={own} ratio={width / height} />
+          </Slider>
+        </div>
+      </OwnCardProvider>
     </section>
   );
 }

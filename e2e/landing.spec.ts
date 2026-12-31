@@ -126,7 +126,8 @@ test('without JavaScript everything is there and no button is dead', async ({ ne
   await page.goto('/uk');
   await expectRaisedLetter(page);
   await expect(hall(page).locator('svg').first()).toBeVisible();
-  await expect(page.getByRole('list', { name: uk.templates.list }).locator('li')).toHaveCount(8);
+  // Eight designs and the own card.
+  await expect(page.getByRole('list', { name: uk.templates.list }).locator('li')).toHaveCount(9);
   await expect(page.getByRole('button', { name: uk.templates.next })).toBeHidden();
   await expect(hall(page).getByRole('button')).toBeHidden();
   await expect(page.locator('#couples')).toContainText(uk.can.items.invitations.term);

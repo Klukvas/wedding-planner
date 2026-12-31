@@ -7,6 +7,7 @@ import { Sprig } from '@/components/botanical/sprig';
 import { ButtonLink } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Wordmark } from '@/components/ui/wordmark';
+import { ForgetStart } from '@/components/wedding/wizard/forget-start';
 import { WeddingWizard } from '@/components/wedding/wizard/wizard';
 import { ClientMessages } from '@/i18n/client-messages';
 import { listWeddings, requireUser } from '@/lib/server/session';
@@ -34,6 +35,7 @@ export default async function NewWeddingPage() {
         </Link>
       </header>
       <main id="content">
+        {current ? <ForgetStart /> : null}
         {current ? (
           <EmptyState
             level={1}

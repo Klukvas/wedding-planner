@@ -18,6 +18,8 @@ import { useSalesNoticeFocus } from '@/components/billing/sales-notice';
 import { api } from '@/lib/api/client';
 import { setLocaleCookie } from '@/lib/locale-cookie';
 import { checkEmail, checkNewPassword, checkRequired } from '@/lib/validation';
+// Relative: the tests of this form load it without the app's path alias.
+import { forgetStart, START_PATH } from '../../lib/start-wedding';
 import { RegistrationDocuments, useRegistrationDocuments } from './registration-documents';
 import { registrationOpen } from './registration-sales';
 import { AuthHeading } from './auth-heading';
@@ -29,10 +31,13 @@ export function RegisterForm({
   initialRole,
   documents,
   availability,
+  fresh = false,
 }: {
   initialRole: Role;
   documents: LegalDocumentsDto | null;
   availability: 'open' | 'closed' | 'unknown';
+  /** Came from the home page card: a couple goes on to the new wedding, already filled in. */
+  fresh?: boolean;
 }) {
   const t = useTranslations('auth');
   const locale = useLocale() as Locale;
@@ -44,6 +49,7 @@ export function RegisterForm({
   const registered = useRef(false);
   const [studioPending, setStudioPending] = useState(false);
   const organiser = role === 'organiser';
+  const login = fresh ? `/login?next=${START_PATH}` : '/login';
   const [closed, setClosed] = useState<'before' | 'after' | null>(null);
   const heading = useSalesNoticeFocus<HTMLHeadingElement>(closed !== null);
   const studioNote =
@@ -91,7 +97,9 @@ export function RegisterForm({
           throw error;
         }
       }
-      window.location.assign(organiser ? '/studio/weddings' : '/app');
+      // The card's names are for a couple's own wedding; a studio has no use for them.
+      if (organiser) forgetStart();
+      window.location.assign(organiser ? '/studio/weddings' : fresh ? START_PATH : '/app');
     },
   });
 
@@ -126,7 +134,7 @@ export function RegisterForm({
             ref={legal.shown ? failureRef : undefined}
             action={
               failure.code === 'email_taken' ? (
-                <TextLink href="/login">{t('register.login')}</TextLink>
+                <TextLink href={login}>{t('register.login')}</TextLink>
               ) : null
             }
           >
@@ -209,7 +217,7 @@ export function RegisterForm({
       </form>
       <p className="mt-6 flex flex-wrap items-center justify-center gap-x-2 text-text-muted">
         {t('register.haveAccount')}
-        <TextLink href="/login">{t('register.login')}</TextLink>
+        <TextLink href={login}>{t('register.login')}</TextLink>
       </p>
     </>
   );

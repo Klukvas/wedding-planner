@@ -19,6 +19,7 @@ import {
 import { buttonClass } from '@/components/ui/button';
 import { cx } from '@/components/ui/cx';
 import css from './landing.module.css';
+import { InCopy } from './own-card';
 import { useLoop, type Grip } from './slider-loop';
 import { dragMark, isSliderKey, stepTarget, type DragMark, type SliderKey } from './slider-state';
 
@@ -30,6 +31,8 @@ const CARRY = 180;
 const REST = 80;
 /** Snapping waits this long after a drag, so it does not cut the glide to the card short. */
 const SETTLE = 500;
+/** A press here is for typing or pressing, not for dragging the row. */
+const CONTROLS = 'input, label, button, select, textarea';
 
 type Move = SliderKey | 'prev' | 'next';
 type Steps = ReturnType<typeof useLoop>;
@@ -83,6 +86,7 @@ function useMouseDrag(steps: Steps) {
 
   const onPointerDown = (event: PointerEvent<HTMLUListElement>) => {
     if (event.pointerType !== 'mouse' || event.button !== 0) return;
+    if ((event.target as Element).closest(CONTROLS)) return;
     const node = event.currentTarget;
     // No text selection and no picture dragged out of the page.
     event.preventDefault();
@@ -161,14 +165,20 @@ export function Slider({ id, label, prev, next, children }: SliderProps) {
     if (from !== null) go(stepTarget(from, move, count()));
   };
   const onKeyDown = (event: KeyboardEvent<HTMLUListElement>) => {
-    if (!isSliderKey(event.key)) return;
+    // Arrows inside a field move its cursor; the row answers only when it has the focus itself.
+    if (event.target !== event.currentTarget || !isSliderKey(event.key)) return;
     event.preventDefault();
     step(event.key);
   };
   // Copies only after the first layout: the server and a page without the script show the real
   // cards alone. The real set keeps its key, so React never remounts it.
+  // A copy of the own card has to know it is one: it must be no second form.
   const copies = (side: string) =>
-    Array.from({ length: sets }, (_, i) => <Fragment key={side + i}>{children}</Fragment>);
+    Array.from({ length: sets }, (_, i) => (
+      <InCopy.Provider key={side + i} value>
+        {children}
+      </InCopy.Provider>
+    ));
   return (
     <div className={css.slider}>
       <ul
