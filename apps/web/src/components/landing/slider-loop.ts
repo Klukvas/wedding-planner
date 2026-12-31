@@ -4,7 +4,14 @@
  * real cards. A copy looks exactly like its card, so the jump is never seen.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { cardAt, copiesNeeded, leftOf, nearestIndex, recentre } from './slider-state';
+import {
+  cardAt,
+  copiesNeeded,
+  leftOf,
+  nearestIndex,
+  recentre,
+  recentreGlide,
+} from './slider-state';
 
 const REDUCED = '(prefers-reduced-motion: reduce)';
 /** Quiet time after which a scroll counts as finished. */
@@ -27,6 +34,8 @@ interface Loop {
   pos: number;
   /** The card a button, key or drag release is gliding to; the scroll position lags behind. */
   aim: number | null;
+  /** The aim for which `rest` has already tried one more glide. */
+  retried: number | null;
   /** Fingers that went down on the row and are still down. */
   touches: Set<number>;
   grip: Grip | null;
@@ -45,8 +54,9 @@ function measure(node: HTMLElement, loop: Loop) {
 }
 
 /**
- * A copy shows a picture its card has already loaded: the same URL comes from the cache, so it
- * is fetched once, and loading it early keeps the seam from showing an empty frame.
+ * A copy shows a picture its card has already loaded: `loading="eager"` keeps the seam from
+ * showing an empty frame. WebKit may still request the same URL more than once; that is not
+ * something the row can prevent.
  */
 function warm(node: HTMLElement, count: number) {
   const pictures = [...node.children].map((item) => item.querySelector('img'));
@@ -67,6 +77,7 @@ export function useLoop() {
     width: 0,
     pos: 0,
     aim: null,
+    retried: null,
     touches: new Set(),
     grip: null,
     dirty: false,
@@ -108,32 +119,48 @@ export function useLoop() {
     return from + by;
   };
 
+  const dropAim = () => {
+    const loop = ref.current;
+    loop.aim = null;
+    loop.retried = null;
+  };
+
   const go = (index: number) => {
     const node = list.current;
     if (!node) return;
     const loop = ref.current;
+    if (loop.aim !== index) loop.retried = null;
     loop.aim = index;
     // Off until the rest: the glide may start from a jump that sits between two cards.
     node.dataset.gliding = '';
     const smooth = !matchMedia(REDUCED).matches;
     node.scrollTo({ left: loop.lefts[index]!, behavior: smooth ? 'smooth' : 'auto' });
+    rest();
   };
 
-  /** The card to count a step or a press from, already in the real set. */
+  /** The card to count a step or a press from; recentres the row when the aim has run ahead. */
   const here = () => {
     const node = list.current;
     const loop = ref.current;
     if (!node || !loop.sets) return null;
-    const aim = loop.aim;
-    const from = centre(node, aim ?? nearestIndex(loop.lefts, node.scrollLeft));
-    // The jump stopped a glide; carry it on from the new place.
-    if (aim !== null && from !== aim) go(from);
-    return from;
+    const atScroll = nearestIndex(loop.lefts, node.scrollLeft);
+    const shifted = recentreGlide(atScroll, loop.aim, loop.count, loop.sets);
+    if (shifted.from !== atScroll) {
+      node.dataset.gliding = '';
+      node.scrollLeft += loop.lefts[shifted.from]! - loop.lefts[atScroll]!;
+      loop.pos += shifted.from - atScroll;
+      void node.scrollLeft;
+    }
+    if (loop.aim !== null) loop.aim = shifted.aim;
+    const from = shifted.from;
+    if (loop.aim !== null && from !== loop.aim) go(loop.aim);
+    return loop.aim ?? from;
   };
 
   const settle = (node: HTMLElement) => {
     const loop = ref.current;
     loop.aim = null;
+    loop.retried = null;
     centre(node, nearestIndex(loop.lefts, node.scrollLeft));
     delete node.dataset.gliding;
     if (loop.dirty) {
@@ -152,8 +179,32 @@ export function useLoop() {
       const left = node.scrollLeft;
       frame.current = requestAnimationFrame(() => {
         const loop = ref.current;
-        if (node.scrollLeft !== left || loop.touches.size || loop.grip) return;
+        if (Math.abs(node.scrollLeft - left) > 1 || loop.touches.size || loop.grip) return;
         if ('dragging' in node.dataset) return;
+        if (loop.aim !== null) {
+          const at = nearestIndex(loop.lefts, node.scrollLeft);
+          const shifted = recentreGlide(at, loop.aim, loop.count, loop.sets);
+          if (shifted.from !== at) {
+            node.dataset.gliding = '';
+            node.scrollLeft += loop.lefts[shifted.from]! - loop.lefts[at]!;
+            loop.pos += shifted.from - at;
+            void node.scrollLeft;
+          }
+          const aim = shifted.aim ?? shifted.from;
+          loop.aim = aim;
+          const target = loop.lefts[aim]!;
+          if (!loop.dirty && Math.abs(node.scrollLeft - target) <= 1) {
+            settle(node);
+            return;
+          }
+          if (Math.abs(node.scrollLeft - target) > 1) {
+            if (loop.retried !== aim) {
+              loop.retried = aim;
+              go(aim);
+              return;
+            }
+          }
+        }
         settle(node);
       });
     }, SCROLL_END);
@@ -199,11 +250,17 @@ export function useLoop() {
     const resize = new ResizeObserver(() => {
       // Pictures loading change the height only; that moves no card.
       if (node.clientWidth === loop.width || !loop.sets) return;
+      const aim = loop.aim;
       measure(node, loop);
       // Same card and fraction at the new width, before the browser paints.
       node.scrollLeft = leftOf(loop.lefts, loop.pos);
+      loop.pos = cardAt(loop.lefts, node.scrollLeft);
+      void node.scrollLeft;
       if (loop.grip) loop.grip.left = node.scrollLeft + loop.grip.lastX - loop.grip.x;
-      if (loop.aim !== null) go(loop.aim);
+      if (aim !== null) {
+        loop.aim = aim;
+        go(aim);
+      }
       loop.dirty = true;
       rest();
     });
@@ -212,8 +269,14 @@ export function useLoop() {
     const options = { capture: true, passive: true };
     const down = (event: TouchEvent) => {
       if (!node.contains(event.target as Node)) return;
+      dropAim();
       for (const touch of event.changedTouches) loop.touches.add(touch.identifier);
     };
+    const wheel = (event: WheelEvent) => {
+      if (!node.contains(event.target as Node) || !event.deltaX) return;
+      dropAim();
+    };
+    node.addEventListener('wheel', wheel, { passive: true });
     const up = (event: TouchEvent) => {
       let ours = false;
       for (const touch of event.changedTouches)
@@ -228,6 +291,7 @@ export function useLoop() {
     const raf = frame;
     return () => {
       resize.disconnect();
+      node.removeEventListener('wheel', wheel);
       document.removeEventListener('touchstart', down, options);
       document.removeEventListener('touchend', up, options);
       document.removeEventListener('touchcancel', up, options);
@@ -249,5 +313,5 @@ export function useLoop() {
   const count = () => ref.current.count;
   const nearest = (left: number) => nearestIndex(ref.current.lefts, left);
 
-  return { list, sets, go, here, rest, grab, count, nearest, onScroll, onLoad };
+  return { list, sets, go, here, rest, grab, dropAim, count, nearest, onScroll, onLoad };
 }
