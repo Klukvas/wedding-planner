@@ -7,6 +7,7 @@
 
 .card {
   display: flex;
+  container: own / inline-size;
   height: 100%;
   flex-direction: column;
   border: 1px solid var(--color-line-strong);
@@ -29,17 +30,64 @@
   font-variant-numeric: lining-nums;
 }
 
-/* Long names wrap at hyphens or anywhere, three lines at most, and never widen the card. */
+/* Decoration gives way first: the branch shrinks, the words never do. */
+.branch {
+  min-height: 0;
+  flex: 0 1 auto;
+  max-width: 45%;
+  margin-bottom: 12px;
+}
+
+/*
+ * Long names wrap at hyphens or anywhere, three lines at most, and never widen the card. The
+ * padding holds the display face's tall letters, which a clamped box would otherwise clip.
+ */
 .name {
   display: -webkit-box;
   max-width: 100%;
+  flex: none;
   overflow: hidden;
+  padding-block: 2px;
   font-family: var(--font-display);
-  hyphens: auto;
+  hyphens: manual;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   line-clamp: 3;
+}
+
+.and {
+  flex: none;
+}
+
+.line,
+.date {
+  flex: none;
+  margin-top: 8px;
+}
+
+/*
+ * A phone-sized card has room for the names only: no branch, no line. Long names take a smaller
+ * step, by word and by whole length, so that both, with "and" and the date, fit in the preview;
+ * at step s, two lines at most.
+ */
+@container own (max-width: 299px) {
+  .branch,
+  .line {
+    display: none;
+  }
+
+  .preview[data-fit='m'] .name {
+    font-size: var(--text-display-s);
+    line-height: var(--text-display-s--line-height);
+  }
+
+  .preview[data-fit='s'] .name {
+    font-size: var(--text-wordmark);
+    line-height: var(--text-wordmark--line-height);
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
 }
 
 .fields {

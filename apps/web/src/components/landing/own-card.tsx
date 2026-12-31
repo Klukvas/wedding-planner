@@ -27,6 +27,8 @@ import css from './own-card.module.css';
 
 export interface OwnWords {
   title: string;
+  /** Short, for an empty name on the card; the long field labels would wrap there. */
+  name: string;
   first: string;
   second: string;
   date: string;
@@ -57,13 +59,27 @@ export function OwnCardProvider({ children }: { children: ReactNode }) {
   return <Values.Provider value={[values, set]}>{children}</Values.Provider>;
 }
 
-/** A name is never broken inside a word if it can help it: the longest one sets the size. */
-const sizeFor = (names: string[]) => {
-  const longest = Math.max(...names.flatMap((n) => n.split(/[\s-]/).map((w) => w.length)));
-  if (longest > 13) return 'text-display-s';
-  if (longest > 9) return 'text-display-m';
-  return 'text-display-l';
+/**
+ * A name is never broken inside a word if it can help it: the longest one sets the size step.
+ * A narrow card also minds the whole length, since there a long name of short words would wrap
+ * to three lines; it has a step of its own, `data-fit`, so a wide card keeps its large letters.
+ */
+const longestWord = (names: string[]) =>
+  Math.max(...names.flatMap((n) => n.split(/[\s-]/).map((w) => w.length)));
+const longestName = (names: string[]) => Math.max(...names.map((n) => n.length));
+const stepFor = (names: string[]) => {
+  const word = longestWord(names);
+  if (word > 13) return 's';
+  if (word > 9 || longestName(names) > 20) return 'm';
+  return 'l';
 };
+const fitFor = (names: string[]) => {
+  const word = longestWord(names);
+  if (word > 13 || longestName(names) > 13) return 's';
+  if (word > 9) return 'm';
+  return 'l';
+};
+const SIZE = { s: 'text-display-s', m: 'text-display-m', l: 'text-display-l' } as const;
 
 function Preview({
   values,
@@ -76,11 +92,12 @@ function Preview({
 }) {
   const first = values.partner1.trim();
   const second = values.partner2.trim();
-  const size = sizeFor([first || words.first, second || words.second]);
+  const shown = [first || words.name, second || words.name];
+  const step = stepFor(shown);
   const muted = (filled: string) => (filled ? undefined : 'text-text-muted');
   // The fields already say the names; reading them twice helps nobody.
   return (
-    <div aria-hidden="true" className={css.preview}>
+    <div aria-hidden="true" className={css.preview} data-step={step} data-fit={fitFor(shown)}>
       <OliveBranch
         width={200}
         height={72}
@@ -88,13 +105,17 @@ function Preview({
         fruits={2}
         seed={7}
         scale={1.7}
-        className="mb-3 w-24 text-accent"
+        className={cx(css.branch, 'text-accent')}
       />
-      <p className={cx(css.name, size, muted(first))}>{first || words.first}</p>
-      <p className="font-display text-display-s text-text-muted italic">{words.and}</p>
-      <p className={cx(css.name, size, muted(second))}>{second || words.second}</p>
-      <p className="mt-2 text-caption tracking-[0.14em] text-text-muted uppercase">{words.line}</p>
-      <p className={cx('mt-2 font-display text-display-s', muted(values.date))}>
+      <p className={cx(css.name, SIZE[step], muted(first))}>{shown[0]}</p>
+      <p className={cx(css.and, 'font-display text-display-s text-text-muted italic')}>
+        {words.and}
+      </p>
+      <p className={cx(css.name, SIZE[step], muted(second))}>{shown[1]}</p>
+      <p className={cx(css.line, 'text-caption tracking-[0.14em] text-text-muted uppercase')}>
+        {words.line}
+      </p>
+      <p className={cx(css.date, 'font-display text-display-s', muted(values.date))}>
         {values.date ? longDate(values.date, locale) : words.date}
       </p>
     </div>

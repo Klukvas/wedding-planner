@@ -1,4 +1,6 @@
 import type { Page } from '@playwright/test';
+import en from '../messages/en/landing.json' with { type: 'json' };
+import pl from '../messages/pl/landing.json' with { type: 'json' };
 import uk from '../messages/uk/landing.json' with { type: 'json' };
 import { register } from './support/api.js';
 import { email, kyivDate, PASSWORD } from './support/env.js';
@@ -12,19 +14,24 @@ import { expect, test } from './support/test.js';
 const own = uk.templates.own;
 const STORED = 'wp-draft:start-wedding';
 
-const hydrated = (page: Page) =>
-  expect(page.getByRole('button', { name: uk.templates.next })).toBeVisible();
-const slider = (page: Page) => page.getByRole('list', { name: uk.templates.list });
-const form = (page: Page) => page.getByRole('form', { name: own.form });
+const LANDING = { uk, pl, en };
+type Lang = keyof typeof LANDING;
+
+const hydrated = (page: Page, lang: Lang = 'uk') =>
+  expect(page.getByRole('button', { name: LANDING[lang].templates.next })).toBeVisible();
+const slider = (page: Page, lang: Lang = 'uk') =>
+  page.getByRole('list', { name: LANDING[lang].templates.list });
+const form = (page: Page, lang: Lang = 'uk') =>
+  page.getByRole('form', { name: LANDING[lang].templates.own.form });
 const stored = (page: Page) => page.evaluate((key) => sessionStorage.getItem(key), STORED);
 
-async function openCard(page: Page) {
-  await page.goto('/uk');
-  await hydrated(page);
-  await slider(page).scrollIntoViewIfNeeded();
+async function openCard(page: Page, lang: Lang = 'uk') {
+  await page.goto(`/${lang}`);
+  await hydrated(page, lang);
+  await slider(page, lang).scrollIntoViewIfNeeded();
   // The own card is the last one: one step back from the start.
-  await page.getByRole('button', { name: uk.templates.prev }).click();
-  await expect(form(page)).toBeInViewport();
+  await page.getByRole('button', { name: LANDING[lang].templates.prev }).click();
+  await expect(form(page, lang)).toBeInViewport();
 }
 
 test('typing on the card moves neither the row nor the cursor, and the seam keeps it', async ({
@@ -43,12 +50,13 @@ test('typing on the card moves neither the row nor the cursor, and the seam keep
   await first.press('Home');
   await page.waitForTimeout(400);
   expect(await list.evaluate((node) => node.scrollLeft)).toBe(left);
-  await first.press('End');
   // Round once with the buttons: the field keeps its focus and value, the copies show the same.
   for (let i = 0; i < 9; i += 1) {
     await page.getByRole('button', { name: uk.templates.next }).click();
   }
   await first.focus();
+  // Home and End do not move the cursor in a field on macOS; the arrows do everywhere.
+  for (let i = 0; i < 'Олена'.length; i += 1) await first.press('ArrowRight');
   await page.keyboard.type('-Марія');
   await expect(first).toHaveValue('Олена-Марія');
   const copies = await list
@@ -124,3 +132,72 @@ test('without JavaScript the card is a plain way to sign up', async ({ newDeskto
   await form(page).getByRole('button', { name: own.action }).click();
   await page.waitForURL(/\/register\?role=couple&new=1$/);
 });
+
+const NAMES: [string, string][] = [
+  ['', ''],
+  ['Соломія', 'Остап'],
+  ['Анна Марія Вікторія Іваненко', 'Остап'],
+  ['Олександра-Вікторія Нечуй-Левицька', 'Максиміліан-Олександр Костянтинопольський'],
+];
+
+/** Fills the card and measures it: each name whole and inside, the whole preview unclipped. */
+async function measure(page: Page, lang: Lang, [first, second]: [string, string]) {
+  const words = LANDING[lang].templates.own;
+  await form(page, lang).getByLabel(words.first).fill(first);
+  await form(page, lang).getByLabel(words.second).fill(second);
+  const layout = await form(page, lang).evaluate(
+    (card, shown) => {
+      const preview = card.querySelector('[aria-hidden="true"]')!;
+      const inside = (inner: DOMRect, outer: DOMRect) =>
+        inner.left >= outer.left - 0.5 &&
+        inner.right <= outer.right + 0.5 &&
+        inner.top >= outer.top - 0.5 &&
+        inner.bottom <= outer.bottom + 0.5;
+      const box = preview.getBoundingClientRect();
+      const names = [...preview.querySelectorAll('p')]
+        .filter((p) => shown.includes(p.textContent ?? ''))
+        .map((p) => ({
+          height: p.clientHeight,
+          whole: p.scrollHeight <= p.clientHeight + 1,
+          inside: inside(p.getBoundingClientRect(), box),
+        }));
+      const branch = preview.querySelector('svg');
+      const drawn = branch && getComputedStyle(branch).display !== 'none';
+      return {
+        names,
+        previewWhole: preview.scrollHeight <= preview.clientHeight + 1,
+        branchInside:
+          !drawn || inside(branch.getBoundingClientRect(), card.getBoundingClientRect()),
+      };
+    },
+    [first || words.name, second || words.name],
+  );
+  // An empty card shows the same short word twice.
+  expect(layout.names).toHaveLength(2);
+  for (const name of layout.names) {
+    expect(name.height).toBeGreaterThan(0);
+    expect(name).toMatchObject({ whole: true, inside: true });
+  }
+  expect(layout.previewWhole).toBe(true);
+  expect(layout.branchInside).toBe(true);
+}
+
+for (const size of ['newPhone', 'newDesktop'] as const) {
+  test(`on ${size === 'newPhone' ? 'a phone' : 'a desktop'} both names show whole on the card`, async ({
+    newPhone,
+    newDesktop,
+  }) => {
+    const { page } = await (size === 'newPhone' ? newPhone : newDesktop)();
+    await openCard(page);
+    for (const names of NAMES) await measure(page, 'uk', names);
+  });
+}
+
+// The longest placeholders are Polish and English; the narrowest phone shows them whole.
+for (const lang of ['pl', 'en'] as const) {
+  test(`an empty card fits a 320 px phone in /${lang}`, async ({ newPhone }) => {
+    const { page } = await newPhone({ viewport: { width: 320, height: 640 } });
+    await openCard(page, lang);
+    await measure(page, lang, ['', '']);
+  });
+}

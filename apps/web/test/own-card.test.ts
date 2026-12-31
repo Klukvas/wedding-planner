@@ -47,6 +47,14 @@ describe('the own invitation card', () => {
   });
 
   it('keeps the typed names out of the accessible text twice', () => {
-    expect(render(false)).toMatch(/aria-hidden="true"[^>]*>.*?Ваше ім’я/);
+    expect(render(false)).toMatch(/aria-hidden="true"[^>]*>.*?Ім’я/);
+  });
+
+  it('shows a short word for an empty name, at the large step', () => {
+    const preview = render(false).match(/<div aria-hidden="true"[^>]*>.*?<\/div>/)?.[0] ?? '';
+    expect(preview).toContain('data-step="l"');
+    expect(preview).toContain('data-fit="l"');
+    expect(preview.match(new RegExp(`>${uk.templates.own.name}<`, 'g'))).toHaveLength(2);
+    expect(preview).not.toContain(uk.templates.own.second);
   });
 });

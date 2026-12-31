@@ -38,6 +38,7 @@ export async function Invitations({ locale }: { locale: Locale }) {
   const keys = features().allTemplates ? TEMPLATE_KEYS : CORE_TEMPLATES;
   const own: OwnWords = {
     title: t('templates.own.title'),
+    name: t('templates.own.name'),
     first: t('templates.own.first'),
     second: t('templates.own.second'),
     date: t('templates.own.date'),
