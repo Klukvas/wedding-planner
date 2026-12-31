@@ -188,6 +188,7 @@ test('the slider keeps its card through a width change in the middle of a glide'
 test('the script adds copies without moving the first card or shifting the page', async ({
   newDesktop,
 }) => {
+  type SliderShift = { value: number; sources: string[] };
   const first = async (javaScriptEnabled: boolean) => {
     const { page } = await newDesktop({ javaScriptEnabled });
     await page.goto('/uk');
@@ -196,25 +197,74 @@ test('the script adds copies without moving the first card or shifting the page'
       .locator('li:not([data-copy])')
       .first()
       .evaluate((li) => li.getBoundingClientRect().left);
-    const shift = javaScriptEnabled
-      ? await page.evaluate(
-          () =>
-            new Promise<number>((done) => {
-              let sum = 0;
-              new PerformanceObserver((entries) => {
-                for (const entry of entries.getEntries())
-                  sum += (entry as unknown as { value: number }).value;
-              }).observe({ type: 'layout-shift', buffered: true });
-              setTimeout(() => done(sum), 200);
-            }),
-        )
-      : 0;
-    return { x, shift };
+    const sectionHeight = await page
+      .locator('#invitations')
+      .evaluate((el) => el.getBoundingClientRect().height);
+    let shift = 0;
+    let sliderShifts: SliderShift[] = [];
+    if (javaScriptEnabled) {
+      const measured = await page.evaluate(
+        () =>
+          new Promise<{ sum: number; sliderShifts: SliderShift[] }>((done) => {
+            type ShiftSource = { node?: Node };
+            type ShiftEntry = PerformanceEntry & { value: number; sources?: ShiftSource[] };
+            const section = document.getElementById('invitations');
+            const row = document.getElementById('invitation-cards');
+            const describe = (node: Node | undefined) => {
+              if (!node || node.nodeType !== Node.ELEMENT_NODE) return 'unknown';
+              const el = node as HTMLElement;
+              const parts = [el.tagName.toLowerCase()];
+              if (el.id) parts.push(`id=${el.id}`);
+              if (el.className && typeof el.className === 'string') {
+                const classes = el.className.trim().split(/\s+/).filter(Boolean);
+                if (classes.length) parts.push(`class=${classes.join(' ')}`);
+              }
+              return parts.join(' ');
+            };
+            const inSlider = (node: Node | undefined) => {
+              if (!node || node.nodeType !== Node.ELEMENT_NODE) return false;
+              const el = node as Element;
+              if (section?.contains(el)) return true;
+              if (row && el.contains(row)) return true;
+              return false;
+            };
+            let sum = 0;
+            const sliderShifts: SliderShift[] = [];
+            const obs = new PerformanceObserver((list) => {
+              for (const entry of list.getEntries()) {
+                const shiftEntry = entry as ShiftEntry;
+                sum += shiftEntry.value;
+                const related = (shiftEntry.sources ?? []).filter((s) => inSlider(s.node));
+                if (related.length > 0) {
+                  sliderShifts.push({
+                    value: shiftEntry.value,
+                    sources: related.map((s) => describe(s.node)),
+                  });
+                }
+              }
+            });
+            obs.observe({ type: 'layout-shift', buffered: true });
+            setTimeout(() => {
+              obs.disconnect();
+              done({ sum, sliderShifts });
+            }, 200);
+          }),
+      );
+      shift = measured.sum;
+      sliderShifts = measured.sliderShifts;
+    }
+    return { x, shift, sectionHeight, sliderShifts };
   };
   const without = await first(false);
   const withScript = await first(true);
   expect(Math.abs(withScript.x - without.x)).toBeLessThanOrEqual(0.5);
-  expect(withScript.shift).toBe(0);
+  expect(Math.abs(withScript.sectionHeight - without.sectionHeight)).toBeLessThanOrEqual(0.5);
+  // The first screen may shift by a trace of its own (0.00009 seen on Linux): not the slider.
+  expect(withScript.shift).toBeLessThan(0.001);
+  expect(
+    withScript.sliderShifts,
+    withScript.sliderShifts.map((item) => `${item.sources.join(', ')}: ${item.value}`).join('; '),
+  ).toEqual([]);
 });
 
 test('with reduced motion a step across the seam is immediate', async ({ newDesktop }) => {
