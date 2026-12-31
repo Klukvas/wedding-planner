@@ -59,6 +59,31 @@ it('round trips binary frames, rejects truncation and trailing bytes before a sw
   expect(() => encrypted.decode(encoded)).toThrow(InvalidList);
 });
 
+it('names absent files inside the manifest and leaves the field out of a whole set', () => {
+  const other = 'weddings/w/site/p/600.avif';
+  const incomplete = { ...manifest, absent: [other] };
+  for (const codec of [plain, encrypted]) {
+    expect(codec.decode(codec.encode(incomplete))).toEqual(incomplete);
+  }
+  expect(plain.encode(manifest).toString()).not.toContain('absent');
+  expect(plain.decode(plain.encode(manifest))).not.toHaveProperty('absent');
+  for (const absent of [[], [other, other], [key], ['weddings/w/../x.png'], [42]]) {
+    expect(() => plain.encode({ ...manifest, absent } as never)).toThrow();
+  }
+  expect(() => plain.encode({ ...list, absent: [other] } as never)).toThrow();
+  // A release that predates the field refuses such a list rather than taking it as whole.
+  const json = JSON.stringify(incomplete);
+  const sealed = Buffer.from(
+    json.slice(0, -1) + ',"checksum":"' + digest(Buffer.from(json)).sha256 + '"}',
+  );
+  expect(plain.decode(sealed)).toEqual(incomplete);
+  const unknown = JSON.stringify({ ...manifest, lacking: [other] });
+  const foreign = Buffer.from(
+    unknown.slice(0, -1) + ',"checksum":"' + digest(Buffer.from(unknown)).sha256 + '"}',
+  );
+  expect(() => plain.decode(foreign)).toThrow(InvalidList);
+});
+
 it('binds copies to random names even when the plaintext is identical', () => {
   expect(encrypted.unpack(entry, body)).toEqual(data);
   const other = encrypted.pack(key, data, new Date());
@@ -726,9 +751,13 @@ it('accepts only legitimate widths and formats in the exact folder, requiring bo
   expect([...selected.keys].sort()).toEqual(
     ['480.avif', '480.webp', '600.avif', '600.webp'].map((s) => folder + s),
   );
-  expect(coverage(rows, [{ key }, { key: folder + '600.avif' }], selected)).toBe(0);
-  expect(() => coverage(rows, [{ key }], selected)).toThrow();
-  expect(coverage(rows, [{ key }], active([]))).toBe(1);
+  expect(coverage(rows, [{ key }, { key: folder + '600.avif' }], selected)).toEqual({
+    gone: 0,
+    absent: [],
+  });
+  expect(coverage(rows, [{ key }], selected)).toEqual({ gone: 0, absent: [folder + '600.avif'] });
+  expect(coverage(rows, [], selected).absent).toEqual([folder + '600.avif', key]);
+  expect(coverage(rows, [{ key }], active([]))).toEqual({ gone: 1, absent: [] });
   for (const patch of [
     { weddingId: null },
     { purpose: 'export' },

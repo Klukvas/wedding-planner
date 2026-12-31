@@ -63,10 +63,13 @@ export function coverage(
 ) {
   const copied = new Set(entries.map(({ key }) => key));
   let gone = 0;
+  const absent = new Set<string>();
   for (const [key, required] of active(rows).required) {
     if (required.every((variant) => copied.has(variant))) continue;
-    if (current.keys.has(key)) throw new Error();
-    gone++;
+    // Still active, yet live storage had no file to copy: the set must name what it lacks.
+    if (current.keys.has(key)) {
+      for (const variant of required) if (!copied.has(variant)) absent.add(variant);
+    } else gone++;
   }
-  return gone;
+  return { gone, absent: [...absent].sort() };
 }

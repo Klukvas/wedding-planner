@@ -25,7 +25,14 @@ import {
   type List,
 } from './format.js';
 import { input, number, OversizedJournal } from './input.js';
-import { expireExports, missingCopies, recover, restore, syncStorage } from './restore.js';
+import {
+  absentFiles,
+  expireExports,
+  missingCopies,
+  recover,
+  restore,
+  syncStorage,
+} from './restore.js';
 import { retention } from './retention.js';
 import { coverage, live } from './selection.js';
 import { sourceSizes, storage } from './source.js';
@@ -65,6 +72,12 @@ function report(counts: Record<string, number>) {
   console.error(JSON.stringify(counts));
 }
 
+// Storage keys hold only ids. Name a few of them; the count covers the rest.
+function nameKeys(reason: string, keys: string[]) {
+  for (const key of keys.slice(0, 20)) console.error(reason + ': ' + key);
+  if (keys.length > 20) console.error('And ' + (keys.length - 20) + ' more');
+}
+
 function output(data: Buffer | string) {
   return new Promise<void>((resolve, reject) =>
     process.stdout.write(data, (error) => (error ? reject(error) : resolve())),
@@ -93,6 +106,8 @@ async function checkCopies(list: Manifest, codec: Codec) {
   if (missing.size && list.location === 'bucket' && args[0] === '--journals')
     console.error('Missing S3 backup copy version');
   if (missing.size && !allowMissing) throw new Error();
+  if (list.absent && !allowMissing) nameKeys('Absent from live storage', list.absent);
+  absentFiles(list, allowMissing);
 }
 
 const allowMissing = flag('--allow-missing-files');
@@ -243,6 +258,7 @@ async function main() {
     if ((target === 'bucket' || env.DEPLOY_TARGET === 'production') && !codec.overhead)
       throw new InvalidList();
     let entries: Entry[] = [];
+    let carried: string[] = [];
     if (second) {
       const first = await list();
       if (first.kind !== 'unfinished' || first.stamp !== id || first.location !== target)
@@ -256,7 +272,7 @@ async function main() {
         const { keys } = await live(database());
         const { sizes, unknown } = await sourceSizes(config, source, keys, signal);
         report({ unknown });
-        await copyPass({
+        carried = await copyPass({
           source,
           sizes,
           copies: location(target),
@@ -265,6 +281,7 @@ async function main() {
             process.exitCode = 24;
           }),
           entries,
+          wanted: keys,
           signal,
         });
       });
@@ -272,6 +289,11 @@ async function main() {
       const list = unfinished(id, target, entries);
       await output(codec.encode(list));
       report({ count: list.count, bytes: list.bytes });
+    }
+    if (carried.length) {
+      nameKeys('Missing live file, kept its earlier copy', carried);
+      // The list is written; the host still warns. An unreadable earlier list keeps its own code.
+      process.exitCode ||= 28;
     }
     return;
   }
@@ -291,11 +313,23 @@ async function main() {
       return;
     }
     const checkCoverage = async () => coverage(dumpRows(sql), list.entries, await live(database()));
-    const gone =
+    const { gone, absent } =
       args[5] === undefined ? await checkCoverage() : await before(args[5], checkCoverage);
-    const manifest = { ...list, kind: 'manifest' as const, dump: file(1), journal, gone };
+    const manifest = {
+      ...list,
+      kind: 'manifest' as const,
+      dump: file(1),
+      journal,
+      gone,
+      ...(absent.length ? { absent } : {}),
+    };
     await output(codec.encode(manifest));
     report({ count: list.count, bytes: list.bytes, gone });
+    if (absent.length) {
+      nameKeys('Absent from live storage', absent);
+      // The set is written and says what it lacks. The host publishes it and warns.
+      process.exitCode = 28;
+    }
     return;
   }
   if (list.kind !== 'manifest') throw new InvalidList();

@@ -42,7 +42,16 @@ const common = z.strictObject({
 });
 const schema = z.discriminatedUnion('kind', [
   common.extend({ kind: z.literal('unfinished') }),
-  common.extend({ kind: z.literal('manifest'), dump: facts, journal: facts, gone: size }),
+  common.extend({
+    kind: z.literal('manifest'),
+    dump: facts,
+    journal: facts,
+    gone: size,
+    // Required files of active rows that live storage lacked. Written only when there are any,
+    // so a whole set stays readable by releases that do not know the field, and an incomplete
+    // one is refused by them instead of restored as if whole.
+    absent: z.array(z.string().refine(isUpload)).min(1).optional(),
+  }),
 ]);
 export type Entry = z.infer<typeof entry>;
 export type List = z.infer<typeof schema>;
@@ -72,11 +81,15 @@ export function unfinished(id: string, location: List['location'], entries: Entr
 function validate(value: unknown, encrypted: boolean): List {
   const list = schema.parse(value);
   const bucket = list.location === 'bucket';
+  const keys = new Set(list.entries.map((e) => e.key));
+  const absent = list.kind === 'manifest' ? (list.absent ?? []) : [];
   if (
+    new Set(absent).size !== absent.length ||
+    absent.some((key) => keys.has(key)) ||
     (bucket && !encrypted) ||
     list.count !== list.entries.length ||
     list.bytes !== list.entries.reduce((sum, e) => sum + e.bytes, 0) ||
-    new Set(list.entries.map((e) => e.key)).size !== list.count ||
+    keys.size !== list.count ||
     new Set(list.entries.map((e) => e.copy)).size !== list.count ||
     list.entries.some((e) => bucket !== !!e.versionId || e.versionId === 'null')
   )

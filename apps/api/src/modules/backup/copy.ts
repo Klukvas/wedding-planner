@@ -27,6 +27,9 @@ interface Pass {
   codec: Codec;
   previous: AsyncIterable<List> | List[];
   entries: Entry[];
+  // Keys of active rows. One that live storage does not list keeps its earlier copy, so a false
+  // "not found" never leaves the last copy unreferenced. Removed rows are never carried.
+  wanted?: Set<string>;
   signal: AbortSignal;
   clock?: () => Date;
 }
@@ -39,6 +42,7 @@ export async function copyPass({
   codec,
   previous,
   entries,
+  wanted = new Set(),
   signal,
   clock = () => new Date(),
 }: Pass) {
@@ -66,7 +70,9 @@ export async function copyPass({
     const e = entries[i]!;
     if (await intact(e)) done.add(e.key);
     else {
-      if (copies.location !== 'local' || !sizes.has(e.key)) throw new Error();
+      // A carried local copy damaged since the first pass leaves its key absent, not unreadable.
+      if (copies.location !== 'local' || !(sizes.has(e.key) || wanted.has(e.key)))
+        throw new Error();
       entries[i] = entries.at(-1)!;
       entries.pop();
     }
@@ -78,7 +84,13 @@ export async function copyPass({
   for await (const list of previous) {
     if (list.location !== copies.location) continue;
     for (const e of list.entries) {
-      if (done.has(e.key) || e.bytes !== sizes.get(e.key) || !reusable(e, now) || !exists(e))
+      const size = sizes.get(e.key);
+      if (
+        done.has(e.key) ||
+        (size === undefined ? !wanted.has(e.key) : e.bytes !== size) ||
+        !reusable(e, now) ||
+        !exists(e)
+      )
         continue;
       const other = candidates.get(e.key);
       if (!other || e.storedAt > other.storedAt) candidates.set(e.key, e);
@@ -86,6 +98,11 @@ export async function copyPass({
   }
   const pending = new Map<string, number>();
   let remaining = 0;
+  for (const [key, match] of candidates) {
+    if (sizes.has(key)) continue;
+    signal.throwIfAborted();
+    if (await intact(match)) entries.push(match);
+  }
   for (const [key, bytes] of sizes) {
     if (done.has(key)) continue;
     signal.throwIfAborted();
@@ -116,4 +133,6 @@ export async function copyPass({
     }
     remaining -= bytes + codec.overhead;
   }
+  // Both passes report every kept copy whose live file was missing, including the first pass's.
+  return entries.filter((e) => !sizes.has(e.key) && wanted.has(e.key)).map((e) => e.key);
 }

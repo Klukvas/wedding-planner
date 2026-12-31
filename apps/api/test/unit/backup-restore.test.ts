@@ -13,7 +13,7 @@ import {
   unfinished,
   type Manifest,
 } from '../../src/modules/backup/format.js';
-import { missingCopies, recover, restore } from '../../src/modules/backup/restore.js';
+import { AbsentFiles, missingCopies, recover, restore } from '../../src/modules/backup/restore.js';
 import { FsStorage } from '../../src/providers/storage/fs.js';
 
 const key = 'weddings/w/site/p/480.avif';
@@ -83,6 +83,20 @@ it('never infers absence on listing failure and never overwrites an existing var
   expect((await run()).count).toBe(0);
   expect(await storage.get(key)).toEqual(data);
   expect(await readFile(log(), 'utf8')).toBe('');
+});
+
+it('restores a set that names absent files only when missing files are allowed', async () => {
+  await copies.put(entry, body);
+  const incomplete = { ...manifest, absent: ['weddings/w/site/p/600.avif'] };
+  const attempt = (allowMissing: boolean) =>
+    restore({ db, root, copies, codec, manifest: incomplete, storage, allowMissing });
+  await expect(attempt(false)).rejects.toThrow(AbsentFiles);
+  await expect(readFile(log())).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await storage.list()).toEqual([]);
+  expect(await attempt(true)).toMatchObject({ count: 1, missing: 0, absent: 1 });
+  expect(await storage.get(key)).toEqual(data);
+  await rm(log());
+  expect(await run()).toMatchObject({ count: 0, absent: 0 });
 });
 
 it('does not let allow-missing bypass authentication, even during rehearsal', async () => {

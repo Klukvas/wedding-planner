@@ -221,6 +221,17 @@ async function run(app) {
     await files.put(key, Buffer.from(original, 'base64'), 'image/avif');
     return true;
   }
+  // A new picture whose largest AVIF never reached storage: no earlier set holds a copy.
+  if (command === 'fresh') {
+    const row = await picture(weddingId, 'fresh', '#335577');
+    const key = row.storageKey.replace(/webp$/, 'avif');
+    await files.delete(key);
+    return { key };
+  }
+  if (command === 'remove-fresh') {
+    await media.remove(await db.storedFile.findFirstOrThrow({ where: { originalName: 'fresh' } }));
+    return true;
+  }
   if (command === 'lose-export') {
     await files.delete(exported);
     return true;

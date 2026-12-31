@@ -269,6 +269,8 @@ if [ -n "$bucket" ] && [ -z "$key" ]; then
   die "BACKUP_KEY_FILE is required with BACKUP_S3_BUCKET: no plain dump leaves this server"
 fi
 
+# Each night repeats the warning until the rows and the files agree again.
+absent_help='After a restore of an older dump, restore the newer full set. Otherwise remove or upload again the photo, contract or logo in the application. See README'
 limit=18000
 [ -z "$installing" ] || limit=900
 file_deadline=$(($(date +%s) + limit))
@@ -292,6 +294,11 @@ copy_files() {
     }
   if [ "$status" = 24 ]; then
     warn 'an earlier file list could not be read. Skipped it for reuse'
+    status=0
+  fi
+  # The list is written: the named files kept the copies of an earlier set.
+  if [ "$status" = 28 ]; then
+    warn "live storage lacks the files named above. Their earlier copies were kept. $absent_help"
     status=0
   fi
   case $status in
@@ -339,7 +346,7 @@ first_pass() {
 }
 
 finish_files() {
-  local db_facts journal_facts db_bytes db_hash journal_bytes journal_hash
+  local db_facts journal_facts db_bytes db_hash journal_bytes journal_hash status=0 source_status=0
   copy_files --second || return $?
   db_facts=$(archive_facts "$dump") && journal_facts=$(archive_facts "$journal") || return 1
   read -r db_bytes db_hash <<<"$db_facts"
@@ -351,7 +358,10 @@ finish_files() {
     frames "$key" "$unfinished" &&
       plain "$dump" | compose exec -T postgres pg_restore --data-only --table=StoredFile -f -
   } 2>/dev/null | file_cli finish "$stamp" "$db_bytes" "$db_hash" "$journal_bytes" "$journal_hash" "$file_deadline" \
-    | cat 2>/dev/null >"$manifest.partial" || return $?
+    | cat 2>/dev/null >"$manifest.partial" || status=$? source_status=${PIPESTATUS[0]}
+  # 28: the worker wrote a set that names its absent files. Anything else written is not a set.
+  if [ "$status" = 28 ] && [ "$source_status" != 0 ]; then return 1; fi
+  if [ "$status" != 0 ] && [ "$status" != 28 ]; then return "$status"; fi
   # Do not publish a set if we already know we cannot account for the retained lists.
   if ! list_backup_directory "$directory"; then
     listing_failed=yes
@@ -359,6 +369,9 @@ finish_files() {
   fi
   [ -s "$manifest.partial" ] && mv -T "$manifest.partial" "$manifest" 2>/dev/null || return 1
   rm -f "$unfinished" 2>/dev/null || warn 'could not remove the unfinished file list'
+  if [ "$status" = 28 ]; then
+    warn "the file set lacks the required files named above. A restore from it needs --allow-missing-files. $absent_help"
+  fi
 }
 
 # A cancelled read may have reached neither the worker's error handler nor its final report.
