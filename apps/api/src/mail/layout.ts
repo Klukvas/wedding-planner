@@ -27,23 +27,25 @@ const escape = (value: string) =>
 const SERIF = "Georgia, 'Times New Roman', Times, serif";
 
 // Direction 1 of design/system.md.
+const BURGUNDY = '#6D2A3C';
+const BURGUNDY_DARK = '#9A4A62';
 const LIGHT = {
-  bg: '#F4F0E7',
-  paper: '#FAF7EF',
-  ink: '#22201C',
-  soft: '#46423A',
-  muted: '#68635A',
-  rule: '#CBC3B0',
-  onInk: '#FCFAF5',
+  bg: '#F6F6F6',
+  paper: '#FFFFFF',
+  ink: '#1F1F1F',
+  soft: '#444444',
+  muted: '#636363',
+  rule: '#C6C6C6',
+  onInk: '#FFFFFF',
 };
 const DARK = {
-  bg: '#181613',
-  paper: '#23201C',
-  ink: '#F1ECDF',
-  soft: '#D8D1C2',
-  muted: '#ACA596',
-  rule: '#4A453B',
-  onInk: '#1B1916',
+  bg: '#121212',
+  paper: '#1F1F1F',
+  ink: '#F6F6F6',
+  soft: '#C6C6C6',
+  muted: '#A6A6A6',
+  rule: '#444444',
+  onInk: '#FFFFFF',
 };
 
 // Only a refinement: the inline light colours stand on their own where style blocks are dropped.
@@ -55,7 +57,7 @@ const DARK_STYLES = `:root{color-scheme:light dark;supported-color-schemes:light
 .wp-ink{color:${DARK.ink}!important}
 .wp-soft{color:${DARK.soft}!important}
 .wp-muted{color:${DARK.muted}!important}
-.wp-button{background:${DARK.ink}!important}
+.wp-button{background:${BURGUNDY_DARK}!important}
 .wp-button a{color:${DARK.onInk}!important}
 }
 @media (max-width:480px){.wp-pad{padding:36px 22px!important}.wp-title{font-size:30px!important}}`;
@@ -85,7 +87,7 @@ export function renderEmail(content: EmailContent): { html: string; text: string
   const button = action
     ? table(
         'align="center" style="margin:28px auto 22px"',
-        `<tr><td class="wp-button" align="center" bgcolor="${LIGHT.ink}" style="background:${LIGHT.ink};border-radius:4px"><a href="${escape(action.url)}" style="display:inline-block;padding:15px 34px;font-family:${SERIF};font-size:16px;color:${LIGHT.onInk};text-decoration:none">${escape(action.label)}</a></td></tr>`,
+        `<tr><td class="wp-button" align="center" bgcolor="${BURGUNDY}" style="background:${BURGUNDY};border-radius:4px"><a href="${escape(action.url)}" style="display:inline-block;padding:15px 34px;font-family:${SERIF};font-size:16px;color:${LIGHT.onInk};text-decoration:none">${escape(action.label)}</a></td></tr>`,
       ) +
       paragraph(layout.fallbackLink, 'muted', 13) +
       `<p style="margin:0 0 14px;font-family:${SERIF};font-size:13px;line-height:1.5;word-break:break-all"><a class="wp-muted" href="${escape(action.url)}" style="color:${LIGHT.muted}">${escape(action.url)}</a></p>`
