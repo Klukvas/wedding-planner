@@ -436,9 +436,11 @@ describe('after a restore', () => {
     expect(await under(stray('exports/'))).toHaveLength(1);
     expect(await under(stray('site/x/'))).toHaveLength(1);
     expect(await storage.exists('journal/deletions.jsonl')).toBe(true);
+    // The application never stores an empty journal, and later reads refuse one.
+    await storage.delete('journal/deletions.jsonl');
   });
 
-  it.each(['delete', 'put'] as const)(
+  it.each(['delete', 'putIfVersion'] as const)(
     'finishes the database before saying that the storage refused to %s',
     async (refused) => {
       const f = await paidWedding();
@@ -466,7 +468,7 @@ describe('after a restore', () => {
       await t.app.get(DeletionJournal).sync();
       await t.db.deletionRequest.delete({ where: { id: entry.id } });
       // A request made since, which the journal does not have yet.
-      if (refused === 'put') {
+      if (refused === 'putIfVersion') {
         await t.db.deletionRequest.create({
           data: { kind: 'wedding', weddingId: f.weddingId, executeAt: later(DAY) },
         });

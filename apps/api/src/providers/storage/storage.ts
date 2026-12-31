@@ -8,6 +8,37 @@ export interface StorageProvider {
   deletePrefix(prefix: string, signal?: AbortSignal): Promise<void>;
   /** Every key under "prefix/", or every key there is. */
   list(prefix?: string, signal?: AbortSignal): Promise<string[]>;
+  /**
+   * The object with its version, or null only once its absence is proven. An empty object is an
+   * error: for the deletion journal, whose writers never store one, it can only be a bad answer.
+   */
+  readVersioned(key: string, signal?: AbortSignal): Promise<Versioned | null>;
+  /**
+   * Replaces only the version that was read; with null, writes only where nothing is stored.
+   * Throws StorageConflict when another writer came first.
+   */
+  putIfVersion(
+    key: string,
+    data: Buffer,
+    contentType: string,
+    version: string | null,
+    signal?: AbortSignal,
+  ): Promise<void>;
+}
+
+export interface Versioned {
+  data: Buffer;
+  version: string;
+}
+
+/** The object changed since it was read: read again, merge again, write again. */
+export class StorageConflict extends Error {
+  override name = 'StorageConflict';
+}
+
+/** Without honoured conditions two writers can silently undo each other. */
+export class ConditionalWritesIgnored extends Error {
+  override name = 'ConditionalWritesIgnored';
 }
 
 export const STORAGE = Symbol('STORAGE');

@@ -1,10 +1,12 @@
 /** No storage call, and no scheduled scan, may wait for ever. */
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { createServer, type Server, type ServerResponse, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import type { Db } from '@wp/db';
 import { afterEach, describe, expect, it } from 'vitest';
 import { backupBucket } from '../../src/modules/backup/bucket.js';
 import { Local } from '../../src/modules/backup/copies.js';
@@ -14,9 +16,10 @@ import { checkLiveJournal, liveSnapshot } from '../../src/modules/backup/journal
 import { sourceSizes, storage as liveStorage } from '../../src/modules/backup/source.js';
 import { createLogger } from '../../src/common/logger.js';
 import { CronRegistry } from '../../src/infra/cron-registry.js';
+import { DeletionJournal, JOURNAL_KEY, parseJournal } from '../../src/modules/privacy/journal.js';
 import { FsStorage } from '../../src/providers/storage/fs.js';
 import { S3Storage } from '../../src/providers/storage/s3.js';
-import type { StorageProvider } from '../../src/providers/storage/storage.js';
+import { StorageConflict, type StorageProvider } from '../../src/providers/storage/storage.js';
 
 const servers: Server[] = [];
 const dirs: string[] = [];
@@ -158,6 +161,59 @@ describe('the file storage', () => {
     dirs.push(root);
     return new FsStorage(root);
   }
+
+  async function locked(age = 0) {
+    const root = await mkdtemp(join(tmpdir(), 'wp-fs-'));
+    dirs.push(root);
+    const lock = join(root, 'j', 'a.lock');
+    await mkdir(join(root, 'j'));
+    await writeFile(lock, 'another writer');
+    const then = (Date.now() - age) / 1000;
+    await utimes(lock, then, then);
+    return { storage: new FsStorage(root), lock };
+  }
+
+  it('replaces only the version that was read', async () => {
+    const storage = await files();
+    expect(await storage.readVersioned('j/a')).toBeNull();
+    await storage.putIfVersion('j/a', Buffer.from('1'), 't', null);
+    await expect(storage.putIfVersion('j/a', Buffer.from('2'), 't', null)).rejects.toBeInstanceOf(
+      StorageConflict,
+    );
+    const first = await storage.readVersioned('j/a');
+    await storage.putIfVersion('j/a', Buffer.from('2'), 't', first!.version);
+    await expect(
+      storage.putIfVersion('j/a', Buffer.from('3'), 't', first!.version),
+    ).rejects.toBeInstanceOf(StorageConflict);
+    expect(await storage.get('j/a')).toEqual(Buffer.from('2'));
+    expect(await storage.list()).toEqual(['j/a']);
+  });
+
+  it('takes an empty file for a failed read', async () => {
+    const storage = await files();
+    await storage.put('j/a', Buffer.alloc(0), 't');
+    await expect(storage.readVersioned('j/a')).rejects.toThrow('empty');
+  });
+
+  it('waits while another writer holds the lock', async () => {
+    const { storage, lock } = await locked();
+    let written = false;
+    const write = storage.putIfVersion('j/a', Buffer.from('1'), 't', null).then(() => {
+      written = true;
+    });
+    await sleep(300);
+    expect(written).toBe(false);
+    await rm(lock);
+    await write;
+    expect(await storage.list()).toEqual(['j/a']);
+  });
+
+  it('breaks a lock left by a writer that was killed', async () => {
+    const { storage } = await locked(10 * 60_000);
+    await storage.putIfVersion('j/a', Buffer.from('1'), 't', null);
+    expect(await storage.get('j/a')).toEqual(Buffer.from('1'));
+    expect(await storage.list()).toEqual(['j/a']);
+  });
 
   it('writes nothing for a caller that gave up', async () => {
     const storage = await files();
@@ -453,4 +509,148 @@ it('checks chunked pinned bytes against the manifest and authenticates the copy'
   body[0] = body[0]! ^ 1;
   const damaged = await bucket.get(entry);
   expect(() => codec.unpack(entry, damaged)).toThrow();
+});
+
+interface Bucket {
+  objects: Map<string, { body: Buffer; etag: string }>;
+  puts: string[];
+}
+
+/** One bucket that keeps ETags and honours write conditions, unless told otherwise. */
+async function versioned(
+  faults: { get?: Answer[]; ignoreConditions?: boolean; putStatus?: number } = {},
+) {
+  const bucket: Bucket = { objects: new Map(), puts: [] };
+  let serial = 0;
+  const server = createServer((request, response) => {
+    const chunks: Buffer[] = [];
+    request.on('data', (chunk: Buffer) => chunks.push(chunk));
+    request.on('end', () => {
+      const path = new URL(request.url!, 'http://s3').pathname;
+      const key = decodeURIComponent(path.replace(/^\/b\//, ''));
+      const stored = bucket.objects.get(key);
+      const fail = (status: number, code: string) => {
+        response.writeHead(status, { 'content-type': 'application/xml' });
+        response.end(`<Error><Code>${code}</Code></Error>`);
+      };
+      if (request.method === 'GET') {
+        const fault = faults.get?.shift();
+        if (fault) return fault(request, response);
+        if (!stored) return fail(404, 'NoSuchKey');
+        response.writeHead(200, { etag: stored.etag, 'content-length': stored.body.length });
+        return response.end(stored.body);
+      }
+      bucket.puts.push(key);
+      if (faults.putStatus) return fail(faults.putStatus, 'NotImplemented');
+      const match = request.headers['if-match'];
+      if (!faults.ignoreConditions) {
+        if (request.headers['if-none-match'] === '*' && stored)
+          return fail(412, 'PreconditionFailed');
+        if (match && !stored) return fail(404, 'NoSuchKey');
+        if (match && match !== stored!.etag) return fail(412, 'PreconditionFailed');
+      }
+      const etag = `"${++serial}"`;
+      bucket.objects.set(key, { body: Buffer.concat(chunks), etag });
+      response.writeHead(200, { etag });
+      response.end();
+    });
+  });
+  servers.push(server);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const storage = new S3Storage({
+    endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    region: 'us-east-1',
+    bucket: 'b',
+    accessKeyId: 'k',
+    secretAccessKey: 's',
+    forcePathStyle: true,
+    createMissingBucket: false,
+    timeoutMs: 3000,
+  });
+  return { bucket, journal: new DeletionJournal({} as Db, storage) };
+}
+
+describe('the deletion journal on S3', () => {
+  const at = '2030-01-01T00:00:00.000Z';
+  const line = (id: string) =>
+    JSON.stringify({ id, kind: 'wedding', weddingId: id, requestedAt: at, executeAt: at }) + '\n';
+  const entry = (id: string) => parseJournal(line(id));
+  const stored = (bucket: Bucket) =>
+    parseJournal(bucket.objects.get(JOURNAL_KEY)?.body.toString() ?? '').map((e) => e.id);
+  const keep = (bucket: Bucket, id: string) =>
+    bucket.objects.set(JOURNAL_KEY, { body: Buffer.from(line(id)), etag: '"0"' });
+  const answer =
+    (status: number, body: string): Answer =>
+    (_request, response) => {
+      response.writeHead(status);
+      response.end(body);
+    };
+  const journalWrites = (bucket: Bucket) => bucket.puts.filter((key) => key === JOURNAL_KEY);
+
+  it('keeps a stored entry when one read wrongly answers that the journal is missing', async () => {
+    const { bucket, journal } = await versioned({
+      get: [answer(404, '<Error><Code>NoSuchKey</Code></Error>')],
+    });
+    keep(bucket, 'a');
+    await journal.merge(entry('b'));
+    expect(stored(bucket)).toEqual(['a', 'b']);
+  });
+
+  it.each([
+    ['NoSuchKey with status 403', answer(403, '<Error><Code>NoSuchKey</Code></Error>')],
+    ['an empty answer', answer(200, '')],
+  ])('writes nothing after %s', async (_case, fault) => {
+    const { bucket, journal } = await versioned({ get: [fault] });
+    keep(bucket, 'a');
+    await expect(journal.merge(entry('b'))).rejects.toThrow();
+    expect(journalWrites(bucket)).toEqual([]);
+    expect(stored(bucket)).toEqual(['a']);
+  });
+
+  it('writes nothing after an answer without a version', async () => {
+    const { bucket, journal } = await versioned({
+      get: [
+        (_request, response) => {
+          response.writeHead(200, { 'content-length': Buffer.byteLength(line('a')) });
+          response.end(line('a'));
+        },
+      ],
+    });
+    keep(bucket, 'a');
+    await expect(journal.merge(entry('b'))).rejects.toThrow();
+    expect(journalWrites(bucket)).toEqual([]);
+  });
+
+  it('checks once that a second create is refused, then writes on conditions', async () => {
+    const { bucket, journal } = await versioned();
+    await journal.merge(entry('a'));
+    await journal.merge(entry('b'));
+    expect(bucket.puts).toEqual([
+      'journal/conditional-check',
+      'journal/conditional-check',
+      JOURNAL_KEY,
+      JOURNAL_KEY,
+    ]);
+    expect(stored(bucket)).toEqual(['a', 'b']);
+  });
+
+  it('takes a refusal over an earlier check object as proof', async () => {
+    const { bucket, journal } = await versioned();
+    bucket.objects.set('journal/conditional-check', { body: Buffer.from('1'), etag: '"0"' });
+    await journal.merge(entry('a'));
+    expect(bucket.puts).toEqual(['journal/conditional-check', JOURNAL_KEY]);
+  });
+
+  it.each([
+    ['ignores conditions', { ignoreConditions: true }],
+    ['does not support them', { putStatus: 501 }],
+  ])('refuses to write the journal on storage that %s', async (_case, faults) => {
+    const { bucket, journal } = await versioned(faults);
+    keep(bucket, 'a');
+    await expect(journal.merge(entry('b'))).rejects.toMatchObject({
+      name: 'ConditionalWritesIgnored',
+    });
+    expect(journalWrites(bucket)).toEqual([]);
+    expect(stored(bucket)).toEqual(['a']);
+  });
 });
