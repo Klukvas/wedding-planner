@@ -39,7 +39,7 @@ Implementation target: semantic tokens in `apps/web/src/styles/tokens.css`. Comp
 | `--color-warn-soft` | `#FFE9AD` | warning background (only named warm tint in the interface) |
 | `--color-guide` | `#B3471F` | snap lines, distance hints |
 | `--color-hero` | `#CFDFE8` | marketing hero ground, link preview ground |
-| `--color-rose` | `#F7E6EA` | marketing band, current nav plate on dark menu |
+| `--color-rose` | `#F7E6EA` | FAQ band of the page for organisers, current nav plate on dark menu |
 | `--color-dark` | `#3A1420` | footer, sidebar, tab bar |
 | `--color-on-dark` | `#F6E4E9` | text on dark ground |
 | `--color-on-dark-muted` | `#D3B3BD` | muted on dark |

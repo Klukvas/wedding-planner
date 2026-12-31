@@ -163,7 +163,7 @@ export async function Abilities({ locale }: { locale: Locale }) {
     ),
   };
   return (
-    <Section tone="rose" labelledBy="can-title">
+    <Section tone="blue" labelledBy="can-title">
       <H2 id="can-title">{t('can.title')}</H2>
       <div className="mt-10 grid gap-10 lg:gap-14">
         {groups.map((group) => (
