@@ -21,6 +21,20 @@
   --color-accent: var(--inv-accent);
   --color-accent-soft-text: var(--inv-ink);
   --font-display: var(--inv-heading);
+  /*
+   * The product's roles (tokens.css) fall back to its burgundy, which is no colour of the card and
+   * can vanish on its paper. The utilities inline var(--palette-*), so setting them here redraws
+   * every control in the card's own pair: the main action in ink, links and the focus ring in the
+   * accent, a current item on the soft accent.
+   */
+  --palette-action: var(--color-text);
+  --palette-action-hover: var(--color-ink-hover);
+  --palette-action-active: var(--color-ink-active);
+  --palette-link: var(--color-accent);
+  --palette-nav: var(--color-text);
+  --palette-focus: var(--color-accent);
+  --palette-plate: var(--color-accent-soft);
+  --palette-plate-text: var(--color-accent-soft-text);
 
   min-height: inherit;
   max-width: 32.5rem;
