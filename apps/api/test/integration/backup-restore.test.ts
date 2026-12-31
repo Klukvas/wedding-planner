@@ -55,7 +55,8 @@ function cli(command: string, args: string[] = [], list?: Buffer, tail = '', cod
     },
   );
   expect(result.status, result.stderr.toString()).toBe(code);
-  if (code) expect(result.stdout.length).toBe(0);
+  // A set that names absent files is still written.
+  if (code && !(command === 'finish' && code === 28)) expect(result.stdout.length).toBe(0);
   return result.stdout;
 }
 
@@ -151,7 +152,7 @@ it('counts a vanished row only when no longer active and recovers either live st
   const avif = pictureRow.storageKey.replace('webp', 'avif');
   await storage.delete(avif);
   const missing = copy();
-  finish(missing, sql, 20);
+  expect(codec.decode(finish(missing, sql, 28))).toMatchObject({ gone: 0, absent: [avif] });
   await media.retire(pictureRow);
   expect(codec.decode(finish(missing, sql))).toMatchObject({ gone: 1 });
   const manifest = finish(full, sql);

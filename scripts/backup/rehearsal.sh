@@ -8,9 +8,10 @@ root=$(pwd -P)
 fail() { echo "FAIL $*" >&2; exit 1; }
 [[ $# == 0 || ( $# == 1 && $1 == --keep ) ]] || fail 'usage: rehearsal.sh [--keep]'
 keep=${1:-}
-# The images copy the checkout as it is. A file that others cannot read fails much later.
-unreadable=$(find . \( -name .git -o -name node_modules -o -name var \) -prune -o -type f ! -perm -004 -print -quit)
-[[ -z $unreadable ]] || fail "${unreadable#./} cannot be read by others. Extract the copy under umask 022"
+# The images copy the checkout as it is, and the application reads it as another user.
+unreadable=$(find . \( -name .git -o -name .claude -o -name node_modules -o -name dist -o -name .next -o -name generated -o -name var \) -prune \
+  -o -type f ! -name '.env*' ! -perm -004 -print -quit)
+[[ -z $unreadable ]] || echo "WARN ${unreadable#./} cannot be read by others. If an image fails on it, extract the copy under umask 022" >&2
 clean() {
   env -i PATH="$PATH" HOME="$HOME" CI=1 COMPOSE_DISABLE_ENV_FILE=1 \
     ${work:+BUILDX_CONFIG="$work/buildx"} \

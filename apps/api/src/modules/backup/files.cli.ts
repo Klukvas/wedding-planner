@@ -105,8 +105,9 @@ async function checkCopies(list: Manifest, codec: Codec) {
   }
   if (missing.size && list.location === 'bucket' && args[0] === '--journals')
     console.error('Missing S3 backup copy version');
-  if (missing.size && !allowMissing) throw new Error();
+  // Name absent files before failing on missing copies, so one log shows all the set lacks.
   if (list.absent && !allowMissing) nameKeys('Absent from live storage', list.absent);
+  if (missing.size && !allowMissing) throw new Error();
   absentFiles(list, allowMissing);
 }
 

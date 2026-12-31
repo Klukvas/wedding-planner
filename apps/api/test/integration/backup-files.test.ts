@@ -1,6 +1,16 @@
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, truncate } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  stat,
+  symlink,
+  truncate,
+} from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { buffer } from 'node:stream/consumers';
 import type { AddressInfo } from 'node:net';
@@ -643,6 +653,16 @@ async function missingFiles(storage: StorageProvider) {
   cli(check, [manifest], Buffer.alloc(0), 20);
   expect(stderr).toContain('Absent from live storage: ' + lost + '\n');
   cli([...check, '--allow-missing-files'], [manifest]);
+  if (list.location === 'local') {
+    // A set that also lost a copy still names its absent files.
+    const path = join(root, earlier.copy.slice(6));
+    await rename(path, path + '.aside');
+    cli(check, [manifest], Buffer.alloc(0), 20);
+    expect(stderr).toContain('"missing":1');
+    expect(stderr).toContain('Absent from live storage: ' + lost + '\n');
+    await rename(path + '.aside', path);
+    cli([...check, '--allow-missing-files'], [manifest]);
+  }
   cli(['restore', stamp, '--rehearsal'], [manifest], Buffer.alloc(0), 20);
   cli(['restore', stamp, '--rehearsal', '--allow-missing-files'], [manifest]);
   expect(stderr).toContain('"absent":1');
