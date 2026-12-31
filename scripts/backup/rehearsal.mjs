@@ -11,6 +11,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
@@ -183,11 +184,23 @@ async function snapshot() {
     db: createHash('sha256').update(rows.join('\n')).digest('hex'),
     files: await seed('hashes'),
     journals: names()
-      .filter((n) => n.startsWith('journal-'))
+      .filter((n) => n.startsWith('journal-') && n.endsWith('.jsonl'))
       .map((n) => read(backups + '/' + n)),
   };
 }
-async function same(before, newJournal = false) {
+// Only a restore that ends after the stop keeps the live journal it had read, whole and once.
+function keptJournal(before, expected) {
+  const found = names().filter((n) => n.startsWith('journal-') && !n.endsWith('.jsonl'));
+  assert.equal(found.length, expected ? 1 : 0, 'kept live journal');
+  if (!expected) return;
+  assert.match(found[0], /\.observed$/);
+  const sorted = (text) => text.trim().split('\n').sort();
+  const path = backups + '/' + found[0];
+  check(sorted(read(path)), sorted(before.journals.at(-1)), 'kept live journal is incomplete');
+  rmSync(path);
+}
+async function same(before, newJournal = false, stopped = false) {
+  keptJournal(before, stopped);
   const after = await snapshot();
   if (newJournal) check(after.journals.pop(), before.journals.at(-1), 'recovery journal');
   check(after.db, before.db, 'database changed');
@@ -309,7 +322,8 @@ async function scenario() {
   const kept = filter(selected, (k) => k.startsWith('weddings/kept/'));
   const missing = first.entries.filter((e) => e.key.includes(deleted));
   assert.equal(missing.length, 10);
-  assert.equal(Object.keys(changed).length, 22);
+  // On S3 the first journal write also leaves the object that proves conditional writes work.
+  assert.equal(Object.keys(changed).length, remote ? 23 : 22);
   assert.notEqual(
     changed['weddings/kept/contracts/original.pdf'].sha256,
     original['weddings/kept/contracts/original.pdf'].sha256,
@@ -405,7 +419,7 @@ async function scenario() {
       if (mode === 'damaged') writeFileSync(path, data);
       else renameSync(dir + '/saved', path);
       await health();
-      await same(live);
+      await same(live, false, mode === 'damaged');
       ok('1 refusal, 3 healthy services');
     }
   }
@@ -416,7 +430,7 @@ async function scenario() {
       assert.ok(existsSync(record));
       assert.match((await backup('recovery')).text, /"removed":[1-9]/);
     } else assert.match(output, /Terminated/);
-    await same(live, signal === 'SIGKILL');
+    await same(live, signal === 'SIGKILL', signal === 'SIGTERM');
     ok('previous database, 0 stray files');
   }
   begin('live restore after recovery');
