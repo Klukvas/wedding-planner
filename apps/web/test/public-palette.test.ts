@@ -7,10 +7,11 @@ import { contrast } from '../src/templates/theme.js';
 
 const read = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
 const sheet = read('styles/tokens.css');
+const staticBlock = sheet.match(/@theme static \{([\s\S]*?)\n\}/)?.[1] ?? '';
 
-/** Values of the static tokens, `--color-bg` → `#f4f0e7`. */
+/** Values of the static tokens, `--color-bg` → `#f6f6f6`. */
 const TOKENS = Object.fromEntries(
-  [...sheet.matchAll(/^\s*--color-([a-z-]+): (#[0-9a-f]{6});$/gm)].map((m) => [m[1], m[2]]),
+  [...staticBlock.matchAll(/^\s*--color-([a-z-]+): (#[0-9a-f]{6});$/gm)].map((m) => [m[1], m[2]!]),
 ) as Record<string, string>;
 const token = (name: string) => {
   const value = TOKENS[name];
@@ -18,36 +19,93 @@ const token = (name: string) => {
   return value;
 };
 
-/** Role → [token it falls back to, token the public scope sets]. */
+const NEUTRAL_KEYS = [
+  'bg',
+  'surface',
+  'surface-sunken',
+  'surface-group',
+  'paper',
+  'mat',
+  'canvas',
+  'canvas-dot',
+  'wall',
+  'table',
+  'table-line',
+  'text',
+  'text-secondary',
+  'text-muted',
+  'text-on-ink',
+  'ink-hover',
+  'ink-active',
+  'line',
+  'line-soft',
+  'line-strong',
+  'control',
+] as const;
+
+const channelSpread = (hex: string) => {
+  const channels = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return Math.max(...channels) - Math.min(...channels);
+};
+
+/** Role → burgundy token used as the default fallback. */
 const ROLES = {
-  action: ['text', 'burgundy'],
-  'action-hover': ['ink-hover', 'burgundy-light'],
-  'action-active': ['ink-active', 'burgundy-dark'],
-  link: ['accent', 'burgundy'],
-  nav: ['text', 'burgundy'],
-  focus: ['accent', 'burgundy'],
+  action: 'burgundy',
+  'action-hover': 'burgundy-light',
+  'action-active': 'burgundy-dark',
+  link: 'burgundy',
+  nav: 'burgundy',
+  focus: 'burgundy',
 } as const;
+
+const OLD_BEIGE = [
+  '#f4f0e7',
+  '#fcfaf5',
+  '#ece7da',
+  '#f7f4ec',
+  '#faf7ef',
+  '#e7e1d2',
+  '#eeeadf',
+  '#bdb6a4',
+  '#fbf9f3',
+  '#fffefa',
+  '#22201c',
+  '#46423a',
+  '#68635a',
+  '#e2dccd',
+  '#eee9dd',
+  '#cbc3b0',
+  '#8b8473',
+  '#8f8877',
+  '#38352f',
+  '#141310',
+  '#f4e2dc',
+  '#f2e7cc',
+  '#e5e8d9',
+] as const;
 
 describe('role tokens', () => {
   const scope = sheet.match(/\.palette-public \{([^}]*)\}/)?.[1] ?? '';
 
-  it.each(Object.entries(ROLES))(
-    '%s keeps today’s token outside the public scope',
-    (role, [old]) => {
-      expect(sheet).toContain(`--color-${role}: var(--palette-${role}, var(--color-${old}));`);
-    },
-  );
+  it.each(Object.entries(ROLES))('%s defaults to burgundy', (role, burgundy) => {
+    expect(sheet).toContain(`--color-${role}: var(--palette-${role}, var(--color-${burgundy}));`);
+  });
 
-  it.each(Object.entries(ROLES))('%s is burgundy inside the public scope', (role, [, burgundy]) => {
+  it.each(Object.entries(ROLES))('%s stays burgundy inside the public scope', (role, burgundy) => {
     expect(scope).toContain(`--palette-${role}: var(--color-${burgundy});`);
   });
 
-  it('keeps today’s values and moss as the accent', () => {
-    expect(token('text')).toBe('#22201c');
-    expect(token('ink-hover')).toBe('#38352f');
-    expect(token('ink-active')).toBe('#141310');
+  it('overrides roles on guest pages and portaled controls', () => {
+    expect(sheet).toMatch(
+      /\[data-guest\],\s*:root:has\(\[data-guest\]\)\s*\{[\s\S]*--palette-link: var\(--color-accent\);/,
+    );
+  });
+
+  it('keeps measured neutrals and moss as the accent', () => {
+    expect(token('bg')).toBe('#f6f6f6');
+    expect(token('text')).toBe('#1f1f1f');
     expect(token('accent')).toBe('#47573b');
-    expect(scope).not.toMatch(/--color-accent/);
+    expect(scope).toContain('--color-bg: #ffffff');
   });
 
   it('names each burgundy once', () => {
@@ -58,6 +116,12 @@ describe('role tokens', () => {
 
   it('draws the focus ring with the focus role', () => {
     expect(read('styles/base.css')).toMatch(/outline: 2px solid --theme\(--color-focus\);/);
+  });
+});
+
+describe('neutral tokens', () => {
+  it.each(NEUTRAL_KEYS)('%s has channels at most 3 apart', (name) => {
+    expect(channelSpread(token(name))).toBeLessThanOrEqual(3);
   });
 });
 
@@ -97,6 +161,48 @@ it('leaves no blue ground or cold greys on the first screen', () => {
   expect(read('components/landing/page-shell.tsx')).not.toMatch(/hero\.module|\.ground/);
 });
 
+const repoRoot = new URL('../../../', import.meta.url).pathname;
+const toRgbText = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return [`${r} ${g} ${b}`, `${r}, ${g}, ${b}`];
+};
+const OLD_BEIGE_MARKERS = [...OLD_BEIGE, ...OLD_BEIGE.flatMap((hex) => toRgbText(hex))] as const;
+
+it('leaves old beige values only in invitation templates and envelope letter paper', () => {
+  const webSrc = join(repoRoot, 'apps/web/src');
+  const templatesRoot = join(webSrc, 'templates');
+  const siteTemplates = join(repoRoot, 'packages/core/src/site/templates.ts');
+  const heroCss = join(webSrc, 'components/landing/hero.module.css');
+  const scanRoots = [
+    webSrc,
+    join(repoRoot, 'apps/api/src/mail'),
+    join(repoRoot, 'packages/core/src/brand'),
+  ];
+  const hits: string[] = [];
+  const allowFile = (path: string) =>
+    path === siteTemplates ||
+    path === heroCss ||
+    path.startsWith(templatesRoot + '/') ||
+    path === templatesRoot;
+  const walk = (dir: string, inTemplates: boolean) => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      const templates = inTemplates || path.startsWith(templatesRoot);
+      if (statSync(path).isDirectory()) walk(path, templates);
+      else if (!/\.(ts|tsx|css|svg)$/i.test(name)) continue;
+      else if (allowFile(path) || templates) continue;
+      else {
+        const text = readFileSync(path, 'utf8').toLowerCase();
+        for (const marker of OLD_BEIGE_MARKERS) {
+          if (text.includes(marker)) hits.push(`${path.slice(repoRoot.length)}: ${marker}`);
+        }
+      }
+    }
+  };
+  for (const root of scanRoots) walk(root, root === templatesRoot);
+  expect(hits).toEqual([]);
+});
+
 describe('public scope', () => {
   it('wraps every page of the shell', () => {
     expect(read('components/landing/page-shell.tsx')).toContain(
@@ -104,7 +210,7 @@ describe('public scope', () => {
     );
   });
 
-  it('is set by no other file, so the cabinet, guest pages and invitations keep ink and moss', () => {
+  it('is set by no other file, so guest pages and invitations keep their overrides', () => {
     const files: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {

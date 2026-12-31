@@ -2,9 +2,9 @@
 
 /** Light surfaces of apps/web/src/styles/tokens.css an accent is drawn on; a test pins them. */
 export const ACCENT_SURFACES = {
-  bg: '#f4f0e7',
-  surface: '#fcfaf5',
-  paper: '#faf7ef',
+  bg: '#f6f6f6',
+  surface: '#ffffff',
+  paper: '#ffffff',
 } as const;
 export type AccentSurface = keyof typeof ACCENT_SURFACES;
 

@@ -4,38 +4,38 @@
  */
 @theme static {
   --color-*: initial;
-  --color-bg: #f4f0e7;
-  --color-surface: #fcfaf5;
-  --color-surface-sunken: #ece7da;
-  --color-surface-group: #f7f4ec;
-  --color-paper: #faf7ef;
-  --color-mat: #e7e1d2;
-  --color-canvas: #eeeadf;
-  --color-canvas-dot: #bdb6a4;
-  --color-wall: #fbf9f3;
-  --color-table: #fffefa;
-  --color-table-line: #8f8877;
-  --color-text: #22201c;
-  --color-text-secondary: #46423a;
-  --color-text-muted: #68635a;
-  --color-text-on-ink: #fcfaf5;
-  --color-ink-hover: #38352f;
-  --color-ink-active: #141310;
-  --color-line: #e2dccd;
-  --color-line-soft: #eee9dd;
-  --color-line-strong: #cbc3b0;
-  --color-control: #8b8473;
+  --color-bg: #f6f6f6;
+  --color-surface: #ffffff;
+  --color-surface-sunken: #ececec;
+  --color-surface-group: #fafafa;
+  --color-paper: #ffffff;
+  --color-mat: #ececec;
+  --color-canvas: #f0f0f0;
+  --color-canvas-dot: #bdbdbd;
+  --color-wall: #fbfbfb;
+  --color-table: #ffffff;
+  --color-table-line: #888888;
+  --color-text: #1f1f1f;
+  --color-text-secondary: #444444;
+  --color-text-muted: #636363;
+  --color-text-on-ink: #ffffff;
+  --color-ink-hover: #363636;
+  --color-ink-active: #121212;
+  --color-line: #e0e0e0;
+  --color-line-soft: #ececec;
+  --color-line-strong: #c6c6c6;
+  --color-control: #858585;
   --color-accent: #47573b;
-  --color-accent-soft: #e5e8d9;
+  --color-accent-soft: #d8e8d4;
   --color-accent-soft-text: #33422a;
   --color-danger: #95321f;
   --color-danger-hover: #7d2a1a;
-  --color-danger-soft: #f4e2dc;
+  --color-danger-soft: #fde5e0;
   --color-warn: #74500c;
-  --color-warn-soft: #f2e7cc;
+  --color-warn-soft: #fff0c8;
   --color-guide: #b3471f;
-  --color-scrim: rgb(34 32 28 / 0.4);
-  /* Burgundy of the public pages: the envelope and, inside .palette-public, the roles below. */
+  --color-scrim: rgb(31 31 31 / 0.4);
+  /* Burgundy of the public pages: the envelope and action roles below. */
   --color-burgundy: #6d2a3c;
   --color-burgundy-light: #7f3548;
   --color-burgundy-mid: #7a3245;
@@ -90,8 +90,8 @@
 
   --shadow-*: initial;
   --shadow-none: none;
-  --shadow-lift: 0 1px 2px rgb(34 32 28 / 0.06), 0 16px 40px -12px rgb(34 32 28 / 0.16);
-  --shadow-sheet: 0 -8px 24px -12px rgb(34 32 28 / 0.18);
+  --shadow-lift: 0 1px 2px rgb(31 31 31 / 0.06), 0 16px 40px -12px rgb(31 31 31 / 0.16);
+  --shadow-sheet: 0 -8px 24px -12px rgb(31 31 31 / 0.18);
 
   /* Under 900px is mobile, 900-1279 narrow desktop, 1280+ full. */
   --breakpoint-*: initial;
@@ -161,21 +161,32 @@
 }
 
 /*
- * Roles of the main action, links, navigation and focus. Inline, so that each one is resolved on
- * the element that uses it: without a palette it is today's token (a studio accent included),
- * inside .palette-public it is burgundy.
+ * Roles of the main action, links, navigation and focus. Burgundy is the product default; a studio
+ * accent or guest pages override through --palette-*.
  */
 @theme inline {
-  --color-action: var(--palette-action, var(--color-text));
-  --color-action-hover: var(--palette-action-hover, var(--color-ink-hover));
-  --color-action-active: var(--palette-action-active, var(--color-ink-active));
-  --color-link: var(--palette-link, var(--color-accent));
-  --color-nav: var(--palette-nav, var(--color-text));
-  --color-focus: var(--palette-focus, var(--color-accent));
+  --color-action: var(--palette-action, var(--color-burgundy));
+  --color-action-hover: var(--palette-action-hover, var(--color-burgundy-light));
+  --color-action-active: var(--palette-action-active, var(--color-burgundy-dark));
+  --color-link: var(--palette-link, var(--color-burgundy));
+  --color-nav: var(--palette-nav, var(--color-burgundy));
+  --color-focus: var(--palette-focus, var(--color-burgundy));
+}
+
+/* Guest tool pages: ink primary actions and moss links, neutral grounds. */
+[data-guest],
+:root:has([data-guest]) {
+  --palette-action: var(--color-text);
+  --palette-action-hover: var(--color-ink-hover);
+  --palette-action-active: var(--color-ink-active);
+  --palette-link: var(--color-accent);
+  --palette-nav: var(--color-text);
+  --palette-focus: var(--color-accent);
 }
 
 /* The product's public pages: home, studios, pricing and its own sign-in pages. */
 .palette-public {
+  --color-bg: #ffffff;
   --palette-action: var(--color-burgundy);
   --palette-action-hover: var(--color-burgundy-light);
   --palette-action-active: var(--color-burgundy-dark);

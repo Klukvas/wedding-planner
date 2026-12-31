@@ -53,7 +53,7 @@ export function BrandPreview({ brand, product }: { brand: PreviewBrand | null; p
       <figure className="min-w-0">
         <figcaption className="mb-2 text-small text-text-muted">{t('guestPage')}</figcaption>
         <div aria-hidden="true" className="mat rounded-l border border-line-strong p-4">
-          <div className="paper grid justify-items-center gap-2 px-4 py-6 text-center shadow-lift">
+          <div className="paper grid justify-items-center gap-2 border border-line px-4 py-6 text-center shadow-lift">
             {mark}
             <Sprig className="my-1 w-20" />
             <p className="font-display text-display-m">{t('couple')}</p>

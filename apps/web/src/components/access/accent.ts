@@ -19,6 +19,12 @@ export function accentVars(color: string | null): Record<string, string> {
     '--color-accent': hex,
     '--color-accent-soft': softAccent(hex),
     '--color-accent-soft-text': darker(hex),
+    '--palette-action': 'var(--color-text)',
+    '--palette-action-hover': 'var(--color-ink-hover)',
+    '--palette-action-active': 'var(--color-ink-active)',
+    '--palette-link': hex,
+    '--palette-nav': 'var(--color-text)',
+    '--palette-focus': hex,
   };
 }
 

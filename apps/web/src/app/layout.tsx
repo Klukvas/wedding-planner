@@ -19,7 +19,7 @@ export const viewport: Viewport = {
   initialScale: 1,
   // Lets the tab bar and sheets reach the screen edge and pad by the safe area themselves.
   viewportFit: 'cover',
-  themeColor: '#f4f0e7',
+  themeColor: '#f6f6f6',
 };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {

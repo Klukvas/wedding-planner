@@ -96,7 +96,7 @@
   outline: 1px solid var(--color-line-strong);
   /* WebKit leaves horizontal streaks when repainting a moving box shadow. */
   box-shadow: none;
-  filter: drop-shadow(0 8px 15px rgb(34 32 28 / 0.22));
+  filter: drop-shadow(0 8px 15px rgb(31 31 31 / 0.22));
 }
 
 .front {

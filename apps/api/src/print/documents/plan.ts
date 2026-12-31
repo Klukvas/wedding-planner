@@ -62,10 +62,10 @@ const LEGEND_TEXT = 2.4;
 const LEGEND_HEADING = 8.4;
 
 const FIXTURE_FILL: Partial<Record<Primitive['kind'] | string, string>> = {
-  stage: '#efeee9',
-  bar: '#efeee9',
+  stage: '#ececec',
+  bar: '#ececec',
   dance_floor: '#ffffff',
-  column: '#8b8473',
+  column: '#858585',
 };
 
 const fullName = (p: PersonName) => `${p.firstName} ${p.lastName ?? ''}`.trim();
