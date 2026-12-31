@@ -1,7 +1,7 @@
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, truncate } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { buffer } from 'node:stream/consumers';
 import type { AddressInfo } from 'node:net';
 import { promisify } from 'node:util';
@@ -16,8 +16,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { repoRoot } from '@wp/config/paths';
 import { testDatabaseUrl, testRedisUrl } from '@wp/config/runtime';
-import { AppError } from '@wp/core/errors';
-import { createDb } from '@wp/db';
+import { createDb, type Db } from '@wp/db';
 import sharp from 'sharp';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Codec, digest } from '../../src/modules/backup/format.js';
@@ -26,7 +25,12 @@ import { DeletionJournal, JOURNAL_KEY, parseJournal } from '../../src/modules/pr
 import { Replay, StorageUnconfirmed } from '../../src/modules/privacy/replay.js';
 import { SiteMedia } from '../../src/modules/site/media.service.js';
 import { BrandService } from '../../src/modules/studios/brand.service.js';
-import { STORAGE, type StorageProvider } from '../../src/providers/storage/storage.js';
+import { S3Storage } from '../../src/providers/storage/s3.js';
+import {
+  STORAGE,
+  StorageConflict,
+  type StorageProvider,
+} from '../../src/providers/storage/storage.js';
 import { couple } from './fixtures.js';
 import { buyFull } from './floor-fixtures.js';
 import { startTestApp, type TestApp } from './harness.js';
@@ -266,15 +270,32 @@ type Answer = 'complete' | 'not found' | 'empty';
 
 async function journalServer() {
   let stored: Buffer | undefined;
+  let version = 0;
+  let checked = false;
   let next: Answer = 'complete';
+  const refuse = (res: ServerResponse) => {
+    res.writeHead(412);
+    res.end('<Error><Code>PreconditionFailed</Code></Error>');
+  };
   const server = createServer(async (req, res) => {
     const body = await buffer(req);
     if (req.url!.includes('list-type')) {
       res.end('<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>');
+    } else if (req.url!.includes('journal/conditional-check')) {
+      if (checked) return refuse(res);
+      checked = true;
+      res.end();
     } else if (!req.url!.includes(JOURNAL_KEY)) {
       res.end(); // CreateBucket
     } else if (req.method === 'PUT') {
+      const match = req.headers['if-match'];
+      if (
+        stored ? req.headers['if-none-match'] === '*' || (match && match !== `"${version}"`) : match
+      )
+        return refuse(res);
       stored = body;
+      version += 1;
+      res.writeHead(200, { etag: `"${version}"` });
       res.end();
     } else {
       const answer = next;
@@ -282,7 +303,10 @@ async function journalServer() {
       if (!stored || answer === 'not found') {
         res.writeHead(404);
         res.end('<Error><Code>NoSuchKey</Code></Error>');
-      } else res.end(answer === 'empty' ? '' : stored);
+      } else {
+        res.writeHead(200, { etag: `"${version}"` });
+        res.end(answer === 'empty' ? '' : stored);
+      }
     }
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -358,23 +382,24 @@ it.each(['complete', 'empty', 'not found'] as const)(
       const before = await probe(['--backup']);
       expect(before).toEqual(original);
       server.once(answer);
+      if (answer === 'empty') {
+        // A read that is not whole stops the export before anything is written.
+        await expect(exportJournal()).rejects.toThrow();
+        expect(await storage.get(JOURNAL_KEY)).toEqual(original);
+        return;
+      }
+      // A missing answer for a stored journal ends in a refused create and a second read.
       const exported = await exportJournal();
       const ids = (data: Buffer) =>
         parseJournal(data.toString())
           .map((row) => row.id)
           .sort();
       const both = [first.id, other.id].sort();
-      const complete = answer === 'complete';
-      expect(ids(exported)).toEqual(complete ? both : [other.id]);
+      expect(ids(exported)).toEqual(both);
       expect(await storage.get(JOURNAL_KEY)).toEqual(exported);
       const empty = Buffer.alloc(0);
-      const union = await probe(
-        ['--export', '--backup'],
-        [empty, before, exported],
-        complete ? 0 : 26,
-      );
-      if (complete) expect(union).toEqual(empty);
-      else expect(ids(union)).toEqual(both);
+      const union = await probe(['--export', '--backup'], [empty, before, exported]);
+      expect(union).toEqual(empty);
 
       await probe(['--export'], [empty, exported]);
       const verified = cli(
@@ -429,12 +454,17 @@ for (const driver of ['fs', 's3']) {
         expect(await journal.read()).toMatchObject([entry]);
 
         // Change only the replay read. Sync reads the ordinary object.
+        const kept = await storage.get(JOURNAL_KEY);
         if (server) server.once(answer);
-        else if (answer === 'empty') vi.spyOn(storage, 'get').mockResolvedValueOnce(empty);
+        else if (answer === 'empty') await storage.put(JOURNAL_KEY, empty, 'application/x-ndjson');
         else if (answer === 'not found')
-          vi.spyOn(storage, 'get').mockRejectedValueOnce(new AppError('not_found'));
+          vi.spyOn(storage, 'readVersioned').mockResolvedValueOnce(null);
         const complete = answer === 'complete';
-        expect((await t.app.get(Replay).run()).executed).toBe(complete ? 1 : 0);
+        if (answer === 'empty') {
+          // A read that is not whole stops the replay at once.
+          await expect(t.app.get(Replay).run()).rejects.toThrow();
+          if (!server) await storage.put(JOURNAL_KEY, kept, 'application/x-ndjson');
+        } else expect((await t.app.get(Replay).run()).executed).toBe(complete ? 1 : 0);
         expect(await journal.read()).toMatchObject([entry]);
         expect(await t.db.wedding.count({ where: { id: weddingId } })).toBe(complete ? 0 : 1);
         cli(['verify-replay'], [verified], empty, complete ? 0 : 23, empty);
@@ -468,7 +498,7 @@ it.each([true, false])(
       }) + '\n',
     );
     await t.app.get(DeletionJournal).merge(parseJournal(verified.toString()));
-    if (!match) vi.spyOn(storage, 'get').mockResolvedValueOnce(Buffer.alloc(0));
+    if (!match) vi.spyOn(storage, 'readVersioned').mockResolvedValueOnce(null);
     vi.spyOn(storage, 'deletePrefix').mockRejectedValue(new Error('unconfirmed'));
     try {
       await expect(t.app.get(Replay).run()).rejects.toThrow(StorageUnconfirmed);
@@ -649,4 +679,69 @@ it.skipIf(!endpoint || !accessKeyId || !secretAccessKey)(
     }
   },
   90000,
+);
+
+it.skipIf(!endpoint || !accessKeyId || !secretAccessKey)(
+  'writes the deletion journal on conditions a disposable MinIO honours',
+  async () => {
+    const client = new S3Client({
+      region: 'us-east-1',
+      endpoint,
+      forcePathStyle: true,
+      credentials: { accessKeyId: accessKeyId!, secretAccessKey: secretAccessKey! },
+    });
+    const bucket = randomUUID();
+    const live = () =>
+      new S3Storage({
+        endpoint,
+        region: 'us-east-1',
+        bucket,
+        accessKeyId: accessKeyId!,
+        secretAccessKey: secretAccessKey!,
+        forcePathStyle: true,
+        createMissingBucket: false,
+      });
+    try {
+      await client.send(new CreateBucketCommand({ Bucket: bucket }));
+      const storage = live();
+      const key = 'journal/test.jsonl';
+      const write = (data: string, version: string | null) =>
+        storage.putIfVersion(key, Buffer.from(data), 'text/plain', version);
+      expect(await storage.readVersioned(key)).toBeNull();
+      await write('1', null);
+      await expect(write('2', null)).rejects.toBeInstanceOf(StorageConflict);
+      const first = await storage.readVersioned(key);
+      await write('2', first!.version);
+      await expect(write('3', first!.version)).rejects.toBeInstanceOf(StorageConflict);
+      expect((await storage.readVersioned(key))!.data.toString()).toBe('2');
+      await storage.delete(key);
+      await expect(write('3', first!.version)).rejects.toBeInstanceOf(StorageConflict);
+
+      // Two processes that read the same missing journal: the second create is refused and retried.
+      const at = new Date();
+      const request = (id: string) => ({
+        id,
+        kind: 'wedding' as const,
+        userId: null,
+        weddingId: id,
+        studioId: null,
+        guestId: null,
+        dayContactId: null,
+        requestedByUserId: null,
+        requestedAt: at,
+        executeAt: at,
+        cancelledAt: null,
+        executedAt: null,
+      });
+      const writers = ['a', 'b'].map((id) => ({
+        id,
+        journal: new DeletionJournal({} as Db, live()),
+      }));
+      await Promise.all(writers.map(({ id, journal }) => journal.merge([request(id)])));
+      expect((await writers[0]!.journal.read()).map((entry) => entry.id)).toEqual(['a', 'b']);
+    } finally {
+      client.destroy();
+    }
+  },
+  30000,
 );

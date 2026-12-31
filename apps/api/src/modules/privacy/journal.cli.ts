@@ -1,6 +1,9 @@
 /**
  * For backups and restores. `export` prints the deletion journal, brought up to date from the
  * database when it answers; `import` merges a copy read from stdin into the stored one.
+ * The backup and restore scripts read the export's output: standard output holds only journal
+ * lines, a database or store that fails adds the single line "Not synced: <error name>" to
+ * standard error, and a journal that cannot be read ends the command with an error.
  */
 import 'reflect-metadata';
 import { text } from 'node:stream/consumers';
@@ -26,9 +29,10 @@ try {
   const journal = app.get(DeletionJournal);
   if (mode === 'import') await journal.merge(parseJournal(await text(process.stdin)));
   else {
-    await journal.sync().catch((error: Error) => console.error(`Not synced: ${error.name}`));
-    const lines = (await journal.read()).map((entry) => JSON.stringify(entry));
-    process.stdout.write(lines.map((line) => `${line}\n`).join(''));
+    // What is printed was stored first, unless the failure below says otherwise.
+    const { entries, failure } = await journal.export();
+    if (failure) console.error(`Not synced: ${failure}`);
+    process.stdout.write(entries.map((entry) => `${JSON.stringify(entry)}\n`).join(''));
   }
 } finally {
   await app.close();

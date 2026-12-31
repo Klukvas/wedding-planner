@@ -3,7 +3,7 @@
  * requests made after the backup come back.
  */
 import { Inject, Injectable } from '@nestjs/common';
-import type { Db } from '@wp/db';
+import { Prisma, type Db } from '@wp/db';
 import { Plans } from '../../infra/plans.js';
 import { DB } from '../../infra/tokens.js';
 import { transact, type Tx } from '../../infra/transaction.js';
@@ -33,6 +33,17 @@ export class StorageUnconfirmed extends Error {
   }
 }
 
+/**
+ * Two requests are still pending for one subject. No legal history leads there, and keeping
+ * either one would change what the other asked for: the restore stops before anything is replaced.
+ */
+export class ReplayConflict extends Error {
+  override name = 'ReplayConflict';
+  constructor(id: string) {
+    super(`Request ${id} is pending beside another one for the same subject`);
+  }
+}
+
 /** Throws on a journal that a replay could not follow to the letter; returns its length. */
 export function checkJournal(text: string): number {
   return parseJournal(text).length;
@@ -55,7 +66,7 @@ export class Replay {
     );
     const result = { executed: 0, restored: 0 };
     const done = entries
-      .filter((e) => e.executedAt && !e.cancelledAt)
+      .filter((e) => e.executedAt)
       .sort((a, b) => a.executedAt!.getTime() - b.executedAt!.getTime());
     let confirmed = true;
     for (const entry of done) {
@@ -64,15 +75,11 @@ export class Replay {
       if (!(await this.deletions.cleanup(cleanup))) confirmed = false;
       result.executed += 1;
     }
-    for (const entry of entries) {
-      const known = await this.db.deletionRequest.findUnique({ where: { id: entry.id } });
-      const { id, ...data } = entry;
-      await this.db.deletionRequest.upsert({
-        where: { id },
-        create: { id, ...data },
-        update: data,
-      });
-      if (!known) result.restored += 1;
+    // Settled requests first: one pending in the dump may be cancelled by now, and only one
+    // request per subject may be pending.
+    const settled = (e: JournalEntry) => !!(e.executedAt || e.cancelledAt);
+    for (const entry of [...entries.filter(settled), ...entries.filter((e) => !settled(e))]) {
+      if (await this.restore(entry)) result.restored += 1;
     }
     // By now the database is complete: a journal that cannot be written is the storage's trouble.
     await this.journal.sync().catch(() => {
@@ -81,6 +88,24 @@ export class Replay {
     // A restore must not look finished while files of deleted people may still be there.
     if (!confirmed) throw new StorageUnconfirmed();
     return result;
+  }
+
+  /** Writes the request as the journal knows it; true when the database did not have it. */
+  private async restore(entry: JournalEntry): Promise<boolean> {
+    const known = await this.db.deletionRequest.findUnique({ where: { id: entry.id } });
+    const { id, ...data } = entry;
+    try {
+      await this.db.deletionRequest.upsert({
+        where: { id },
+        create: { id, ...data },
+        update: data,
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
+        throw new ReplayConflict(id);
+      throw error;
+    }
+    return !known;
   }
 
   private async apply(tx: Tx, entry: JournalEntry): Promise<StorageCleanup> {

@@ -690,3 +690,69 @@ describe('after a restore', () => {
     expect(await t.db.wedding.count({ where: { id: kept.weddingId } })).toBe(1);
   });
 });
+
+describe('a replay that meets both outcomes or several requests', () => {
+  const request = (weddingId: string, change: object = {}) => ({
+    id: crypto.randomUUID(),
+    kind: 'wedding' as const,
+    userId: null,
+    weddingId,
+    studioId: null,
+    guestId: null,
+    dayContactId: null,
+    requestedByUserId: null,
+    requestedAt: later(-31),
+    executeAt: later(29),
+    cancelledAt: null,
+    executedAt: null,
+    ...change,
+  });
+  const stored = async (id: string) => (await journal().read()).find((entry) => entry.id === id);
+
+  it.each(['the journal', 'the database'])(
+    'erases a wedding that %s knows as executed and the other as cancelled',
+    async (where) => {
+      const f = await newCouple();
+      const executedAt = later(-1);
+      const executed = request(f.weddingId, { executeAt: executedAt, executedAt });
+      const cancelled = { ...executed, executedAt: null, cancelledAt: later(-20) };
+      const [known, row] = where === 'the journal' ? [executed, cancelled] : [cancelled, executed];
+      await journal().merge([known]);
+      await t.db.deletionRequest.create({ data: row });
+      await t.app.get(Replay).run();
+      expect(await t.db.wedding.count({ where: { id: f.weddingId } })).toBe(0);
+      const outcome = { executedAt, cancelledAt: null };
+      expect(
+        await t.db.deletionRequest.findUniqueOrThrow({ where: { id: executed.id } }),
+      ).toMatchObject(outcome);
+      expect(await stored(executed.id)).toMatchObject(outcome);
+    },
+  );
+
+  it('settles requests before it brings back a pending one for the same wedding', async () => {
+    const f = await newCouple();
+    const current = request(f.weddingId, { requestedAt: later(-2) });
+    const earlier = request(f.weddingId, { requestedAt: later(-5) });
+    await t.db.deletionRequest.create({ data: current });
+    const cancelledAt = later(-1);
+    await journal().merge([{ ...current, cancelledAt }, earlier]);
+    await t.app.get(Replay).run();
+    expect(
+      await t.db.deletionRequest.findUniqueOrThrow({ where: { id: current.id } }),
+    ).toMatchObject({ cancelledAt });
+    expect(
+      await t.db.deletionRequest.findUniqueOrThrow({ where: { id: earlier.id } }),
+    ).toMatchObject({ cancelledAt: null, executedAt: null });
+    expect(await t.db.wedding.count({ where: { id: f.weddingId } })).toBe(1);
+  });
+
+  it('stops on two pending requests for one wedding', async () => {
+    const f = await newCouple();
+    const waiting = request(f.weddingId);
+    await t.db.deletionRequest.create({ data: waiting });
+    await journal().merge([request(f.weddingId)]);
+    await expect(t.app.get(Replay).run()).rejects.toMatchObject({ name: 'ReplayConflict' });
+    // Leave a journal that later replays can follow.
+    await t.db.deletionRequest.delete({ where: { id: waiting.id } });
+  });
+});

@@ -4,6 +4,7 @@ import {
   DeleteObjectCommand,
   DeleteObjectsCommand,
   GetObjectCommand,
+  type GetObjectCommandOutput,
   HeadObjectCommand,
   ListObjectsV2Command,
   type ListObjectsV2CommandOutput,
@@ -11,7 +12,15 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { AppError } from '@wp/core/errors';
-import { assertStorageKey, limited, STORAGE_LIMITS, type StorageProvider } from './storage.js';
+import {
+  assertStorageKey,
+  ConditionalWritesIgnored,
+  limited,
+  StorageConflict,
+  STORAGE_LIMITS,
+  type StorageProvider,
+  type Versioned,
+} from './storage.js';
 
 export interface S3Options {
   endpoint?: string;
@@ -50,6 +59,45 @@ export function checkBackupPage(
 }
 
 const errorName = (error: unknown) => (error as { name?: string }).name;
+const status = (error: unknown) =>
+  (error as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode;
+
+/** Only a 404 for the key itself, or for its current delete marker, proves it absent. */
+function provenAbsent(error: unknown): boolean {
+  const name = errorName(error);
+  const headers = (error as { $response?: { headers?: Record<string, string> } }).$response
+    ?.headers;
+  const deleted = name === 'NotFound' && headers?.['x-amz-delete-marker'] === 'true';
+  return status(error) === 404 && (name === 'NoSuchKey' || deleted);
+}
+
+// An empty HTTP response can deserialize to a successful reply with no fields.
+function whole(out: GetObjectCommandOutput, data: Buffer): boolean {
+  return (
+    out.$metadata.httpStatusCode === 200 &&
+    !out.DeleteMarker &&
+    !out.ContentRange &&
+    (out.ContentLength === undefined || out.ContentLength === data.length)
+  );
+}
+
+/**
+ * What a refused conditional write means. Concurrent writers get 409 or 412; a replacement whose
+ * object is gone gets 404. A missing bucket and every other answer are failures of their own.
+ */
+function refusal(error: unknown, replacing: boolean): unknown {
+  const code = status(error);
+  if (code === 412 || code === 409) return new StorageConflict();
+  if (replacing && code === 404 && errorName(error) !== 'NoSuchBucket')
+    return new StorageConflict();
+  if (code === 501) return new ConditionalWritesIgnored();
+  return error;
+}
+
+// Under journal/, which the stored-file sweep and the file copies leave alone.
+const CONDITION_CHECK_KEY = 'journal/conditional-check';
+
+type Condition = { IfMatch: string } | { IfNoneMatch: '*' } | Record<string, never>;
 
 interface CallOptions {
   abortSignal: AbortSignal;
@@ -58,6 +106,7 @@ interface CallOptions {
 export class S3Storage implements StorageProvider {
   private readonly client: S3Client;
   private ready: Promise<void> | undefined;
+  private conditions: Promise<void> | undefined;
 
   constructor(private readonly options: S3Options) {
     this.client = new S3Client({
@@ -100,8 +149,13 @@ export class S3Storage implements StorageProvider {
     return this.ready;
   }
 
-  async put(key: string, data: Buffer, contentType: string, signal?: AbortSignal): Promise<void> {
-    assertStorageKey(key);
+  private async upload(
+    key: string,
+    data: Buffer,
+    contentType: string,
+    signal: AbortSignal | undefined,
+    condition: Condition = {},
+  ): Promise<void> {
     await this.call(STORAGE_LIMITS.upload, signal, async (options) => {
       await this.ensureBucket();
       options.abortSignal.throwIfAborted();
@@ -111,51 +165,106 @@ export class S3Storage implements StorageProvider {
           Key: key,
           Body: data,
           ContentType: contentType,
+          ...condition,
         }),
         options,
       );
     });
   }
 
+  async put(key: string, data: Buffer, contentType: string, signal?: AbortSignal): Promise<void> {
+    assertStorageKey(key);
+    await this.upload(key, data, contentType, signal);
+  }
+
+  private fetch(key: string, signal?: AbortSignal) {
+    return this.call(STORAGE_LIMITS.transfer, signal, async (options) => {
+      const out = await this.client.send(
+        new GetObjectCommand({ Bucket: this.options.bucket, Key: key }),
+        options,
+      );
+      // The client stops listening once the reply has begun; the body is closed by hand.
+      const body = out.Body as unknown as Readable;
+      const stop = () => body.destroy(options.abortSignal.reason as Error);
+      options.abortSignal.addEventListener('abort', stop, { once: true });
+      if (options.abortSignal.aborted) stop();
+      return { out, data: Buffer.from(await out.Body!.transformToByteArray()) };
+    });
+  }
+
   async get(key: string, signal?: AbortSignal): Promise<Buffer> {
     assertStorageKey(key);
     try {
-      return await this.call(STORAGE_LIMITS.transfer, signal, async (options) => {
-        const out = await this.client.send(
-          new GetObjectCommand({ Bucket: this.options.bucket, Key: key }),
-          options,
-        );
-        // The client stops listening once the reply has begun; the body is closed by hand.
-        const body = out.Body as unknown as Readable;
-        const stop = () => body.destroy(options.abortSignal.reason as Error);
-        options.abortSignal.addEventListener('abort', stop, { once: true });
-        if (options.abortSignal.aborted) stop();
-        const data = Buffer.from(await out.Body!.transformToByteArray());
-        if (
-          this.options.backupReads &&
-          (out.$metadata.httpStatusCode !== 200 ||
-            out.DeleteMarker ||
-            out.ContentRange ||
-            (out.ContentLength !== undefined && out.ContentLength !== data.length))
-        )
-          throw new Error();
-        return data;
-      });
+      const { out, data } = await this.fetch(key, signal);
+      if (this.options.backupReads && !whole(out, data)) throw new Error();
+      return data;
     } catch (error) {
-      const name = errorName(error);
-      const { $metadata, $response } = error as {
-        $metadata?: { httpStatusCode?: number };
-        $response?: { headers?: Record<string, string> };
-      };
-      const deleted = name === 'NotFound' && $response?.headers?.['x-amz-delete-marker'] === 'true';
-      if (
-        this.options.backupReads
-          ? $metadata?.httpStatusCode === 404 && (name === 'NoSuchKey' || deleted)
-          : name === 'NoSuchKey'
-      )
+      if (this.options.backupReads ? provenAbsent(error) : errorName(error) === 'NoSuchKey')
         throw new AppError('not_found');
       throw error;
     }
+  }
+
+  async readVersioned(key: string, signal?: AbortSignal): Promise<Versioned | null> {
+    assertStorageKey(key);
+    let fetched;
+    try {
+      fetched = await this.fetch(key, signal);
+    } catch (error) {
+      if (provenAbsent(error)) return null;
+      throw error;
+    }
+    const { out, data } = fetched;
+    if (!whole(out, data) || !data.length || !out.ETag) {
+      throw new Error(`Storage gave an incomplete answer for ${key}`);
+    }
+    return { data, version: out.ETag };
+  }
+
+  async putIfVersion(
+    key: string,
+    data: Buffer,
+    contentType: string,
+    version: string | null,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    assertStorageKey(key);
+    await this.honoursConditions();
+    const condition = version === null ? { IfNoneMatch: '*' as const } : { IfMatch: version };
+    try {
+      await this.upload(key, data, contentType, signal, condition);
+    } catch (error) {
+      throw refusal(error, version !== null);
+    }
+  }
+
+  /**
+   * Once per process, a second create of the same object must be refused. A provider that
+   * accepts it would let conditional writers undo each other without a word.
+   */
+  private honoursConditions(): Promise<void> {
+    // Shared by every write waiting for it, so no single caller may abort it.
+    this.conditions ??= this.checkConditions().catch((error: unknown) => {
+      this.conditions = undefined;
+      throw error;
+    });
+    return this.conditions;
+  }
+
+  private async checkConditions(): Promise<void> {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await this.upload(CONDITION_CHECK_KEY, Buffer.from('1'), 'text/plain', undefined, {
+          IfNoneMatch: '*',
+        });
+      } catch (error) {
+        // A refusal on the first write is proof too: the object is left from an earlier check.
+        const refused = refusal(error, false);
+        if (refused instanceof StorageConflict) return;
+        throw refused;
+      }
+    }
+    throw new ConditionalWritesIgnored('Storage accepted a write it was asked to refuse');
   }
 
   async exists(key: string, signal?: AbortSignal): Promise<boolean> {

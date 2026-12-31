@@ -163,6 +163,8 @@ it('retries a delayed remote put after settlement without blocking a new restore
     exists: storage.exists.bind(storage),
     delete: vi.fn(storage.delete.bind(storage)),
     deletePrefix: storage.deletePrefix.bind(storage),
+    readVersioned: storage.readVersioned.bind(storage),
+    putIfVersion: storage.putIfVersion.bind(storage),
     put: vi.fn().mockRejectedValueOnce(new Error('timeout')),
   };
   const attempt = () =>

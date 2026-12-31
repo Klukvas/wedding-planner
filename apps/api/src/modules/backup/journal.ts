@@ -155,7 +155,8 @@ async function checkBatch(db: Db, entries: JournalEntry[]) {
   const byId = new Map(rows.map((row) => [row.id, row]));
   for (const entry of entries) {
     const row = byId.get(entry.id);
-    // Replay merges each outcome independently and skips execution when both are set.
+    // Replay keeps an executed outcome over a cancelled one and erases the subject, so a
+    // cancellation the database does not show means damaged data and stops the restore.
     // Only the kind's target fields identify the subject. Older lines can omit other fields.
     if (
       !row ||
@@ -237,8 +238,11 @@ function add(rows: Rows, data: Buffer, name: string, selected = false) {
       const { executedAt, cancelledAt } = known;
       if (!isDeepStrictEqual(known, { ...entry, executedAt, cancelledAt }))
         throw invalidJournal(name);
+      // The merge settles a request known as both in favour of erasure. Between backup files
+      // that is a contradiction no history explains, so it is refused before merging.
+      if ((executedAt && entry.cancelledAt) || (cancelledAt && entry.executedAt))
+        throw invalidJournal(name);
       const [merged] = mergeJournal([known], [entry]);
-      if (merged!.executedAt && merged!.cancelledAt) throw invalidJournal(name);
       if (executedAt || cancelledAt) {
         if (!isDeepStrictEqual(known, merged)) throw invalidJournal(name);
         if (entry.executedAt || entry.cancelledAt) required?.delete(entry.id);
@@ -292,7 +296,7 @@ export async function checkLiveJournal(
 ) {
   const rows: Rows = new Map();
   add(rows, await readLive(config, source, MAX_LIST_BYTES), '');
-  // The exporter just read these entries from the same object.
+  // The exporter stores what it prints before printing it, or reports that it could not.
   if (!rows.size && exported.length) throw new InvalidList();
   add(rows, exported, '', true);
   if (before) {

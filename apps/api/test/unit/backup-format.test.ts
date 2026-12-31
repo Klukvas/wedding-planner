@@ -313,6 +313,18 @@ it('joins readable unlisted snapshots, skipping a damaged one in full and warnin
   expect(warnings).toBe(1);
 });
 
+it.each([
+  ['executed, then cancelled', line('a'), line('a', null, at)],
+  ['cancelled, then executed', line('a', null, at), line('a')],
+])('refuses backup journals that know one request as %s', async (_case, first, second) => {
+  const reader = await input(
+    Readable.from([empty, Buffer.from(first), Buffer.from(second)].map(frame)),
+  );
+  await expect(joinJournals(reader, ['?', '?'], undefined, async () => {})).rejects.toThrow(
+    InvalidList,
+  );
+});
+
 it('accepts a full 16 MiB journal frame', async () => {
   const data = Buffer.alloc(16 * 1024 ** 2, 10);
   const reader = await input(Readable.from([frame(empty), frame(data)]));
