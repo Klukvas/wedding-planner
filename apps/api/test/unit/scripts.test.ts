@@ -236,6 +236,23 @@ case "$*" in
     fi
     python3 "$state/worker.py" "$@" || exit $?
     ;;
+  # The running containers of the application. APP_STATE="worker starting" holds for look APP_LOOK
+  # (the first by default) only, and CHECK_HANGS names the look whose question is never answered.
+  *' ps -q web api worker')
+    rm -f "$state/health"
+    echo >>"$state/looks"
+    if [ -n "\${APP_STATE:-}" ] && [ "$(wc -l <"$state/looks")" = "\${APP_LOOK:-1}" ]; then echo "$APP_STATE" >"$state/health"; fi
+    for service in web api worker; do
+      grep -qx "$service missing" "$state/health" 2>/dev/null || echo "$service-id"
+    done ;;
+  'inspect --format '*)
+    if [ "$(wc -l <"$state/looks")" = "\${CHECK_HANGS:-}" ]; then exec sleep 20; fi
+    for id in "\${@:4}"; do
+      service=\${id%-id}
+      health=$(sed -n "s/^$service //p" "$state/health" 2>/dev/null)
+      # A container that ended between the two questions.
+      if [ "$health" = exited ]; then echo "$service exited unhealthy"; else echo "$service running \${health:-healthy}"; fi
+    done ;;
   'ps -aq '*)
     if [ -n "\${PS_HANGS:-}" ] && [ -f "$state/hung" ]; then exec sleep 20; fi
     if [[ -f "$state/failed" && "$STOP_FAILURE" ]]; then
@@ -3026,6 +3043,99 @@ exec /bin/cat "$@"
     const starts = (await box.calls()).filter((line) => line.includes(' up -d --wait'));
     expect(starts).toHaveLength(2);
     for (const line of starts) expect(line).toContain(' up -d --wait --wait-timeout 1 --no-build ');
+    expect(await box.world()).toEqual(untouched);
+  });
+
+  /** A start whose wait returned 0 while a service was not ready. */
+  const NOT_READY = [
+    ['still starting', 'worker', 'worker starting'],
+    ['unhealthy', 'api', 'api unhealthy'],
+    ['exited', 'web', 'web exited'],
+    ['missing', 'worker', 'worker missing'],
+  ] as const;
+
+  it.each(NOT_READY)(
+    'puts the previous database back when a service is %s after the wait',
+    async (name, service, state) => {
+      const box = await prepared();
+      const result = await box.restore({ APP_STATE: state });
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain('the application did not start on the restored database');
+      expect(result.output).toContain(`not ready: ${service} (`);
+      const limit = 'error: starting the application did not finish within 900 s and was stopped';
+      if (name === 'still starting') expect(result.output).toContain(limit);
+      else expect(result.output).not.toContain('did not finish within');
+      expect(result.output).toContain(
+        'live database is as it was before, the application was started again',
+      );
+      const calls = await box.calls();
+      expect(calls.some((line) => /DROP DATABASE.*"wedding_replaced_/.test(line))).toBe(false);
+      expect(dropsLive(calls)).toEqual([]);
+      expect(await box.world()).toEqual(untouched);
+    },
+  );
+
+  it('names the limit when Compose itself ends a wait for a service still starting', async () => {
+    const box = await prepared();
+    const result = await box.restore({ FAIL_AT: 'up -d --wait', APP_STATE: 'worker starting' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('not ready: worker (running starting)');
+    expect(result.output).toContain(
+      'error: starting the application did not finish within 900 s and was stopped. If it was only slow, raise RESTORE_STEP_SECONDS (now 900)',
+    );
+    expect(result.output).toContain('the application was started again');
+    expect(await box.world()).toEqual(untouched);
+  });
+
+  it.each(NOT_READY)(
+    'does not call the application started again when a service is %s after the wait back',
+    async (_name, service, state) => {
+      const box = await prepared();
+      const result = await box.restore({
+        FAIL_AT: 'up -d --wait',
+        APP_STATE: state,
+        APP_LOOK: '2',
+      });
+      expect(result.ok).toBe(false);
+      expect(result.output).toContain(`not ready: ${service} (`);
+      expect(result.output).toMatch(
+        /the application did not start\.\nNext: .* up -d --wait --no-build --pull never/,
+      );
+      expect(result.output).not.toContain('was started again');
+      expect(await box.world()).toMatchObject({ live: 'old', temporary: false, replaced: false });
+    },
+  );
+
+  it.each([
+    ['on the restored database', { CHECK_HANGS: '1' }, 'the application was started again'],
+    [
+      'on the way back',
+      { FAIL_AT: 'up -d --wait', CHECK_HANGS: '2' },
+      'the application did not start.\nNext:',
+    ],
+  ])('takes a start that Docker does not confirm %s for a failed one', async (_name, env, text) => {
+    const box = await prepared();
+    const result = await limited(box, env);
+    expect(result.ok).toBe(false);
+    expect(result.ms).toBeLessThan(20_000);
+    expect(result.output).toContain('live database is as it was before');
+    expect(result.output).toContain(text);
+    expect(await box.world()).toMatchObject({ live: 'old', temporary: false, replaced: false });
+  });
+
+  it('lets Ctrl+C reach the question whether the application runs', async () => {
+    const box = await prepared();
+    const step = 'inspect --format';
+    const result = await limited(box, {
+      HANG_AT: step,
+      KILL_AT: step,
+      KILL_WITH: 'INT',
+      RESTORE_STEP_SECONDS: '10',
+    });
+    expect(result.ok).toBe(false);
+    expect(result.ms).toBeLessThan(8_000);
+    expect(result.output).toContain('Interrupted.');
+    expect(result.output).toContain('the application was started again');
     expect(await box.world()).toEqual(untouched);
   });
 

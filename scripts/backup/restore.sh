@@ -95,8 +95,8 @@ step_name=
 step_limit=
 limit_mark=
 within() { step_limit=$1; step_name=$2; }
-# A start that is only unhealthy ends by Compose's own wait, never by killing its client while
-# containers are created: the application might already serve the restored database.
+# A start ends by Compose's own wait, never by killing its client while containers are created:
+# the application might already serve the restored database. The client only gets a margin more.
 start_limit() { printf '%s' $(($1 < 120 ? 2 * $1 : $1 + 120)); }
 compose() {
   local status=0 start=$SECONDS
@@ -113,6 +113,28 @@ compose() {
   return "$status"
 }
 psql() { compose exec -T postgres psql -U wedding -d postgres -v ON_ERROR_STOP=1 -qtA "$@" </dev/null; }
+# Compose can end its wait with 0 while a service is still starting, so its exit alone never says
+# that the application runs: web, api and worker must each run, healthy where they have a check.
+# With the seconds of the wait, a service still starting is that limit reached.
+started() {
+  local ids states='' service state starting=no ready=yes limit=()
+  [ -z "${1:-}" ] || limit=(timeout --foreground -k 5 "$step_limit")
+  ids=$(compose ps -q web api worker </dev/null) || return 1
+  # Container IDs only: plain words in every Docker version. A service that has none is missing.
+  # shellcheck disable=SC2086
+  [ -z "$ids" ] || states=$("${limit[@]}" docker inspect --format \
+    '{{index .Config.Labels "com.docker.compose.service"}} {{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}healthy{{end}}' \
+    $ids </dev/null) || return 1
+  for service in web api worker; do
+    state=$(sed -n "s/^$service //p" <<<"$states")
+    [ "$state" != "running healthy" ] || continue
+    ready=no
+    say "not ready: $service (${state:-missing})"
+    [ "$state" != "running starting" ] || starting=yes
+  done
+  if [ "$starting" = yes ] && [ -n "${1:-}" ]; then printf '%s %s\n' "$1" "$step_name" >>"$limit_mark"; fi
+  [ "$ready" = yes ]
+}
 cli=apps/api/dist/modules/privacy
 
 # Commands for a person to run, as this script would run them.
@@ -333,7 +355,7 @@ on_exit() {
   local application="was not stopped"
   if [ "$stopped" = yes ]; then
     if ! call_limit=$(start_limit "$back_limit") compose up -d --wait --wait-timeout "$back_limit" \
-      --no-build --pull never </dev/null; then
+      --no-build --pull never </dev/null || ! started; then
       say "State: the live database is as it was before, but the application did not start." \
         "Next: $start_command"
       return
@@ -784,8 +806,12 @@ swapping=yes
 within "$step_seconds" "swapping the databases"
 swap "$replaced" "$target" || die "the restored database could not take the place of the live one"
 within "$(start_limit "$step_seconds")" "starting the application"
-compose up -d --wait --wait-timeout "$step_seconds" --no-build --pull never </dev/null ||
-  die "the application did not start on the restored database"
+start_status=0
+compose up -d --wait --wait-timeout "$step_seconds" --no-build --pull never </dev/null || start_status=$?
+# Also after an error of Compose's own: a service still starting is the same limit. Not when the
+# client was stopped, as Docker did not answer then.
+[[ $start_status == 124 || $start_status == 137 ]] || started "$step_seconds" || start_status=1
+[ "$start_status" = 0 ] || die "the application did not start on the restored database"
 committed=yes
 within "" ""
 finish_writer || exit 1
