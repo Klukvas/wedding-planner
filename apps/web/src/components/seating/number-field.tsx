@@ -94,7 +94,7 @@ export function NumberField({
       <span className="whitespace-nowrap">{label}</span>
       <span
         className={cx(
-          'flex h-8 items-center gap-1 rounded-m border border-line-strong bg-surface px-2',
+          'flex h-8 items-center gap-1 rounded-m border border-control bg-surface px-2',
           'text-text focus-within:border-focus max-md:h-11 pointer-coarse:h-11',
         )}
       >

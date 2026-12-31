@@ -32,7 +32,7 @@ export function Stepper(props: StepperProps) {
   return (
     <div
       className={cx(
-        'inline-flex h-8 items-stretch rounded-m border border-line-strong bg-surface max-md:h-11.5 pointer-coarse:h-11.5',
+        'inline-flex h-8 items-stretch rounded-m border border-control bg-surface max-md:h-11.5 pointer-coarse:h-11.5',
         disabled && 'opacity-45',
         props.className,
       )}

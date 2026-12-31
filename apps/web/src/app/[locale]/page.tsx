@@ -32,7 +32,7 @@ export default async function LandingPage({ params }: Props) {
       <Guests locale={locale} />
       <Abilities locale={locale} />
       <PricingTeaser locale={locale} />
-      <Faq id="faq-title" title={t('faq.title')} items={faq} />
+      <Faq id="faq-title" title={t('faq.title')} items={faq} tone="blue" />
       <Closing title={t('end.title')} href="/register" action={t('end.cta')} />
     </PageShell>
   );

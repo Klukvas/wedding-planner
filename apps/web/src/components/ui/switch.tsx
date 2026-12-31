@@ -22,7 +22,7 @@ export function Switch({ label, hint, className, ...props }: SwitchProps) {
       <input
         type="checkbox"
         role="switch"
-        className="relative h-6 w-10 shrink-0 cursor-[inherit] appearance-none rounded-full border border-control bg-surface-sunken transition-colors before:absolute before:top-0.75 before:left-0.75 before:size-4 before:rounded-full before:bg-text-muted before:transition-[translate,background-color] before:duration-(--duration-press) before:ease-spring-press checked:border-text checked:bg-text checked:before:translate-x-4 checked:before:bg-text-on-ink"
+        className="relative h-6 w-10 shrink-0 cursor-[inherit] appearance-none rounded-full border border-control bg-surface-sunken transition-colors before:absolute before:top-0.75 before:left-0.75 before:size-4 before:rounded-full before:bg-text-muted before:transition-[translate,background-color] before:duration-(--duration-press) before:ease-spring-press checked:border-accent checked:bg-accent checked:before:translate-x-4 checked:before:bg-text-on-ink"
         {...props}
       />
     </label>

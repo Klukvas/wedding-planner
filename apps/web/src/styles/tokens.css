@@ -4,42 +4,54 @@
  */
 @theme static {
   --color-*: initial;
-  --color-bg: #f6f6f6;
+  --color-bg: #eaf1f5;
   --color-surface: #ffffff;
-  --color-surface-sunken: #ececec;
-  --color-surface-group: #fafafa;
+  --color-surface-sunken: #dce7ed;
+  --color-surface-group: #f5f9fb;
   --color-paper: #ffffff;
-  --color-mat: #ececec;
-  --color-canvas: #f0f0f0;
-  --color-canvas-dot: #bdbdbd;
-  --color-wall: #fbfbfb;
+  --color-mat: #dce7ed;
+  --color-canvas: #eff5f8;
+  --color-canvas-dot: #a9bcc6;
+  --color-wall: #f8fbfc;
   --color-table: #ffffff;
-  --color-table-line: #888888;
-  --color-text: #1f1f1f;
-  --color-text-secondary: #444444;
-  --color-text-muted: #636363;
+  --color-table-line: #647a86;
+  --color-text: #1f2326;
+  --color-text-secondary: #38444a;
+  --color-text-muted: #4c595f;
   --color-text-on-ink: #ffffff;
-  --color-ink-hover: #363636;
-  --color-ink-active: #121212;
-  --color-line: #e0e0e0;
-  --color-line-soft: #ececec;
-  --color-line-strong: #c6c6c6;
-  --color-control: #858585;
-  --color-accent: #47573b;
-  --color-accent-soft: #d8e8d4;
-  --color-accent-soft-text: #33422a;
-  --color-danger: #95321f;
-  --color-danger-hover: #7d2a1a;
-  --color-danger-soft: #fde5e0;
+  --color-ink-hover: #363d41;
+  --color-ink-active: #121517;
+  --color-line: #d2dde3;
+  --color-line-soft: #e1e9ed;
+  --color-line-strong: #b3c4cd;
+  /* Outline of inputs, checkboxes, radios and empty seats: 3:1 on every light ground. */
+  --color-control: #647a86;
+  /* Second accent: done, "yes", selection. Blue, so it is never read as an action. */
+  --color-accent: #2f647d;
+  --color-accent-soft: #d3e4ec;
+  --color-accent-soft-text: #1f4a5f;
+  /* Red, not burgundy: a danger is told from an action by hue, icon and words. */
+  --color-danger: #b3261e;
+  --color-danger-hover: #8f1d17;
+  --color-danger-soft: #fde3e3;
   --color-warn: #74500c;
-  --color-warn-soft: #fff0c8;
+  --color-warn-soft: #ffe9ad;
   --color-guide: #b3471f;
-  --color-scrim: rgb(31 31 31 / 0.4);
-  /* Burgundy of the public pages: the envelope and action roles below. */
+  --color-scrim: rgb(31 35 38 / 0.4);
+  /* Burgundy: actions, links, the envelope. */
   --color-burgundy: #6d2a3c;
   --color-burgundy-light: #7f3548;
   --color-burgundy-mid: #7a3245;
   --color-burgundy-dark: #571f2f;
+  /* Grounds of the tones below and the dark menu and foot. */
+  --color-hero: #cfdfe8;
+  --color-rose: #f7e6ea;
+  --color-dark: #3a1420;
+  --color-dark-raised: #51202f;
+  --color-on-dark: #f6e4e9;
+  --color-on-dark-muted: #d3b3bd;
+  --color-dark-line: #6a3d4b;
+  --color-dark-control: #a97c8a;
 
   --font-*: initial;
   --font-ui: 'Golos Text', 'Golos Text Fallback', system-ui, sans-serif;
@@ -90,8 +102,8 @@
 
   --shadow-*: initial;
   --shadow-none: none;
-  --shadow-lift: 0 1px 2px rgb(31 31 31 / 0.06), 0 16px 40px -12px rgb(31 31 31 / 0.16);
-  --shadow-sheet: 0 -8px 24px -12px rgb(31 31 31 / 0.18);
+  --shadow-lift: 0 1px 2px rgb(31 35 38 / 0.06), 0 16px 40px -12px rgb(31 35 38 / 0.16);
+  --shadow-sheet: 0 -8px 24px -12px rgb(31 35 38 / 0.18);
 
   /* Under 900px is mobile, 900-1279 narrow desktop, 1280+ full. */
   --breakpoint-*: initial;
@@ -162,7 +174,7 @@
 
 /*
  * Roles of the main action, links, navigation and focus. Burgundy is the product default; a studio
- * accent or guest pages override through --palette-*.
+ * accent or a dark tone override through --palette-*.
  */
 @theme inline {
   --color-action: var(--palette-action, var(--color-burgundy));
@@ -173,16 +185,19 @@
   --color-focus: var(--palette-focus, var(--color-burgundy));
 }
 
-/* Guest tool pages: ink primary actions and moss links, neutral grounds. */
+/*
+ * The current item of a menu or tab bar: a rose plate with dark text, or the studio's soft accent
+ * when a studio colour is set (accentVars).
+ */
+@theme inline {
+  --color-plate: var(--palette-plate, var(--color-rose));
+  --color-plate-text: var(--palette-plate-text, var(--color-dark));
+}
+
+/* Guest tool pages take the set too; invitation templates draw with --inv-* and are not touched. */
 [data-guest],
 :root:has([data-guest]) {
-  --color-bg: #f6f6f6;
-  --palette-action: var(--color-text);
-  --palette-action-hover: var(--color-ink-hover);
-  --palette-action-active: var(--color-ink-active);
-  --palette-link: var(--color-accent);
-  --palette-nav: var(--color-text);
-  --palette-focus: var(--color-accent);
+  --color-bg: #eaf1f5;
 }
 
 /* The product's public pages: home, studios, pricing and its own sign-in pages. */
@@ -197,6 +212,48 @@
   --palette-link: var(--color-burgundy);
   --palette-nav: var(--color-burgundy);
   --palette-focus: var(--color-burgundy);
+}
+
+/*
+ * Tones are scopes, not colours in components: a section takes a ground, and on the dark one the
+ * ordinary tokens are swapped on its subtree, so buttons, links, the wordmark and focus ring work
+ * inside unchanged. Layered, so a utility on the same element still wins.
+ */
+@layer components {
+  .tone-hero {
+    background-color: var(--color-hero);
+  }
+  .tone-blue {
+    background-color: var(--color-bg);
+  }
+  .tone-rose {
+    background-color: var(--color-rose);
+  }
+  .tone-dark {
+    /* A studio colour replaces the burgundy here (accentVars), the menu must not stay burgundy. */
+    --tone-ground: var(--palette-dark, var(--color-dark));
+    --color-text: var(--palette-on-dark, var(--color-on-dark));
+    --color-text-secondary: var(--palette-on-dark, var(--color-on-dark));
+    --color-text-muted: var(--palette-on-dark-muted, var(--color-on-dark-muted));
+    --color-line: var(--palette-dark-line, var(--color-dark-line));
+    --color-line-soft: var(--palette-dark-line, var(--color-dark-line));
+    --color-line-strong: var(--palette-dark-control, var(--color-dark-control));
+    --color-control: var(--palette-dark-control, var(--color-dark-control));
+    /* Hover and raised parts; the secondary button is no white slab but a bordered outline. */
+    --color-surface-sunken: var(--palette-dark-raised, var(--color-dark-raised));
+    --color-surface: transparent;
+    --color-accent: var(--color-hero);
+    /* The primary button turns into the plate: light fill, dark text. */
+    --color-text-on-ink: var(--tone-ground);
+    --palette-action: var(--palette-plate, var(--color-rose));
+    --palette-action-hover: var(--color-paper);
+    --palette-action-active: var(--color-on-dark-muted);
+    --palette-link: var(--color-text);
+    --palette-nav: var(--color-text);
+    --palette-focus: var(--color-text);
+    background-color: var(--tone-ground);
+    color: var(--color-text);
+  }
 }
 
 :root {

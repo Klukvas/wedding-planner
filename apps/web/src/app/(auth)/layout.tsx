@@ -34,7 +34,8 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
         !studio && 'palette-public',
       )}
     >
-      <div className="flex min-h-dvh flex-col px-4 md:px-10">
+      {/* Blue ground with a white card, as the cabinet will look after sign-in. */}
+      <div className="tone-blue flex min-h-dvh flex-col px-4 md:px-10">
         <header className="flex h-16 items-center justify-between gap-4 md:h-20">
           {studio ? (
             <BrandMark brand={studio} />
@@ -47,15 +48,18 @@ export default async function AuthLayout({ children }: { children: ReactNode }) 
         </header>
         <main
           id="content"
-          className="mx-auto flex w-full max-w-90 flex-1 flex-col justify-center pt-6 pb-12"
+          className="mx-auto flex w-full max-w-106 flex-1 flex-col justify-center pt-6 pb-12"
         >
-          {children}
+          {/* The card's padding is added to the width, so the form keeps its 360px column. */}
+          <div className="rounded-l bg-surface p-5 shadow-[0_0_0_1px_var(--color-line)] md:p-8">
+            {children}
+          </div>
         </main>
         {studio?.poweredBy ? (
           <p className="pb-4 text-center text-caption text-text-muted">{brand.name}</p>
         ) : null}
       </div>
-      <aside aria-hidden="true" className="mat sticky top-0 hidden h-dvh md:block">
+      <aside aria-hidden="true" className="tone-hero sticky top-0 hidden h-dvh md:block">
         <div className="flex h-full items-center justify-center overflow-hidden p-10">
           {studio ? (
             <StationeryCard name="" tagline={studio.name} />

@@ -92,8 +92,8 @@ function NameInput({ element }: { element: ElementDto }) {
         }}
         className={
           table
-            ? 'h-8 w-12 rounded-m border border-line-strong bg-surface px-2 text-center font-medium tabular-nums max-md:h-11 pointer-coarse:h-11'
-            : 'h-8 w-40 rounded-m border border-line-strong bg-surface px-2 font-normal max-md:h-11 pointer-coarse:h-11'
+            ? 'h-8 w-12 rounded-m border border-control bg-surface px-2 text-center font-medium tabular-nums max-md:h-11 pointer-coarse:h-11'
+            : 'h-8 w-40 rounded-m border border-control bg-surface px-2 font-normal max-md:h-11 pointer-coarse:h-11'
         }
       />
     </label>

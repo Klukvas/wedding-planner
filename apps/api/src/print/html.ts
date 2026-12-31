@@ -42,7 +42,7 @@ export function formatDate(date: string, locale: Locale): string {
     .replace(/\s?р\.$/, '');
 }
 
-const PAGE_NUMBER = "font-family:'Golos Text';font-size:7.5pt;color:#636363";
+const PAGE_NUMBER = "font-family:'Golos Text';font-size:7.5pt;color:#4c595f";
 
 /** The strip a sheet gives up so that the sheets of a package are numbered with its flowing pages. */
 const NUMBER_STRIP_MM = 6;
@@ -106,7 +106,7 @@ body{font-family:'Golos Text',sans-serif;color:var(--ink);font-kerning:normal;
 .accent{color:var(--accent)}
 .num{font-variant-numeric:tabular-nums lining-nums}
 .watermark{position:fixed;left:-10%;top:42%;width:120%;transform:rotate(-32deg);text-align:center;
-  font-size:${watermarkSize(watermark ?? '')}pt;font-weight:600;letter-spacing:.08em;color:rgba(34,32,28,.13);z-index:10;white-space:nowrap}`;
+  font-size:${watermarkSize(watermark ?? '')}pt;font-weight:600;letter-spacing:.08em;color:rgba(31,35,38,.13);z-index:10;white-space:nowrap}`;
 }
 
 export interface DocumentPart {
@@ -159,7 +159,7 @@ export function cropMarks(x: number[], y: number[], folds: number[] = []): strin
       line(right + gap, at, right + gap + length, at, ' stroke-dasharray="1 1"'),
     ]),
   ];
-  return `<svg class="abs" style="left:0;top:0" width="210mm" height="296mm" viewBox="0 0 210 296" stroke="#858585" stroke-width="0.2">${marks.join('')}</svg>`;
+  return `<svg class="abs" style="left:0;top:0" width="210mm" height="296mm" viewBox="0 0 210 296" stroke="#647a86" stroke-width="0.2">${marks.join('')}</svg>`;
 }
 
 /** A small olive sprig, the ornament of the cards. */

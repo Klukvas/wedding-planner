@@ -20,7 +20,8 @@ export function Chip({
       className={cx(
         'inline-flex h-9 shrink-0 items-center gap-2 rounded-pill border px-3 text-small whitespace-nowrap transition-[background-color,color,transform] duration-(--duration-press) ease-spring-press motion-safe:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 max-md:h-11',
         active
-          ? 'border-text bg-text text-text-on-ink'
+          ? // A chosen filter is a selection, so it takes the blue accent, not ink.
+            'border-accent bg-accent-soft text-accent-soft-text'
           : 'border-line-strong text-text hover:bg-surface-sunken',
         className,
       )}

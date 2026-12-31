@@ -29,7 +29,8 @@ export function Monogram({
       className={cx(
         'inline-flex shrink-0 items-center justify-center font-display leading-none select-none',
         shape === 'round'
-          ? 'rounded-full border border-line-strong bg-paper'
+          ? // Surface, not paper: on the dark menu it turns clear and the initials stay readable.
+            'rounded-full border border-line-strong bg-surface'
           : 'rounded-m bg-accent text-text-on-ink',
         SIZES[size],
         className,

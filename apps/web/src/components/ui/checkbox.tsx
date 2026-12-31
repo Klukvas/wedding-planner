@@ -45,7 +45,7 @@ export function Checkbox({
           type="checkbox"
           aria-invalid={invalid || undefined}
           className={cx(
-            'peer cursor-[inherit] appearance-none rounded-xs border border-control bg-surface transition-colors checked:border-text checked:bg-text indeterminate:border-text indeterminate:bg-text aria-invalid:border-danger',
+            'peer cursor-[inherit] appearance-none rounded-xs border border-control bg-surface transition-colors checked:border-accent checked:bg-accent indeterminate:border-accent indeterminate:bg-accent aria-invalid:border-danger',
             box,
           )}
           {...props}

@@ -33,7 +33,7 @@ function Envelope({ locale, alt }: { locale: Locale; alt: string }) {
 export async function Hero({ locale }: { locale: Locale }) {
   const t = await getTranslations({ locale, namespace: 'landing' });
   return (
-    <section aria-labelledby="hero-title" className="overflow-hidden">
+    <section aria-labelledby="hero-title" className="tone-hero overflow-hidden">
       <div className={cx(landing.wrap, css.layout)}>
         <div className={css.copy}>
           <h1 id="hero-title" className={cx(css.title, 'font-display')}>

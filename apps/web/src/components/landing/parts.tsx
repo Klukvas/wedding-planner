@@ -27,6 +27,16 @@ export const Lead = ({ className, children }: { className?: string; children: Re
   </p>
 );
 
+/** Grounds of a public section; sunken is the old name of the one tinted section of a page. */
+export type SectionTone = 'plain' | 'sunken' | 'hero' | 'blue' | 'rose' | 'dark';
+const TONES: Record<Exclude<SectionTone, 'plain'>, string> = {
+  sunken: 'tone-blue',
+  hero: 'tone-hero',
+  blue: 'tone-blue',
+  rose: 'tone-rose',
+  dark: 'tone-dark',
+};
+
 export function Section({
   id,
   labelledBy,
@@ -36,7 +46,7 @@ export function Section({
 }: {
   id?: string;
   labelledBy?: string;
-  tone?: 'plain' | 'sunken';
+  tone?: SectionTone;
   className?: string;
   children: ReactNode;
 }) {
@@ -45,8 +55,9 @@ export function Section({
       id={id}
       aria-labelledby={labelledBy}
       className={cx(
-        'border-t border-line-strong py-14 md:py-22',
-        tone === 'sunken' && 'bg-surface-sunken',
+        'py-14 md:py-22',
+        // Neighbouring sections never share a tone, so only two white ones need a rule between.
+        tone === 'plain' ? 'border-t border-line-strong' : TONES[tone],
         className,
       )}
     >
@@ -89,13 +100,15 @@ export function Faq({
   id,
   title,
   items,
+  tone,
 }: {
   id: string;
   title: string;
   items: readonly { key: string; q: string; a: string }[];
+  tone?: SectionTone;
 }) {
   return (
-    <Section labelledBy={id}>
+    <Section labelledBy={id} tone={tone}>
       <div className="grid gap-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-20">
         <H2 id={id}>{title}</H2>
         <div className="border-t border-line-strong">
@@ -120,7 +133,7 @@ export function Faq({
 
 export function Closing({ title, href, action }: { title: string; href: string; action: string }) {
   return (
-    <Section className="text-center">
+    <Section tone="dark" className="text-center">
       <div className="grid justify-items-center gap-6">
         {/* The olive branch as a file (test/landing-branch.test.ts draws it), out of the HTML. Its
             view box runs 20 units past the 420 the box holds, where the last leaf reaches. */}

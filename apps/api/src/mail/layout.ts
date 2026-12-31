@@ -29,22 +29,23 @@ const SERIF = "Georgia, 'Times New Roman', Times, serif";
 // Direction 1 of design/system.md.
 const BURGUNDY = '#6D2A3C';
 const BURGUNDY_DARK = '#9A4A62';
+// Hex copies of tokens.css — no CSS in mail clients.
 const LIGHT = {
-  bg: '#F6F6F6',
+  bg: '#EAF1F5',
   paper: '#FFFFFF',
-  ink: '#1F1F1F',
-  soft: '#444444',
-  muted: '#636363',
-  rule: '#C6C6C6',
+  ink: '#1F2326',
+  soft: '#38444A',
+  muted: '#4C595F',
+  rule: '#B3C4CD',
   onInk: '#FFFFFF',
 };
 const DARK = {
-  bg: '#121212',
-  paper: '#1F1F1F',
-  ink: '#F6F6F6',
-  soft: '#C6C6C6',
-  muted: '#A6A6A6',
-  rule: '#444444',
+  bg: '#14191C',
+  paper: '#1F2326',
+  ink: '#F6E4E9',
+  soft: '#F6E4E9',
+  muted: '#D3B3BD',
+  rule: '#647A86',
   onInk: '#FFFFFF',
 };
 

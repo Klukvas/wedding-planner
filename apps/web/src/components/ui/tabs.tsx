@@ -11,7 +11,7 @@ const list =
 const tab =
   'inline-flex h-11 min-w-11 shrink-0 items-center justify-center gap-2 border-b-2 border-transparent whitespace-nowrap text-text-muted transition-colors -outline-offset-2 hover:text-text';
 const current =
-  'data-[state=active]:border-text data-[state=active]:font-medium data-[state=active]:text-text aria-[current=page]:border-text aria-[current=page]:font-medium aria-[current=page]:text-text';
+  'data-[state=active]:border-action data-[state=active]:font-medium data-[state=active]:text-text aria-[current=page]:border-action aria-[current=page]:font-medium aria-[current=page]:text-text';
 
 function Count({ value }: { value: number | undefined }) {
   return value === undefined ? null : (

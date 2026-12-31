@@ -8,7 +8,7 @@ import { Field } from '@/components/ui/field';
 import { Notice } from '@/components/ui/inline-error';
 import { Input } from '@/components/ui/input';
 
-export const DEFAULT_ACCENT = '#47573b';
+export const DEFAULT_ACCENT = '#6d2a3c';
 
 /** Muted inks that pass on every surface. */
 const PRESETS = [DEFAULT_ACCENT, '#7a3e4a', '#1f4e5f', '#5b4a6b', '#8a4b2d', '#2f4b6e'];
