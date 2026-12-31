@@ -215,7 +215,18 @@ on_exit() {
     cat "$log" >&2 2>/dev/null
     return "$code"
   }
-  rm -f "$current" "$snapshot" "$notes" "$replay" "$directory/before-restore-$stamp.dump${key:+.enc}.partial" 2>/dev/null
+  # From the stop on, what the live journal held before may exist nowhere else if storage failed.
+  if [ "$status" != 0 ] && [ "$stopped" = yes ] && [ -s "$snapshot" ]; then
+    local observed=$directory/journal-$stamp.observed
+    if cp "$snapshot" "$observed.partial" 2>/dev/null && mv -T "$observed.partial" "$observed" 2>/dev/null; then
+      say "The live deletion journal as read before the stop remains in BACKUP_DIR/${observed##*/}." \
+        "Compare it with journal/deletions.jsonl before retrying (README, Если восстановление прервалось)."
+    else
+      say "The live deletion journal as read before the stop could not be kept in BACKUP_DIR. It remains in $snapshot: copy it before retrying."
+      snapshot=
+    fi
+  fi
+  rm -f "$current" "$snapshot" "$notes" "$replay" "$directory/before-restore-$stamp.dump${key:+.enc}.partial" "$directory/journal-$stamp.observed.partial" 2>/dev/null
   [ "$status" != 0 ] && [ "$finished" = no ] || return 0
 
   # A surviving replay or put-back must not race the rollback or recovery.
@@ -659,8 +670,9 @@ writer=yes
 stopped=yes
 compose stop web api worker </dev/null || die "the application could not be stopped"
 # What the live system knows may be newer than any backup.
-# Export always reads storage last (a missing object is an empty journal), even if sync
-# failed because a replacement database has no tables. A failed read cannot be waived.
+# Export prints the stored journal joined with the database (a missing object is an empty
+# journal), even if a replacement database has no tables: then it says Not synced. A failed read
+# cannot be waived.
 { export_live_journal "$IMAGE_TAG" --pull never </dev/null >"$current" 2>"$notes"; } 2>/dev/null ||
   die "could not read the live deletion journal (journal/deletions.jsonl). Check storage permissions, restore an intact regular file if damaged and check temporary space. Repeat the restore when storage answers"
 check_journal_size "$current" "live journal/deletions.jsonl"
@@ -679,7 +691,9 @@ if [ "$sync_status" = 0 ]; then
     absent=$(psql -d wedding -c 'SELECT NOT EXISTS (SELECT 1 FROM public."DeletionRequest")') ||
       die "could not read live deletion requests"
   fi
-  [ "$absent" = t ] || die "the current deletion journal could not be brought up to date. Check journal/deletions.jsonl permissions and the database"
+  # The export names the class of the error, which tells the store from the database.
+  cause=$(sed -n '/^Not synced: /{s/^Not synced: \([A-Za-z][A-Za-z0-9_]\{0,63\}\)$/ (\1)/p;q;}' "$notes" 2>/dev/null) || cause=
+  [ "$absent" = t ] || die "the current deletion journal could not be brought up to date$cause. Check journal/deletions.jsonl permissions, the storage's conditional writes (README) and the database"
   say "warning: the live database has no deletion requests; going on with the stored journal"
 fi
 # It still holds everything erased since: encrypted like any dump, and pruned by backup.sh.

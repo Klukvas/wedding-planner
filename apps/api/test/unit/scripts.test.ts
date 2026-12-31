@@ -73,6 +73,10 @@ elif command == 'check' and args[0] == '--journals':
     for line in joined: sys.stdout.buffer.write(line + b'\n')
 elif command == 'check' and args == ['--live', '--snapshot']:
     sys.stdout.buffer.write(frame() + frame() + frame())
+elif command == 'check' and args[0] == '--covered':
+    newest = set(frame().splitlines())
+    for _ in range(int(args[1])):
+        print('covered' if set(frame().splitlines()) <= newest else 'uncovered')
 elif command == 'verify-replay':
     assert not key and not args
     assert frame() == (root / 'replayed').read_bytes()
@@ -829,10 +833,11 @@ exec /usr/bin/mv "$@"
     },
   );
 
-  it('expires a kept pre-export journal, also while the fs export keeps failing', async () => {
+  it('keeps an expired pre-export journal that no kept journal holds, also while the fs export keeps failing', async () => {
     const box = await monitored();
-    const expired = ['journal-20000101T000000Z.observed', 'before-restore-20000101T000000Z.dump'];
-    for (const name of expired) await writeFile(join(box.backups, name), 'saved');
+    const observed = 'journal-20000101T000000Z.observed';
+    const expired = 'before-restore-20000101T000000Z.dump';
+    for (const name of [observed, expired]) await writeFile(join(box.backups, name), 'saved');
     const at = '2030-01-01T00:00:00Z';
     const entry = { id: 'a', kind: 'wedding', weddingId: 'w', requestedAt: at, executeAt: at };
     const live = join(box.root, 'storage');
@@ -846,9 +851,75 @@ exec /usr/bin/mv "$@"
     });
     expect(result.ok).toBe(false);
     const files = await box.list();
-    for (const name of expired) expect(files).not.toContain(name);
-    expect(files.filter((name) => name.endsWith('.observed'))).toHaveLength(1);
+    expect(files).not.toContain(expired);
+    expect(files).toContain(observed);
+    expect(result.output).toContain(`kept ${observed} past 30 days`);
+    expect(files.filter((name) => name.endsWith('.observed'))).toHaveLength(2);
     expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+  });
+
+  it('removes an expired journal or pre-export copy only when the newest journal holds it', async () => {
+    const box = await monitored();
+    const at = '2030-01-01T00:00:00Z';
+    const request = { kind: 'wedding', weddingId: 'w', requestedAt: at, executeAt: at };
+    const pending = JSON.stringify({ ...request, id: 'a' });
+    const erased = JSON.stringify({ ...request, id: 'a', executedAt: at });
+    const other = JSON.stringify({ ...request, id: 'b', executedAt: at });
+    const held = ['journal-20000101T000000Z.jsonl', 'journal-20000102T000000Z.observed'];
+    const missing = ['journal-20000103T000000Z.jsonl', 'journal-20000104T000000Z.observed'];
+    for (const name of held) await writeFile(join(box.backups, name), pending + '\n');
+    for (const name of missing) await writeFile(join(box.backups, name), other + '\n');
+    const result = await box.run(BACKUP, [], { REAL_JOURNALS: '1', LIVE_JOURNAL: erased });
+    expect(result.ok, result.output).toBe(true);
+    const files = await box.list();
+    for (const name of held) expect(files).not.toContain(name);
+    for (const name of missing) {
+      expect(files).toContain(name);
+      expect(result.output).toContain(
+        `kept ${name} past 30 days: the newest journal does not hold all of it. Import it`,
+      );
+    }
+    expect(result.output).toContain('README, Сроки и место');
+    expect((await box.calls()).filter((line) => line.includes('check --covered 4'))).toHaveLength(
+      1,
+    );
+    expect(await readFile(join(box.root, 'pings'), 'utf8')).toContain('/fail"');
+  });
+
+  it('keeps an expired journal when no file worker can compare it', async () => {
+    const box = await monitored();
+    const old = 'journal-20000101T000000Z.observed';
+    await writeFile(join(box.backups, old), '{"by":"r2"}\n');
+    const result = await box.run(BACKUP, [], { OLD_WORKER: 'r2' });
+    expect(result.ok).toBe(false);
+    expect(await box.list()).toContain(old);
+    expect(result.output).toContain(`kept ${old} past 30 days: it could not be compared`);
+    expect((await box.calls()).join(' ')).not.toContain('check --covered');
+  });
+
+  it('backs up and restores a first installation without a journal or requests', async () => {
+    const box = await sandbox();
+    await mkdir(join(box.root, 'storage'));
+    const env = {
+      JOURNAL_BYTES: '0',
+      PROBE_STORAGE: '1',
+      STORAGE_DRIVER: 'fs',
+      ALLOW_LOCAL_STORAGE: 'true',
+    };
+    const backup = await box.run(BACKUP, [], env);
+    expect(backup.ok, backup.output).toBe(true);
+    const files = await box.list();
+    const journal = files.find((name) => name.startsWith('journal-'))!;
+    expect(await readFile(join(box.backups, journal), 'utf8')).toBe('');
+    const dump = join(
+      box.backups,
+      files.find((name) => name.startsWith('db-'))!,
+    );
+    const restore = await box.run(RESTORE, [dump, '--yes'], env);
+    expect(restore.ok, restore.output).toBe(true);
+    expect(restore.output).toContain('exported no entries');
+    expect(await box.world()).toEqual(restored);
+    expect((await box.list()).join(' ')).not.toMatch(/\.observed|\.partial/);
   });
 
   it.each(['complete', 'incomplete', 'conflicting'])(
@@ -1051,7 +1122,12 @@ exec /usr/bin/mv "$@"
         'journal-20000101T000000Z.jsonl',
         'db-20000101T000000Z.dump.enc',
       ];
-      for (const name of names) await writeFile(join(box.backups, name), 'old');
+      // The journal holds only what the export below writes, so the new journal covers it.
+      for (const name of names)
+        await writeFile(
+          join(box.backups, name),
+          name.startsWith('journal-') ? '{"by":"r2"}\n' : 'old',
+        );
       await writeFile(
         join(box.root, 'bin/rm'),
         `#!/bin/bash
@@ -1193,7 +1269,11 @@ exec /bin/rm "$@"
     // A copied file gets a time of its own; an old time must not remove a recent copy either.
     const then = new Date(Date.now() - 40 * 86_400_000);
     for (const name of [...old, ...recent]) {
-      await writeFile(join(box.backups, name), 'copy');
+      // What the export below writes, so the new journal holds the expiring one.
+      await writeFile(
+        join(box.backups, name),
+        name.startsWith('journal-') ? '{"by":"r2"}\n' : 'copy',
+      );
       await utimes(join(box.backups, name), then, then);
     }
     expect((await box.run(BACKUP)).ok).toBe(true);
@@ -1305,7 +1385,7 @@ grep -qF -f "$(dirname "$DOCKER_LOG")/ping" && echo pinged >>"$DOCKER_LOG"
     const box = await sandbox(['BACKUP_KEY_FILE=$ROOT/key', 'BACKUP_S3_BUCKET=copies']);
     const result = await box.run(BACKUP, [], { NOT_SYNCED: '1' });
     expect(result.ok).toBe(false);
-    expect(result.output).toContain('journal');
+    expect(result.output).toContain('the deletion journal could not be synced (Error).');
     const uploads = (await box.calls()).filter((line) => line.includes(' s3 cp '));
     expect(uploads).toEqual([expect.stringContaining('.dump.enc')]);
     expect(result.output).toContain('only the dump');
@@ -1521,6 +1601,55 @@ describe('a restore that goes wrong', { timeout: 30_000 }, () => {
       expect(await box.world()).toEqual(restored);
     },
   );
+
+  it.each([
+    ['fails after the stop', true, { FAIL_AT: 'pg_dump' }],
+    ['is terminated after the stop', true, { KILL_AT: 'pg_dump', KILL_WITH: 'TERM' }],
+    ['fails before the stop', false, { FAIL_AT: 'CREATE DATABASE' }],
+    ['succeeds', false, {}],
+  ] as const)(
+    'when a restore %s, keeps the live journal read before the stop: %s',
+    async (_, kept, env) => {
+      const box = await prepared([]);
+      const at = '2030-01-01T00:00:00Z';
+      const live = JSON.stringify({
+        id: 'a',
+        kind: 'wedding',
+        weddingId: 'w',
+        requestedAt: at,
+        executeAt: at,
+      });
+      await mkdir(join(box.root, 'storage/journal'), { recursive: true });
+      await writeFile(join(box.root, 'storage/journal/deletions.jsonl'), live + '\n');
+      const result = await box.restore({
+        PROBE_STORAGE: '1',
+        STORAGE_DRIVER: 'fs',
+        ALLOW_LOCAL_STORAGE: 'true',
+        LIVE_JOURNAL: live,
+        ...env,
+      });
+      const failed = Object.keys(env).length > 0;
+      expect(result.ok, result.output).toBe(!failed);
+      const files = await box.list();
+      const observed = files.filter((name) => name.endsWith('.observed'));
+      expect(observed).toHaveLength(kept ? 1 : 0);
+      if (kept) {
+        expect(observed[0]).toMatch(/^journal-\d{8}T\d{6}Z\.\d{9}\.observed$/);
+        expect(result.output).toContain('remains in BACKUP_DIR/' + observed[0]);
+        expect(await readFile(join(box.backups, observed[0]!), 'utf8')).toBe(live + '\n');
+      }
+      expect(files.join(' ')).not.toContain('.partial');
+      expect(await box.world()).toEqual(failed ? untouched : restored);
+    },
+  );
+
+  it('names the error that kept the live journal behind', async () => {
+    const box = await prepared([]);
+    const result = await box.restore({ NOT_SYNCED: '1' });
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain('could not be brought up to date (Error).');
+    expect(await box.world()).toEqual(untouched);
+  });
 
   it('stops before replay when the fresh S3 read contradicts the export', async () => {
     const box = await prepared([]);
