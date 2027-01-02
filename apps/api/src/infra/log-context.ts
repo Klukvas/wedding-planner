@@ -13,5 +13,9 @@ export const logContext = new AsyncLocalStorage<LogContext>();
  * carry the async context through their callbacks, so guards and handlers still see it.
  */
 export function requestContext(req: { id?: unknown }, _res: unknown, next: () => void): void {
-  logContext.run({ reqId: String(req.id) }, next);
+  const { id } = req;
+  logContext.run(
+    typeof id === 'string' || typeof id === 'number' ? { reqId: String(id) } : {},
+    next,
+  );
 }

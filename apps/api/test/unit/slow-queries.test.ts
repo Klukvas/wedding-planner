@@ -5,7 +5,7 @@ import { Prisma, type Db } from '@wp/db';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createLogger, type Logger } from '../../src/common/logger.js';
 import { ConfigError, loadConfig } from '../../src/config/env.js';
-import { logContext } from '../../src/infra/log-context.js';
+import { logContext, requestContext } from '../../src/infra/log-context.js';
 import {
   flushSlowQueries,
   measureQueries,
@@ -159,6 +159,16 @@ describe('measuring', () => {
       { reqId: undefined, job: 'pdf:render' },
       { reqId: undefined, job: undefined },
     ]);
+  });
+
+  it('takes the request number only when the request has one', () => {
+    const seen: unknown[] = [];
+    const next = () => seen.push(logContext.getStore());
+    requestContext({ id: 7 }, {}, next);
+    requestContext({ id: 'a1' }, {}, next);
+    requestContext({}, {}, next);
+    requestContext({ id: { toString: () => SECRET } }, {}, next);
+    expect(seen).toEqual([{ reqId: '7' }, { reqId: 'a1' }, {}, {}]);
   });
 
   it('keeps striking values of arguments, parameters, results and errors out of the log', async () => {

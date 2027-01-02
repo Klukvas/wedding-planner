@@ -293,7 +293,8 @@ section_memory() {
       mark '?' 'memory of redis: unexpected answer'
     elif [ "$max" = 0 ]; then
       mark - "redis holds $(size $((used / 1024))) and has no memory ceiling"
-    elif [ $((used * 100 / max)) -ge 80 ]; then
+    # used * 100 / max >= 80, without a product that overflows for large values.
+    elif [ "$used" -ge $((max - max / 5)) ]; then
       mark WARN "redis holds $(size $((used / 1024))) of its $(size $((max / 1024))) ceiling: at the ceiling jobs cannot be added"
     else
       mark ok "redis holds $(size $((used / 1024))) of its $(size $((max / 1024))) ceiling"

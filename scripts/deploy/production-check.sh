@@ -159,8 +159,9 @@ check_settings() {
   fi
   check_ports_format
   if [ -n "${settings[SLOW_QUERY_MS]:-}" ]; then
-    [[ ${settings[SLOW_QUERY_MS]} =~ ^(0|[1-9][0-9]{0,5})$ ]] && (( settings[SLOW_QUERY_MS] <= 600000 )) ||
+    if ! [[ ${settings[SLOW_QUERY_MS]} =~ ^(0|[1-9][0-9]{0,5})$ ]] || (( settings[SLOW_QUERY_MS] > 600000 )); then
       invalid 'SLOW_QUERY_MS (whole milliseconds up to 600000, 0 turns the log off)'
+    fi
   fi
   local secrets=(POSTGRES_PASSWORD APP_SECRET INTERNAL_API_SECRET INVITE_TOKEN_SECRET)
   for name in "${secrets[@]}"; do
