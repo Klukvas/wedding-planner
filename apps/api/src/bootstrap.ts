@@ -12,6 +12,7 @@ import { describeError } from './common/safe-error.js';
 import { securityHeaders } from './common/security-headers.js';
 import { BROWSER_REPORTS_PATH } from './modules/monitoring/browser-reports.controller.js';
 import type { AppConfig } from './config/env.js';
+import { requestContext } from './infra/log-context.js';
 import { REPORTER } from './infra/tokens.js';
 import type { ErrorReporter } from './providers/sentry.js';
 
@@ -44,6 +45,7 @@ export function configureApp(app: NestExpressApplication, config: AppConfig, log
       autoLogging: { ignore: (req) => req.url === '/api/v1/health' },
     }),
   );
+  app.use(requestContext);
   app.use(securityHeaders(config.cookieSecure));
   // Before every parser, Nest's own form parser included: it is added later, at init.
   app.use(bodyAdmission(config.internalApiSecret));

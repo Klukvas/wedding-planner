@@ -8,6 +8,7 @@ import type { AppConfig } from '../config/env.js';
 import type { ErrorReporter } from '../providers/sentry.js';
 import { CronRegistry } from './cron-registry.js';
 import { JobRegistry, QUEUE_NAMES, type QueueName } from './job-registry.js';
+import { logContext } from './log-context.js';
 import { createRedis } from './redis.js';
 import { CONFIG, LOGGER, REDIS, REPORTER } from './tokens.js';
 
@@ -115,26 +116,28 @@ export class Queues implements OnApplicationShutdown {
       this.workerConnections.push(connection);
       const worker = new Worker(
         name,
-        async (job: Job) => {
-          const handler = this.registry.get(name, job.name);
-          if (!handler) throw new Error(`No handler for ${name}:${job.name}`);
-          const context = { jobId: job.id!, attempt: job.attemptsMade + 1 };
-          try {
-            return await runWithDeadline(
-              (signal) => handler(job.data, { ...context, signal }),
-              SETTINGS[name].timeoutMs,
-            );
-          } catch (error) {
-            const wait = (error as { retryAfterMs?: unknown }).retryAfterMs;
-            const young = Date.now() - job.timestamp < RATE_LIMITED_FOR_MS;
-            if (name !== 'mail' || typeof wait !== 'number' || !young) {
-              throw failureForStorage(error);
+        // Queue and job name are constants of the code; the id and the data never reach a log.
+        (job: Job) =>
+          logContext.run({ job: `${name}:${job.name}` }, async () => {
+            const handler = this.registry.get(name, job.name);
+            if (!handler) throw new Error(`No handler for ${name}:${job.name}`);
+            const context = { jobId: job.id!, attempt: job.attemptsMade + 1 };
+            try {
+              return await runWithDeadline(
+                (signal) => handler(job.data, { ...context, signal }),
+                SETTINGS[name].timeoutMs,
+              );
+            } catch (error) {
+              const wait = (error as { retryAfterMs?: unknown }).retryAfterMs;
+              const young = Date.now() - job.timestamp < RATE_LIMITED_FOR_MS;
+              if (name !== 'mail' || typeof wait !== 'number' || !young) {
+                throw failureForStorage(error);
+              }
+              // Pauses the whole queue and puts the job back without using up an attempt.
+              await this.queue(name).rateLimit(wait);
+              throw Worker.RateLimitError();
             }
-            // Pauses the whole queue and puts the job back without using up an attempt.
-            await this.queue(name).rateLimit(wait);
-            throw Worker.RateLimitError();
-          }
-        },
+          }),
         {
           connection,
           prefix: PREFIX,

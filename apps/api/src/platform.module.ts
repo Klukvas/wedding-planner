@@ -20,6 +20,7 @@ import { Plans } from './infra/plans.js';
 import { Queues } from './infra/queues.js';
 import { RateLimiter } from './infra/rate-limiter.js';
 import { createRedis } from './infra/redis.js';
+import { flushSlowQueries, withSlowQueryLog } from './infra/slow-queries.js';
 import { CONFIG, DB, LOGGER, REDIS, REPORTER } from './infra/tokens.js';
 import { Mailer } from './mail/mailer.js';
 import { FakeImage } from './providers/image/fake.js';
@@ -51,6 +52,7 @@ class Connections implements OnApplicationShutdown {
 
   // Runs after the queue workers have stopped (Nest shuts dependents down first).
   async onApplicationShutdown(): Promise<void> {
+    flushSlowQueries(this.db);
     await this.db.$disconnect();
     this.redis.disconnect();
   }
@@ -71,8 +73,9 @@ const reporter = (budget: ReportBudget) => ({
 const providers = [
   {
     provide: DB,
-    inject: [CONFIG],
-    useFactory: (config: AppConfig) => createDb({ url: config.databaseUrl }),
+    inject: [CONFIG, LOGGER],
+    useFactory: (config: AppConfig, logger: Logger) =>
+      withSlowQueryLog(createDb({ url: config.databaseUrl }), logger, config.slowQueryMs),
   },
   {
     provide: REDIS,

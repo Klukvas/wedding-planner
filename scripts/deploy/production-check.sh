@@ -58,7 +58,7 @@ read_settings() {
       POSTGRES_PASSWORD|APP_SECRET|INTERNAL_API_SECRET|INVITE_TOKEN_SECRET|COOKIE_SECURE|\
       MAIL_DRIVER|BREVO_API_KEY|RESEND_API_KEY|STORAGE_DRIVER|ALLOW_LOCAL_STORAGE|S3_*|BACKUP_*|\
       PAYMENTS_DRIVER|CREEM_*|FEATURE_*|LLM_*|IMAGE_DRIVER|FAL_*|SENTRY_DSN|METRILARK_PROJECT_KEY|\
-      HTTP_PORT|HTTPS_PORT|IMAGE_PREFIX|RELEASE_DIR|RESTORE_DB|LOG_LEVEL|MAIL_RATE_PER_SECOND) ;;
+      HTTP_PORT|HTTPS_PORT|IMAGE_PREFIX|RELEASE_DIR|RESTORE_DB|LOG_LEVEL|MAIL_RATE_PER_SECOND|SLOW_QUERY_MS) ;;
       *) invalid 'ENV_FILE (unknown setting)' ;;
     esac
     [ -z "${settings[$name]+set}" ] || invalid "$name (duplicate)"
@@ -158,6 +158,10 @@ check_settings() {
       invalid 'METRILARK_PROJECT_KEY (use the production key mlk_prod_pk_..., or leave it empty)'
   fi
   check_ports_format
+  if [ -n "${settings[SLOW_QUERY_MS]:-}" ]; then
+    [[ ${settings[SLOW_QUERY_MS]} =~ ^(0|[1-9][0-9]{0,5})$ ]] && (( settings[SLOW_QUERY_MS] <= 600000 )) ||
+      invalid 'SLOW_QUERY_MS (whole milliseconds up to 600000, 0 turns the log off)'
+  fi
   local secrets=(POSTGRES_PASSWORD APP_SECRET INTERNAL_API_SECRET INVITE_TOKEN_SECRET)
   for name in "${secrets[@]}"; do
     case $name in

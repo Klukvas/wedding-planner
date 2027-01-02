@@ -326,6 +326,35 @@ describe('production setup', { timeout: 30_000 }, () => {
     }
   });
 
+  it('allows SLOW_QUERY_MS left out, empty or as whole milliseconds up to ten minutes', async () => {
+    const box = await deployed();
+    const slow = (line: string) => box.write(file, box.settings + line + '\n');
+    for (const line of [
+      'SLOW_QUERY_MS=',
+      'SLOW_QUERY_MS=0',
+      'SLOW_QUERY_MS=500',
+      'SLOW_QUERY_MS=600000',
+    ]) {
+      await slow(line);
+      expect((await box.validate()).ok, line).toBe(true);
+    }
+    for (const line of [
+      'SLOW_QUERY_MS=600001',
+      'SLOW_QUERY_MS=-1',
+      'SLOW_QUERY_MS=2.5',
+      'SLOW_QUERY_MS=1e3',
+      'SLOW_QUERY_MS=0x10',
+      'SLOW_QUERY_MS=0500',
+      'SLOW_QUERY_MS=off',
+      'SLOW_QUERY_MS=1000000',
+    ]) {
+      await slow(line);
+      const result = await box.validate();
+      expect(result.ok, line).toBe(false);
+      expect(result.output, line).toContain('check SLOW_QUERY_MS');
+    }
+  });
+
   it('keeps complete files, repairs swap and timer, then asks only for a missing key', async () => {
     const box = await deployed();
     const saved = await box.read(key);

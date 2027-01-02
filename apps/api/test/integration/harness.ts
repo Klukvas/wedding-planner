@@ -51,6 +51,8 @@ export async function startTestApp(options: TestAppOptions = {}): Promise<TestAp
       // Every test couple gets a mail at registration; the limiter has its own test.
       MAIL_RATE_PER_SECOND: '500',
       STORAGE_DIR: join(root, 'storage'),
+      // Off unless a test asks for it: a busy test machine makes ordinary queries slow.
+      SLOW_QUERY_MS: '0',
       ...options.env,
     },
     options.legalDocuments,
