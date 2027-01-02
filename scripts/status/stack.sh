@@ -113,12 +113,15 @@ section_release() {
     id=$(field "$service" 9)
     [[ $image =~ ^[a-zA-Z0-9][a-zA-Z0-9._/:@-]{0,254}$ && $id =~ ^sha256:[0-9a-f]{64}$ ]] || {
       mark '?' "$service: the image of its container cannot be read"
+      # Its release is then unknown too, so the line below must not claim it.
+      if [[ " ${RELEASED[*]} " == *" $service "* ]]; then mismatch=1; fi
       continue
     }
     if [[ " ${RELEASED[*]} migrate " == *" $service "* ]]; then
       tag=${image##*:}
       if [[ $image != *:* || $image == *@* || ! $tag =~ $TAG ]]; then
         mark '?' "$service: the release of its image cannot be read"
+        if [ "$service" != migrate ]; then mismatch=1; fi
       elif [ "$service" = migrate ]; then
         # A rollback starts only api, worker and web: migrate keeps the last release that ran it.
         mark - "migrate last ran release $tag"

@@ -64,6 +64,16 @@ parse_time() {
   epoch_of "${BASH_REMATCH[@]:1:6}"
 }
 
+# systemd_time <value>: sets epoch from a time as systemctl show writes it under TZ=UTC and
+# LC_ALL=C ("Fri 2027-01-01 03:30:12 UTC"). --timestamp=unix would be simpler, but it needs
+# systemd 251 and Ubuntu 22.04 has 249. 0: a time; 1: no time (empty or n/a); 2: anything else.
+SYSTEMD_TIME='^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) ([0-9]{4})-([0-9]{2})-([0-9]{2}) ([0-9]{2}):([0-9]{2}):([0-9]{2}) UTC$'
+systemd_time() {
+  if [ -z "$1" ] || [ "$1" = n/a ]; then return 1; fi
+  [[ $1 =~ $SYSTEMD_TIME ]] || return 2
+  epoch_of "${BASH_REMATCH[@]:2:6}"
+}
+
 when() { printf '%(%Y-%m-%d %H:%M)T UTC' "$1"; }
 
 # many <number> <thing> [things]: "1 error line", "2 error lines".

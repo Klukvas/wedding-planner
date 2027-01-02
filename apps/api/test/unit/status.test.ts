@@ -23,6 +23,7 @@ import {
   sandbox,
   snapshot,
   stampOf,
+  systemdTime,
   world,
   type World,
 } from './status-box.js';
@@ -330,6 +331,38 @@ describe.skipIf(process.platform === 'darwin' && !(await bashIsModern()))(
         1,
       ],
       [
+        'a failed last run with an exit status that is no number',
+        (w) => {
+          Object.assign(w.service, { Result: 'exit-code', ExecMainStatus: 'zz-secret-7' });
+        },
+        /^FAIL the last nightly run failed \(exit-code\) at \d{4}-\d\d-\d\d \d\d:\d\d UTC$/m,
+        1,
+      ],
+      [
+        'a nightly run that never ran',
+        (w) => {
+          Object.assign(w.service, { ExecMainExitTimestamp: '', InvocationID: '' });
+        },
+        /^- +the nightly backup has not run yet$/m,
+        0,
+      ],
+      [
+        'no next nightly run, as n/a',
+        (w) => {
+          w.timer = 'NextElapseUSecRealtime=n/a';
+        },
+        /^WARN no next nightly backup is scheduled$/m,
+        1,
+      ],
+      [
+        'no next nightly run, as nothing',
+        (w) => {
+          w.timer = 'NextElapseUSecRealtime=';
+        },
+        /^WARN no next nightly backup is scheduled$/m,
+        1,
+      ],
+      [
         'warnings in the last run',
         (w) => {
           w.journal.push('warning: zz-secret-warning guest@example.com', 'warning: the bucket');
@@ -384,6 +417,144 @@ describe.skipIf(process.platform === 'darwin' && !(await bashIsModern()))(
       expect(result.stdout).toMatch(expected);
       if (code === 0) await expectAllWell(result);
       else expect(result.code).toBe(1);
+      for (const value of STRIKING) expect(result.stdout + result.stderr).not.toContain(value);
+    });
+
+    it('reads the times of systemd in the form it writes them', async () => {
+      const w = world();
+      const ended = Date.UTC(2027, 0, 1, 3, 30, 12);
+      w.service.ExecMainExitTimestamp = 'Fri 2027-01-01 03:30:12 UTC';
+      w.timer = `NextElapseUSecRealtime=${systemdTime(ended + 24 * HOUR)}`;
+      const box = await sandbox(w);
+      const result = await box.run();
+      expect(result.stdout).toMatch(
+        /^ok +the last nightly run ended well at 2027-01-01 03:30 UTC$/m,
+      );
+      expect(result.stdout).toMatch(/^- +next nightly run 2027-01-02 03:30 UTC$/m);
+      for (const call of await box.calls('systemctl')) expect(call).not.toContain('--timestamp');
+    });
+
+    const oddTimes: [string, (w: World) => void, RegExp, RegExp][] = [
+      [
+        'a last run time in the unix form',
+        (w) => {
+          w.service.ExecMainExitTimestamp = '@1767238212';
+        },
+        /^\? +the last nightly run: systemctl gave a time in an unexpected form$/m,
+        /^ok +the last nightly run/m,
+      ],
+      [
+        'a last run time in another zone',
+        (w) => {
+          w.service.ExecMainExitTimestamp = 'Fri 2027-01-01 03:30:12 CET';
+        },
+        /^\? +the last nightly run: systemctl gave a time in an unexpected form$/m,
+        /^ok +the last nightly run/m,
+      ],
+      [
+        'a next run in the unix form',
+        (w) => {
+          w.timer = 'NextElapseUSecRealtime=@1767238212';
+        },
+        /^\? +the next nightly run: systemctl gave an unexpected answer$/m,
+        /^- +next nightly run/m,
+      ],
+      [
+        'no answer for the next run',
+        (w) => {
+          w.timer = '';
+        },
+        /^\? +the next nightly run: systemctl gave an unexpected answer$/m,
+        /^- +next nightly run/m,
+      ],
+    ];
+
+    it.each(oddTimes)('says ? for %s, never ok', async (_name, change, expected, never) => {
+      const w = world();
+      change(w);
+      const result = await sandbox(w).then((box) => box.run());
+      expect(result.stdout).toMatch(expected);
+      expect(result.stdout).not.toMatch(never);
+      expect(problems(result.stdout).filter((text) => !text.startsWith('? '))).toEqual([]);
+      expect(result.code).toBe((await hostWarns()) ? 1 : 2);
+    });
+
+    it.each([
+      ['no tag', 'wedding-planner-api', /^\? +api: the release of its image cannot be read$/m],
+      [
+        'a name that is none',
+        'zz-secret api',
+        /^\? +api: the image of its container cannot be read$/m,
+      ],
+    ])(
+      'does not say that all run the release when the image of api has %s',
+      async (_name, image, expected) => {
+        const w = world();
+        w.containers.find((c) => c.service === 'api')!.image = image;
+        w.images[image] = imageIdOf(image);
+        const result = await sandbox(w).then((box) => box.run());
+        expect(result.stdout).toMatch(expected);
+        expect(result.stdout).not.toMatch(/run release/);
+        expect(result.code).not.toBe(0);
+        for (const value of STRIKING) expect(result.stdout + result.stderr).not.toContain(value);
+      },
+    );
+
+    it('counts only the plain lines that begin an error, not warnings or stack lines', async () => {
+      const at = (texts: string[]) => texts.map((text, i) => line(10 * 60_000 - i * 1000, text));
+      const w = world();
+      w.logs.web!.err = at([
+        '\u001b[33m\u001b[1m\u26a0\u001b[22m\u001b[39m zz-secret warning of Next.js',
+        '\u26a0 Invalid next.config.js options detected',
+        '[web] Error report not sent (cap): zz-secret',
+        '[web] Error report cap: state file store unavailable, keeping the cap in memory only',
+        '(node:1) Warning: zz-secret guest@example.com',
+      ]);
+      w.logs.api!.err = at([
+        'prisma:warn zz-secret',
+        '(node:1) [DEP0040] DeprecationWarning: The `punycode` module is deprecated.',
+      ]);
+      const quiet = await sandbox(w).then((box) => box.run());
+      await expectAllWell(quiet);
+      for (const service of ['api', 'worker', 'web'])
+        expect(quiet.stdout).toMatch(new RegExp(`^ok +${service}: 0 error lines$`, 'm'));
+
+      w.logs.web!.err!.push(
+        ...at([
+          // Next.js marks its errors with a cross, and its error has a stack and fields.
+          '\u001b[31m\u001b[1m\u2a2f\u001b[22m\u001b[39m Error: zz-secret render failed',
+          '    at zz-secret (file.js:1:1)',
+          '    at async render (file.js:2:2) {',
+          "  digest: '12345'",
+          '}',
+          'TypeError [ERR_INVALID_URL]: Invalid URL',
+          '  input: zz-secret guest@example.com',
+          '[web] Error report cap: state directory not usable (zz-secret), using the fallback',
+        ]),
+      );
+      // A crash of Node: its source line, the error, its stack and the version line.
+      w.logs.api!.err!.push(
+        ...at([
+          '/app/apps/api/dist/main.js:10',
+          "    throw new Error('zz-secret');",
+          '    ^',
+          '',
+          'Error: zz-secret guest@example.com',
+          '    at Object.<anonymous> (/app/apps/api/dist/main.js:10:11)',
+          '',
+          'Node.js v22.12.0',
+        ]),
+      );
+      w.logs.worker!.err = at([
+        'FATAL ERROR: Reached heap limit Allocation failed - JavaScript heap out of memory',
+        '----- Native stack trace -----',
+        ' 1: 0xb8 node::OOMErrorHandler(char const*, v8::OOMDetails const&) [node]',
+      ]);
+      const result = await sandbox(w).then((box) => box.run());
+      expect(result.code).toBe(1);
+      expect(result.stdout).toMatch(/^WARN web: 3 error lines$/m);
+      expect(result.stdout).toMatch(/^WARN api: 2 error lines$/m);
+      expect(result.stdout).toMatch(/^WARN worker: 1 error line$/m);
       for (const value of STRIKING) expect(result.stdout + result.stderr).not.toContain(value);
     });
 
@@ -487,7 +658,7 @@ describe.skipIf(process.platform === 'darwin' && !(await bashIsModern()))(
       expect(result.code).toBe(1);
       expect(result.stdout).toMatch(/^WARN api: 13 error lines$/m);
       expect(result.stdout).toMatch(/^WARN worker: 1 error line$/m);
-      expect(result.stdout).toMatch(/^WARN web: 2 error lines$/m);
+      expect(result.stdout).toMatch(/^WARN web: 1 error line$/m);
       const listed = result.stdout.split('\n').filter((text) => /^- +\d{4}-\d\d-\d\d /.test(text));
       expect(listed).toHaveLength(10);
       for (const text of listed) {

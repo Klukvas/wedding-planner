@@ -9,8 +9,22 @@
 # 100 MB, so this cheap filter counts in one pass and hands on only the few lines jq must read:
 # pino errors as E, slow query warnings as S, each after a time of fixed width, and the counts
 # last as C. A time that is not one becomes x, so the fixed width always holds.
+# A plain line counts only when it begins an error: api, worker and web write their warnings,
+# notices and stack traces as plain stderr lines too. It begins one when it starts, after any
+# colour codes, with the mark of Next.js errors, the name of an error as Node prints it
+# ("TypeError: ...", "Error [ERR_X]: ..."), the last line of a crash ("Node.js v22..."), or a
+# fixed beginning of an error line of Next.js, Node, Prisma or web itself.
 # shellcheck disable=SC2016
 LOG_FILTER='
+function begins_error(t) {
+  sub(/^(\033\[[0-9;]*m)+/, "", t)
+  if (index(t, "\342\250\257") == 1) return 1
+  if (t ~ /^([A-Z][A-Za-z0-9_]*)?(Error|Exception)( \[[A-Za-z0-9_]+\])?(:|$)/) return 1
+  if (t ~ /^Node\.js v[0-9]/) return 1
+  if (t ~ /^(FATAL ERROR: |prisma:error |Invariant: |Invalid configuration:|Failed to prepare server|Error in instrumentation)/) return 1
+  if (t ~ /^\[web\] Error report cap: .*(not usable|unknown budget)/) return 1
+  return 0
+}
 {
   line = $0
   stream = "O"
@@ -29,7 +43,7 @@ LOG_FILTER='
   }
   if (substr(text, 1, 9) != "{\"level\":") {
     # A crash or a framework prints plain text to stderr; it is counted, never shown.
-    if (stream == "E" && text != "") errors++
+    if (stream == "E" && begins_error(text)) errors++
     next
   }
   level = substr(text, 10) + 0

@@ -54,13 +54,13 @@ section_backup() {
 
 # The nightly run is a systemd unit named after the project; its journal holds the run's output.
 backup_unit() {
-  local answer status=0 key value load='' active='' result='' exit_status='' finished='' invocation='' next=''
+  local answer status=0 key value load='' active='' result='' exit_status='' finished='' invocation='' time
   local lines errors=0 warnings=0 line
   if [ -z "$project" ]; then
     mark '?' "the nightly backup run: $settings_state"
     return
   fi
-  answer=$(bounded 10 systemctl show --timestamp=unix \
+  answer=$(bounded 10 systemctl show \
     -p LoadState,ActiveState,Result,ExecMainStatus,ExecMainExitTimestamp,InvocationID \
     -- "$project-backup.service" </dev/null 2>/dev/null) || status=$?
   if [ "$status" != 0 ]; then
@@ -73,7 +73,7 @@ backup_unit() {
       ActiveState) active=$value ;;
       Result) result=$value ;;
       ExecMainStatus) exit_status=$value ;;
-      ExecMainExitTimestamp) finished=${value#@} ;;
+      ExecMainExitTimestamp) finished=$value ;;
       InvocationID) invocation=$value ;;
     esac
   done <<<"$answer"
@@ -88,15 +88,18 @@ backup_unit() {
     mark - 'the nightly backup runs now'
     [[ " ${busy[*]} " == *backup* ]] || busy+=('the nightly backup')
   fi
-  if [[ $finished =~ $NUMBER ]]; then
-    if [ "$result" = success ]; then
-      mark ok "the last nightly run ended well at $(when "$finished")"
-    else
-      mark FAIL "the last nightly run failed ($result${exit_status:+, exit $exit_status}) at $(when "$finished")"
-    fi
-  elif [ -z "$finished" ] && [ "$active" != activating ]; then
-    mark - 'the nightly backup has not run yet'
-  fi
+  [[ $exit_status =~ $NUMBER ]] || exit_status=
+  systemd_time "$finished"
+  case $? in
+    0)
+      if [ "$result" = success ]; then
+        mark ok "the last nightly run ended well at $(when "$epoch")"
+      else
+        mark FAIL "the last nightly run failed ($result${exit_status:+, exit $exit_status}) at $(when "$epoch")"
+      fi ;;
+    1) if [ "$active" != activating ]; then mark - 'the nightly backup has not run yet'; fi ;;
+    *) mark '?' 'the last nightly run: systemctl gave a time in an unexpected form' ;;
+  esac
   if [[ $invocation =~ ^[0-9a-f]{32}$ ]]; then
     status=0
     lines=$(bounded 10 journalctl --no-pager -q -o cat -n 5000 "_SYSTEMD_INVOCATION_ID=$invocation" \
@@ -121,15 +124,20 @@ backup_unit() {
     fi
   fi
   status=0
-  answer=$(bounded 10 systemctl show --timestamp=unix -p NextElapseUSecRealtime -- "$project-backup.timer" \
+  answer=$(bounded 10 systemctl show -p NextElapseUSecRealtime -- "$project-backup.timer" \
     </dev/null 2>/dev/null) || status=$?
-  next=${answer#NextElapseUSecRealtime=}
-  next=${next#@}
-  if [ "$status" = 0 ] && [[ $next =~ $NUMBER ]]; then
-    mark - "next nightly run $(when "$next")"
-  elif [ "$status" = 0 ] && [ -z "$next" ]; then
-    mark WARN 'no next nightly backup is scheduled'
-  else
+  if [ "$status" != 0 ]; then
     mark '?' "the next nightly run: $(reason "$status" systemctl)"
+    return
   fi
+  time=2
+  if [[ $answer == NextElapseUSecRealtime=* ]]; then
+    systemd_time "${answer#*=}"
+    time=$?
+  fi
+  case $time in
+    0) mark - "next nightly run $(when "$epoch")" ;;
+    1) mark WARN 'no next nightly backup is scheduled' ;;
+    *) mark '?' 'the next nightly run: systemctl gave an unexpected answer' ;;
+  esac
 }

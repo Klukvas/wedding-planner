@@ -71,7 +71,9 @@ const FAKES: Record<string, string> = {
   docker: FAKE_DOCKER,
   systemctl: fakeTool(
     'systemctl',
-    String.raw`for last; do :; done
+    // Ubuntu 22.04 has systemd 249, which does not know --timestamp.
+    String.raw`case " $* " in *' --timestamp'*) echo 'systemctl: unrecognized option' >&2; exit 1 ;; esac
+for last; do :; done
 case $last in *.timer) cat "$FAKE/timer" ;; *) cat "$FAKE/service" ;; esac`,
   ),
   journalctl: fakeTool('journalctl', String.raw`cat "$FAKE/journal"`),
@@ -129,6 +131,12 @@ export const iso = (ago: number) => new Date(Date.now() - ago).toISOString();
 export const stampOf = (ago: number) => {
   const text = iso(ago);
   return `${text.slice(0, 19).replace(/[-:]/g, '')}Z.123456789`;
+};
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+/** A time as systemctl show writes it under TZ=UTC and LC_ALL=C: "Fri 2027-01-01 03:30:12 UTC". */
+export const systemdTime = (ms: number) => {
+  const date = new Date(ms);
+  return `${DAYS[date.getUTCDay()]} ${date.toISOString().slice(0, 19).replace('T', ' ')} UTC`;
 };
 export const idOf = (service: string) => createHash('sha256').update(service).digest('hex');
 export const imageIdOf = (ref: string) =>
@@ -211,7 +219,7 @@ export function world(target: 'test' | 'production' = 'test'): World {
   ];
   if (target === 'test') containers.push(box('mailpit', 'axllent/mailpit:v1.35.1', { health: '' }));
   const stamp = stampOf(2 * HOUR);
-  const finished = Math.floor((Date.now() - 2 * HOUR) / 1000);
+  const finished = Date.now() - 2 * HOUR;
   return {
     target,
     tag: TAG,
@@ -232,10 +240,10 @@ export function world(target: 'test' | 'production' = 'test'): World {
       ActiveState: 'inactive',
       Result: 'success',
       ExecMainStatus: '0',
-      ExecMainExitTimestamp: `@${finished}`,
+      ExecMainExitTimestamp: systemdTime(finished),
       InvocationID: '0123456789abcdef0123456789abcdef',
     },
-    timer: `NextElapseUSecRealtime=@${finished + 24 * 3600}`,
+    timer: `NextElapseUSecRealtime=${systemdTime(finished + 24 * HOUR)}`,
     journal: ['Uploaded the dump and the journal off-site'],
     df: 40,
     dfFor: {},
