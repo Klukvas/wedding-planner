@@ -66,6 +66,12 @@ const schema = z.object({
 
   SENTRY_DSN: optional,
   REPORT_STATE_DIR: optional,
+  // Whole milliseconds as written, so neither 1e3 nor 0x10 nor 2.5 passes for a number.
+  SLOW_QUERY_MS: z
+    .preprocess(blank, z.string().default('500'))
+    .pipe(z.string().regex(/^(0|[1-9]\d{0,5})$/))
+    .transform(Number)
+    .pipe(z.number().max(600_000)),
 });
 
 export type RawEnv = z.infer<typeof schema>;
@@ -122,6 +128,8 @@ export interface AppConfig {
   sentryDsn?: string;
   /** Where the error report cap keeps its counts; a missing or unwritable one only logs. */
   reportStateDir: string;
+  /** Queries at least this long are logged; 0 turns the log off. */
+  slowQueryMs: number;
 }
 
 /** Fixed values for local development and tests only; production refuses to start on them. */
@@ -433,5 +441,6 @@ export function loadConfig(
       tmpdir(),
       process.pid,
     ),
+    slowQueryMs: env.SLOW_QUERY_MS,
   };
 }
